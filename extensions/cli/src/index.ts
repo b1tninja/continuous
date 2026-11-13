@@ -404,13 +404,22 @@ registerHooksCommand(program);
 program
   .command("doctor [topic] [urls...]")
   .description(
-    "Read-only diagnostics: doctor config (settings files and each control's value and source), doctor network [url...] (proxy and certificates)",
+    "Read-only diagnostics: doctor config (settings files and each control's value and source), doctor env (what the agent is told about this machine), doctor network [url...] (proxy and certificates)",
   )
-  .option("--json", "config: machine-readable output")
+  .option("--json", "config and env: machine-readable output")
+  .option(
+    "--surface <surface>",
+    "env: preview another surface (cli, ide-agent, subagent, ...)",
+  )
+  .option(
+    "--detail <level>",
+    "env: preview another detail level (minimal, standard, full)",
+  )
   .action(async (topic: string | undefined, urls: string[], options) => {
     const code = await doctorCommand(topic, urls, {
       json: options.json,
       flags: program.opts(),
+      env: { surface: options.surface, detail: options.detail },
     });
     await gracefulExit(code);
   });
