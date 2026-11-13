@@ -454,6 +454,11 @@ export function nodeGatherDeps(): GatherDeps {
 
 /** What a session's gather reads from the shell settings and the process. */
 export interface SessionGatherInput extends ShellEnvironment {
+  // The fields of ShellEnvironment, written out so the type survives in
+  // packages that resolve core's declarations with node16 rules
+  platform?: NodeJS.Platform;
+  env?: Record<string, string | undefined>;
+  terminalShell?: TerminalShellPreference | "default";
   /** The editor's remote name (`ideInfo.remoteName`); absent or `local` on this machine. */
   remoteName?: string;
   cwd?: string;
