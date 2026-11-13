@@ -288,6 +288,9 @@ export async function runLoopItemSubagent(
       buildLoopWorkerSystemMessage({
         toolNames: tools.map((t) => t.function.name),
       }),
+      // The worker runs in its own worktree: the parent's folder and git
+      // facts would name the wrong copy, so only the shell sentence is kept
+      "shell",
     );
     update({ model: input.model.title });
     release = await acquireSubagentSlots(ideMessenger, input.model, signal);

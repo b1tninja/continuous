@@ -151,7 +151,7 @@ export function buildChatRequest(
     activeTools = withTerminalToolSentence(
       activeTools,
       environmentStrings.toolSentence,
-      outputFilterShellOf(environment?.snapshot.shell.shell.kind),
+      outputFilterShellOf(environment?.snapshot?.shell?.shell?.kind),
     );
   }
   // A changed tool list invalidates the reasoning minted under the old one on
