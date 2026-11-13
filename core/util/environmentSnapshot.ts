@@ -31,6 +31,9 @@ import os from "node:os";
 import type { Detail } from "./environmentContract";
 import { environmentFactsOf, isWslVersionString } from "./environmentFacts";
 import type { EnvironmentSnapshot } from "./environmentPrompt";
+// The local day lives in the node-free ./environmentUpdate (the webview
+// needs it for the date notice); re-exported here for the gatherer's callers
+import { localDayOf } from "./environmentUpdate";
 import {
   configuredTerminalShellPreference,
   executionShell,
@@ -46,6 +49,8 @@ import {
   type ShellFactsSources,
   type YesNoUnknown,
 } from "./shellDescription";
+
+export { localDayOf };
 
 export const GIT_TIMEOUT_MS = 2000;
 export const GIT_OUTPUT_CAP = 64 * 1024;
@@ -147,12 +152,6 @@ function safeReadSync(deps: GatherDeps, path: string): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** `YYYY-MM-DD` of the person's local calendar day. */
-export function localDayOf(date: Date = new Date()): string {
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${String(date.getFullYear()).padStart(4, "0")}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
 /** The `ID=` and `ID_LIKE=` words of `/etc/os-release`. */

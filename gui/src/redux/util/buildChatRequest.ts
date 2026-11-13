@@ -18,6 +18,7 @@ import {
 import {
   placeEnvironment,
   withLeadingText,
+  withTrailingText,
 } from "core/util/environmentMessages";
 import { loopRunPlanBlock, withLoopPlanBlock } from "core/util/loopMode";
 import { taskPlanTailMessage } from "core/util/taskPlan";
@@ -42,6 +43,8 @@ import { selectSelectedChatModel } from "../slices/configSlice";
 import type { RootState } from "../store";
 import { constructMessages, summaryIndexOf } from "./constructMessages";
 import { getBaseSystemMessage } from "./getBaseSystemMessage";
+
+const NOTICE_SEPARATOR = "\n\n";
 
 /** The plan block of the running item's run, kept between its requests. */
 const runPlanMemo: { key?: string; block?: string } = {};
@@ -109,6 +112,8 @@ export interface ChatRequest {
    * that changes the list, kept for the later ones (thinkingCutAt).
    */
   thinkingCut: number | undefined;
+  /** How many user messages the request's history has (for the date notice). */
+  userTurns: number;
 }
 
 /**
@@ -331,20 +336,32 @@ export function buildChatRequest(
       : sentIndex.map((at) => withoutMessageIds[at - contextStart]);
   // The first-message block goes before the first user message's text, the
   // frozen bytes of the session's start, so every request extends the last.
-  const withEnvironment = environmentStrings?.firstMessageBlock
-    ? placeEnvironment(
-        sentItems,
-        (item) => item.message.role === "user",
-        (item, add) => ({
-          ...item,
-          message: {
-            ...item.message,
-            content: withLeadingText(item.message.content, add.first ?? ""),
-          } as typeof item.message,
-        }),
-        environmentStrings.firstMessageBlock,
-      )
-    : sentItems;
+  // A date notice (ENV32) rides at the end of the user message it was first
+  // added to, so it never moves and earlier bytes never change.
+  const notices = environment?.notices ?? [];
+  const withEnvironment =
+    environmentStrings?.firstMessageBlock || notices.length
+      ? placeEnvironment(
+          sentItems,
+          (item) => item.message.role === "user",
+          (item, add) => ({
+            ...item,
+            message: {
+              ...item.message,
+              content: withTrailingText(
+                withLeadingText(item.message.content, add.first ?? ""),
+                add.notices.join(NOTICE_SEPARATOR),
+              ),
+            } as typeof item.message,
+          }),
+          environmentStrings?.firstMessageBlock,
+          notices,
+        )
+      : sentItems;
+  const userTurns = sentItems.filter(
+    (item) => item.message.role === "user",
+  ).length;
+
   const withTail = tail
     ? withEnvironment.map((item) =>
         item.message.role === "user"
@@ -392,5 +409,6 @@ export function buildChatRequest(
     systemToolsFramework,
     toolList,
     thinkingCut,
+    userTurns,
   };
 }

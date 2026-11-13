@@ -116,6 +116,7 @@ import { checkpointSession } from "./session";
 import {
   ensureSessionEnvironment,
   needsSessionEnvironment,
+  recordDateNotice,
 } from "./sessionEnvironment";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 
@@ -149,6 +150,7 @@ export const streamNormalInput = createAsyncThunk<
     if (needsSessionEnvironment(getState())) {
       await ensureSessionEnvironment(getState, dispatch, extra.ideMessenger);
     }
+    recordDateNotice(getState, dispatch);
     const state = getState();
     const selectedChatModel = selectSelectedChatModel(state);
 
