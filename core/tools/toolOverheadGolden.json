@@ -15,7 +15,7 @@
     "hostDependent": {
       "run_terminal_command": {
         "tolerance": 10,
-        "why": "Its description names the platform, the architecture and the preferred shell, and its output note differs between Windows and the others, so the count differs by a few tokens between hosts. The golden holds the Windows count; Linux counts 462."
+        "why": "Its definition carries the shell sentence of the machine it loads on until a session's environment replaces it. The IDE test measures it with the scenarios' fixed Linux bash session (segmentScenarios.scenarioEnvironment), as a request sends it, so the count no longer depends on the host; the tolerance is kept for a sentence or note that still does."
       }
     },
     "lists": {
