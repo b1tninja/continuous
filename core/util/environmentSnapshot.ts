@@ -32,6 +32,7 @@ import type { Detail } from "./environmentContract";
 import { environmentFactsOf, isWslVersionString } from "./environmentFacts";
 import type { EnvironmentSnapshot } from "./environmentPrompt";
 import {
+  configuredTerminalShellPreference,
   executionShell,
   getTerminalShellPreference,
   resolveShell,
@@ -491,10 +492,14 @@ export function sessionShellSources(
   input: SessionGatherInput = {},
 ): GatherInput["shell"] {
   const remote = isRemoteName(input.remoteName);
+  // A new snapshot reads the setting, not a shell an earlier session froze
   const opts: ShellEnvironment = {
     platform: input.platform,
     env: input.env,
-    terminalShell: input.terminalShell,
+    terminalShell:
+      input.terminalShell ??
+      configuredTerminalShellPreference(input.env) ??
+      "default",
   };
   const preference = preferenceOf(opts);
   const resolved = remote

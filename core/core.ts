@@ -175,6 +175,7 @@ import {
   describeListedLimits,
   limitsFromModelsBody,
 } from "./util/listedModelLimits";
+import { editorSessionEnvironment } from "./util/environmentSession";
 import { probeStatusFor } from "./util/measuredFacts";
 import { liveFromFetched } from "./util/modelRetirement";
 import { modelToolFetch } from "./util/modelToolFetch";
@@ -1704,6 +1705,13 @@ export class Core {
     on("history/saveDelta", (msg) => {
       return historyManager.saveDelta(msg.data);
     });
+
+    on("environment/session", async (msg) =>
+      editorSessionEnvironment({
+        saved: msg.data?.saved,
+        workspaceDirs: () => this.ide.getWorkspaceDirs(),
+      }),
+    );
 
     on("history/share", async (msg) => {
       const session = historyManager.load(msg.data.id);
