@@ -64,7 +64,7 @@ describe("convertJsonMcpConfigToYamlMcpConfig", () => {
       expect(result.warnings).toHaveLength(0);
     });
 
-    test("warns about unsupported envFile", () => {
+    test("carries envFile over", () => {
       const jsonConfig: StdioMcpJsonConfig = {
         command: "node",
         args: ["server.js"],
@@ -81,9 +81,9 @@ describe("convertJsonMcpConfigToYamlMcpConfig", () => {
         type: "stdio",
         command: "node",
         args: ["server.js"],
+        envFile: ".env",
       });
-      expect(result.warnings).toHaveLength(1);
-      expect(result.warnings[0]).toContain("envFile is not supported");
+      expect(result.warnings).toHaveLength(0);
     });
 
     test("converts stdio config from parsed JSON string", () => {
@@ -528,7 +528,7 @@ describe("converMcpServersJsonConfigFileToYamlBlocks", () => {
     });
   });
 
-  test("collects warnings from multiple servers", () => {
+  test("carries each server's envFile", () => {
     const jsonFile: McpServersJsonConfigFile = {
       mcpServers: {
         server1: {
@@ -546,9 +546,10 @@ describe("converMcpServersJsonConfigFileToYamlBlocks", () => {
     const result = converMcpServersJsonConfigFileToYamlBlocks(jsonFile);
 
     expect(result.yamlConfigs).toHaveLength(2);
-    expect(result.warnings).toHaveLength(2);
-    expect(result.warnings[0]).toContain("server1");
-    expect(result.warnings[1]).toContain("server2");
+    expect(result.warnings).toHaveLength(0);
+    expect(
+      result.yamlConfigs.map((c) => (c as { envFile?: string }).envFile),
+    ).toEqual([".env", ".env.production"]);
   });
 
   test("converts parsed JSON file", () => {
@@ -596,7 +597,7 @@ describe("converMcpServersJsonConfigFileToYamlBlocks", () => {
     const result = converMcpServersJsonConfigFileToYamlBlocks(jsonFile);
 
     expect(result.yamlConfigs).toHaveLength(2);
-    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings).toHaveLength(0);
 
     // Check that both servers were converted
     expect(

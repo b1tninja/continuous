@@ -30,6 +30,8 @@ export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
    */
   "projectTrust/ask": [undefined, { shown: "config" | "workspace" | "none" }];
   openUrl: [string, void];
+  /** A folder the person picks in the editor's dialog; undefined if closed. */
+  pickFolder: [undefined, string | undefined];
   // An apply that stopped without writing answers with the reason (VS Code);
   // any other failure is an error response
   applyToFile: [

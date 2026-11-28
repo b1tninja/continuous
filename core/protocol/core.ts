@@ -612,6 +612,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * exactly true, and never for a launch the analysis blocks.
    */
   "mcp/probe": [McpWizardProbeRequest, McpWizardProbeResponse];
+  /** Servers a project folder holds, read from its files; nothing is run. */
+  "mcp/detectFolder": [{ folder: string }, McpWizardParseResponse];
   /** Save to the person's own config.yaml (default) or "This project". */
   "mcp/save": [McpWizardSaveRequest, McpWizardSaveResponse];
   /** Saved servers in both scopes, names and references only. */

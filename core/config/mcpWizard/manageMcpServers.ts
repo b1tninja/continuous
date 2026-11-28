@@ -314,6 +314,29 @@ function valuesOf(
  * values `resolve` returns. `missing` names the references with no value.
  * The draft holds secret values: keep it in memory and never print it.
  */
+/** The local-server settings of a saved entry that are not command or env. */
+export function stdioExtras(
+  entry: Record<string, unknown>,
+): Partial<McpServerDraft> {
+  const tls = (entry.requestOptions ?? {}) as {
+    useSystemCa?: unknown;
+    caBundlePath?: unknown;
+  };
+  const bundle = [tls.caBundlePath ?? []].flat()[0];
+  return {
+    ...(typeof entry.envFile === "string" && entry.envFile
+      ? { envFile: entry.envFile }
+      : {}),
+    ...(Array.isArray(entry.envPassthrough)
+      ? { envPassthrough: entry.envPassthrough.map(String) }
+      : {}),
+    ...(typeof bundle === "string" ? { caBundlePath: bundle } : {}),
+    ...(typeof tls.useSystemCa === "boolean"
+      ? { useSystemCa: tls.useSystemCa }
+      : {}),
+  };
+}
+
 export function entryToDraft(
   entry: Record<string, unknown>,
   resolve: (secret: string) => string | undefined,
@@ -332,6 +355,7 @@ export function entryToDraft(
     draft.args = Array.isArray(entry.args)
       ? entry.args.map((a) => resolveValue("arg", a, resolve, missing).value)
       : [];
+    Object.assign(draft, stdioExtras(entry));
     if (typeof entry.cwd === "string") draft.cwd = entry.cwd;
     draft.env = valuesOf(entry.env, resolve, missing);
   } else {

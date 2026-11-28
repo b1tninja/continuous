@@ -2825,6 +2825,8 @@ export type InternalStdioMcpOptions = BaseInternalMCPOptions & {
   args?: string[];
   env?: Record<string, string>;
   cwd?: string;
+  envFile?: string;
+  envPassthrough?: string[];
 };
 
 export type InternalStreamableHttpMcpOptions = BaseInternalMCPOptions & {

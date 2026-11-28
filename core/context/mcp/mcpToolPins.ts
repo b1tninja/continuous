@@ -80,6 +80,14 @@ export function launchSpec(options: InternalMcpOptions): LaunchSpec {
     o.env && typeof o.env === "object"
       ? Object.keys(o.env as object).sort()
       : [];
+  // What else reaches the server by name. Absent, the hash is as it was
+  const extra = [
+    ...(Array.isArray(o.envPassthrough)
+      ? [...(o.envPassthrough as string[])].sort().map((n) => `pass:${n}`)
+      : []),
+    ...(typeof o.envFile === "string" ? [`file:${o.envFile}`] : []),
+  ];
+  env.push(...extra);
   const parts = {
     command: sha256Hex(canonicalJson(o.command ?? null)),
     args: sha256Hex(canonicalJson(o.args ?? null)),

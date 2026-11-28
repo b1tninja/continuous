@@ -41,6 +41,7 @@ const MESSAGES = [
   "mcp/parsePaste",
   "mcp/analyzeLaunch",
   "mcp/probe",
+  "mcp/detectFolder",
   "mcp/save",
   "mcp/list",
   "mcp/remove",

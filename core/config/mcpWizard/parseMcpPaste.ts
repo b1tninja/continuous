@@ -373,6 +373,9 @@ function fromServerEntry(
     candidate.command = command;
     candidate.args = args ?? [];
     if (typeof e.cwd === "string" && e.cwd) candidate.cwd = e.cwd;
+    if (typeof e.envFile === "string" && e.envFile) {
+      candidate.envFile = e.envFile;
+    }
     if (url) warnings.push("The entry also had a URL; the command is used.");
   } else {
     if (!url) {

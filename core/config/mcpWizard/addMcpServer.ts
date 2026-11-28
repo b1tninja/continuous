@@ -125,6 +125,17 @@ export function planMcpServerEntry(
       );
     }
     if (draft.cwd) entry.cwd = draft.cwd;
+    if (draft.envFile) entry.envFile = draft.envFile;
+    if (draft.envPassthrough?.length) {
+      entry.envPassthrough = [...draft.envPassthrough];
+    }
+    const tls = {
+      ...(draft.useSystemCa === undefined
+        ? {}
+        : { useSystemCa: draft.useSystemCa }),
+      ...(draft.caBundlePath ? { caBundlePath: draft.caBundlePath } : {}),
+    };
+    if (Object.keys(tls).length) entry.requestOptions = tls;
   } else {
     let url = draft.url?.trim() ?? "";
     if (!/^https?:\/\//i.test(url)) {

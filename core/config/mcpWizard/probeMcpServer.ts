@@ -140,6 +140,22 @@ export function draftToOptions(
       args: draft.args ?? [],
       env: Object.fromEntries((draft.env ?? []).map((e) => [e.name, e.value])),
       ...(draft.cwd ? { cwd: draft.cwd } : {}),
+      ...(draft.envFile ? { envFile: draft.envFile } : {}),
+      ...(draft.envPassthrough?.length
+        ? { envPassthrough: draft.envPassthrough }
+        : {}),
+      ...(draft.useSystemCa === undefined && !draft.caBundlePath
+        ? {}
+        : {
+            requestOptions: {
+              ...(draft.useSystemCa === undefined
+                ? {}
+                : { useSystemCa: draft.useSystemCa }),
+              ...(draft.caBundlePath
+                ? { caBundlePath: draft.caBundlePath }
+                : {}),
+            },
+          }),
     };
     return o;
   }

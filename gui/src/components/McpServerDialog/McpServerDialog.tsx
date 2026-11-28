@@ -1,3 +1,4 @@
+import type { McpWizardParseResponse } from "core/config/mcpWizard/protocolHandlers";
 import {
   ChevronRightIcon,
   LockClosedIcon,
@@ -54,6 +55,8 @@ import {
   type ValueRow,
   willRun,
 } from "./mcpDialogForm";
+import { LocalEnvFields } from "./LocalEnvFields";
+import { LocalServerFolder } from "./LocalServerFolder";
 
 /*
   "Add MCP server" and "Edit MCP server": one form, no YAML. Nothing is
@@ -526,30 +529,35 @@ export function McpServerDialog({
       setPasteNote([String(res.error ?? "Could not read that.")]);
       return;
     }
-    const found = res.content.candidates;
+    if (showFound(res.content)) setPaste("");
+  };
+
+  /** Puts what core found into the form; false when there was nothing. */
+  const showFound = (content: McpWizardParseResponse) => {
+    const found = content.candidates;
     if (found.length === 0) {
       setCandidates([]);
       setPasteNote(
-        res.content.warnings.length
-          ? res.content.warnings
+        content.warnings.length
+          ? content.warnings
           : [
               "Nothing recognised. Paste a command such as npx -y some-server, an https:// address, or the JSON another tool uses.",
             ],
       );
-      return;
+      return false;
     }
     setCandidates(found);
     setCandidateAt(0);
     setSavedCandidates(new Set());
     applyCandidate(found[0]);
-    setPaste("");
     setPasteNote([
       found.length === 1
         ? `Filled in ${found[0].draft.name || "the server"} below. Nothing is saved until you press Save.`
         : `Found ${found.length} servers. Each is saved on its own: pick one, check it, press Save.`,
-      ...res.content.warnings,
+      ...content.warnings,
       ...found[0].warnings,
     ]);
+    return true;
   };
 
   // ---- test ----
@@ -740,6 +748,7 @@ export function McpServerDialog({
       <>
         {!editing && (
           <div className="flex min-w-0 flex-col gap-1">
+            <LocalServerFolder onFound={showFound} />
             <label htmlFor={`${titleId}-paste`} className="text-xs font-medium">
               Paste a command, a URL, or a JSON snippet
             </label>
@@ -1148,6 +1157,13 @@ export function McpServerDialog({
               className="flex min-w-0 flex-col gap-3 border-0 border-l-2 border-solid border-border pl-2"
               data-testid="mcp-advanced"
             >
+              {form.kind === "command" && (
+                <LocalEnvFields
+                  form={form}
+                  update={update}
+                  inherited={scopes?.defaults.inheritedEnv ?? []}
+                />
+              )}
               {form.kind === "command" ? (
                 <Field
                   label="Working directory"

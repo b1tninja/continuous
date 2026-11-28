@@ -75,6 +75,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "mcp/parsePaste",
     "mcp/analyzeLaunch",
     "mcp/probe",
+    "mcp/detectFolder",
     "mcp/save",
     "mcp/list",
     "mcp/remove",

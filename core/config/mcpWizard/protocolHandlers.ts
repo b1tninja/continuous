@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { detectLocalMcpServers } from "./detectLocalServer";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -451,6 +452,7 @@ export function candidateForWebview(
       ? {}
       : { command: c.command, args: webviewArgs(c.args ?? [], held) }),
     ...(c.cwd ? { cwd: c.cwd } : {}),
+    ...(c.envFile ? { envFile: c.envFile } : {}),
     ...(c.url === undefined ? {} : { url: webviewUrl(c.url, held) }),
     env,
     headers,
@@ -555,6 +557,14 @@ export function resolveHeld(draft: McpServerDraft, held: HeldValues): Resolved {
       ? { args: draft.args.map((a) => swap(String(a)) ?? "") }
       : {}),
     ...(draft.cwd ? { cwd: String(draft.cwd) } : {}),
+    ...(draft.envFile ? { envFile: String(draft.envFile) } : {}),
+    ...(Array.isArray(draft.envPassthrough)
+      ? { envPassthrough: draft.envPassthrough.map(String) }
+      : {}),
+    ...(draft.caBundlePath ? { caBundlePath: String(draft.caBundlePath) } : {}),
+    ...(typeof draft.useSystemCa === "boolean"
+      ? { useSystemCa: draft.useSystemCa }
+      : {}),
     ...(draft.url === undefined ? {} : { url: swap(String(draft.url)) }),
     ...(draft.env ? { env: values(draft.env) } : {}),
     ...(draft.headers ? { headers: values(draft.headers) } : {}),
@@ -959,6 +969,14 @@ export function registerMcpWizardHandlers(
   );
 
   on("mcp/probe", async ({ data }) => probe(data, host, held));
+
+  on("mcp/detectFolder", async ({ data }): Promise<McpWizardParseResponse> => {
+    const found = detectLocalMcpServers(String(data?.folder ?? ""));
+    return {
+      candidates: found.candidates.map((c) => candidateForWebview(c, held)),
+      warnings: found.warnings,
+    };
+  });
 
   on("mcp/save", async ({ data }) => save(data, host, held));
 

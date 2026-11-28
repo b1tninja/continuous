@@ -430,6 +430,16 @@ export class VsCodeMessenger {
     this.onWebviewOrCore("readFile", async (msg) => {
       return await ide.readFile(msg.data.filepath);
     });
+    this.onWebview("pickFolder", async () => {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: "Look for an MCP server here",
+      });
+      return picked?.[0]?.fsPath;
+    });
+
     this.onWebview("openUrl", (msg) => {
       if (!openUrlFromWebviewOk(msg.data)) {
         throw new Error("This link cannot be opened from the panel.");

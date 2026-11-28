@@ -23,6 +23,7 @@ import {
 } from "./mcpClientLists";
 import { connectModernIfSupported } from "./mcpModernConnect";
 import { StdioOutputBuffer } from "./stdioOutput";
+import { stdioServerEnv } from "./stdioEnv";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
   StreamableHTTPClientTransport,
@@ -903,16 +904,9 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
   private async constructStdioTransport(
     options: InternalStdioMcpOptions,
   ): Promise<StdioClientTransport> {
-    const commonEnvVars: Record<string, string> = Object.fromEntries(
-      COMMONS_ENV_VARS.filter((key) => process.env[key] !== undefined).map(
-        (key) => [key, process.env[key] as string],
-      ),
-    );
-
-    let env: Record<string, string> = {
-      ...commonEnvVars,
-      ...(options.env ?? {}),
-    };
+    // First: a relative `envFile` is looked up from the working directory
+    const cwd = await this.resolveCwd(options.cwd);
+    let env = stdioServerEnv(options, { cwd, commonNames: COMMONS_ENV_VARS });
 
     if (process.env.PATH !== undefined) {
       // Set the initial PATH from process.env
@@ -956,8 +950,6 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     // argv quoting is not cmd quoting.
     const command = options.command;
     const args = options.args || [];
-
-    const cwd = await this.resolveCwd(options.cwd);
 
     const transport = new StdioClientTransport({
       command,
