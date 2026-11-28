@@ -40,7 +40,9 @@ describe("which areas offer which levels", () => {
 
   it("every area offers the four shared levels, in the list's order", () => {
     for (const area of POLICY_AREAS) {
-      const shared = levelsOfArea(area).filter((l) => l !== "delegate");
+      const shared = levelsOfArea(area).filter(
+        (l) => l !== "delegate" && l !== "idgaf",
+      );
       expect(shared, area).toEqual([
         "manual",
         "cautious",
@@ -69,8 +71,8 @@ describe("rank: Automatic does not loosen Permissive, Delegate does", () => {
   });
 
   it("a retired spelling ranks as the level it is read as", () => {
-    expect(levelRank("idgaf")).toBe(levelRank("permissive"));
-    expect(levelRank("yolo")).toBe(levelRank("permissive"));
+    expect(levelRank("yolo")).toBe(levelRank("idgaf"));
+    expect(levelRank("idgaf")).toBeGreaterThan(levelRank("permissive"));
   });
 
   it("text that is not a level ranks -1", () => {
@@ -123,10 +125,10 @@ describe("who answers a question", () => {
   });
 });
 
-describe("the retired top level", () => {
-  it("reads as Permissive on a tool area", () => {
+describe("the top level", () => {
+  it("reads as IDGAF on a tool area", () => {
     for (const word of ["idgaf", "IDGAF", " yolo ", "Yolo"]) {
-      expect(parsePolicyLevel(word), word).toBe("permissive");
+      expect(parsePolicyLevel(word), word).toBe("idgaf");
     }
   });
 
@@ -140,7 +142,7 @@ describe("the retired top level", () => {
     }
   });
 
-  it("is Permissive on every other area, with no problem reported", () => {
+  it("is kept where a level guards calls, Permissive on Plan edits", () => {
     const { policy, problems } = normalizePolicy({
       levels: {
         context: "idgaf",
@@ -151,9 +153,9 @@ describe("the retired top level", () => {
     });
     expect(problems).toEqual([]);
     expect(policy.levels).toMatchObject({
-      context: "permissive",
-      tools: "permissive",
-      edits: "permissive",
+      context: "idgaf",
+      tools: "idgaf",
+      edits: "idgaf",
       plan: "permissive",
     });
   });
@@ -203,12 +205,12 @@ describe("the IDGAF preset leaves Questions alone", () => {
     expect(POLICY_PRESETS.idgaf.levels.questions).not.toBe("automatic");
   });
 
-  it("sets Permissive on the four other areas", () => {
+  it("sets IDGAF where a level guards calls", () => {
     const { questions: _q, ...rest } = POLICY_PRESETS.idgaf.levels;
     expect(Object.values(rest)).toEqual([
-      "permissive",
-      "permissive",
-      "permissive",
+      "idgaf",
+      "idgaf",
+      "idgaf",
       "permissive",
     ]);
   });
@@ -233,7 +235,7 @@ describe("normalizeLevels: levels from saved or typed text", () => {
     expect(problems).toEqual([]);
   });
 
-  it("reads the retired idgaf and yolo as the level they became", () => {
+  it("reads idgaf and yolo per area", () => {
     for (const word of ["idgaf", "IDGAF", "yolo", " Yolo "]) {
       const { levels, problems } = normalizeLevels({
         context: word,
@@ -242,10 +244,9 @@ describe("normalizeLevels: levels from saved or typed text", () => {
         plan: word,
         questions: word,
       });
-      // Permissive on the areas that had a safety check, Delegate on Questions
-      expect(levels.context, word).toBe("permissive");
-      expect(levels.tools, word).toBe("permissive");
-      expect(levels.edits, word).toBe("permissive");
+      expect(levels.context, word).toBe("idgaf");
+      expect(levels.tools, word).toBe("idgaf");
+      expect(levels.edits, word).toBe("idgaf");
       expect(levels.plan, word).toBe("permissive");
       expect(levels.questions, word).toBe("delegate");
       expect(problems, word).toEqual([]);
@@ -304,7 +305,7 @@ describe("normalizeLevels: levels from saved or typed text", () => {
   it("reads Web, and falls back to following Tool use when it cannot", () => {
     expect(normalizeLevels({ web: "listed" }).levels.web).toBe("listed");
     expect(normalizeLevels({ web: "off" }).levels.web).toBe("off");
-    expect(normalizeLevels({ web: "idgaf" }).levels.web).toBe("permissive");
+    expect(normalizeLevels({ web: "idgaf" }).levels.web).toBe("idgaf");
     const bad = normalizeLevels({ web: "nonsense" });
     expect(bad.levels.web).toBeUndefined();
     expect(bad.problems).toHaveLength(1);

@@ -86,7 +86,7 @@ describe("IdgafNotice (D-001, D-002)", () => {
     });
     expect(line()).toBeNull();
     // Dismissing changes nothing about the settings
-    expect(store.getState().ui.policyLevels.tools).toBe("permissive");
+    expect(store.getState().ui.policyLevels.tools).toBe("idgaf");
     await act(async () => {
       store.dispatch(newSession());
     });

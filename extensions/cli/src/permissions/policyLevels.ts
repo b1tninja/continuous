@@ -175,7 +175,7 @@ const TOOL_AREAS: readonly PolicyArea[] = ["context", "tools", "edits"];
 
 /**
  * The levels in force. The CLI's `auto` mode (`--auto`) allowed everything,
- * which is the IDGAF preset: Permissive on the three tool areas (its switches
+ * which is the IDGAF preset: that level on the three tool areas (its switches
  * are added by approvalExtras) and a plan that goes on; and
  * `--auto-review` hands what a rule leaves open to the reviewer, which is
  * Automatic wherever the level is Cautious. A level the person set higher
@@ -184,7 +184,7 @@ const TOOL_AREAS: readonly PolicyArea[] = ["context", "tools", "edits"];
 export function effectiveLevels(mode: PermissionMode): PolicyLevels {
   const result = { ...levels };
   if (mode === "auto") {
-    for (const area of TOOL_AREAS) result[area] = "permissive";
+    for (const area of TOOL_AREAS) result[area] = "idgaf";
     if (result.plan === "manual" || result.plan === "cautious") {
       result.plan = "permissive";
     }

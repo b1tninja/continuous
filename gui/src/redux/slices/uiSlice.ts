@@ -298,7 +298,7 @@ export const uiSlice = createSlice({
       };
     },
     setPolicyLevels: (state, { payload }: PayloadAction<PolicyLevels>) => {
-      // read like a settings file: a retired idgaf is Permissive, and a value this
+      // read like a settings file: `yolo` is `idgaf`, and a value this
       // build does not know is the area's default, not stored as it came
       state.policyLevels = normalizeLevels(payload).levels;
     },

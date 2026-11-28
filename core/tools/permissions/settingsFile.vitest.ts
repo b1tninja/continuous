@@ -142,9 +142,9 @@ mcpServers:
     });
   });
 
-  it("a saved idgaf is read as Permissive (Delegate on Questions), with no notice", () => {
+  it("a saved idgaf is kept (Delegate on Questions), with no notice", () => {
     const r = parsePolicyFile("levels:\n  tools: idgaf\n  questions: idgaf\n");
-    expect(r.settings.levels.tools).toBe("permissive");
+    expect(r.settings.levels.tools).toBe("idgaf");
     expect(r.settings.levels.questions).toBe("delegate");
     expect(r.notices).toEqual([]);
   });
@@ -194,7 +194,7 @@ describe("applyPolicyUpdate", () => {
     expect(parsePolicyFile(after).settings.levels.tools).toBe("permissive");
   });
 
-  it("never writes IDGAF: the area keeps what the file had", () => {
+  it("writes IDGAF on a tool area, and not on Plan edits", () => {
     const first = applyPolicyUpdate(undefined, {
       levels: { ...DEFAULT_POLICY_LEVELS, tools: "permissive" },
     });
@@ -205,8 +205,8 @@ describe("applyPolicyUpdate", () => {
         plan: "idgaf" as never,
       },
     });
-    expect(second).not.toContain("idgaf");
-    expect(parsePolicyFile(second).settings.levels.tools).toBe("permissive");
+    expect(parsePolicyFile(second).settings.levels.tools).toBe("idgaf");
+    expect(parsePolicyFile(second).settings.levels.plan).not.toBe("idgaf");
   });
 
   it("stores a built-in only when it is off, and drops the key when it is switched back on", () => {

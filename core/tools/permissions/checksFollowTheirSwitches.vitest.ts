@@ -25,6 +25,8 @@ const fileTool = {
 
 const IDGAF: PolicyLevels = POLICY_PRESETS.idgaf.levels;
 // Picking the preset sets the checks too: none of them is on
+// Rules are not read at the IDGAF level, so their cases run at Permissive
+const RULE_LEVELS: PolicyLevels = POLICY_PRESETS.handsOff.levels;
 const NO_CHECKS = builtinForPreset("idgaf");
 
 const command = (
@@ -65,7 +67,7 @@ describe("each check follows its own switch, whatever the levels are", () => {
       (checksOn: boolean) =>
         command("terraform destroy", {
           approval: {
-            levels: IDGAF,
+            levels: RULE_LEVELS,
             ...(checksOn ? {} : { builtin: NO_CHECKS }),
             floor: ["runTerminalCommand(terraform destroy*)"],
           },
@@ -122,7 +124,10 @@ describe("each check follows its own switch, whatever the levels are", () => {
       (checksOn: boolean) =>
         command("git push origin main", {
           permissions: { deny: ["runTerminalCommand(git push*)"] },
-          ...(checksOn ? withChecksOn() : {}),
+          approval: {
+            levels: RULE_LEVELS,
+            builtin: checksOn ? undefined : NO_CHECKS,
+          },
         }),
       OFF,
       "deny-rule",
@@ -134,7 +139,7 @@ describe("each check follows its own switch, whatever the levels are", () => {
     (_name, decide) => {
       const r = decide(false);
       expect(r.policy).toBe(ALLOW);
-      expect(r.source).toBe("permissive");
+      expect(["permissive", "idgaf"]).toContain(r.source);
       // The check did not run, so there is nothing to record
       expect(r).not.toHaveProperty("idgafOverride");
     },
@@ -165,7 +170,7 @@ describe("each check follows its own switch, whatever the levels are", () => {
     (_name, text) => {
       const r = command(text);
       expect(r.policy).toBe(ALLOW);
-      expect(r.source).toBe("permissive");
+      expect(["permissive", "idgaf"]).toContain(r.source);
       expect(r).not.toHaveProperty("idgafOverride");
     },
   );

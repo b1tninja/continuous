@@ -140,8 +140,8 @@ describe("a preset sets every knob, and what it sets is saved like anything else
     // IDGAF is a preset like the others: nothing is held back for later
     expect(saves.at(-1).builtin).toEqual(builtinForPreset("idgaf"));
     expect(saves.at(-1).levels).toMatchObject({
-      tools: "permissive",
-      edits: "permissive",
+      tools: "idgaf",
+      edits: "idgaf",
     });
   });
 

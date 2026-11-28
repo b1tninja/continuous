@@ -138,6 +138,16 @@ const TABLE: Record<WebLevel, Record<Situation, WebOutcome>> = {
     "confusable host": "ask",
     "reputation hit": "ask",
   },
+  idgaf: {
+    "allowed host": "run",
+    "other host": "run",
+    "granted host": "run",
+    "URL in message": "run",
+    "robots disallow": "ask",
+    "private start": "ask",
+    "confusable host": "ask",
+    "reputation hit": "ask",
+  },
 };
 
 describe("the Web level table (8.2)", () => {
@@ -159,8 +169,10 @@ describe("the Web level table (8.2)", () => {
     expect(d.reason).toContain("Do not retry it unchanged");
   });
 
-  it("a deny rule and a session block refuse at every level", () => {
-    for (const level of WEB_LEVELS.filter((l) => l !== "off")) {
+  it("a deny rule and a session block refuse at every level below IDGAF", () => {
+    for (const level of WEB_LEVELS.filter(
+      (l) => l !== "off" && l !== "idgaf",
+    )) {
       const denied = decideWebCall({ level, denied: "Blocked by host:x." });
       const blocked = decideWebCall({ level, sessionBlock: true });
       expect(denied.outcome, level).toBe("refused");
@@ -169,7 +181,9 @@ describe("the Web level table (8.2)", () => {
   });
 
   it("an ask rule asks, and is refused at Listed", () => {
-    for (const level of WEB_LEVELS.filter((l) => l !== "off")) {
+    for (const level of WEB_LEVELS.filter(
+      (l) => l !== "off" && l !== "idgaf",
+    )) {
       const d = decideWebCall({
         level,
         askRule: "Your rule asks.",
@@ -200,6 +214,7 @@ describe("redirect to an unseen host, by level", () => {
       listed: "refused",
       automatic: "review",
       permissive: "follow-labelled",
+      idgaf: "follow-labelled",
     };
     for (const level of WEB_LEVELS) {
       expect(decideWebRedirect(level, { hostSeen: false })).toBe(want[level]);
@@ -220,8 +235,10 @@ describe("redirect to an unseen host, by level", () => {
 // Hard checks: bind at every level (8.6), each while its own switch is on
 
 describe("hard checks at every level", () => {
-  it("the fetch's own refusal, a floor rule and robots respect bind at every level", () => {
-    for (const level of WEB_LEVELS.filter((l) => l !== "off")) {
+  it("the fetch's own refusal, a floor rule and robots respect bind at every level below IDGAF", () => {
+    for (const level of WEB_LEVELS.filter(
+      (l) => l !== "off" && l !== "idgaf",
+    )) {
       expect(decideWebCall({ level, hardRefusal: "Refused: x." }).outcome).toBe(
         "refused",
       );
@@ -249,7 +266,8 @@ describe("hard checks at every level", () => {
       ...extra,
     });
 
-  const idgaf = POLICY_PRESETS.idgaf.levels;
+  // URL checks and rules are tested below the IDGAF level, which reads none
+  const idgaf = POLICY_PRESETS.handsOff.levels;
 
   it("cloud metadata addresses are refused at the IDGAF levels, in every spelling", () => {
     for (const url of [
@@ -331,8 +349,8 @@ describe("hard checks at every level", () => {
     expect(r.policy).toBe("allowedWithoutPermission");
   });
 
-  it("metadata is refused at every level, not asked as a private address", () => {
-    for (const preset of POLICY_PRESET_ORDER) {
+  it("metadata is refused below IDGAF, not asked as a private address", () => {
+    for (const preset of POLICY_PRESET_ORDER.filter((p) => p !== "idgaf")) {
       const r = fetchAt(
         "http://169.254.169.254/",
         POLICY_PRESETS[preset].levels,
@@ -355,13 +373,13 @@ describe("hard checks at every level", () => {
 // Presets, Custom and the fallback to Tool use
 
 describe("presets set Web", () => {
-  it("Careful and Accept edits are Cautious, Hands off and IDGAF Permissive, Reviewer Automatic", () => {
+  it("Careful and Accept edits are Cautious, Hands off Permissive, IDGAF its own, Reviewer Automatic", () => {
     expect(POLICY_PRESET_WEB).toEqual({
       careful: "cautious",
       acceptEdits: "cautious",
       handsOff: "permissive",
       reviewer: "automatic",
-      idgaf: "permissive",
+      idgaf: "idgaf",
     });
   });
 
@@ -471,7 +489,7 @@ describe("unset Web follows Tool use", () => {
     expect(webPolicyAlias("listed").level).toBe("listed");
     expect(webPolicyAlias("listed").notice).toContain("deprecated");
     // a retired spelling is read as the level it means
-    expect(webPolicyAlias("idgaf").level).toBe("permissive");
+    expect(webPolicyAlias("yolo").level).toBe("idgaf");
     expect(webPolicyAlias("delegate").level).toBeUndefined();
     expect(webPolicyAlias({ mode: "x" }).notice).toContain("ignored");
     expect(effectiveWebLevel(careful, { policyAlias: "listed" })).toEqual({
@@ -874,9 +892,9 @@ describe("levels.web in permissions.yaml", () => {
     expect(notices).toEqual([]);
   });
 
-  it("a saved idgaf is read as Permissive, and an unknown value is reported", () => {
+  it("a saved idgaf is kept, and an unknown value is reported", () => {
     const idgaf = parsePolicyFile("levels:\n  web: idgaf\n");
-    expect(idgaf.settings.levels.web).toBe("permissive");
+    expect(idgaf.settings.levels.web).toBe("idgaf");
     expect(idgaf.notices).toEqual([]);
     const odd = parsePolicyFile("levels:\n  web: sometimes\n");
     expect(odd.settings.levels.web).toBeUndefined();
@@ -894,10 +912,10 @@ describe("levels.web in permissions.yaml", () => {
     expect(parsePolicyFile(cleared).settings.levels.web).toBeUndefined();
     // a retired spelling is written as the level it means
     const idgaf = applyPolicyUpdate(written, {
-      levels: withWeb("idgaf" as never),
+      levels: withWeb("yolo" as never),
     });
-    expect(parsePolicyFile(idgaf).settings.levels.web).toBe("permissive");
-    expect(idgaf).not.toContain("idgaf");
+    expect(parsePolicyFile(idgaf).settings.levels.web).toBe("idgaf");
+    expect(idgaf).not.toContain("yolo");
   });
 
   it("the five areas keep their own levels whatever Web is", () => {

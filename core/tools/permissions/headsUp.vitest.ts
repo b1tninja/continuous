@@ -104,13 +104,6 @@ describe("levels.headsUp in permissions.yaml", () => {
     expect(r.settings.headsUp).toEqual({ cautious: 5 });
   });
 
-  it("ignores a window for idgaf, which is a preset and not a level", () => {
-    expect(
-      read("levels:\n  headsUp:\n    idgaf: 5\n    manual: 5\n").settings
-        .headsUp,
-    ).toEqual({ manual: 5 });
-  });
-
   it("no level has a window of 30: the heads-up values are the same for every level", () => {
     expect(
       read("levels:\n  headsUp:\n    permissive: 30\n").settings.headsUp,
@@ -152,14 +145,10 @@ describe("levels.headsUp in permissions.yaml", () => {
     expect(written(start, { headsUp: {} }).levels).toBeUndefined();
   });
 
-  it("refuses a window that is not offered and an unknown level, idgaf included", () => {
+  it("refuses a window that is not offered and an unknown level", () => {
     expect(
       policyUpdateProblem({ headsUp: { cautious: 30 } as never }),
     ).toContain("5 or 10");
-    // idgaf is a preset, not a level: there is no window to set for it
-    expect(policyUpdateProblem({ headsUp: { idgaf: 5 } as never })).toContain(
-      "idgaf",
-    );
     expect(policyUpdateProblem({ headsUp: { bogus: 5 } as never })).toContain(
       "bogus",
     );

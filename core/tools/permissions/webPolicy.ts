@@ -34,7 +34,7 @@ import { hostRuleMatches } from "./webHostRules";
  * cloud metadata address, public-to-private redirects, the byte cap and
  * deadline, cookie isolation) bind at every level; so do the person's own
  * `web.robots: respect` and, while "Apply my deny, ask and floor rules" is on,
- * their `floor:` rules. No level is special: each check has its own switch.
+ * their `floor:` rules, except at IDGAF, which reads no rule of theirs.
  */
 
 export const WEB_AREA_LABEL = "Web";
@@ -47,9 +47,11 @@ export const WEB_LEVEL_DESCRIPTIONS: Record<WebLevel, string> = {
   listed: "Only domains you allowed. Never asks; everything else is refused.",
   automatic: "As Cautious, and a reviewer model decides new domains.",
   permissive: "Fetches anything no rule or switched-on check stops.",
+  idgaf: "Like Permissive, and your deny, ask and floor rules are not read.",
 };
 
 export function webLevelLabel(level: WebLevel): string {
+  if (level === "idgaf") return "IDGAF";
   return level.charAt(0).toUpperCase() + level.slice(1);
 }
 
@@ -299,7 +301,17 @@ function askOrRefuse(
  * Step 1 (an organisation ceiling) is not built yet; step 3 (hooks) runs
  * before the permission layer.
  */
-export function decideWebCall(facts: WebCallFacts): WebDecision {
+export function decideWebCall(given: WebCallFacts): WebDecision {
+  // IDGAF does not read the person's rules; everything else is as Permissive
+  const facts =
+    given.level === "idgaf"
+      ? {
+          ...given,
+          denied: undefined,
+          askRule: undefined,
+          floorRule: undefined,
+        }
+      : given;
   const { level } = facts;
   const host = hostText(facts);
 
@@ -426,6 +438,7 @@ export function decideWebCall(facts: WebCallFacts): WebDecision {
         step: 12,
         reason: `${host} is a new domain: at Web Automatic the reviewer model decides.`,
       };
+    case "idgaf":
     case "permissive":
       return {
         outcome: "run",
@@ -465,6 +478,7 @@ export function decideWebRedirect(
     case "automatic":
       return "review";
     case "permissive":
+    case "idgaf":
       return "follow-labelled";
   }
 }

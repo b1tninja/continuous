@@ -7,13 +7,17 @@
  * Who decides what the rules leave open: you every time, you unless a rule
  * covers it, the agent, or a reviewer model (Automatic is about review). A
  * fifth, `delegate`, is for Questions only: the agent makes every decision for
- * you. That is decision making, not review, so it is not Automatic. IDGAF is
- * a preset (Permissive plus every safety switch off), not a level; nothing
- * reads a level or a preset name to decide what is checked, each check has its
- * own switch.
+ * you. That is decision making, not review, so it is not Automatic.
+ *
+ * `idgaf` is about accepting risk: Permissive, and the person's deny, ask and
+ * floor rules are not read for the area. Safety checks are separate: each
+ * follows its own switch at every level, so what the switches show is what
+ * happens. The IDGAF preset sets this level and turns the switches off. It is a
+ * level of the areas that guard calls (Context use, Tool use, File edits, Web)
+ * and not of Plan edits or Questions, which are about who makes a decision.
  */
 export type PolicyLevel =
-  "manual" | "cautious" | "permissive" | "automatic" | "delegate";
+  "manual" | "cautious" | "permissive" | "automatic" | "idgaf" | "delegate";
 
 /**
  * In the order a list shows them: you decide, you decide unless a rule covers
@@ -27,6 +31,7 @@ export const POLICY_LEVELS: readonly PolicyLevel[] = [
   "cautious",
   "permissive",
   "automatic",
+  "idgaf",
   "delegate",
 ];
 
@@ -35,6 +40,7 @@ const LEVEL_RANK: Readonly<Record<PolicyLevel, number>> = {
   cautious: 1,
   permissive: 2,
   automatic: 2,
+  idgaf: 3,
   // Questions only: the agent decides everything, so the fewest reach you
   delegate: 3,
 };
@@ -55,15 +61,13 @@ export function levelRank(level: string | undefined): number {
 
 /**
  * Spellings that are read as a level and never written. 2.14.x called the top
- * level `yolo` and later versions `idgaf`; both meant "the agent decides and
- * checks are off", which is Permissive with the switches a preset sets.
+ * level `yolo`.
  */
 export const DEPRECATED_LEVEL_ALIASES: Readonly<Record<string, PolicyLevel>> = {
-  yolo: "permissive",
-  idgaf: "permissive",
+  yolo: "idgaf",
 };
 
-/** A level from stored or typed text: any case; `yolo` and `idgaf` read as `permissive`. */
+/** A level from stored or typed text: any case; `yolo` is read as `idgaf`. */
 export function parsePolicyLevel(value: unknown): PolicyLevel | undefined {
   if (typeof value !== "string") return undefined;
   const word = value.trim().toLowerCase();
@@ -73,9 +77,14 @@ export function parsePolicyLevel(value: unknown): PolicyLevel | undefined {
     : undefined;
 }
 
-/** True when the text names the retired top level (`yolo` or `idgaf`, any case). */
-export function isRetiredTopLevel(value: unknown): boolean {
-  return typeof value === "string" && isDeprecatedLevelSpelling(value);
+/** True when the text names the top level (`idgaf` or `yolo`, any case). */
+export function isTopLevel(value: unknown): boolean {
+  return parsePolicyLevel(value) === "idgaf";
+}
+
+/** Permissive or looser: the level itself lets an unruled call through. */
+export function isOpenLevel(level: string | undefined): boolean {
+  return level === "permissive" || level === "idgaf";
 }
 
 /**

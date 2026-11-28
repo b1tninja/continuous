@@ -28,7 +28,7 @@ import { stableStringify } from "../tools/permissions/auto/state.js";
 import { refusalText } from "../tools/refusalText";
 import {
   DEFAULT_POLICY_LEVELS,
-  isRetiredTopLevel,
+  isTopLevel,
   parsePolicyLevel,
   planHandoff,
   policyLevelLabel,
@@ -310,7 +310,7 @@ export function loopPolicyOf(settings: PolicySettings): LoopPolicy {
   };
 }
 
-const EXPANSIVE: readonly PolicyLevel[] = ["permissive"];
+const EXPANSIVE: readonly PolicyLevel[] = ["permissive", "idgaf"];
 
 /**
  * The preset that supplies a policy loop's budgets and default strategy. The
@@ -3912,7 +3912,7 @@ function withCurrentLevelNames(loop: LoopState): LoopState {
   if (!policy) return loop;
   const plan = parsePolicyLevel(policy.plan) ?? policy.plan;
   // Questions' old IDGAF meant "the agent decides everything": Delegate now
-  const questions = isRetiredTopLevel(policy.questions)
+  const questions = isTopLevel(policy.questions)
     ? "delegate"
     : (parsePolicyLevel(policy.questions) ?? policy.questions);
   if (plan === policy.plan && questions === policy.questions) return loop;

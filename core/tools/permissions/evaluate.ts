@@ -702,8 +702,13 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
     envHit,
   });
 
-  // The floor: deny rules the person wrote to bind even at IDGAF
-  const rulesOn = builtinRuleOn(input.approval, "apply-rules");
+  // The person's rules are not read with their switch off, nor in an area at
+  // IDGAF, which is what that level adds to Permissive. Safety checks are not
+  // rules: each follows its own switch at every level.
+  // The floor: deny rules the person wrote that bind at every other level
+  const rulesOn =
+    builtinRuleOn(input.approval, "apply-rules") &&
+    callLevel(input) !== "idgaf";
   const floorRules = rulesOn
     ? parsePermissions({ deny: input.approval?.floor }, "floor")
     : [];
@@ -738,7 +743,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
         parsePermissions(perms, origin as RuleSource),
       )
     : parsePermissions(input.permissions);
-  // With "Apply my deny, ask and floor rules" off, only Always rules are read
+  // Then only Always rules are read
   const rules = rulesOn
     ? allRules
     : allRules.filter((r) => r.decision === "allow");

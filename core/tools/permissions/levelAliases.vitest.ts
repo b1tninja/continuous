@@ -18,9 +18,9 @@ import { applyPolicyUpdate, parsePolicyFile } from "./settingsFile";
 
 // `yolo` is what 2.14.x called the top level. It is read, never written.
 
-describe("IDGAF is a preset, not a level", () => {
-  it("is not in the list of levels, and neither is yolo", () => {
-    expect(POLICY_LEVELS as readonly string[]).not.toContain("idgaf");
+describe("IDGAF is a level and a preset", () => {
+  it("is in the list of levels, and yolo is not", () => {
+    expect(POLICY_LEVELS as readonly string[]).toContain("idgaf");
     expect(POLICY_LEVELS as readonly string[]).not.toContain("yolo");
   });
 
@@ -43,28 +43,33 @@ describe("IDGAF is a preset, not a level", () => {
     expect(POLICY_PRESETS.idgaf.label).toBe("IDGAF");
     // Questions is a delegated decision, not a safety check: the preset leaves it
     const { questions, ...areas } = POLICY_PRESETS.idgaf.levels;
-    expect(Object.values(areas)).toEqual(Array(4).fill("permissive"));
+    expect(areas).toEqual({
+      context: "idgaf",
+      tools: "idgaf",
+      edits: "idgaf",
+      plan: "permissive",
+    });
     expect(questions).toBe(DEFAULT_POLICY_LEVELS.questions);
   });
 });
 
 describe("reading the old spelling", () => {
-  it("maps yolo and idgaf, in any case, to permissive", () => {
+  it("maps yolo and idgaf, in any case, to idgaf", () => {
     for (const word of ["yolo", "YOLO", " Yolo ", "idgaf", "IDGAF"]) {
-      expect(parsePolicyLevel(word)).toBe("permissive");
+      expect(parsePolicyLevel(word)).toBe("idgaf");
     }
     expect(parsePolicyLevel("nope")).toBeUndefined();
     expect(parsePolicyLevel(3)).toBeUndefined();
     expect(isDeprecatedLevelSpelling("YOLO")).toBe(true);
-    expect(isDeprecatedLevelSpelling("idgaf")).toBe(true);
+    expect(isDeprecatedLevelSpelling("idgaf")).toBe(false);
   });
 
-  it("normalizePolicy reads yolo as permissive without a problem", () => {
+  it("normalizePolicy reads yolo as idgaf without a problem", () => {
     const { policy, problems } = normalizePolicy({
       levels: { tools: "yolo", questions: "YOLO", plan: "Manual" },
     });
     expect(problems).toEqual([]);
-    expect(policy.levels.tools).toBe("permissive");
+    expect(policy.levels.tools).toBe("idgaf");
     // Questions' old IDGAF meant "the agent decides everything": Delegate
     expect(policy.levels.questions).toBe("delegate");
     // an unknown word still falls back, with a notice
@@ -74,12 +79,12 @@ describe("reading the old spelling", () => {
     expect(policy.levels.context).toBe(DEFAULT_POLICY_LEVELS.context);
   });
 
-  it("a saved yolo in permissions.yaml is Permissive, with no notice", () => {
+  it("a saved yolo in permissions.yaml is IDGAF, with no notice", () => {
     const r = parsePolicyFile(
       "levels:\n  tools: yolo\n  edits: YOLO\n  plan: manual\n  questions: idgaf\n",
     );
-    expect(r.settings.levels.tools).toBe("permissive");
-    expect(r.settings.levels.edits).toBe("permissive");
+    expect(r.settings.levels.tools).toBe("idgaf");
+    expect(r.settings.levels.edits).toBe("idgaf");
     expect(r.settings.levels.plan).toBe("manual");
     // Questions never had a check to switch off: it was "the agent decides"
     expect(r.settings.levels.questions).toBe("delegate");
@@ -88,7 +93,7 @@ describe("reading the old spelling", () => {
 });
 
 describe("writing", () => {
-  it("never writes yolo or idgaf to permissions.yaml: it writes the current level", () => {
+  it("never writes yolo to permissions.yaml: it writes the current level", () => {
     const text = applyPolicyUpdate("levels:\n  tools: manual\n", {
       levels: {
         ...DEFAULT_POLICY_LEVELS,
@@ -97,8 +102,8 @@ describe("writing", () => {
         questions: "idgaf" as never,
       },
     });
-    expect(text).not.toMatch(/yolo|idgaf/i);
-    expect(text).toMatch(/tools: permissive/);
+    expect(text).not.toMatch(/yolo/i);
+    expect(text).toMatch(/tools: idgaf/);
     expect(text).toMatch(/plan: permissive/);
     expect(text).toMatch(/questions: delegate/);
   });

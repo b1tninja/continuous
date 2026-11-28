@@ -6,7 +6,7 @@ import {
   BUILTIN_RULES,
   DEFAULT_POLICY_LEVELS,
   normalizePolicy,
-  isRetiredTopLevel,
+  isTopLevel,
   levelsOfArea,
   parseWebLevel,
   parsePolicyLevel,
@@ -422,12 +422,12 @@ function writeLevels(
   levels: NonNullable<PolicyFileUpdate["levels"]>,
 ): void {
   for (const area of POLICY_AREAS as readonly PolicyArea[]) {
-    // Always the current spelling: a retired `idgaf` or `yolo` is never written
+    // Always the current spelling (`yolo` is never written), and never a level
+    // the area does not offer
     const raw = levels[area];
-    const level =
-      area === "questions" && isRetiredTopLevel(raw)
-        ? "delegate"
-        : (parsePolicyLevel(raw) ?? raw);
+    let level: unknown = parsePolicyLevel(raw) ?? raw;
+    if (area === "questions" && isTopLevel(raw)) level = "delegate";
+    if (area === "plan" && isTopLevel(raw)) level = "permissive";
     doc.setIn(["levels", area], level);
   }
   // Web: written when given; given as undefined it follows Tool use again;

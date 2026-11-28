@@ -1,3 +1,4 @@
+import { isOpenLevel } from "./levelText";
 import type { BuiltinRuleId } from "./policy";
 import { exemptedRules, type ExemptableRule } from "./builtinExemptions";
 import { levelOfCall } from "./approval";
@@ -103,7 +104,7 @@ export function trustedFetchAllow(
     cwd: input.cwd,
     shell: input.shell,
   })?.level;
-  if (level !== "automatic" && level !== "permissive") return result;
+  if (level !== "automatic" && !isOpenLevel(level)) return result;
   return {
     ...result,
     policy: "allowedWithoutPermission",

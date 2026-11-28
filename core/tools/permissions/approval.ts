@@ -3,6 +3,7 @@ import type { ShellKind } from "../../util/shell";
 import {
   areaOfTool,
   builtinRuleOn,
+  isOpenLevel,
   readOnlyClaim,
   type BuiltinRuleId,
   type PolicyArea,
@@ -77,7 +78,7 @@ export function skippedProtections(
 
 /** What a level decided, for the decision chip. */
 export interface Loosening {
-  source: "permissive";
+  source: "permissive" | "idgaf";
   reason: string;
 }
 
@@ -187,7 +188,7 @@ export function approvalLoosening(
   if (!found) return undefined;
   const what = found.readOnly ? ` (the command ${found.readOnly})` : "";
 
-  if (found.level === "permissive") {
+  if (isOpenLevel(found.level)) {
     // A read outside the workspace still asks: Permissive is "no rule stops
     // it", and the tool's own workspace check is a protection, not a rule.
     // A command the parser vouched as only reading needs no help from the
@@ -200,10 +201,15 @@ export function approvalLoosening(
     ) {
       return undefined;
     }
-    return {
-      source: "permissive",
-      reason: `Allowed: ${areaLabelOf(found.area)} is Permissive and no rule stops it${what}.`,
-    };
+    return found.level === "idgaf"
+      ? {
+          source: "idgaf",
+          reason: `Allowed: ${areaLabelOf(found.area)} is IDGAF: your rules are not read, and no safety check that is on stops it${what}.`,
+        }
+      : {
+          source: "permissive",
+          reason: `Allowed: ${areaLabelOf(found.area)} is Permissive and no rule stops it${what}.`,
+        };
   }
   return undefined;
 }

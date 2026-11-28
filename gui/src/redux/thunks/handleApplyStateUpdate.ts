@@ -1,3 +1,4 @@
+import { isOpenLevel } from "core/tools/permissions/policy";
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import {
   ApplyState,
@@ -84,7 +85,7 @@ export const handleApplyStateUpdate = createAsyncThunk<
           toolCallState?.toolCall.function.name &&
           // Nobody is expected to be watching a loop's edits: Supervised
           // asks before the edit (applyLoopHolds), and each item can be reverted
-          (getState().ui.policyLevels.edits === "permissive" ||
+          (isOpenLevel(getState().ui.policyLevels.edits) ||
             getState().session.loop?.current?.kind === "item" ||
             getState().ui.toolSettings[toolCallState.toolCall.function.name] ===
               "allowedWithoutPermission")

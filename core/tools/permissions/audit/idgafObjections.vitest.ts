@@ -44,7 +44,7 @@ const decide = (
     permissions: undefined,
     shell: "bash",
     approval: {
-      levels: POLICY_PRESETS.idgaf.levels,
+      levels: POLICY_PRESETS.handsOff.levels,
       floor,
       ...(builtin ? { builtin } : {}),
     },

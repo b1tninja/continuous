@@ -30,12 +30,13 @@ describe("settingsOfPreset", () => {
     );
   });
 
-  it("IDGAF is Permissive with no check on: nothing else about it is special", () => {
+  it("IDGAF is the IDGAF level with no check on", () => {
     const s = settingsOfPreset("idgaf");
     expect(noChecksOn(s.builtin)).toBe(true);
-    for (const area of ["context", "tools", "edits", "plan"] as const) {
-      expect(s.levels[area], area).toBe("permissive");
+    for (const area of ["context", "tools", "edits"] as const) {
+      expect(s.levels[area], area).toBe("idgaf");
     }
+    expect(s.levels.plan).toBe("permissive");
     // Questions is a delegated decision, not a safety check: the preset leaves it
     expect(s.levels.questions).toBe(DEFAULT_POLICY_LEVELS.questions);
   });
