@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { DEFAULT_ENV_PASSTHROUGH } from "../../context/mcp/envDefaults";
+import * as YAML from "yaml";
 import { detectLocalMcpServers } from "./detectLocalServer";
 import fs from "node:fs";
 import os from "node:os";
@@ -186,6 +189,8 @@ export interface McpWizardScopesResponse {
     toolCallTimeoutMs: number;
     /** A local server's environment besides its own `env`. */
     inheritedEnv: string[];
+    /** The standard variables, and whether the editor has each one. */
+    standardEnv?: { name: string; set: boolean }[];
     /** Where a local server starts when `cwd` is not set; none when no folder is open. */
     cwd?: string;
   };
@@ -558,6 +563,7 @@ export function resolveHeld(draft: McpServerDraft, held: HeldValues): Resolved {
       : {}),
     ...(draft.cwd ? { cwd: String(draft.cwd) } : {}),
     ...(draft.envFile ? { envFile: String(draft.envFile) } : {}),
+    ...(draft.envDefaults === false ? { envDefaults: false } : {}),
     ...(Array.isArray(draft.envPassthrough)
       ? { envPassthrough: draft.envPassthrough.map(String) }
       : {}),
@@ -868,6 +874,7 @@ async function probe(
     ...(req.timeoutMs ? { timeoutMs: req.timeoutMs } : {}),
     ...(host.probeIde ? { ide: host.probeIde } : {}),
     platform: host.platform ?? process.platform,
+    ...(req.scope === "user" ? { own: true } : {}),
   });
   return scrubSecrets<McpWizardProbeResponse>({ ran: true, result }, [
     ...resolved.secrets,
@@ -1022,6 +1029,7 @@ export function registerMcpWizardHandlers(
   on("mcp/scopes", async (): Promise<McpWizardScopesResponse> => {
     const dirs = await openFolders(host);
     const configPath = host.configPath();
+    const standardNames = standardEnvNames(configPath);
     return {
       user: { file: configPath, exists: fileExists(configPath) },
       folders: dirs.map((dir) => ({
@@ -1038,7 +1046,18 @@ export function registerMcpWizardHandlers(
         connectionTimeoutMs: DEFAULT_MCP_TIMEOUT,
         probeTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS,
         toolCallTimeoutMs: DEFAULT_MCP_TOOL_TIMEOUT,
-        inheritedEnv: ["PATH", ...COMMONS_ENV_VARS],
+        // What the MCP SDK adds is part of what a server gets
+        inheritedEnv: [
+          ...new Set([
+            "PATH",
+            ...COMMONS_ENV_VARS,
+            ...DEFAULT_INHERITED_ENV_VARS,
+          ]),
+        ],
+        standardEnv: standardNames.map((name) => ({
+          name,
+          set: process.env[name] !== undefined,
+        })),
         ...(dirs[0] ? { cwd: dirs[0] } : {}),
       },
     };
@@ -1060,6 +1079,21 @@ export function registerMcpWizardHandlers(
   on("mcp/update", async ({ data }) => update(data, host, held));
 
   on("mcp/move", async ({ data }) => move(data, host));
+}
+
+/** The person's `mcpEnvPassthrough`, else the built-in list. */
+function standardEnvNames(configPath: string): readonly string[] {
+  try {
+    const parsed = YAML.parse(fs.readFileSync(configPath, "utf8")) as {
+      mcpEnvPassthrough?: unknown;
+    } | null;
+    if (Array.isArray(parsed?.mcpEnvPassthrough)) {
+      return parsed.mcpEnvPassthrough.map(String);
+    }
+  } catch {
+    // no readable file: the built-in list
+  }
+  return DEFAULT_ENV_PASSTHROUGH;
 }
 
 function fileExists(file: string): boolean {

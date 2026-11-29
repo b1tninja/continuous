@@ -1,17 +1,16 @@
-import { useId } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import {
   passthroughNames,
-  PROXY_VARS,
   serverGets,
+  usesNodeProxy,
+  withNodeProxy,
   type McpForm,
 } from "./mcpDialogForm";
 
 const input =
   "min-h-6 w-full min-w-0 rounded border border-solid border-border bg-input px-2 py-1 font-mono text-xs text-input-foreground";
 const help = "m-0 text-2xs break-words text-description";
-const link =
-  "cursor-pointer border-0 bg-transparent p-0 text-2xs text-link underline";
 
 function TextSetting({
   label,
@@ -48,43 +47,105 @@ function TextSetting({
   );
 }
 
-/** The environment and certificate settings of a local server. */
-export function LocalEnvFields({
+/**
+ * One folded group of settings. The line beside its name says what is set, so
+ * nothing the person chose is hidden by the fold.
+ */
+export function SettingsGroup({
+  title,
+  summary,
+  openSignal = 0,
+  children,
+}: {
+  title: string;
+  summary: string;
+  /** A new, higher number opens the group. */
+  openSignal?: number;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(0);
+  if (openSignal > seen) {
+    setSeen(openSignal);
+    setOpen(true);
+  }
+  return (
+    <details
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      className="min-w-0"
+    >
+      <summary className="min-h-6 cursor-pointer text-xs font-medium">
+        {title}
+        <span className="font-normal text-description"> · {summary}</span>
+      </summary>
+      <div className="flex min-w-0 flex-col gap-3 pt-2 pl-2">{children}</div>
+    </details>
+  );
+}
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+export function environmentSummary(form: McpForm): string {
+  const parts = [
+    form.standardVars ? "" : "standard variables off",
+    passthroughNames(form).length
+      ? count(passthroughNames(form).length, "variable") + " passed on"
+      : "",
+    form.envFile.trim() ? "environment file" : "",
+  ].filter(Boolean);
+  return parts.join(", ") || "nothing set";
+}
+
+export function networkSummary(form: McpForm): string {
+  const parts = [
+    usesNodeProxy(form) ? "Node uses the proxy" : "",
+    form.caBundlePath.trim() ? "CA bundle" : "",
+    form.systemCa ? `system store ${form.systemCa}` : "",
+  ].filter(Boolean);
+  return parts.join(", ") || "nothing set";
+}
+
+interface FieldsProps {
+  form: McpForm;
+  update: (patch: Partial<McpForm>) => void;
+}
+
+/** Which variables a local server is given. */
+export function EnvironmentFields({
   form,
   update,
   inherited,
-}: {
-  form: McpForm;
-  update: (patch: Partial<McpForm>) => void;
+  standard,
+}: FieldsProps & {
   inherited: string[];
+  standard: { name: string; set: boolean }[];
 }) {
-  const caId = useId();
-  const missing = PROXY_VARS.filter(
-    (name) => !passthroughNames(form).includes(name),
-  );
   return (
     <>
+      <div className="flex min-w-0 flex-col gap-1">
+        <label className="flex min-h-6 items-start gap-1.5 text-xs">
+          <input
+            type="checkbox"
+            checked={form.standardVars}
+            onChange={(e) => update({ standardVars: e.target.checked })}
+          />
+          <span>Pass the standard variables</span>
+        </label>
+        <p className={help}>
+          Proxy, certificate, locale and cache variables, to your own servers
+          only: {standard.map((v) => v.name).join(", ") || "none listed"}.
+          Change the list with mcpEnvPassthrough in config.yaml.
+        </p>
+      </div>
       <div className="flex min-w-0 flex-col gap-1">
         <TextSetting
           label="Your environment variables to pass on"
           value={form.passthrough}
-          unset="Not set: your variables such as HTTPS_PROXY or SSL_CERT_FILE do not reach the server."
+          unset="Not set: no variable beyond the ones listed under The server gets."
           set="Their current values are read each time the server starts. Nothing is copied into the file."
           onChange={(passthrough) => update({ passthrough })}
         />
-        {missing.length > 0 && (
-          <button
-            type="button"
-            className={`${link} self-start`}
-            onClick={() =>
-              update({
-                passthrough: [...passthroughNames(form), ...missing].join(", "),
-              })
-            }
-          >
-            Add the proxy variables
-          </button>
-        )}
       </div>
       <TextSetting
         label="Environment file"
@@ -93,6 +154,39 @@ export function LocalEnvFields({
         set="Read each time the server starts. A relative path is looked up from the working directory. A variable set in this form wins."
         onChange={(envFile) => update({ envFile })}
       />
+      <div className="flex min-w-0 flex-col gap-0.5" data-testid="mcp-gets">
+        <span className="text-xs font-medium">The server gets</span>
+        {serverGets(form, inherited, standard).map((line) => (
+          <p key={line} className={help}>
+            {line}
+          </p>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** How a local server reaches the network. */
+export function NetworkFields({ form, update }: FieldsProps) {
+  const caId = useId();
+  return (
+    <>
+      <div className="flex min-w-0 flex-col gap-1">
+        <label className="flex min-h-6 items-start gap-1.5 text-xs">
+          <input
+            type="checkbox"
+            checked={usesNodeProxy(form)}
+            onChange={(e) =>
+              update({ env: withNodeProxy(form.env, e.target.checked) })
+            }
+          />
+          <span>Use the proxy in Node (sets NODE_USE_ENV_PROXY=1)</span>
+        </label>
+        <p className={help}>
+          Off unless you turn it on. Without it, Node's own fetch ignores the
+          proxy variables.
+        </p>
+      </div>
       <TextSetting
         label="CA bundle (PEM file)"
         value={form.caBundlePath}
@@ -122,14 +216,6 @@ export function LocalEnvFields({
             ? "Not set: your global request options apply; without one it is used on Windows and macOS."
             : "Only Node servers read this. Python servers need a CA bundle."}
         </p>
-      </div>
-      <div className="flex min-w-0 flex-col gap-0.5" data-testid="mcp-gets">
-        <span className="text-xs font-medium">The server gets</span>
-        {serverGets(form, inherited).map((line) => (
-          <p key={line} className={help}>
-            {line}
-          </p>
-        ))}
       </div>
     </>
   );

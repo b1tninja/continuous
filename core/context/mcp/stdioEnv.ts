@@ -5,12 +5,15 @@ import dotenv from "dotenv";
 
 import type { InternalStdioMcpOptions } from "../..";
 
+import { DEFAULT_ENV_PASSTHROUGH } from "./envDefaults";
+
 /**
  * The environment a local MCP server is started with, apart from PATH and the
  * system certificate store, which MCPConnection adds. A later source wins:
- * the few common user variables, the editor variables named in
- * `envPassthrough`, the `envFile`, then `env`. The variables a CA bundle sets
- * fill only the names none of those gave.
+ * the few common user variables, the standard ones (envDefaults.ts, for the
+ * person's own servers only), the editor variables named in `envPassthrough`,
+ * the `envFile`, then `env`. A CA bundle replaces what the first two gave and
+ * yields to a variable named in any of the last three.
  */
 
 /** What a CA bundle is put in: OpenSSL and Python, requests, Node, curl. */
@@ -51,7 +54,14 @@ function readEnvFile(
 export function stdioServerEnv(
   options: Pick<
     InternalStdioMcpOptions,
-    "env" | "envFile" | "envPassthrough" | "requestOptions"
+    | "env"
+    | "envFile"
+    | "envPassthrough"
+    | "requestOptions"
+    | "envDefaults"
+    | "envDefaultNames"
+    | "configSource"
+    | "projectTrust"
   >,
   context: {
     cwd?: string;
@@ -63,22 +73,42 @@ export function stdioServerEnv(
   const source = context.source ?? process.env;
   const platform = context.platform ?? process.platform;
   const out: Record<string, string> = {};
-  for (const name of [
-    ...context.commonNames,
-    ...(options.envPassthrough ?? []),
-  ]) {
+  const taken = new Set<string>();
+  const copy = (name: string) => {
     const value = lookup(source, name, platform);
-    if (value !== undefined) out[name] = value;
+    // On Windows `https_proxy` and `HTTPS_PROXY` are one variable
+    const key = platform === "win32" ? name.toLowerCase() : name;
+    if (value === undefined || taken.has(key)) return false;
+    taken.add(key);
+    out[name] = value;
+    return true;
+  };
+  context.commonNames.forEach(copy);
+  // Only a server known to be the person's own: unknown is not
+  if (
+    options.configSource === "user" &&
+    options.projectTrust !== "required" &&
+    options.envDefaults !== false
+  ) {
+    (options.envDefaultNames ?? DEFAULT_ENV_PASSTHROUGH).forEach(copy);
+  }
+
+  /** What the person wrote for this server, which nothing below replaces. */
+  const chosen: Record<string, string> = {};
+  for (const name of options.envPassthrough ?? []) {
+    const value = lookup(source, name, platform);
+    if (value !== undefined) chosen[name] = value;
   }
   if (options.envFile) {
-    Object.assign(out, readEnvFile(options.envFile, context.cwd));
+    Object.assign(chosen, readEnvFile(options.envFile, context.cwd));
   }
-  Object.assign(out, options.env ?? {});
+  Object.assign(chosen, options.env ?? {});
+  Object.assign(out, chosen);
 
   const bundle = [options.requestOptions?.caBundlePath ?? []].flat()[0];
   if (bundle) {
     for (const name of CA_BUNDLE_VARS) {
-      if (out[name] === undefined) out[name] = bundle;
+      if (chosen[name] === undefined) out[name] = bundle;
     }
   }
   return out;

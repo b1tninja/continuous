@@ -49,6 +49,7 @@ export function convertYamlMcpConfigToInternalMcpOptions(
   // Stdio
   if ("command" in config) {
     const { args, command, cwd, env, type, envFile, envPassthrough } = config;
+    const { envDefaults } = config;
     const useSystemCa =
       config.requestOptions?.useSystemCa ?? globalRequestOptions?.useSystemCa;
     const caBundlePath = config.requestOptions?.caBundlePath;
@@ -61,6 +62,7 @@ export function convertYamlMcpConfigToInternalMcpOptions(
       env,
       ...(envFile ? { envFile } : {}),
       ...(envPassthrough?.length ? { envPassthrough } : {}),
+      ...(envDefaults === false ? { envDefaults } : {}),
       // Only these two apply to a local server. A CA bundle is the server's
       // own: the global one is for the editor's connections.
       requestOptions:

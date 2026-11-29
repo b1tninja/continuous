@@ -621,6 +621,13 @@ export async function configYamlToContinueConfig(options: {
   }
   const workspaceDirs = await ide.getWorkspaceDirs();
   const isTrusted = await mcpTrustByDir(ide, workspaceDirs, mcpOptions);
+  // The person's own list of standard variables, where they gave one
+  const standard = config.mcpEnvPassthrough;
+  if (standard) {
+    for (const server of mcpOptions) {
+      if ("command" in server) server.envDefaultNames = [...standard];
+    }
+  }
   const gated = gateWorkspaceMcpServers(mcpOptions, workspaceDirs, isTrusted);
   localErrors.push(...gated.notices);
   mcpManager.setConnections(gated.servers, false, { ide });

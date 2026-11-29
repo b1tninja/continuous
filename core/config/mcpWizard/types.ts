@@ -112,6 +112,8 @@ export interface McpServerDraft {
   envFile?: string;
   /** Names of the editor's own variables handed to the server. */
   envPassthrough?: string[];
+  /** `false`: the standard variables are not passed. */
+  envDefaults?: boolean;
   /** A PEM file of certificate authorities, given to a local server. */
   caBundlePath?: string;
   /** Not set: the editor's own setting applies. */

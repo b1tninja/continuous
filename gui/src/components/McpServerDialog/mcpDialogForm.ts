@@ -59,6 +59,8 @@ export interface McpForm {
   /** Names of the editor's variables to hand over, separated by commas or spaces. */
   passthrough: string;
   caBundlePath: string;
+  /** False: this server is not given the standard variables. */
+  standardVars: boolean;
   /** "" is not set: the editor's own setting applies. */
   systemCa: "" | "on" | "off";
   timeoutSeconds: string;
@@ -83,6 +85,7 @@ export function emptyForm(): McpForm {
     envFile: "",
     passthrough: "",
     caBundlePath: "",
+    standardVars: true,
     systemCa: "",
     timeoutSeconds: "",
     toolTimeoutSeconds: "",
@@ -156,6 +159,7 @@ export function formFromDraft(
     envFile: draft.envFile ?? "",
     passthrough: (draft.envPassthrough ?? []).join(", "),
     caBundlePath: draft.caBundlePath ?? "",
+    standardVars: draft.envDefaults !== false,
     systemCa:
       draft.useSystemCa === undefined ? "" : draft.useSystemCa ? "on" : "off",
     timeoutSeconds:
@@ -292,6 +296,7 @@ export function draftFromForm(form: McpForm): McpServerDraft {
         ? { caBundlePath: form.caBundlePath.trim() }
         : {}),
       ...(form.systemCa ? { useSystemCa: form.systemCa === "on" } : {}),
+      ...(form.standardVars ? {} : { envDefaults: false }),
     };
   }
   const url = form.url.trim();
@@ -311,15 +316,46 @@ export function passthroughNames(form: Pick<McpForm, "passthrough">): string[] {
   return [...new Set(form.passthrough.split(/[\s,;]+/).filter(Boolean))];
 }
 
-/** Names a server behind a proxy usually needs. */
-export const PROXY_VARS = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
+/** Node's own fetch reads the proxy variables only with this set. */
+export const NODE_PROXY_VAR = "NODE_USE_ENV_PROXY";
+
+export const usesNodeProxy = (form: Pick<McpForm, "env">) =>
+  form.env.some((e) => e.name.trim() === NODE_PROXY_VAR && e.value === "1");
+
+export function withNodeProxy(env: ValueRow[], on: boolean): ValueRow[] {
+  const rest = env.filter((e) => e.name.trim() !== NODE_PROXY_VAR);
+  return on
+    ? [
+        ...rest,
+        { id: rowId(), name: NODE_PROXY_VAR, value: "1", secret: false },
+      ]
+    : rest;
+}
 
 /**
  * Where each variable the server gets comes from, by name only. `inherited`
  * is what core passes with nothing set.
  */
-export function serverGets(form: McpForm, inherited: string[]): string[] {
+export function serverGets(
+  form: McpForm,
+  inherited: string[],
+  standard: { name: string; set: boolean }[] = [],
+): string[] {
   const out = [`Always, when you have them: ${inherited.join(", ")}.`];
+  if (form.scope === "project") {
+    out.push(
+      "None of the standard proxy, certificate, locale and cache variables: a workspace server gets only the ones named for it.",
+    );
+  } else if (!form.standardVars) {
+    out.push("None of the standard variables: turned off for this server.");
+  } else if (standard.length) {
+    const set = standard.filter((v) => v.set).map((v) => v.name);
+    out.push(
+      set.length
+        ? `Standard variables you have set: ${set.join(", ")}.`
+        : "No standard variable: you have none of them set.",
+    );
+  }
   const passed = passthroughNames(form);
   if (passed.length) out.push(`From your environment: ${passed.join(", ")}.`);
   if (form.envFile.trim()) {
@@ -367,6 +403,7 @@ export function launchSignature(form: McpForm): string {
     passthroughNames(form),
     form.caBundlePath.trim(),
     form.systemCa,
+    form.standardVars,
   ]);
 }
 
@@ -504,7 +541,7 @@ export function unsetText(scopes: McpWizardScopesResponse | undefined): {
     timeoutPlaceholder: d ? String(d.connectionTimeoutMs / 1000) : "",
     transport: "Not set: tries streamable HTTP, then SSE",
     env: d
-      ? `None: of the editor's own environment the server gets only ${d.inheritedEnv.join(", ")}.`
+      ? `None. The server still gets ${d.inheritedEnv.join(", ")}, and what is listed under Advanced.`
       : "None.",
     headers: "None: no extra headers are sent.",
   };

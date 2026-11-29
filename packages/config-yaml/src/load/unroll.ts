@@ -424,6 +424,7 @@ export async function unrollBlocks(
     terminal: assistant.terminal,
     modelCatalog: assistant.modelCatalog,
     modelCatalogRefreshHours: assistant.modelCatalogRefreshHours,
+    mcpEnvPassthrough: assistant.mcpEnvPassthrough,
   };
 
   if (injectRequestOptions) {
@@ -451,6 +452,7 @@ export async function unrollBlocks(
     | "web"
     | "modelCatalog"
     | "modelCatalogRefreshHours"
+    | "mcpEnvPassthrough"
   >)[] = ["models", "context", "data", "mcpServers", "prompts", "docs"];
 
   // Process all sections in parallel

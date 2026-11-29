@@ -48,6 +48,7 @@ const FORM_KEYS = new Set([
   "cwd",
   "envFile",
   "envPassthrough",
+  "envDefaults",
   "url",
   "type",
   "connectionTimeout",
@@ -60,6 +61,7 @@ const STDIO_KEYS = [
   "cwd",
   "envFile",
   "envPassthrough",
+  "envDefaults",
 ];
 /** The parts of a local server's `requestOptions` the form shows. */
 const STDIO_TLS = ["useSystemCa", "caBundlePath"];

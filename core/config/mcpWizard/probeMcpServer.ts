@@ -33,6 +33,8 @@ export const DEFAULT_STDERR_CAP = 64 * 1024;
 const STDERR_LINES = 20;
 
 export interface ProbeOptions {
+  /** The server is being saved for all the person's projects. */
+  own?: boolean;
   timeoutMs?: number;
   stderrCap?: number;
   /** For the working folder and a stored sign-in, as in a real run. */
@@ -124,6 +126,8 @@ class ProbeConnection extends MCPConnection {
 export function draftToOptions(
   draft: McpServerDraft,
   timeoutMs: number,
+  /** Said to be saved as the person's own: only then the standard variables. */
+  own = false,
 ): InternalMcpOptions {
   const id = `wizard-probe-${draft.name}`;
   const base = { id, name: draft.name, timeout: timeoutMs };
@@ -136,6 +140,7 @@ export function draftToOptions(
       // `type` set: MCPConnection only adds the process output to its error
       // message for an explicit stdio entry
       type: "stdio",
+      ...(own ? { configSource: "user" as const } : {}),
       command: draft.command ?? "",
       args: draft.args ?? [],
       env: Object.fromEntries((draft.env ?? []).map((e) => [e.name, e.value])),
@@ -144,6 +149,7 @@ export function draftToOptions(
       ...(draft.envPassthrough?.length
         ? { envPassthrough: draft.envPassthrough }
         : {}),
+      ...(draft.envDefaults === false ? { envDefaults: false } : {}),
       ...(draft.useSystemCa === undefined && !draft.caBundlePath
         ? {}
         : {
@@ -200,7 +206,7 @@ export async function probeMcpServer(
   const mask = masker(draft);
   const started = Date.now();
   const conn = new ProbeConnection(
-    draftToOptions(draft, timeoutMs),
+    draftToOptions(draft, timeoutMs, opts.own),
     opts.ide ? { ide: opts.ide } : undefined,
   );
   const abort = new AbortController();

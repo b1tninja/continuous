@@ -50,6 +50,36 @@ describe("stdioServerEnv", () => {
     );
   });
 
+  it("gives the standard variables to the person's own servers only", () => {
+    const own = { configSource: "user" as const };
+    expect(stdioServerEnv(own, context)).toMatchObject({
+      HTTPS_PROXY: "http://proxy:3128",
+    });
+    // Windows: one variable, however it is spelled
+    expect(Object.keys(stdioServerEnv(own, context))).toHaveLength(2);
+    expect(stdioServerEnv(own, context)).not.toHaveProperty("SECRET_TOKEN");
+    for (const options of [
+      {},
+      { configSource: "workspace" as const },
+      { ...own, projectTrust: "required" as const },
+      { ...own, envDefaults: false },
+      { ...own, envDefaultNames: [] },
+    ]) {
+      expect(stdioServerEnv(options, context)).toEqual({ HOME: "/home/u" });
+    }
+  });
+
+  it("lets a server's CA bundle replace an inherited certificate variable", () => {
+    const env = stdioServerEnv(
+      {
+        configSource: "user",
+        requestOptions: { caBundlePath: "corp.pem" },
+      },
+      { ...context, source: { SSL_CERT_FILE: "inherited.pem" } },
+    );
+    expect(env.SSL_CERT_FILE).toBe("corp.pem");
+  });
+
   it("puts a CA bundle in the variables nothing else set", () => {
     const env = stdioServerEnv(
       {

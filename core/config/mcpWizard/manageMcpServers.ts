@@ -330,6 +330,7 @@ export function stdioExtras(
     ...(Array.isArray(entry.envPassthrough)
       ? { envPassthrough: entry.envPassthrough.map(String) }
       : {}),
+    ...(entry.envDefaults === false ? { envDefaults: false } : {}),
     ...(typeof bundle === "string" ? { caBundlePath: bundle } : {}),
     ...(typeof tls.useSystemCa === "boolean"
       ? { useSystemCa: tls.useSystemCa }

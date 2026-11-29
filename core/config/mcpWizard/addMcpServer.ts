@@ -126,6 +126,7 @@ export function planMcpServerEntry(
     }
     if (draft.cwd) entry.cwd = draft.cwd;
     if (draft.envFile) entry.envFile = draft.envFile;
+    if (draft.envDefaults === false) entry.envDefaults = false;
     if (draft.envPassthrough?.length) {
       entry.envPassthrough = [...draft.envPassthrough];
     }

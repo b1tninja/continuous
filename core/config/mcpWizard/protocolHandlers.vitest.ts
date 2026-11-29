@@ -706,14 +706,17 @@ describe("mcp/scopes", () => {
       connectionTimeoutMs: 20_000,
       probeTimeoutMs: 20_000,
       toolCallTimeoutMs: 60_000,
-      inheritedEnv: [
+      inheritedEnv: expect.arrayContaining([
         "PATH",
         "HOME",
         "USER",
         "USERPROFILE",
         "LOGNAME",
         "USERNAME",
-      ],
+      ]),
+      standardEnv: expect.arrayContaining([
+        { name: "HTTPS_PROXY", set: expect.any(Boolean) },
+      ]),
       cwd: projectDir,
     });
   });
