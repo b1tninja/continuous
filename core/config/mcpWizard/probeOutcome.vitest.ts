@@ -247,3 +247,20 @@ describe("fixes offered after a failed test", () => {
     expect(ids("boom")).toEqual([]);
   });
 });
+
+describe("what the tools cost", () => {
+  const details = (toolTokens?: number) =>
+    describeProbe({
+      ran: true,
+      result: base({ ok: true, status: "connected", toolTokens }),
+    }).details;
+
+  it("says it, and points it out above the threshold", () => {
+    expect(details(500)).toEqual([
+      "Its tool definitions add about 500 tokens to a request.",
+    ]);
+    expect(details(3500)[0]).toContain("3,500 tokens");
+    expect(details(3500)[0]).toContain("That is a lot");
+    expect(details()).toEqual([]);
+  });
+});

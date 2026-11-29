@@ -6,6 +6,7 @@ import type {
   InternalStreamableHttpMcpOptions,
 } from "../..";
 import MCPConnection from "../../context/mcp/MCPConnection";
+import { estimateTokens } from "../../tools/toolSearch";
 import { probeAuthRequirement } from "../../context/mcp/mcpAuthProbe";
 import { suspiciousToolDefinitions } from "../../context/mcp/toolPinning";
 import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
@@ -28,6 +29,9 @@ import { normalizeUntrustedText } from "./untrustedText";
 */
 
 export const DEFAULT_PROBE_TIMEOUT_MS = 20_000;
+/** A launcher may download the package before the server can answer. */
+export const FIRST_RUN_PROBE_TIMEOUT_MS = 90_000;
+const DOWNLOADING_LAUNCHERS = ["npx", "uvx", "pnpx", "bunx"];
 /** Characters of the server's stderr kept, from the end. */
 export const DEFAULT_STDERR_CAP = 64 * 1024;
 const STDERR_LINES = 20;
@@ -91,6 +95,8 @@ export interface McpProbeResult {
   needsSignIn: boolean;
   /** One line for the success screen. */
   notice: string;
+  /** About how many tokens the tool definitions add to each request. */
+  toolTokens?: number;
   /** What the server calls itself. Its own words: untrusted text. */
   server?: { name: string; version: string };
   /**
@@ -200,7 +206,12 @@ export async function probeMcpServer(
   draft: McpServerDraft,
   opts: ProbeOptions = {},
 ): Promise<McpProbeResult> {
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const timeoutMs =
+    opts.timeoutMs ??
+    (draft.transport === "stdio" &&
+    DOWNLOADING_LAUNCHERS.includes(programOf(draft.command))
+      ? FIRST_RUN_PROBE_TIMEOUT_MS
+      : DEFAULT_PROBE_TIMEOUT_MS);
   const stderrCap = opts.stderrCap ?? DEFAULT_STDERR_CAP;
   const platform = opts.platform ?? process.platform;
   const mask = masker(draft);
@@ -317,6 +328,19 @@ export async function probeMcpServer(
 
   return {
     ok: connected,
+    ...(status.tools.length
+      ? {
+          toolTokens: estimateTokens(
+            JSON.stringify(
+              status.tools.map((t) => ({
+                name: t.name,
+                description: t.description,
+                parameters: t.inputSchema,
+              })),
+            ),
+          ),
+        }
+      : {}),
     status: connected ? "connected" : timedOut ? "timeout" : "error",
     durationMs,
     transport: draft.transport,

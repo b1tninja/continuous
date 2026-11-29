@@ -90,6 +90,19 @@ function fixesFor(
   return fixes;
 }
 
+/** Above this many tokens a request, the cost is pointed out (MCPW21). */
+export const TOOL_TOKENS_NOTE_ABOVE = 2000;
+
+function costLine(tokens: number | undefined): string[] {
+  if (!tokens) return [];
+  const about = `Its tool definitions add about ${tokens.toLocaleString("en-US")} tokens to a request.`;
+  return [
+    tokens > TOOL_TOKENS_NOTE_ABOVE
+      ? `${about} That is a lot: consider turning off tools you will not use.`
+      : about,
+  ];
+}
+
 const seconds = (ms: number) => {
   const s = Math.round(ms / 100) / 10;
   return `${s} second${s === 1 ? "" : "s"}`;
@@ -167,6 +180,7 @@ export function describeProbe(
       headline: `Connected in ${seconds(r.durationMs)}.`,
       details: [
         ...r.hints.map((h) => h.text),
+        ...costLine(r.toolTokens),
         ...(flagged.length
           ? [
               `Read ${flagged.length === 1 ? "this tool's description" : "these tools' descriptions"} before you approve: ${flagged.join(", ")}. The text reads like instructions to the model.`,
