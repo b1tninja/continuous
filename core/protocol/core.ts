@@ -34,6 +34,11 @@ import type {
   McpWizardTarget,
   McpWizardUpdateRequest,
 } from "../config/mcpWizard/protocolHandlers";
+import type {
+  McpEnvPassthroughResponse,
+  McpEnvPassthroughSaveRequest,
+  McpEnvPassthroughSaveResponse,
+} from "../config/mcpWizard/envPassthrough";
 import type { McpTemplateSummary } from "../config/mcpWizard/templates";
 import type { McpServerDraft } from "../config/mcpWizard/types";
 import type {
@@ -622,6 +627,13 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "mcp/remove": [McpWizardRemoveRequest, McpWizardRemoveResponse];
   /** Where a server can be saved (real paths), folder trust, and what the code does when a setting is left out. */
   "mcp/scopes": [undefined, McpWizardScopesResponse];
+  /** The variables the person's own local servers are given (`mcpEnvPassthrough`), names only. */
+  "mcp/getEnvPassthrough": [undefined, McpEnvPassthroughResponse];
+  /** Write that list to config.yaml; `names: null` removes it. */
+  "mcp/setEnvPassthrough": [
+    McpEnvPassthroughSaveRequest,
+    McpEnvPassthroughSaveResponse,
+  ];
   /** One saved server as a draft to edit. A credential written in the file comes as a held marker. */
   "mcp/getDraft": [McpWizardTarget, McpWizardGetDraftResponse];
   /** Change one saved server in its own file; comments and other entries are kept. */

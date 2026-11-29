@@ -1,7 +1,11 @@
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  PromptListChangedNotificationSchema,
+  ResourceListChangedNotificationSchema,
+  ToolListChangedNotificationSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import type { Readable } from "stream";
 import { homedir } from "os";
 import { isAbsolute } from "path";
@@ -80,6 +84,7 @@ import {
   recordApproval,
   type ApprovalEvents,
 } from "./mcpToolPins";
+import { listChangeNotice, suspiciousPromptNotice } from "./mcpListNotices";
 import { announcePins, announceTrustedApproval } from "./mcpPinNotices";
 import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
 
@@ -153,8 +158,15 @@ class MCPConnection {
    * they are (`approveTools`), except at IDGAF.
    */
   public pendingTools: Map<string, McpPendingApproval> = new Map();
-  /** Told when the tool list or its pin state changed after connect. */
+  /**
+   * Told when the tool list or its pin state, or the prompt or resource list,
+   * changed after connect.
+   */
   public onToolsChanged?: () => void;
+  /** Per kind of list: how many refetches started, to drop a stale answer. */
+  private listFetches = { prompts: 0, resources: 0 };
+  /** The change notices now in `infos`, replaced by the next change. */
+  private listNotices = new Map<"prompts" | "resources", string[]>();
   public resources: MCPResource[] = [];
   public resourceTemplates: MCPResourceTemplate[] = [];
   private transport: Transport;
@@ -207,6 +219,14 @@ class MCPConnection {
         }
       },
     );
+    this.client.setNotificationHandler(
+      PromptListChangedNotificationSchema,
+      () => this.reloadPrompts(),
+    );
+    this.client.setNotificationHandler(
+      ResourceListChangedNotificationSchema,
+      () => this.reloadResources(),
+    );
 
     // A folder's server does not start, and does not open a transport, until
     // that folder is trusted. connectClient checks this again.
@@ -216,6 +236,119 @@ class MCPConnection {
         "Defined by this folder, which is not trusted, so this server was not started.",
       );
     }
+  }
+
+  /**
+   * `prompts/list_changed`: fetch every page again, say what differs and warn
+   * about definitions that read like instructions. The reload that follows
+   * fetches each prompt's text again.
+   */
+  private async reloadPrompts(): Promise<void> {
+    if (this.status !== "connected") return;
+    const fetch = ++this.listFetches.prompts;
+    const { signal } = this.abortController;
+    try {
+      const { items, warning } = await listPromptsPaged(this.client, {
+        signal,
+      });
+      // A later notification or a reconnect owns the list now
+      if (signal.aborted || fetch !== this.listFetches.prompts) return;
+      const changed = listChangeNotice<MCPPrompt>(
+        this.options.name,
+        "prompt",
+        this.prompts,
+        items,
+        (p) => p.name,
+      );
+      this.prompts = items;
+      if (warning) this.addInfoOnce(warning);
+      if (changed) {
+        this.setListNotices("prompts", [
+          changed,
+          suspiciousPromptNotice(this.options.name, items),
+        ]);
+      }
+      this.onToolsChanged?.();
+    } catch (e) {
+      if (signal.aborted) return;
+      this.errors.push(
+        `Error reloading prompts for MCP Server ${this.options.name}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+
+  /**
+   * `resources/list_changed`: fetch every page of the resources and of the
+   * templates again. A list that fails to load keeps what it had.
+   */
+  private async reloadResources(): Promise<void> {
+    if (this.status !== "connected") return;
+    const fetch = ++this.listFetches.resources;
+    const { signal } = this.abortController;
+    const [resources, templates] = await Promise.allSettled([
+      listResourcesPaged(this.client, { signal }),
+      listResourceTemplatesPaged(this.client, { signal }),
+    ]);
+    if (signal.aborted || fetch !== this.listFetches.resources) return;
+
+    const notices: (string | undefined)[] = [];
+    if (resources.status === "fulfilled") {
+      const { items, warning } = resources.value;
+      notices.push(
+        listChangeNotice<MCPResource>(
+          this.options.name,
+          "resource",
+          this.resources,
+          items,
+          (r) => r.uri,
+        ),
+      );
+      this.resources = items;
+      if (warning) this.addInfoOnce(warning);
+    }
+    if (templates.status === "fulfilled") {
+      const { items, warning } = templates.value;
+      notices.push(
+        listChangeNotice<MCPResourceTemplate>(
+          this.options.name,
+          "resource template",
+          this.resourceTemplates,
+          items,
+          (t) => t.uriTemplate,
+        ),
+      );
+      this.resourceTemplates = items;
+      if (warning) this.addInfoOnce(warning);
+    }
+    for (const [what, result] of [
+      ["resources", resources],
+      ["resource templates", templates],
+    ] as const) {
+      if (result.status === "rejected") {
+        const e = result.reason;
+        this.errors.push(
+          `Error reloading ${what} for MCP Server ${this.options.name}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+    if (notices.some(Boolean)) this.setListNotices("resources", notices);
+    this.onToolsChanged?.();
+  }
+
+  private addInfoOnce(message: string) {
+    if (!this.infos.includes(message)) this.infos.push(message);
+  }
+
+  /** Replace the last notices of this kind, so repeats do not pile up. */
+  private setListNotices(
+    kind: "prompts" | "resources",
+    notices: (string | undefined)[],
+  ) {
+    const old = this.listNotices.get(kind) ?? [];
+    const next = notices.filter((n): n is string => !!n);
+    this.infos = [...this.infos.filter((i) => !old.includes(i)), ...next];
+    this.listNotices.set(kind, next);
+    for (const n of next) console.warn(n);
   }
 
   async disconnect(disable = false) {
@@ -637,12 +770,12 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
               errorMessage += `Error: command "${command}" not found. To use this MCP server, install the ${command} CLI.`;
               if (["uv", "uvx"].includes(command)) {
                 this.infos.push(
-                  'Please install uv by following the installation guide: <a href="https://docs.astral.sh/uv/getting-started/installation/">https://docs.astral.sh/uv/getting-started/installation/</a>',
+                  "Please install uv by following the installation guide: https://docs.astral.sh/uv/getting-started/installation/",
                 );
               }
               if (["node", "npx"].includes(command)) {
                 this.infos.push(
-                  'Please install npx by following the installation guide: <a href="https://docs.npmjs.com/downloading-and-installing-node-js-and-npm">https://docs.npmjs.com/downloading-and-installing-node-js-and-npm</a>',
+                  "Please install npx by following the installation guide: https://docs.npmjs.com/downloading-and-installing-node-js-and-npm",
                 );
               }
             } else {

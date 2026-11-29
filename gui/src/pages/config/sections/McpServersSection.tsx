@@ -14,6 +14,7 @@ import { useAppSelector } from "../../../redux/hooks";
 import { ConfigHeader } from "../components/ConfigHeader";
 import { ImportClineMcpButton } from "../components/ImportClineMcp";
 import { McpServerCard } from "../components/McpServerCard";
+import { McpEnvPassthroughControl } from "./McpEnvPassthroughControl";
 
 /*
   Settings, MCP servers: every server with where it is saved, and the one
@@ -296,6 +297,10 @@ export function McpServersSection() {
             ))}
           </div>
         )}
+
+        <McpEnvPassthroughControl
+          reloadKey={`${loadedKey}|${selectedProfile?.rawYaml ?? ""}`}
+        />
       </div>
     </>
   );

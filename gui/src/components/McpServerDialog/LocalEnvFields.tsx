@@ -135,7 +135,7 @@ export function EnvironmentFields({
         <p className={help}>
           Proxy, certificate, locale and cache variables, to your own servers
           only: {standard.map((v) => v.name).join(", ") || "none listed"}.
-          Change the list with mcpEnvPassthrough in config.yaml.
+          Change the list in Settings, MCP servers, under Standard variables.
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-1">

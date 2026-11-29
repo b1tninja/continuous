@@ -104,6 +104,11 @@ beforeEach(() => {
     problems: [],
   }));
   handle("mcp/scopes", () => scopes());
+  handle("mcp/getEnvPassthrough", () => ({
+    file: USER_FILE,
+    own: null,
+    builtIn: [{ name: "HTTPS_PROXY", set: true }],
+  }));
   handle("config/previewMcpImport", () => ({ sources: [] }));
 });
 

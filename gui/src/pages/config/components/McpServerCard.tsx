@@ -42,6 +42,7 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { updateConfig } from "../../../redux/slices/configSlice";
 import { setDialogMessage, setShowDialog } from "../../../redux/slices/uiSlice";
 import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
+import { McpServerInfo } from "./McpServerInfo";
 
 /*
   One MCP server in the MCP servers tab: where it is saved, its state, its
@@ -831,10 +832,7 @@ export function McpServerCard({
                 void ideMessenger.ide.showVirtualFile(server.name, info)
               }
             >
-              <span
-                className="text-xs"
-                dangerouslySetInnerHTML={{ __html: info }}
-              />
+              <McpServerInfo text={info} />
             </Alert>
           ))}
         </div>

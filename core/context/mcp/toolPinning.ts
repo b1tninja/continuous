@@ -193,6 +193,43 @@ function* stringsIn(value: unknown, path: string): Generator<[string, string]> {
   }
 }
 
+/** Where in one definition's fields instruction-like wording was found. */
+function suspiciousFields(
+  name: string,
+  fields: [string, unknown][],
+): SuspiciousTool[] {
+  const out: SuspiciousTool[] = [];
+  for (const [label, v] of fields) {
+    for (const [path, text] of stringsIn(v, label)) {
+      const ids = detectInstructionLikeText(text).map((m) => m.id);
+      if (ids.length) out.push({ name, where: path, ids });
+    }
+  }
+  return out;
+}
+
+/**
+ * The same check for the prompts a server lists: name, title, description and
+ * the argument definitions. Not the messages a prompt returns when fetched.
+ */
+export function suspiciousPromptDefinitions(
+  prompts: {
+    name: string;
+    title?: string;
+    description?: string;
+    arguments?: unknown;
+  }[],
+): SuspiciousTool[] {
+  return prompts.flatMap((p) =>
+    suspiciousFields(p.name, [
+      ["name", p.name],
+      ["title", p.title],
+      ["description", p.description],
+      ["arguments", p.arguments],
+    ]),
+  );
+}
+
 /**
  * Tool definitions whose text reads like instructions to the model. Looks at
  * the description, title and every string in the schemas (tool poisoning also
@@ -203,20 +240,12 @@ function* stringsIn(value: unknown, path: string): Generator<[string, string]> {
 export function suspiciousToolDefinitions(
   tools: McpToolDefinition[],
 ): SuspiciousTool[] {
-  const out: SuspiciousTool[] = [];
-  for (const t of tools) {
-    const fields: [string, unknown][] = [
+  return tools.flatMap((t) =>
+    suspiciousFields(t.name, [
       ["title", t.title],
       ["description", t.description],
       ["inputSchema", t.inputSchema],
       ["outputSchema", t.outputSchema],
-    ];
-    for (const [label, v] of fields) {
-      for (const [path, text] of stringsIn(v, label)) {
-        const ids = detectInstructionLikeText(text).map((m) => m.id);
-        if (ids.length) out.push({ name: t.name, where: path, ids });
-      }
-    }
-  }
-  return out;
+    ]),
+  );
 }

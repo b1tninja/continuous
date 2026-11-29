@@ -121,6 +121,27 @@ describe("MCPManagerSingleton", () => {
     });
   });
 
+  describe("setConnections after a change of environment", () => {
+    it("replaces the connection when what the process gets changes", () => {
+      for (const change of [
+        { cwd: "/other" },
+        { envFile: ".env" },
+        { envPassthrough: ["HTTPS_PROXY"] },
+        { envDefaults: false },
+        { envDefaultNames: [] },
+        { requestOptions: { caBundlePath: "roots.pem" } },
+      ]) {
+        const before = manager.createConnection("test-id", testOptions);
+        manager.setConnections([{ ...testOptions, ...change }], false);
+        expect(
+          manager.getConnection("test-id"),
+          JSON.stringify(change),
+        ).not.toBe(before);
+        manager.setConnections([], false);
+      }
+    });
+  });
+
   describe("setConnections workspace name", () => {
     it("does not let a folder server replace a user server with the same id", () => {
       manager.setConnections(

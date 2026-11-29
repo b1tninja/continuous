@@ -349,7 +349,7 @@ A local server does not get your whole environment. In the editor it gets:
 
 A server that came with a workspace gets none of the standard variables, because a proxy address can carry a password; it gets only what it names, which the folder trust prompt lists.
 
-Change the standard list with a top-level key in your `config.yaml`; it replaces the list, and `[]` passes none:
+Change the standard list under Standard variables in Settings > MCP servers, or with a top-level key in your `config.yaml`; it replaces the list, and `[]` passes none:
 
 ```yaml
 mcpEnvPassthrough: [HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE]

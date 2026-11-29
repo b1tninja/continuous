@@ -80,6 +80,8 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "mcp/list",
     "mcp/remove",
     "mcp/scopes",
+    "mcp/getEnvPassthrough",
+    "mcp/setEnvPassthrough",
     "mcp/getDraft",
     "mcp/update",
     "mcp/move",

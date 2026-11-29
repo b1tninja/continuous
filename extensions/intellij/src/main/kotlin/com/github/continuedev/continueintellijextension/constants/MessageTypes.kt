@@ -144,6 +144,8 @@ class MessageTypes {
             "mcp/list",
             "mcp/remove",
             "mcp/scopes",
+            "mcp/getEnvPassthrough",
+            "mcp/setEnvPassthrough",
             "mcp/getDraft",
             "mcp/update",
             "mcp/move",

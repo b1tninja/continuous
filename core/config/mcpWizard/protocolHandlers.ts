@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { DEFAULT_ENV_PASSTHROUGH } from "../../context/mcp/envDefaults";
-import * as YAML from "yaml";
 import { detectLocalMcpServers } from "./detectLocalServer";
 import fs from "node:fs";
 import os from "node:os";
@@ -31,6 +29,12 @@ import {
   type MoveMcpServerResult,
   updateMcpServer,
 } from "./editMcpServers";
+import {
+  type McpEnvPassthroughSaveResponse,
+  readEnvPassthrough,
+  standardEnvNames,
+  writeEnvPassthrough,
+} from "./envPassthrough";
 import {
   listMcpServers,
   type McpServerListing,
@@ -1063,6 +1067,24 @@ export function registerMcpWizardHandlers(
     };
   });
 
+  on("mcp/getEnvPassthrough", async () =>
+    readEnvPassthrough(host.configPath()),
+  );
+
+  on(
+    "mcp/setEnvPassthrough",
+    async ({ data }): Promise<McpEnvPassthroughSaveResponse> => {
+      // Only an explicit null removes the setting
+      const r = writeEnvPassthrough(host.configPath(), data?.names);
+      if (r.ok && r.changed) {
+        await host.reload(
+          "MCP standard variables changed (mcp/setEnvPassthrough message)",
+        );
+      }
+      return r;
+    },
+  );
+
   on("mcp/getDraft", async ({ data }): Promise<McpWizardGetDraftResponse> => {
     const found = await findOne(host, data);
     if (!found.ok) return found;
@@ -1079,21 +1101,6 @@ export function registerMcpWizardHandlers(
   on("mcp/update", async ({ data }) => update(data, host, held));
 
   on("mcp/move", async ({ data }) => move(data, host));
-}
-
-/** The person's `mcpEnvPassthrough`, else the built-in list. */
-function standardEnvNames(configPath: string): readonly string[] {
-  try {
-    const parsed = YAML.parse(fs.readFileSync(configPath, "utf8")) as {
-      mcpEnvPassthrough?: unknown;
-    } | null;
-    if (Array.isArray(parsed?.mcpEnvPassthrough)) {
-      return parsed.mcpEnvPassthrough.map(String);
-    }
-  } catch {
-    // no readable file: the built-in list
-  }
-  return DEFAULT_ENV_PASSTHROUGH;
 }
 
 function fileExists(file: string): boolean {
