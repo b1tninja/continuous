@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { listEffectiveRules } from "./effectiveRules";
 import { evaluateToolPolicyWithRules, type EvaluateInput } from "./evaluate";
 import {
   DEFAULT_POLICY_LEVELS,
@@ -104,5 +105,23 @@ describe("the IDGAF level", () => {
     const levels = POLICY_PRESETS.idgaf.levels;
     expect(levels.tools).toBe("idgaf");
     expect(presetOf(levels)).toBe("idgaf");
+  });
+
+  it("marks the deny and ask rules it does not read, and no Always rule", () => {
+    const report = listEffectiveRules({
+      levels: { ...DEFAULT_POLICY_LEVELS, tools: "idgaf" },
+      user: {
+        deny: ["runTerminalCommand(git push*)"],
+        allow: ["runTerminalCommand(ls)"],
+        ask: ["writeFile(*.md)"],
+      },
+    });
+    const state = Object.fromEntries(report.rules.map((r) => [r.raw, r]));
+    const denied = state["runTerminalCommand(git push*)"];
+    expect(denied.state).toBe("ignored");
+    expect(denied.ignoredReason).toContain("Tool use is at IDGAF");
+    expect(state["runTerminalCommand(ls)"].state).toBe("effective");
+    // File edits is below IDGAF, so its rule is read
+    expect(state["writeFile(*.md)"].state).toBe("effective");
   });
 });

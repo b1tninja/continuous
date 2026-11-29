@@ -17,7 +17,7 @@ export const SOURCE_LABEL: Record<RuleSource, string> = {
 export const SOURCE_HELP: Record<RuleSource, string> = {
   builtin: "A built-in rule: shipped with the product",
   floor:
-    "A locked rule (floor:) in your permissions.yaml. It binds at every level below IDGAF; at IDGAF it is recorded, not applied.",
+    "A locked rule (floor:) in your permissions.yaml. It binds at every level below IDGAF; at IDGAF it is not read.",
   "user-config": "Your own config.yaml",
   "permissions-yaml":
     "The CLI's lists in your permissions.yaml. Weighed by the CLI first.",

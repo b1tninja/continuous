@@ -37,7 +37,7 @@ export function ProtectionsView() {
         >
           {floor.length} locked rule{floor.length === 1 ? "" : "s"} in
           permissions.yaml block these calls at every level below IDGAF. At
-          IDGAF they are recorded, not applied. Edit the file to change them.
+          IDGAF they are not read. Edit the file to change them.
         </p>
       )}
       <Fold

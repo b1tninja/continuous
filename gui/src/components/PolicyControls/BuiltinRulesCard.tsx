@@ -50,8 +50,7 @@ export function BuiltinRulesCard() {
             <div key={rule.id} data-testid={`locked-${rule.id}`}>
               <div className="text-xs">{rule.label} (locked)</div>
               <div className="text-2xs text-description">
-                {rule.description} No setting turns this off; at IDGAF it is
-                recorded, not applied.
+                {rule.description} No setting turns this off.
               </div>
             </div>
           ))}

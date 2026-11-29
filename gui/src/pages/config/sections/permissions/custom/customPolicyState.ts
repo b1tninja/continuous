@@ -46,12 +46,12 @@ export const LIST_NAMES: Record<ListKey, string> = {
 };
 
 export const LIST_HINTS: Record<ListKey, string> = {
-  deny: "Refused. Saved in your config.yaml. At IDGAF the call runs and the audit trail records the rule.",
-  ask: "Asks you first. Saved in your config.yaml. At IDGAF the call runs and the audit trail records the rule.",
+  deny: "Refused. Saved in your config.yaml. Not read at IDGAF.",
+  ask: "Asks you first. Saved in your config.yaml. Not read at IDGAF.",
   allow:
     "Runs without asking where the level consults rules. Saved in your config.yaml; only your own file may allow.",
   floor:
-    "Refused at every level below IDGAF (floor: in permissions.yaml). At IDGAF the call runs and the audit trail records the rule.",
+    "Refused at every level below IDGAF (floor: in permissions.yaml). Not read at IDGAF.",
 };
 
 export const decisionOfList = (key: ListKey): RuleDecision =>
