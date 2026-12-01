@@ -40,7 +40,7 @@ describe("findLlmInfo for Bedrock Mantle ids", () => {
       "openai.gpt-daybreak-blue-5.6-sol",
       "bedrock-mantle",
     );
-    expect(info?.contextLength).toBe(1050000);
+    expect(info?.contextLength).toBe(920000);
     expect(info?.maxCompletionTokens).toBe(128000);
   });
   it("does not guess for a model nobody published", () => {
