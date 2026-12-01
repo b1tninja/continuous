@@ -103,9 +103,9 @@ export function resolveModelLimits(i: LimitInputs): ResolvedLimits {
   if (cap) {
     return {
       ...resolved,
-      maxTokens: Math.min(
-        cap,
-        (resolved.contextLength ?? i.defaultContextLength) / 4,
+      // Whole tokens: a window that is not a multiple of 4 gave a fraction
+      maxTokens: Math.floor(
+        Math.min(cap, (resolved.contextLength ?? i.defaultContextLength) / 4),
       ),
       maxTokensSource: providerMax ? "provider" : "published",
     };

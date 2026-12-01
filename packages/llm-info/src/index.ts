@@ -38,6 +38,21 @@ export const allLlms: LlmInfoWithProvider[] = allModelProviders.flatMap(
     provider.models.map((model) => ({ ...model, provider: provider.id })),
 );
 
+/**
+ * A Bedrock model id without what differs between its endpoints: the
+ * inference-profile prefix (`us.`, `global.`), the trailing version
+ * (`-v1:0`, `-1:0`) and a date stamp. Bedrock Mantle's `openai.gpt-oss-120b`
+ * and bedrock-runtime's `openai.gpt-oss-120b-1:0` are the same model.
+ */
+export function bedrockModelStem(model: string): string {
+  return model
+    .replace(/^(?:us|eu|apac|jp|in|au|us-gov|global)\./i, "")
+    .replace(/-v?\d+:\d+$/i, "")
+    .replace(/-\d{8}$/, "");
+}
+
+const MANTLE_LIKE_PROVIDERS = ["bedrock-mantle", "bedrock"];
+
 export function findLlmInfo(
   model: string,
   preferProviderId?: string,
@@ -54,9 +69,20 @@ export function findLlmInfo(
       };
     }
   }
-  return allLlms.find((llm) =>
+  const exact = allLlms.find((llm) =>
     llm.regex ? llm.regex.test(model) : llm.model === model,
   );
+  if (exact) return exact;
+  // The same Bedrock model under its other endpoint's id
+  if (preferProviderId && MANTLE_LIKE_PROVIDERS.includes(preferProviderId)) {
+    const stem = bedrockModelStem(model);
+    const bedrock = allModelProviders.find((p) => p.id === "bedrock");
+    const info = bedrock?.models.find(
+      (llm) => bedrockModelStem(llm.model) === stem,
+    );
+    if (info) return { ...info, provider: "bedrock" };
+  }
+  return undefined;
 }
 
 /** Models to suggest for a use case; a deprecated or retired model never is. */

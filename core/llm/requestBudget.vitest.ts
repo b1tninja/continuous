@@ -139,6 +139,57 @@ describe("fitRequestMaxTokens", () => {
   });
 });
 
+describe("fitRequestMaxTokens whole numbers", () => {
+  it("never returns a fraction (Mantle: `max_tokens: 3554.64`, expected i64)", () => {
+    // 32,768 window less a 28,558-token prompt less the 2% buffer (655.36)
+    const budget = fitRequestMaxTokens({
+      configured: 4096,
+      window: 32_768,
+      promptTokens: 28_558,
+    });
+    expect(budget.maxTokens).toBe(3554);
+    expect(budget.ceiling).toBe(3554);
+    expect(Number.isInteger(budget.maxTokens)).toBe(true);
+  });
+
+  it("keeps the sum inside the window after rounding down", () => {
+    const budget = fitRequestMaxTokens({
+      configured: 4096,
+      window: 32_768,
+      promptTokens: 28_558,
+    });
+    expect(28_558 + budget.maxTokens + 655.36).toBeLessThanOrEqual(32_768);
+  });
+
+  it("floors a fractional configured cap when nothing binds", () => {
+    expect(fitRequestMaxTokens({ configured: 1500.9 })).toEqual({
+      maxTokens: 1500,
+      ceiling: 1500,
+    });
+  });
+
+  it("stays at 0 when the prompt leaves no room", () => {
+    expect(
+      fitRequestMaxTokens({
+        configured: 4096,
+        window: 32_768,
+        promptTokens: 40_000,
+      }),
+    ).toEqual({ maxTokens: 0, ceiling: 0 });
+  });
+
+  it("leaves whole numbers as they were", () => {
+    expect(
+      fitRequestMaxTokens({
+        configured: 4096,
+        modelMax: 64_000,
+        window: 200_000,
+        promptTokens: 1_000,
+      }),
+    ).toEqual({ maxTokens: 4096, ceiling: 64_000 });
+  });
+});
+
 class CaptureLLM extends BaseLLM {
   static providerName = "anthropic";
   seen?: CompletionOptions;
