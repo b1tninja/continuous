@@ -60,6 +60,7 @@ class CometAPI extends OpenAI {
         // eslint-disable-next-line @typescript-eslint/ban-ts-comment
         // @ts-ignore - accessing protected for targeted fix
         this._contextLength = info.contextLength;
+        this.contextLengthSource = "published";
       }
     } catch {
       // no-op: do not fail construction on metadata issues

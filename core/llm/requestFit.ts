@@ -35,12 +35,19 @@ export function fitRequestMaxTokens(input: {
   window?: number;
   /** Tokens in the prompt that will be sent. */
   promptTokens?: number;
+  /**
+   * The window is a stand-in (nobody published or reported one), not a
+   * limit: the room check is skipped, so a guess never shortens a reply.
+   * The provider's own refusal is then what teaches the real limit.
+   */
+  windowIsStandIn?: boolean;
 }): RequestBudget {
   let ceiling = Number.POSITIVE_INFINITY;
   if (input.modelMax !== undefined && input.modelMax > 0) {
     ceiling = Math.min(ceiling, input.modelMax);
   }
   if (
+    !input.windowIsStandIn &&
     input.window !== undefined &&
     input.window > 0 &&
     input.promptTokens !== undefined
@@ -73,6 +80,8 @@ export function fitCompiledRequest(input: {
   configured?: number;
   contextLength?: number;
   promptTokens: number;
+  /** The window is a stand-in (`contextLengthSource` is "unknown"). */
+  contextLengthUnknown?: boolean;
 }): RequestBudget & { asked: number; promptTokens: number } {
   const asked = input.configured ?? DEFAULT_MAX_TOKENS;
   const info = findLlmInfo(input.model, input.provider);
@@ -81,6 +90,7 @@ export function fitCompiledRequest(input: {
     modelMax: info?.maxCompletionTokens,
     window: correctedContextLength(input.contextLength, input.model),
     promptTokens: input.promptTokens,
+    windowIsStandIn: input.contextLengthUnknown,
   });
   return { ...budget, asked, promptTokens: input.promptTokens };
 }

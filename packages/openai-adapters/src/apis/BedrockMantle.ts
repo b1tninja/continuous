@@ -14,6 +14,7 @@ import {
   isWrongRouteError,
   MANTLE_PATH_PREFIXES,
   mantleBaseUrl,
+  maxOutputLimitFromError,
   MaxTokensParam,
   maxTokensParamFromError,
   normalizeMantlePrefix,
@@ -29,6 +30,8 @@ const MAX_ADAPT_RETRIES = 4;
 interface MantleQuirks {
   prefix?: string;
   maxTokensParam?: MaxTokensParam;
+  /** The most output tokens the model takes, from its own refusal. */
+  maxOutputTokens?: number;
   dropped: Set<DroppableMantleParam>;
   /** Send reasoning_effort "none" with function tools (Daybreak Blue). */
   toolsNeedReasoningOff: boolean;
@@ -56,6 +59,7 @@ export function resetLearnedMantleQuirks(): void {
  *  - the token-limit parameter (some models reject `max_tokens`)
  *  - fields a model refuses outright (Daybreak Blue refuses `stop`), which
  *    are left out from then on
+ *  - the most output tokens a model takes, from its own refusal
  *  - that function tools need `reasoning_effort: "none"` (Daybreak Blue)
  * The path and token parameter can also be set explicitly
  * (`mantlePathPrefix`, `maxTokensParam`). What is learned is kept per region
@@ -100,6 +104,16 @@ export class BedrockMantleApi extends OpenAIApi {
     // already whole value.
     withWholeTokenLimits(modified);
     const quirks = this.quirksFor(modified.model);
+    // Never above what this model said it takes (learned from a refusal)
+    const ceiling = quirks?.maxOutputTokens;
+    if (ceiling !== undefined) {
+      for (const field of ["max_tokens", "max_completion_tokens"] as const) {
+        const value = modified[field];
+        if (typeof value === "number" && value > ceiling) {
+          modified[field] = ceiling;
+        }
+      }
+    }
     const tokenParam = this.maxTokensParam ?? quirks?.maxTokensParam;
     if (tokenParam === "max_completion_tokens" && modified.max_tokens != null) {
       modified.max_completion_tokens = modified.max_tokens;
@@ -171,6 +185,19 @@ export class BedrockMantleApi extends OpenAIApi {
     ) {
       this.maxTokensParam = tokenParam;
       this.learn(model).maxTokensParam = tokenParam;
+      return true;
+    }
+
+    const maxOutput = maxOutputLimitFromError(message);
+    const knownMax = this.quirksFor(model)?.maxOutputTokens;
+    if (
+      maxOutput !== undefined &&
+      (knownMax === undefined || maxOutput < knownMax)
+    ) {
+      this.learn(model).maxOutputTokens = maxOutput;
+      console.debug(
+        `Bedrock Mantle: ${model} takes at most ${maxOutput} output tokens; capping requests`,
+      );
       return true;
     }
 

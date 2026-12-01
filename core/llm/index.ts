@@ -80,6 +80,7 @@ import {
 } from "./providerModelLimits.js";
 import { RequestTimer, withTiming } from "./requestTiming.js";
 import { withServerTimings } from "./serverTimings.js";
+import { withResponseInfo } from "./utils/cacheStats.js";
 import { retryStreamOnDroppedConnection } from "./utils/streamRetry.js";
 
 import { applyToolOverrides } from "../tools/applyToolOverrides.js";
@@ -1371,10 +1372,15 @@ export abstract class BaseLLM implements ILLM {
       signal,
     );
     let timings: unknown;
+    // The reply's finish_reason arrives on a chunk before the usage chunk;
+    // it goes onto the usage so an empty reply can say why it stopped
+    let finishReason: string | undefined;
     for await (const chunk of stream) {
       if (!this.lastRequestId && typeof (chunk as any).id === "string") {
         this.lastRequestId = (chunk as any).id;
       }
+      const reason = chunk.choices?.[0]?.finish_reason;
+      if (reason) finishReason = reason;
       const promptProgress = promptProgressOf(chunk);
       if (promptProgress) {
         yield { role: "assistant", content: "", promptProgress };
@@ -1386,6 +1392,11 @@ export abstract class BaseLLM implements ILLM {
       for (const chatChunk of messagesFromChatCompletionChunk(chunk as any)) {
         if (chatChunk.role === "assistant" && chatChunk.usage && timings) {
           chatChunk.usage = withServerTimings(chatChunk.usage, timings);
+        }
+        if (chatChunk.role === "assistant" && chatChunk.usage && finishReason) {
+          chatChunk.usage = withResponseInfo(chatChunk.usage, {
+            stopReason: finishReason,
+          });
         }
         yield chatChunk;
       }
@@ -1406,9 +1417,13 @@ export abstract class BaseLLM implements ILLM {
     this.lastRequestId = response.id ?? this.lastRequestId;
     const messages = fromChatResponse(response as any);
     const timings = (response as any).timings;
+    const finishReason = response.choices?.[0]?.finish_reason;
     for (const msg of messages) {
       if (msg.role === "assistant" && msg.usage && timings) {
         msg.usage = withServerTimings(msg.usage, timings);
+      }
+      if (msg.role === "assistant" && msg.usage && finishReason) {
+        msg.usage = withResponseInfo(msg.usage, { stopReason: finishReason });
       }
       yield msg;
     }
@@ -1606,6 +1621,11 @@ export abstract class BaseLLM implements ILLM {
           messages,
           optionsWithOverrides.tools,
         ),
+        // A guessed window is not a limit: it must not shorten the reply
+        // (Ollama's stand-in is the num_ctx it really sends, so it counts)
+        windowIsStandIn:
+          this.contextLengthSource === "unknown" &&
+          this.providerName !== "ollama",
       });
       completionOptions = {
         ...completionOptions,

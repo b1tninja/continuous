@@ -16,8 +16,10 @@ class Cerebras extends OpenAI {
     // Set context length based on whether the model is the free version
     if (options.model === "qwen-3-coder-480b-free") {
       this._contextLength = 64000;
+      this.contextLengthSource = "published";
     } else if (options.model === "qwen-3-coder-480b") {
       this._contextLength = 128000;
+      this.contextLengthSource = "published";
     }
   }
 

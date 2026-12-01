@@ -78,6 +78,24 @@ export function maxTokensParamFromError(
 }
 
 /**
+ * Some models refuse an output cap above their own maximum and say what it
+ * is (measured on Daybreak Blue, 2026-12-01): "'max_completion_tokens'
+ * (100000000) exceeds model maximum (1050000)". Returns that maximum, or
+ * undefined for any other error, for a maximum that is not above zero, and
+ * when the request was not above it (so it cannot be the cause).
+ */
+export function maxOutputLimitFromError(message: string): number | undefined {
+  const m =
+    /'?(?:max_tokens|max_completion_tokens)'?\s*\(([\d,]+)\)\s*exceeds model maximum\s*\(([\d,]+)\)/i.exec(
+      message,
+    );
+  if (!m) return undefined;
+  const requested = Number(m[1].replace(/,/g, ""));
+  const max = Number(m[2].replace(/,/g, ""));
+  return Number.isInteger(max) && max > 0 && requested > max ? max : undefined;
+}
+
+/**
  * Request fields a Mantle model refuses and that can be left out without
  * changing what the request asks for. Measured on Daybreak Blue
  * (openai.gpt-daybreak-blue-5.6-sol, 2026-11-14): "Unsupported parameter:
