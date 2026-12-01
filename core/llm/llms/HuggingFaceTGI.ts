@@ -26,6 +26,9 @@ class HuggingFaceTGI extends BaseLLM {
         const json = await response.json();
         this.model = json.model_id;
         this._contextLength = Number.parseInt(json.max_input_length);
+        if (Number.isFinite(this._contextLength)) {
+          this.contextLengthSource = "provider";
+        }
       })
       .catch((e) => {
         console.log(`Failed to list models for HuggingFace TGI: ${e.message}`);

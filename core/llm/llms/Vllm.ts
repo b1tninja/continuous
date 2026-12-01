@@ -83,6 +83,9 @@ class Vllm extends OpenAI {
         }
         if (!this._userExplicitContextLength) {
           this._contextLength = Number.parseInt(data.max_model_len);
+          if (Number.isFinite(this._contextLength)) {
+            this.contextLengthSource = "provider";
+          }
         }
       })
       .catch((e) => {
