@@ -51,14 +51,17 @@ describe("Bedrock OpenAI and xAI profiles", () => {
     expect(r?.cost).toBeCloseTo(0.1, 6);
   });
 
-  it("leaves GPT OSS to its AWS rows and Daybreak Blue unpriced", () => {
+  it("leaves GPT OSS to its AWS rows", () => {
     expect(cost("bedrock", "openai.gpt-oss-120b-1:0")?.cost).toBeCloseTo(
       0.15 + 0.6,
       6,
     );
     expect(findBedrockOpenAIPricing("openai.gpt-oss-120b-1:0")).toBeNull();
+  });
+
+  it("leaves Daybreak Blue to its own row, not OpenAI's list", () => {
     expect(
-      cost("bedrock-mantle", "openai.gpt-daybreak-blue-5.6-sol"),
+      findBedrockOpenAIPricing("openai.gpt-daybreak-blue-5.6-sol"),
     ).toBeNull();
   });
 

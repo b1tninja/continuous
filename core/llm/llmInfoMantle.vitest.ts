@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
 import { bedrockModelStem, findLlmInfo } from "@continuedev/llm-info";
+import { describe, expect, it } from "vitest";
 
 describe("bedrockModelStem", () => {
   it("drops the profile prefix, version and date", () => {
@@ -35,9 +35,17 @@ describe("findLlmInfo for Bedrock Mantle ids", () => {
       32768,
     );
   });
+  it("knows Daybreak Blue's measured window and output limit", () => {
+    const info = findLlmInfo(
+      "openai.gpt-daybreak-blue-5.6-sol",
+      "bedrock-mantle",
+    );
+    expect(info?.contextLength).toBe(1050000);
+    expect(info?.maxCompletionTokens).toBe(128000);
+  });
   it("does not guess for a model nobody published", () => {
     expect(
-      findLlmInfo("openai.gpt-daybreak-blue-5.6-sol", "bedrock-mantle"),
+      findLlmInfo("openai.gpt-nobody-published-1", "bedrock-mantle"),
     ).toBeUndefined();
   });
   it("only aliases for the Bedrock providers", () => {
