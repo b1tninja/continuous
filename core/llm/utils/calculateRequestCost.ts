@@ -528,6 +528,31 @@ const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
   { id: "deepseek.v3.2", pricing: tokenPricing(0.62, 1.85) },
   { id: "openai.gpt-oss-120b", pricing: tokenPricing(0.15, 0.6) },
   { id: "openai.gpt-oss-20b", pricing: tokenPricing(0.07, 0.3) },
+  // Daybreak Blue: GPT-5.6 Sol. Model card (read 2026-12-01), Standard tier,
+  // commercial in-region, which already includes AWS's 10% fee: $4.40 in,
+  // $22 out, 30-minute cache write $5.50, cache read $0.44; over 272K input
+  // tokens, for the whole request, $8.80 / $33 / $11 / $0.88. The geographic
+  // profile is priced the same (the fee is in the rate, so no regional factor).
+  {
+    id: "openai.gpt-daybreak-blue-5.6-sol",
+    pricing: {
+      input: 4.4,
+      output: 22,
+      cacheWrite: 5.5,
+      cacheWrite1h: 5.5,
+      cacheRead: 0.44,
+      longContext: {
+        aboveTokens: 272_000,
+        pricing: {
+          input: 8.8,
+          output: 33,
+          cacheWrite: 11,
+          cacheWrite1h: 11,
+          cacheRead: 0.88,
+        },
+      },
+    },
+  },
   // xAI Grok: the AWS Price List's `xai.grok-4.x-mantle-*-global-standard`
   // rows (us-east-1 and us-east-2, fetched 2026-11-14); a regional profile
   // bills 1.1 times this (bedrockRegionalPriceFactor). Cache reads have their
@@ -602,11 +627,19 @@ function calculateBedrockCost(
   const other = findBedrockPricing(model);
   if (other) {
     const factor = bedrockRegionalPriceFactor(model);
+    // A prompt over the row's long-context limit bills every token at the
+    // tier's prices (the whole prompt, cache reads and writes included)
+    const wholePrompt =
+      usage.promptTokens +
+      (usage.promptTokensDetails?.cachedTokens ?? 0) +
+      (usage.promptTokensDetails?.cacheWriteTokens ?? 0);
+    const tier = other.longContext;
+    const row = tier && wholePrompt > tier.aboveTokens ? tier.pricing : other;
     return {
       ...priceCachedUsage(
         model,
         usage,
-        scalePricing(other, factor),
+        scalePricing(row, factor),
         factor === 1
           ? "Prices: AWS Price List, us-east-1 on-demand"
           : `Prices: AWS Price List, us-east-1 on-demand × ${factor} (Bedrock regional endpoint)`,
