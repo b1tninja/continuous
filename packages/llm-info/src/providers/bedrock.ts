@@ -91,6 +91,18 @@ export const Bedrock: ModelProvider = {
       maxCompletionTokens: 16384,
     },
     {
+      // Measured live on Mantle (us-east-2, 2026-12-01): a request is refused
+      // at 922,009 prompt tokens and accepted at 920,009, which is a 1,050,000
+      // window less 128,000 reserved for the reply. The server's own message
+      // for an absurd output cap says "exceeds model maximum (1050000)". 128K
+      // output matches the other closed GPT models (bedrockFamilyRules.ts).
+      // Mantle only: the id has no `-v1:0`.
+      model: "openai.gpt-daybreak-blue-5.6-sol",
+      displayName: "GPT Daybreak Blue 5.6 Sol",
+      contextLength: 1050000,
+      maxCompletionTokens: 128000,
+    },
+    {
       // Model card: 256K context, 32K output
       model: "mistral.mistral-large-3-675b-instruct",
       displayName: "Mistral Large 3",
