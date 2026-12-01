@@ -33,12 +33,12 @@ afterEach(() => {
 });
 
 describe("a loop worker gets the levels in force", () => {
-  it("an --auto parent's worker runs the IDGAF preset, as its parent does: Permissive, no check on", () => {
+  it("an --auto parent's worker runs the IDGAF preset, as its parent does: IDGAF, no check on", () => {
     state.mode = "auto";
     const policy = workerOptions().policy;
-    expect(policy?.levels?.tools).toBe("permissive");
-    expect(policy?.levels?.edits).toBe("permissive");
-    expect(policy?.levels?.context).toBe("permissive");
+    expect(policy?.levels?.tools).toBe("idgaf");
+    expect(policy?.levels?.edits).toBe("idgaf");
+    expect(policy?.levels?.context).toBe("idgaf");
     // the levels alone do not say it: the checks are sent with them
     expect(noChecksOn(policy?.builtin)).toBe(true);
   });

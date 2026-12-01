@@ -136,7 +136,7 @@ export function resetPolicyLevels(): void {
 
 /**
  * What core's engine is given besides the levels. `--auto` is the IDGAF
- * preset for this run: Permissive on the tool areas and no safety check on.
+ * preset for this run: IDGAF on the tool areas and no safety check on.
  * That lasts for the run only, so it is added here and never written to the
  * file. Every other mode uses the switches the file and the flags set.
  */
@@ -291,7 +291,10 @@ export function parsePolicySpec(
       if (POLICY_AREAS.some((area) => !levelsOfArea(area).includes(level))) {
         return {
           ok: false,
-          error: `"${level}" is a level of Questions only. Use questions=${level}.`,
+          error:
+            level === "delegate"
+              ? `"${level}" is a level of Questions only. Use questions=${level}.`
+              : `"${level}" is not a level of every area. Use area=${level}, or the ${level} preset on its own.`,
         };
       }
       for (const area of POLICY_AREAS) next[area] = level;
@@ -323,7 +326,10 @@ export function parsePolicySpec(
     if (level && !levelsOfArea(area).includes(level)) {
       return {
         ok: false,
-        error: `"${value}" is a level of Questions only, not of ${key}.`,
+        error:
+          level === "delegate"
+            ? `"${value}" is a level of Questions only, not of ${key}.`
+            : `"${value}" is not a level of ${key}. Levels: ${levelsOfArea(area).join(", ")}.`,
       };
     }
     if (!level) {
