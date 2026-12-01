@@ -20,6 +20,7 @@ import {
   toolsNeedReasoningOffFromError,
 } from "./bedrockMantleHelpers.js";
 import { OpenAIApi } from "./OpenAI.js";
+import { withWholeTokenLimits } from "./wholeTokenLimits.js";
 
 /** Enough for the token parameter, a dropped field and reasoning off. */
 const MAX_ADAPT_RETRIES = 4;
@@ -94,6 +95,10 @@ export class BedrockMantleApi extends OpenAIApi {
 
   modifyChatBody<T extends ChatCompletionCreateParams>(body: T): T {
     const modified = super.modifyChatBody(body);
+    // A cap computed from a window can be fractional; Mantle refuses
+    // `max_tokens: 3554.64` ("expected i64"). Learned renames below copy the
+    // already whole value.
+    withWholeTokenLimits(modified);
     const quirks = this.quirksFor(modified.model);
     const tokenParam = this.maxTokensParam ?? quirks?.maxTokensParam;
     if (tokenParam === "max_completion_tokens" && modified.max_tokens != null) {

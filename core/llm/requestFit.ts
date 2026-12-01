@@ -49,11 +49,15 @@ export function fitRequestMaxTokens(input: {
       input.window - input.promptTokens - countingSafetyBuffer(input.window);
     ceiling = Math.min(ceiling, Math.max(0, room));
   }
+  // Whole tokens: the room is a fraction when the window or the prompt
+  // estimate is, and Bedrock Mantle refuses `max_tokens: 3554.64`.
   if (!Number.isFinite(ceiling)) {
-    return { maxTokens: input.configured, ceiling: input.configured };
+    const whole = Math.floor(input.configured);
+    return { maxTokens: whole, ceiling: whole };
   }
+  ceiling = Math.floor(ceiling);
   return {
-    maxTokens: Math.max(0, Math.min(input.configured, ceiling)),
+    maxTokens: Math.max(0, Math.floor(Math.min(input.configured, ceiling))),
     ceiling,
   };
 }
