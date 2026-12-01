@@ -91,17 +91,17 @@ export const Bedrock: ModelProvider = {
       maxCompletionTokens: 16384,
     },
     {
-      // Measured live on Mantle (us-east-2, 2026-12-01). The prompt limit is
-      // about 921,870 tokens: 921,851 accepted, 921,884 refused. It does not
-      // share a budget with the reply: a 900,011-token prompt took a 200,000
-      // output cap. The output cap is checked on its own, "exceeds model
-      // maximum (1050000)". So the usable window is 920,000, not 1M or
-      // 1,050,000, and 128K output is a choice (the other closed GPT models
-      // use it, bedrockFamilyRules.ts), not a measured limit.
+      // Model card (read 2026-12-01): context window 1,050,000 tokens. The
+      // card gives no output limit. Measured live on Mantle (us-east-2): the
+      // prompt limit is about 921,870 tokens (921,851 accepted, 921,884
+      // refused), which is that window less about 128,000 held for the reply,
+      // and an output cap above 1,050,000 is refused. 128K output is a choice
+      // (the other closed GPT models use it, bedrockFamilyRules.ts), not a
+      // published limit. The models API returns no limits.
       // Mantle only: the id has no `-v1:0`.
       model: "openai.gpt-daybreak-blue-5.6-sol",
       displayName: "GPT Daybreak Blue 5.6 Sol",
-      contextLength: 920000,
+      contextLength: 1050000,
       maxCompletionTokens: 128000,
     },
     {
