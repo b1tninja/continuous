@@ -256,6 +256,17 @@ function bedrockInferenceProfileWarnings(
   return warnings;
 }
 
+/** The person's own list of standard variables, where they gave one. */
+function setStandardVariableNames(
+  servers: InternalMcpOptions[],
+  names: string[] | undefined,
+) {
+  if (!names) return;
+  for (const server of servers) {
+    if ("command" in server) server.envDefaultNames = [...names];
+  }
+}
+
 function nonNullifyConfigYaml(
   unrolledAssistant: AssistantUnrolled,
 ): AssistantUnrolledNonNullable {
@@ -621,13 +632,7 @@ export async function configYamlToContinueConfig(options: {
   }
   const workspaceDirs = await ide.getWorkspaceDirs();
   const isTrusted = await mcpTrustByDir(ide, workspaceDirs, mcpOptions);
-  // The person's own list of standard variables, where they gave one
-  const standard = config.mcpEnvPassthrough;
-  if (standard) {
-    for (const server of mcpOptions) {
-      if ("command" in server) server.envDefaultNames = [...standard];
-    }
-  }
+  setStandardVariableNames(mcpOptions, config.mcpEnvPassthrough);
   const gated = gateWorkspaceMcpServers(mcpOptions, workspaceDirs, isTrusted);
   localErrors.push(...gated.notices);
   mcpManager.setConnections(gated.servers, false, { ide });

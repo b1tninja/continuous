@@ -3,8 +3,6 @@ import { isAbsolute, resolve } from "node:path";
 
 import dotenv from "dotenv";
 
-import type { InternalStdioMcpOptions } from "../..";
-
 import { DEFAULT_ENV_PASSTHROUGH } from "./envDefaults";
 
 /**
@@ -51,18 +49,24 @@ function readEnvFile(
   }
 }
 
+/**
+ * What of a server's options decides its environment. Written out rather than
+ * picked from InternalStdioMcpOptions: the terminal agent compiles this file
+ * and cannot resolve core's index types.
+ */
+export interface StdioEnvOptions {
+  env?: Record<string, string>;
+  envFile?: string;
+  envPassthrough?: string[];
+  envDefaults?: boolean;
+  envDefaultNames?: string[];
+  requestOptions?: { caBundlePath?: string | string[] };
+  configSource?: "user" | "workspace";
+  projectTrust?: "required";
+}
+
 export function stdioServerEnv(
-  options: Pick<
-    InternalStdioMcpOptions,
-    | "env"
-    | "envFile"
-    | "envPassthrough"
-    | "requestOptions"
-    | "envDefaults"
-    | "envDefaultNames"
-    | "configSource"
-    | "projectTrust"
-  >,
+  options: StdioEnvOptions,
   context: {
     cwd?: string;
     commonNames: readonly string[];
