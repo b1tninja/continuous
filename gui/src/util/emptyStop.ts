@@ -55,6 +55,44 @@ export function modelTurnLacksReply(history: readonly TurnItem[]): boolean {
   return measureModelTurn(history).lacksReply;
 }
 
+/** Stops that retrying cannot change: the reply hit a limit or was filtered. */
+const NO_RETRY_STOPS = new Set([
+  "length",
+  "max_tokens",
+  "model_context_window_exceeded",
+  "content_filter",
+  "refusal",
+]);
+
+/** Whether the model turn at the end of the history answers a tool result. */
+export function turnFollowsToolResult(history: readonly TurnItem[]): boolean {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const role = history[i].message.role;
+    if (role === "assistant" || role === "thinking") continue;
+    return role === "tool";
+  }
+  return false;
+}
+
+/**
+ * An agent turn that came back empty right after a tool result is asked
+ * once more instead of ending: the person's own fix was to type "resume"
+ * (Daybreak Blue, 2026-12-01). Not after a limit or a filter, which a repeat
+ * would hit again, not for a first message of the conversation, and never
+ * twice in a row.
+ */
+export function shouldRetryEmptyTurn(input: {
+  history: readonly TurnItem[];
+  stopReason?: string;
+  alreadyRetried?: boolean;
+}): boolean {
+  if (input.alreadyRetried) return false;
+  if (input.stopReason && NO_RETRY_STOPS.has(input.stopReason)) return false;
+  return (
+    modelTurnLacksReply(input.history) && turnFollowsToolResult(input.history)
+  );
+}
+
 function turnHasReasoning(history: readonly TurnItem[]): boolean {
   for (let i = history.length - 1; i >= 0; i--) {
     const item = history[i];

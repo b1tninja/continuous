@@ -1,4 +1,3 @@
-import { builtinIsOn } from "core/tools/permissions/policy";
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
 import { LLMFullCompletionOptions, Usage } from "core";
 import {
@@ -9,24 +8,25 @@ import {
 import { getRuleId } from "core/llm/rules/getSystemMessageWithRules";
 import { totalInputTokens } from "core/llm/utils/cacheStats";
 import { ToCoreProtocol } from "core/protocol";
+import { builtinIsOn } from "core/tools/permissions/policy";
 import { renderChatMessage } from "core/util/messageContent";
 import { interruptedToolCallResult } from "core/util/truncatedJson";
 import { buildLedgerEntry } from "../../util/cacheLedger";
-import {
-  noteCompiledRequest,
-  noteCompileFailure,
-  noteContextWindow,
-  noteAgentCut,
-  noteRequestSent,
-  noteTurnEnded,
-} from "../../util/chatDebugLog";
-import { emptyStopDetail } from "../../util/emptyStop";
 import {
   detectCacheMiss,
   expectedRebuildCauses,
   expectedRoute,
   promptCacheKey,
 } from "../../util/cacheSafeguards";
+import {
+  noteAgentCut,
+  noteCompiledRequest,
+  noteCompileFailure,
+  noteContextWindow,
+  noteRequestSent,
+  noteTurnEnded,
+} from "../../util/chatDebugLog";
+import { emptyStopDetail, shouldRetryEmptyTurn } from "../../util/emptyStop";
 import { sentHistoryItems } from "../../util/forkCost";
 import { localCacheWarmMs } from "../../util/localWarmWindow";
 import {
@@ -43,14 +43,15 @@ import {
   requestPartsMemory,
 } from "../../util/promptPartsMemory";
 import { splitPromptProgress } from "../../util/promptProgress";
+import { nextWithDeadline, stallLimitMs } from "../../util/streamDeadline";
 import { selectCacheSetting } from "../selectors/selectCacheSetting";
 import { selectSelectedChatModel } from "../slices/configSlice";
-import { nextWithDeadline, stallLimitMs } from "../../util/streamDeadline";
 import {
   abortStream,
   addPromptCompletionPair,
   addRequestUsageToSession,
   clearContextRemovalUndo,
+  dropTrailingEmptyAssistant,
   errorToolCall,
   recordCacheMiss,
   recordCacheRequest,
@@ -60,7 +61,6 @@ import {
   setAppliedRulesAtIndex,
   setContextPercentage,
   setInactive,
-  dropTrailingEmptyAssistant,
   setInlineErrorMessage,
   setIsPruned,
   setPromptCacheInputTokens,
@@ -85,6 +85,7 @@ import { countingSafetyBuffer } from "core/llm/contextThresholds";
 import { localOutputLimit } from "core/llm/outputLimit";
 import { fitCompiledRequest } from "core/llm/requestFit";
 import { allowOutsideWorkspaceOf } from "../../util/outsideEdits";
+import { withheldTools } from "../../util/toolListHold";
 import {
   selectApprovalSettings,
   selectAutoApproval,
@@ -94,12 +95,12 @@ import {
   selectPendingToolCalls,
 } from "../selectors/selectToolCalls";
 import { callToolById } from "./callToolById";
-import { holdForHeadsUp } from "./headsUp";
 import { cancelStream } from "./cancelStream";
 import {
   buildReviewHistory,
   evaluateToolPolicies,
 } from "./evaluateToolPolicies";
+import { holdForHeadsUp } from "./headsUp";
 import { applyLoopHolds, endRunAtTurnLimit } from "./loopHolds";
 import { checkToolDialectLeak } from "./noteToolDialectLeak";
 import { nudgeLeakedToolCall } from "./nudgeLeakedToolCall";
@@ -108,9 +109,8 @@ import {
   refuseTruncatedToolCalls,
 } from "./preprocessToolCallArgs";
 import { refuseRoleCalls } from "./refuseRoleCalls";
-import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
 import { refuseWithheldCalls } from "./refuseWithheldCalls";
-import { withheldTools } from "../../util/toolListHold";
+import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
 import { checkpointSession } from "./session";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 
@@ -124,12 +124,14 @@ export const streamNormalInput = createAsyncThunk<
   {
     legacySlashCommandData?: ToCoreProtocol["llm/streamChat"][0]["legacySlashCommandData"];
     depth?: number;
+    /** This request is the one retry of a turn that came back empty. */
+    emptyRetry?: boolean;
   },
   ThunkApiType
 >(
   "chat/streamNormalInput",
   async (
-    { legacySlashCommandData, depth = 0 },
+    { legacySlashCommandData, depth = 0, emptyRetry = false },
     { dispatch, extra, getState },
   ) => {
     if (process.env.NODE_ENV === "test" && depth > 50) {
@@ -874,6 +876,27 @@ export const streamNormalInput = createAsyncThunk<
 
     // 4. Execute remaining tool calls
     if (originalToolCalls.length === 0) {
+      // The model answered a tool result with nothing: ask once more, the way
+      // typing "resume" did, before the turn is shown as ended
+      if (
+        shouldRetryEmptyTurn({
+          history: getState().session.history,
+          stopReason: lastStopReason,
+          alreadyRetried: emptyRetry,
+        })
+      ) {
+        console.debug(
+          `The model returned no reply after a tool result (stop reason: ${lastStopReason ?? "not given"}); asking again once`,
+        );
+        dispatch(dropTrailingEmptyAssistant());
+        dispatch(setInlineErrorMessage(undefined));
+        unwrapResult(
+          await dispatch(
+            streamNormalInput({ depth: depth + 1, emptyRetry: true }),
+          ),
+        );
+        return;
+      }
       // A tool call written as text did nothing: tell the model once, then
       // let it answer in the same turn (H13)
       if (
