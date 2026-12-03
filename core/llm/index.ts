@@ -122,6 +122,7 @@ import {
   toFimBody,
 } from "./openaiTypeConverters.js";
 import { fitRequestMaxTokens } from "./requestBudget.js";
+import { windowIsStandIn } from "./requestFit.js";
 import {
   firstRouteToTry,
   isContextLengthError,
@@ -1623,9 +1624,10 @@ export abstract class BaseLLM implements ILLM {
         ),
         // A guessed window is not a limit: it must not shorten the reply
         // (Ollama's stand-in is the num_ctx it really sends, so it counts)
-        windowIsStandIn:
-          this.contextLengthSource === "unknown" &&
-          this.providerName !== "ollama",
+        windowIsStandIn: windowIsStandIn(
+          this.contextLengthSource,
+          this.providerName,
+        ),
       });
       completionOptions = {
         ...completionOptions,

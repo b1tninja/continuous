@@ -70,6 +70,18 @@ export function fitRequestMaxTokens(input: {
 }
 
 /**
+ * Whether a model's window is a stand-in: nobody configured, published or
+ * reported one. Ollama's stand-in is the `num_ctx` it really sends, so it
+ * counts as a limit.
+ */
+export function windowIsStandIn(
+  contextLengthSource: string | undefined,
+  provider: string | undefined,
+): boolean {
+  return contextLengthSource === "unknown" && provider !== "ollama";
+}
+
+/**
  * Fit a cap when the prompt has already been counted. Does not tokenize, so
  * the webview can call it. `promptTokens` 0 skips the room check and applies
  * only the model's published cap.

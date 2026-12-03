@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { announcesNextStep } from "./turnEnd";
+import { announcesNextStep, stopAllowsEmptyRetry } from "./turnEnd";
 
 describe("announcesNextStep", () => {
   test("a reply that names the next step and stops", () => {
@@ -44,5 +44,25 @@ describe("announcesNextStep", () => {
   test("empty or plain text is not an announcement", () => {
     expect(announcesNextStep("")).toBe(false);
     expect(announcesNextStep("The function reverses words.")).toBe(false);
+  });
+});
+
+describe("stopAllowsEmptyRetry", () => {
+  test("a plain stop, an unknown stop and no stop reason may be asked again", () => {
+    expect(stopAllowsEmptyRetry("stop")).toBe(true);
+    expect(stopAllowsEmptyRetry("end_turn")).toBe(true);
+    expect(stopAllowsEmptyRetry(undefined)).toBe(true);
+  });
+
+  test("a limit or a filter may not: a repeat would hit it again", () => {
+    for (const reason of [
+      "length",
+      "max_tokens",
+      "model_context_window_exceeded",
+      "content_filter",
+      "refusal",
+    ]) {
+      expect(stopAllowsEmptyRetry(reason)).toBe(false);
+    }
   });
 });

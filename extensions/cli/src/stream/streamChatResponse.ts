@@ -49,6 +49,7 @@ import {
   validateContextLength,
 } from "../util/tokenizer.js";
 
+import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
 import {
   leakedCallNudgeAllowed,
@@ -837,6 +838,7 @@ async function runTurn(
   // End-of-turn nudges (core/util/turnEnd.ts): one between tool calls, a few per turn
   const nudges: TurnNudges = { sinceToolUse: 0, thisTurn: 0, leaked: 0 };
   const midReplyDrop = newMidReplyDropState();
+  const emptyReply: EmptyReplyState = { retried: false };
   resetTurnGuards(isCompacting);
   if (!isCompacting && !fixedUse && persistSession) announceIdgafAtTurnStart();
 
@@ -912,28 +914,34 @@ async function runTurn(
     // Get response from LLM ("Steer now" interrupts only while it streams;
     // Loop mode sends each run without the turns before it)
     callbacks?.onModelStreaming?.(true);
-    const { content, toolCalls, shouldContinue, usage, reasoning } =
-      await processStreamingResponse({
-        isHeadless,
-        // Reasoning minted under an earlier tool list is left out on the
-        // models that refuse it (core thinkingCutAfterToolChange)
-        chatHistory: loopRequestHistory(
-          historyForHeldTools(
-            chatHistory,
-            preCompactionResult.wasCompacted ? undefined : held.thinkingCut,
-          ),
-          isCompacting,
+    const {
+      content,
+      toolCalls,
+      shouldContinue,
+      usage,
+      reasoning,
+      finishReason,
+    } = await processStreamingResponse({
+      isHeadless,
+      // Reasoning minted under an earlier tool list is left out on the
+      // models that refuse it (core thinkingCutAfterToolChange)
+      chatHistory: loopRequestHistory(
+        historyForHeldTools(
+          chatHistory,
+          preCompactionResult.wasCompacted ? undefined : held.thinkingCut,
         ),
-        model,
-        llmApi,
-        abortController,
-        callbacks,
-        tools,
-        systemMessage,
         isCompacting,
-        turnTail,
-        midReplyDrop,
-      }).finally(() => callbacks?.onModelStreaming?.(false));
+      ),
+      model,
+      llmApi,
+      abortController,
+      callbacks,
+      tools,
+      systemMessage,
+      isCompacting,
+      turnTail,
+      midReplyDrop,
+    }).finally(() => callbacks?.onModelStreaming?.(false));
 
     options.onRequest?.();
     if (mainRequest && !isCompacting) noteHeldToolsUsage(model, usage);
@@ -991,6 +999,21 @@ async function runTurn(
     // with no further request; undelivered steered answers go with the next run.
     if (consumeLoopTurnEnd(isCompacting)) {
       break;
+    }
+
+    // The model answered a tool result with nothing: the same request goes
+    // out once more before the turn ends (emptyReply.ts)
+    if (
+      retryEmptyReply(emptyReply, {
+        content,
+        toolCalls: toolCalls.length,
+        finishReason,
+        history: chatHistory,
+        skip: isCompacting || loopRunGoing(),
+        onStatusMessage: (message) => callbacks?.onStatusMessage?.(message),
+      })
+    ) {
+      continue;
     }
 
     // After the tools: the context-limit check on their results, then the
