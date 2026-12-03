@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { findLinks, plan } from "./worktree-hygiene.mjs";
+import { findLinks, isSquashMerged, plan } from "./worktree-hygiene.mjs";
 
 const g = (cwd, ...a) =>
   execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
@@ -71,4 +71,32 @@ test("plan unlinks links before removing the worktree", () => {
   const p = plan("C:/w/a", ["C:/w/a/node_modules"], true);
   assert.equal(p[0], String.raw`cmd /c rmdir "C:\w\a\node_modules"`);
   assert.equal(p.at(-1), String.raw`git worktree remove "C:\w\a"`);
+});
+
+test("a squash-merged branch is detected, an unmerged and a missing one are not", () => {
+  const d = mkdtempSync(join(tmpdir(), "wh-sq-"));
+  g(d, "init", "-q", "-b", "main");
+  g(d, "config", "user.email", "t@t");
+  g(d, "config", "user.name", "t");
+  writeFileSync(join(d, "f"), "1\n");
+  g(d, "add", "f");
+  g(d, "commit", "-qm", "base");
+  g(d, "switch", "-qc", "feat");
+  writeFileSync(join(d, "g"), "2\n");
+  g(d, "add", "g");
+  g(d, "commit", "-qm", "feature one");
+  writeFileSync(join(d, "g"), "2\n3\n");
+  g(d, "commit", "-qam", "feature two");
+  g(d, "switch", "-qc", "open", "main");
+  writeFileSync(join(d, "h"), "x\n");
+  g(d, "add", "h");
+  g(d, "commit", "-qm", "other work");
+  g(d, "switch", "-q", "main");
+  const run = (...a) => g(d, ...a);
+  assert.equal(isSquashMerged(run, "feat", "main"), false);
+  g(d, "merge", "--squash", "feat");
+  g(d, "commit", "-qm", "feature (#1)");
+  assert.equal(isSquashMerged(run, "feat", "main"), true);
+  assert.equal(isSquashMerged(run, "open", "main"), false);
+  assert.equal(isSquashMerged(run, "no-such-branch", "main"), false);
 });
