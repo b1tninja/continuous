@@ -316,3 +316,38 @@ describe("plan.mcpTools", () => {
     expect(parsePolicyFile(undefined).settings.planMcpTools).toBeUndefined();
   });
 });
+
+describe("a stored custom set with idgaf on Plan edits or Questions", () => {
+  const set = (plan: string, questions: string) =>
+    [
+      "levels:",
+      "  custom:",
+      "    levels:",
+      "      context: cautious",
+      "      tools: idgaf",
+      "      edits: cautious",
+      `      plan: ${plan}`,
+      `      questions: ${questions}`,
+      "",
+    ].join("\n");
+
+  it("is migrated as normalizeLevels does, with a notice, and is not dropped", () => {
+    for (const spelling of ["idgaf", "yolo"]) {
+      const { settings, notices } = parsePolicyFile(set(spelling, spelling));
+      expect(settings.custom?.levels.plan, spelling).toBe("permissive");
+      expect(settings.custom?.levels.questions, spelling).toBe("delegate");
+      expect(settings.custom?.levels.tools, spelling).toBe("idgaf");
+      expect(notices.join("\n")).not.toContain("not a complete set");
+      expect(notices.join("\n")).toContain("levels.custom.plan");
+      expect(notices.join("\n")).toContain("levels.custom.questions");
+    }
+  });
+
+  it("is still dropped when it is not a set", () => {
+    const { settings, notices } = parsePolicyFile(
+      "levels:\n  custom:\n    levels:\n      tools: idgaf\n",
+    );
+    expect(settings.custom).toBeUndefined();
+    expect(notices.join("\n")).toContain("not a complete set");
+  });
+});

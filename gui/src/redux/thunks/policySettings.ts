@@ -62,47 +62,47 @@ export const loadPolicySettings = createAsyncThunk<void, void, ThunkApiType>(
 );
 
 /** Writes the levels and the settings a person can change. */
-export const savePolicySettings = createAsyncThunk<void, void, ThunkApiType>(
-  "policy/save",
-  async (_, { getState, extra }) => {
-    const { policyLevels, policyExtras } = getState().ui;
-    const update: PolicyFileUpdate = {
-      levels: policyLevels,
-      ...(policyExtras.maxNewPlanItems !== undefined
-        ? { maxNewPlanItems: policyExtras.maxNewPlanItems }
+export const savePolicySettings = createAsyncThunk<
+  void,
+  { webFollowsTools?: boolean } | undefined,
+  ThunkApiType
+>("policy/save", async (options, { getState, extra }) => {
+  const { policyLevels, policyExtras } = getState().ui;
+  const update: PolicyFileUpdate = {
+    levels: policyLevels,
+    // A preset sets no Web level: the file's own is removed (an undefined
+    // `web` does not survive the trip to the host)
+    ...(options?.webFollowsTools ? { webFollowsTools: true } : {}),
+    ...(policyExtras.maxNewPlanItems !== undefined
+      ? { maxNewPlanItems: policyExtras.maxNewPlanItems }
+      : {}),
+    questions: {
+      ...(policyExtras.questions?.youDecide
+        ? { youDecide: policyExtras.questions.youDecide }
         : {}),
-      questions: {
-        ...(policyExtras.questions?.youDecide
-          ? { youDecide: policyExtras.questions.youDecide }
-          : {}),
-        ...(policyExtras.questions?.agentDecides
-          ? { agentDecides: policyExtras.questions.agentDecides }
-          : {}),
-      },
-      builtin: policyExtras.builtin,
-      // The decision timer is sent only once there is something to send: a save
-      // made before the file loaded must not remove what the file has. An empty
-      // object, which the person chose by turning every window off, removes it.
-      ...(policyExtras.timer !== undefined
-        ? { timer: policyExtras.timer }
+      ...(policyExtras.questions?.agentDecides
+        ? { agentDecides: policyExtras.questions.agentDecides }
         : {}),
-      ...(policyExtras.headsUp !== undefined
-        ? { headsUp: policyExtras.headsUp }
-        : {}),
-      // Absent means the dialog still appears: remove the line
-      skipPermissionConfirm:
-        policyExtras.skipPermissionConfirm === true ? true : null,
-    };
-    const res = await extra.ideMessenger.request("policy/save", update);
-    if (res.status !== "success") {
-      throw new Error(
-        res.status === "error"
-          ? res.error
-          : "Could not save the policy settings",
-      );
-    }
-  },
-);
+    },
+    builtin: policyExtras.builtin,
+    // The decision timer is sent only once there is something to send: a save
+    // made before the file loaded must not remove what the file has. An empty
+    // object, which the person chose by turning every window off, removes it.
+    ...(policyExtras.timer !== undefined ? { timer: policyExtras.timer } : {}),
+    ...(policyExtras.headsUp !== undefined
+      ? { headsUp: policyExtras.headsUp }
+      : {}),
+    // Absent means the dialog still appears: remove the line
+    skipPermissionConfirm:
+      policyExtras.skipPermissionConfirm === true ? true : null,
+  };
+  const res = await extra.ideMessenger.request("policy/save", update);
+  if (res.status !== "success") {
+    throw new Error(
+      res.status === "error" ? res.error : "Could not save the policy settings",
+    );
+  }
+});
 
 /** What the Custom policy page saves to permissions.yaml in one write. */
 export interface CustomPolicySave {
@@ -213,7 +213,11 @@ export const applyPolicyPreset = createAsyncThunk<
   const next = settingsOfPreset(name);
   dispatch(setPolicyLevels(next.levels));
   dispatch(setPolicyExtras({ builtin: next.builtin }));
-  const saved = await dispatch(savePolicySettings());
+  const saved = await dispatch(
+    savePolicySettings(
+      next.levels.web === undefined ? { webFollowsTools: true } : undefined,
+    ),
+  );
   if (savePolicySettings.rejected.match(saved)) {
     dispatch(setPolicyLevels(previous));
     dispatch(setPolicyExtras({ builtin: previousExtras.builtin }));

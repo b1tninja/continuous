@@ -1,6 +1,7 @@
 import {
   levelsOfArea,
   POLICY_AREAS,
+  WEB_LEVELS,
   type PolicyArea,
   type PolicyLevel,
 } from "core/tools/permissions/policy";
@@ -17,6 +18,13 @@ export function policySavePayloadOk(data: unknown): boolean {
     return false;
   }
   for (const [area, level] of Object.entries(levels)) {
+    // Web is the sixth area: it has the shared levels plus Off and Listed
+    if (area === "web") {
+      if (!(WEB_LEVELS as readonly string[]).includes(level as string)) {
+        return false;
+      }
+      continue;
+    }
     if (!(POLICY_AREAS as readonly string[]).includes(area)) return false;
     if (!levelsOfArea(area as PolicyArea).includes(level as PolicyLevel)) {
       return false;

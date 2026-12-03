@@ -45,6 +45,19 @@ export function idgafAreasOf(
   return noChecksOn(builtin) ? [...POLICY_AREAS] : idgafLevelAreas(levels);
 }
 
+/**
+ * What a session marks as having run at IDGAF (`session.idgafAreas`):
+ * `idgafAreasOf`, and "web" when Web is at the IDGAF level, which it can be
+ * with no other area there (Web follows its own level).
+ */
+export function idgafMarkOf(
+  levels: Partial<PolicyLevels>,
+  builtin: Switches,
+): string[] {
+  const areas: string[] = idgafAreasOf(levels, builtin);
+  return webAtIdgaf(levels) ? [...areas, "web"] : areas;
+}
+
 /** With IDGAF on and no check on: rules, locked rules and protected files stop nothing. */
 export const IDGAF_RULES_SENTENCE =
   "no safety check is on, so rules, protected files and locks stop nothing. Tools you switched off stay off. Turn a check back on in Settings.";

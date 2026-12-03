@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  applyPolicyUpdate,
+  parsePolicyFile,
+} from "core/tools/permissions/settingsFile";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { setPolicyExtras } from "../slices/uiSlice";
 import { setupStore } from "../store";
 
-import { savePolicySettings } from "./policySettings";
+import { applyPolicyPreset, savePolicySettings } from "./policySettings";
 
 /**
  * The timer and heads-up windows and skipPermissionConfirm are saved by the
@@ -66,5 +70,22 @@ describe("savePolicySettings with the timer and skipPermissionConfirm", () => {
     expect(update.timer).toEqual({ cautious: 30 });
     expect(update.headsUp).toEqual({ cautious: 5 });
     expect(update.skipPermissionConfirm).toBe(true);
+  });
+});
+
+describe("applyPolicyPreset over a file that has a Web level", () => {
+  it("removes levels.web, so no preset leaves Web at IDGAF with its rules unread", async () => {
+    const sent: any[] = [];
+    const ideMessenger = new MockIdeMessenger();
+    ideMessenger.responseHandlers["policy/save"] = (async (update: unknown) => {
+      sent.push(update);
+    }) as never;
+    const store = setupStore({ ideMessenger });
+    await store.dispatch(applyPolicyPreset("careful"));
+    const update = JSON.parse(JSON.stringify(sent.at(-1)));
+    expect(update.webFollowsTools).toBe(true);
+    const written = applyPolicyUpdate("levels:\n  web: idgaf\n", update);
+    expect(written).not.toContain("web: idgaf");
+    expect(parsePolicyFile(written).settings.levels.web).toBeUndefined();
   });
 });

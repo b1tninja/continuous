@@ -9,6 +9,9 @@ object PolicyGuard {
     val POLICY_AREAS = listOf("context", "tools", "edits", "plan", "questions")
     val POLICY_LEVELS = listOf("manual", "cautious", "permissive", "automatic", "idgaf", "delegate")
 
+    /** The Web area's levels, as core's WEB_LEVELS: the shared ones but delegate, plus off and listed. */
+    val WEB_LEVELS = listOf("manual", "cautious", "listed", "automatic", "permissive", "idgaf", "off")
+
     /** The levels of each area, as core's levelsOfArea. */
     fun levelsOfArea(area: String): List<String> =
         POLICY_LEVELS.filter {
@@ -47,7 +50,12 @@ object PolicyGuard {
         if (!data.containsKey("levels")) return true
         val levels = data["levels"] as? Map<*, *> ?: return false
         return levels.all { (area, level) ->
-            area is String && area in POLICY_AREAS && level is String && level in levelsOfArea(area)
+            when {
+                area !is String || level !is String -> false
+                // Web is the sixth area: it has its own list of levels
+                area == "web" -> level in WEB_LEVELS
+                else -> area in POLICY_AREAS && level in levelsOfArea(area)
+            }
         }
     }
 

@@ -3904,14 +3904,17 @@ export function isLoopState(value: unknown): value is LoopState {
 }
 
 /**
- * A loop saved by 2.14.x can name its top level `yolo`: on Plan edits it is
- * read as `idgaf` and on Questions as Delegate.
+ * A loop saved by 2.14.x can name its top level `yolo`, and a later one
+ * `idgaf`: on Plan edits it is read as Permissive and on Questions as Delegate.
  * Nothing is written back in the old spelling.
  */
 function withCurrentLevelNames(loop: LoopState): LoopState {
   const policy = loop.policy;
   if (!policy) return loop;
-  const plan = parsePolicyLevel(policy.plan) ?? policy.plan;
+  // Plan edits has no IDGAF: it is read as Permissive, as normalizeLevels does
+  const plan = isTopLevel(policy.plan)
+    ? "permissive"
+    : (parsePolicyLevel(policy.plan) ?? policy.plan);
   // Questions' old IDGAF meant "the agent decides everything": Delegate now
   const questions = isTopLevel(policy.questions)
     ? "delegate"

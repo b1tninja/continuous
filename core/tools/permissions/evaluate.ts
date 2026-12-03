@@ -51,7 +51,12 @@ import {
   type TaintedSessionInput,
 } from "./taint/taintRule";
 import type { Sink } from "./taint/taintSinks";
-import { applyWebArea, type WebEvaluateInput } from "./webPolicy";
+import {
+  applyWebArea,
+  effectiveWebLevel,
+  isWebToolName,
+  type WebEvaluateInput,
+} from "./webPolicy";
 
 /**
  * Brace expansion or `$IFS`: the safety floor never sees the command that will
@@ -338,6 +343,11 @@ function applyShellHints(
 
 /** The level of the call's area, from its arguments; undefined without levels. */
 function callLevel(input: EvaluateInput): string | undefined {
+  // A Web call is read at the Web level decideWebCall uses: levels.web, else
+  // the web.policy alias, else Tool use's. Other areas read their own level.
+  if (isWebToolName(input.toolName) && (input.approval || input.web)) {
+    return effectiveWebLevel(input.approval?.levels, input.web).level;
+  }
   return levelOfCall(input.approval, input.toolName, input.tool, {
     parsedArgs: input.parsedArgs,
     cwd: input.cwd,

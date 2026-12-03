@@ -29,6 +29,16 @@ class PolicyGuardTest : TestCase() {
         assertTrue(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("questions" to "delegate"))))
     }
 
+    fun `test a save body may carry a web level`() {
+        assertTrue(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("tools" to "idgaf", "web" to "idgaf"))))
+        assertTrue(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("web" to "listed"))))
+        assertTrue(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("web" to "off"))))
+        assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("web" to "bogus"))))
+        assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("web" to "delegate"))))
+        assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("plan" to "idgaf"))))
+        assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("questions" to "idgaf"))))
+    }
+
     fun `test without the current levels every known level counts as raised`() {
         assertEquals(
             listOf("context", "tools"),
