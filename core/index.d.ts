@@ -539,6 +539,12 @@ export interface LoopItemState {
   /** The last run of the item's check (TaskItem.check) */
   check?: LoopCheckResult;
   /**
+   * Files left uncommitted when the item ended (LoopState.cleanState), at
+   * most 20. An empty list means noted and clean; missing means not noted.
+   * Cleared when the item runs again.
+   */
+  dirty?: string[];
+  /**
    * What the item's runs have used, all of them: tokens (output and input
    * the provider did not cache, as the loop's budget counts) and wall time
    */
@@ -864,6 +870,12 @@ export interface LoopState {
    * its own report.
    */
   fallbackCheck?: string;
+  /**
+   * When an item ends, note the files left uncommitted on it (core/util/
+   * loopCleanState.ts) for the next item and the item's row. Informs, never
+   * blocks. Missing: off.
+   */
+  cleanState?: boolean;
   /** The plan's title, to name the loop in its panel */
   title?: string;
   /** Missing on loops saved before strategies: treated as "finish" */
