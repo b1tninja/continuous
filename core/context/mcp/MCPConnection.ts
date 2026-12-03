@@ -26,6 +26,7 @@ import {
   listToolsPaged,
 } from "./mcpClientLists";
 import { connectModernIfSupported } from "./mcpModernConnect";
+import { StdioLogBuffer, StdioLogView } from "./stdioLog";
 import { StdioOutputBuffer } from "./stdioOutput";
 import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -222,6 +223,9 @@ class MCPConnection {
   /** The `envFile` the running process was started with, and its state then. */
   private envFileAtStart: { path: string; stamp: string } | undefined;
   private stdioStderr = new StdioOutputBuffer();
+  // The same stderr, kept line by line for the life of the connection for the
+  // Logs view. Replaced when the connection restarts.
+  private stdioLog = new StdioLogBuffer();
   // The stream the child's stderr is read from, so the failure message can
   // check that it was read to the end.
   private stdioStderrStream: Readable | null = null;
@@ -593,6 +597,16 @@ class MCPConnection {
   }
 
   /**
+   * What the Logs view shows: a local server's stderr since it was last
+   * started, line by line, masked with the server's own environment.
+   * `undefined` for a server that is not a local process.
+   */
+  getStdioLog(): StdioLogView | undefined {
+    if (this.options.type !== "stdio") return undefined;
+    return this.stdioLog.view(this.stdioEnv);
+  }
+
+  /**
    * The person approved these tools (or all of them): pin them and tell the
    * manager, which reloads the config. The new tool list then goes through
    * the warm-cache hold like any other change (core/tools/toolListHold.ts).
@@ -688,6 +702,7 @@ class MCPConnection {
     this.errors = [];
     this.infos = [];
     this.stdioStderr = new StdioOutputBuffer();
+    this.stdioLog = new StdioLogBuffer();
     this.stdioStderrStream = null;
 
     this.abortController.abort();
@@ -1404,8 +1419,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     this.stdioStderrStream = stderrStream;
     // This attempt's buffer: the next attempt makes its own
     const buffer = this.stdioStderr;
+    const log = this.stdioLog;
     stderrStream?.on("data", (data: Buffer) => {
-      buffer.append(data.toString());
+      const text = data.toString();
+      buffer.append(text);
+      log.append(text);
     });
 
     return transport;

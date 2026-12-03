@@ -303,6 +303,7 @@ import {
   createNewWorkspaceBlockFile,
 } from "./config/workspace/workspaceBlocks";
 import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
+import { stdioLogFor } from "./context/mcp/stdioLog";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
@@ -2077,6 +2078,11 @@ export class Core {
       const { id, tools } = msg.data;
       const connection = MCPManagerSingleton.getInstance().getConnection(id);
       return connection ? await connection.approveTools(tools) : [];
+    });
+    on("mcp/getLog", async (msg) => {
+      return stdioLogFor(
+        MCPManagerSingleton.getInstance().getConnection(msg.data.id),
+      );
     });
     on("mcp/getPrompt", async (msg) => {
       const { serverName, promptName, args } = msg.data;

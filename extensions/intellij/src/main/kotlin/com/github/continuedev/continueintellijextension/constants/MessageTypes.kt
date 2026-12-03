@@ -134,6 +134,7 @@ class MessageTypes {
             "mcp/removeAuthentication",
             "mcp/setServerEnabled",
             "mcp/approveTools",
+            "mcp/getLog",
             "mcp/getPrompt",
             "mcp/listTemplates",
             "mcp/parsePaste",

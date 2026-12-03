@@ -71,6 +71,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "mcp/removeAuthentication",
     "mcp/setServerEnabled",
     "mcp/approveTools",
+    "mcp/getLog",
     "mcp/listTemplates",
     "mcp/parsePaste",
     "mcp/analyzeLaunch",
