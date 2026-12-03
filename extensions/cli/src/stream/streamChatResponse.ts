@@ -54,6 +54,12 @@ import {
   leakedCallNudgeAllowed,
   noteLeakedCallNudge,
 } from "./leakedCallNudge.js";
+import { throwIfLocalServerUnreachable } from "./localServerFailure.js";
+import {
+  newMidReplyDropState,
+  recoverMidReplyDrop,
+  type MidReplyDropState,
+} from "./midReplyDrop.js";
 import {
   promptProgressOf,
   promptProgressSinkFor,
@@ -64,11 +70,6 @@ import { resetRefusalCount } from "./refusalCap.js";
 import { resetRepeatGuard } from "./repeatGuard.js";
 import { buildChatRequestBody } from "./requestBody.js";
 import { dumpPromptSegments } from "./segmentDump.js";
-import {
-  newMidReplyDropState,
-  recoverMidReplyDrop,
-  type MidReplyDropState,
-} from "./midReplyDrop.js";
 import { injectSteeringMessage } from "./steering.js";
 import {
   handleAutoContinuation,
@@ -669,6 +670,9 @@ export async function processStreamingResponse(
       logger.debug(`Context length exceeded: ${error}`);
       throw new Error(`Context length exceeded: ${error}`);
     }
+
+    // A refused connection to a local server names its host and port
+    throwIfLocalServerUnreachable(error, model);
 
     // A connection that closed mid-reply keeps its tool calls, answered as
     // interrupted and not run; any other failure is thrown (midReplyDrop.ts)
