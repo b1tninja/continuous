@@ -13,6 +13,11 @@ class Cerebras extends OpenAI {
   constructor(options: LLMOptions) {
     super(options);
 
+    // A context length the person configured wins over these
+    if (options.contextLength !== undefined) {
+      return;
+    }
+
     // Set context length based on whether the model is the free version
     if (options.model === "qwen-3-coder-480b-free") {
       this._contextLength = 64000;

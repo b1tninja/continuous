@@ -82,8 +82,11 @@ class Vllm extends OpenAI {
           this.model = data.id;
         }
         if (!this._userExplicitContextLength) {
-          this._contextLength = Number.parseInt(data.max_model_len);
-          if (Number.isFinite(this._contextLength)) {
+          // A server that does not report max_model_len leaves the window
+          // as it was: NaN is not a window
+          const reported = Number.parseInt(data.max_model_len);
+          if (Number.isFinite(reported) && reported > 0) {
+            this._contextLength = reported;
             this.contextLengthSource = "provider";
           }
         }
