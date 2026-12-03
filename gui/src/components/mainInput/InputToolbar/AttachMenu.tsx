@@ -35,6 +35,9 @@ export function AttachMenu(props: AttachMenuProps) {
       model.title,
       model.capabilities,
     );
+  // A model that does not read images keeps the item, greyed, with the reason
+  const imageRefusedByModel =
+    !props.hideImageUpload && !!model && !canAttachImage;
   const canAddContext = !props.hideAddContext;
   if (!canAttachImage && !canAddContext) return null;
 
@@ -81,6 +84,22 @@ export function AttachMenu(props: AttachMenuProps) {
               Attach image
             </button>
           </MenuItem>
+        )}
+        {imageRefusedByModel && canAddContext && (
+          <button
+            type="button"
+            data-testid="attach-image-item"
+            aria-disabled="true"
+            className={`${ITEM_CLASS} cursor-not-allowed opacity-60`}
+          >
+            <PhotoIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="flex flex-col items-start">
+              Attach image
+              <span className="text-xs" data-testid="attach-image-reason">
+                The selected model does not read images
+              </span>
+            </span>
+          </button>
         )}
         {canAddContext && (
           <MenuItem>
