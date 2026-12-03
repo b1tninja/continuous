@@ -633,6 +633,8 @@ export interface LoopAutoDecision {
   by: "system";
   source: string;
   text: string;
+  /** For a question: which rule chose the answer */
+  basis?: "recommended" | "first" | "none";
   at: string;
 }
 
@@ -640,7 +642,12 @@ export interface LoopQuestion {
   /** IDGAF: the agent decided this itself; it never reached the inbox */
   decidedAlone?: boolean;
   /** Questions is permissive: the answer the system chose, and under which setting */
-  autoAnswer?: { text: string; by: "system"; source: string };
+  autoAnswer?: {
+    text: string;
+    by: "system";
+    source: string;
+    basis?: "recommended" | "first" | "none";
+  };
   id: string;
   /** The item it is about; none for a question about the whole plan */
   itemId?: string;

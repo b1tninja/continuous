@@ -4,6 +4,7 @@ import type {
   TaskItem,
   TaskPlan,
 } from "core/index.js";
+import { answeredForYouSummary } from "core/util/autoAnswer.js";
 import {
   formatLoopStatus,
   taskPlanWithLoop,
@@ -449,6 +450,11 @@ export const LoopInbox: React.FC<{
           {d.text} ({d.source})
         </Text>
       ))}
+      {answeredForYouSummary(loop.autoDecisions ?? []) && (
+        <Text color="dim">
+          {answeredForYouSummary(loop.autoDecisions ?? [])}
+        </Text>
+      )}
 
       {plan && (
         <Box flexDirection="column" marginTop={1}>
