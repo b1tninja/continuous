@@ -1,4 +1,5 @@
 import { fireUserPromptSubmit } from "./fireHook.js";
+import { takeSessionStartContext } from "./sessionStartContext.js";
 
 export interface PromptHookOutcome {
   /** The prompt to send: the original, plus any context the hooks added. */
@@ -19,10 +20,12 @@ export async function runUserPromptSubmitHooks(
   if (result.blocked) {
     return { prompt, blockedReason: result.blockReason ?? "Blocked by hook" };
   }
-  if (result.additionalContext) {
-    return {
-      prompt: `${prompt}\n\n[Hook context]\n${result.additionalContext}`,
-    };
+  // Taken only now, so a blocked prompt leaves it for the next one.
+  const parts = [takeSessionStartContext(), result.additionalContext].filter(
+    (part): part is string => !!part,
+  );
+  if (parts.length > 0) {
+    return { prompt: `${prompt}\n\n[Hook context]\n${parts.join("\n")}` };
   }
   return { prompt };
 }

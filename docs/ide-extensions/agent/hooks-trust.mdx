@@ -78,14 +78,14 @@ If a hook sets both, the stricter one applies, and a value that is not understoo
 
 | Event | When it runs | Input fields besides `session_id`, `transcript_path`, `cwd`, `permission_mode` and `hook_event_name` |
 | --- | --- | --- |
-| `SessionStart` | once, after the services are up | `source` (`startup` or `resume`), `model` |
+| `SessionStart` | once, after the services are up | `source` (`startup` or `resume`), `model`. What the hook prints, or its `additionalContext`, is added to the first message you send |
 | `SessionEnd` | when the CLI exits through its normal exit path, once; it waits at most 1.5 seconds | `reason` |
 | `Stop` | when an assistant turn ends in the terminal, headless and `serve` runs; not after a cancelled turn | `stop_hook_active` (`true` on a continuation), `last_assistant_message` |
 | `Notification` | when an approval is waiting for you | `message`, `title`, `notification_type` (`permission_prompt`) |
 | `PermissionRequest` | before you are asked to approve a call | `tool_name`, `tool_input` |
 | `PreCompact` | before a manual or automatic compaction | `trigger`, `custom_instructions` |
 
-`transcript_path` is empty: there is no transcript file. Some things are logged and not obeyed yet: a `PreCompact` hook that blocks, context from `SessionStart` (it is not added to the conversation), and `additionalContext` from a `Stop` hook. A `PermissionRequest` hook can deny a call but its `allow` does not skip the question, because the question may be one a rule insisted on. `SessionEnd` does not run on a signal or a crash.
+Every event also carries `timestamp` (ISO 8601, UTC) and, once a model is chosen, `model`. `transcript_path` is empty: there is no transcript file. Some things are logged and not obeyed yet: a `PreCompact` hook that blocks, and `additionalContext` from a `Stop` hook. A `PermissionRequest` hook can deny a call but its `allow` does not skip the question, because the question may be one a rule insisted on. `SessionEnd` does not run on a signal or a crash.
 
 Not covered yet: the `args` form that runs a command without a shell, an `if` filter, `prompt_id`, `agent_id` and the other optional input fields, and hooks in the IDE extensions. Hooks are a guardrail, not a boundary. Every tool call in the terminal agent, MCP tools and the search and list tools included, fires `PreToolUse` and `PostToolUse`; hooks do not exist in the IDE extensions.
 
