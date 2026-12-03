@@ -29,11 +29,8 @@ export function packageDirs(root) {
       if (e.isDirectory()) dirs.push(`packages/${e.name}`);
     }
   }
-  return dirs.filter(
-    (d) =>
-      existsSync(join(root, d, "package.json")) &&
-      existsSync(join(root, d, "package-lock.json")),
-  );
+  // A directory with a package.json and no lockfile stays in the list: checkDir reports it.
+  return dirs.filter((d) => existsSync(join(root, d, "package.json")));
 }
 
 /** Findings for one package directory against core's package.json. */
@@ -41,6 +38,7 @@ export function checkDir(root, dir, corePkg) {
   const findings = [];
   const pkg = readJson(join(root, dir, "package.json"));
   const lockFile = `${dir}/package-lock.json`;
+  if (!existsSync(join(root, lockFile))) return [`${lockFile}: missing`];
   const lock = readJson(join(root, lockFile));
   const rootEntry = lock.packages?.[""] ?? {};
 
@@ -50,9 +48,13 @@ export function checkDir(root, dir, corePkg) {
       [`${lockFile} ${field}`, lock[field]],
       [`${lockFile} packages[""].${field}`, rootEntry[field]],
     ]) {
-      if (value !== undefined && value !== pkg[field]) {
+      // A missing version is reported; a missing name is still not
+      if (
+        value !== pkg[field] &&
+        (value !== undefined || field === "version")
+      ) {
         findings.push(
-          `${where}: lockfile has ${JSON.stringify(value)}, ${dir}/package.json has ${JSON.stringify(pkg[field])}`,
+          `${where}: lockfile has ${JSON.stringify(value ?? null)}, ${dir}/package.json has ${JSON.stringify(pkg[field])}`,
         );
       }
     }

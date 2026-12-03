@@ -70,6 +70,28 @@ test("a lockfile version behind package.json is reported with both values", () =
   });
 });
 
+test("a lockfile without a version field is reported", () => {
+  withFixture({}, (root) => {
+    write(root, "gui/package-lock.json", {
+      name: "gui",
+      packages: { "": { name: "gui" } },
+    });
+    const { findings } = run(root);
+    assert.equal(findings.length, 2); // top-level and packages[""]
+    for (const f of findings) {
+      assert.match(f, /gui\/package-lock\.json.*version: lockfile has null/);
+    }
+  });
+});
+
+test("a package directory with no lockfile is reported", () => {
+  withFixture({}, (root) => {
+    rmSync(join(root, "gui/package-lock.json"));
+    assert.deepEqual(packageDirs(root), ["core", "gui"]);
+    assert.deepEqual(run(root).findings, ["gui/package-lock.json: missing"]);
+  });
+});
+
 test("a changed range in the embedded core entry is reported", () => {
   withFixture({ embedded: { a: "^1.0.0", b: "^1.0.0" } }, (root) => {
     const { findings } = run(root);
