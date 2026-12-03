@@ -31,8 +31,10 @@ function ToggleDiv({
         backgroundColor: vscBackground,
       }}
     >
-      <div
-        className="flex cursor-pointer items-center justify-start text-xs text-description hover:brightness-125"
+      <button
+        type="button"
+        aria-expanded={open}
+        className="m-0 flex w-full cursor-pointer items-center justify-start border-none bg-transparent p-0 text-left text-xs text-description hover:brightness-125"
         onClick={() => setOpen(!open)}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
@@ -59,7 +61,7 @@ function ToggleDiv({
         <span className="ml-1 text-xs transition-colors duration-200">
           {title}
         </span>
-      </div>
+      </button>
 
       <div
         className={`mt-2 overflow-y-auto transition-all duration-300 ease-in-out ${

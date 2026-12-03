@@ -16,16 +16,18 @@ export function ToolbarButtonWithTooltip({
 }: ToolbarButtonWithTooltipProps) {
   return (
     <ToolTip place="top" content={tooltipContent}>
-      <div
+      <button
+        type="button"
+        aria-label={tooltipContent}
         onClick={(e) => {
           e.stopPropagation();
           onClick();
         }}
         data-testid={testId}
-        className="hover:description-muted/30 flex cursor-pointer items-center justify-center rounded-sm bg-transparent px-0.5 py-0.5 select-none hover:opacity-80"
+        className="hover:description-muted/30 flex cursor-pointer items-center justify-center rounded-sm border-none bg-transparent px-0.5 py-0.5 text-inherit select-none hover:opacity-80"
       >
         {children}
-      </div>
+      </button>
     </ToolTip>
   );
 }

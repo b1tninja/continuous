@@ -32,26 +32,32 @@ export function CollapsibleContainer({
 
       {!isExpanded && (
         <div className="absolute right-0 bottom-0 left-0 h-12 bg-gradient-to-t from-editor to-transparent">
-          <div
+          <button
+            type="button"
+            aria-label="Expand to show full content"
+            aria-expanded={false}
             onClick={() => setIsExpanded(true)}
-            className="group flex h-full cursor-pointer items-end justify-center pb-2"
+            className="group flex h-full w-full cursor-pointer items-end justify-center border-none bg-transparent p-0 pb-2"
           >
             <span title="Expand to show full content">
               <ChevronDownIcon className="h-4 w-4 text-lightgray group-hover:text-foreground" />
             </span>
-          </div>
+          </button>
         </div>
       )}
 
       {isExpanded && (
-        <div
+        <button
+          type="button"
+          aria-label="Collapse to compact view"
+          aria-expanded={true}
           onClick={() => setIsExpanded(false)}
-          className="group mt-2 flex cursor-pointer justify-center"
+          className="group mt-2 flex w-full cursor-pointer justify-center border-none bg-transparent p-0"
         >
           <span title="Collapse to compact view">
             <ChevronDownIcon className="h-4 w-4 rotate-180 text-lightgray group-hover:text-foreground" />
           </span>
-        </div>
+        </button>
       )}
     </div>
   );
