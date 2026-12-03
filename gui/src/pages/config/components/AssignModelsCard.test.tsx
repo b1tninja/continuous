@@ -100,8 +100,8 @@ describe("AssignModelsCard", () => {
 describe("ModeModelsTable with a catalog", () => {
   it("offers catalog models the config does not list yet", async () => {
     await setup(<ModeModelsTable />);
-    await screen.findByLabelText("Plan: Claude Sonnet");
+    await screen.findByLabelText("Plan and Act: Claude Sonnet");
     // Listed once, not again from the catalog
-    expect(screen.getAllByLabelText("Plan: Qwen#act")).toHaveLength(1);
+    expect(screen.getAllByLabelText("Plan and Act: Qwen#act")).toHaveLength(1);
   });
 });

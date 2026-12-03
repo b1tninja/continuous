@@ -5,11 +5,14 @@ import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useModelCatalog } from "../../../hooks/useModelCatalog";
 import { useAppSelector } from "../../../redux/hooks";
 import {
+  advancedInUse,
+  ADVANCED_MODES,
   buildUpdate,
   draftFromConfig,
   hasChanges,
   isTurnMode,
   ModeDrafts,
+  planActDiffer,
   setEffort,
   setPrompt,
   setTail,
@@ -56,6 +59,9 @@ function tailOption(tail: string | undefined): string {
   return TAIL_TEXT;
 }
 
+/** The one column that stands for Plan and Act while the switch is off. */
+const PLAN_ACT_LABEL = "Plan and Act";
+
 const SELECT_CLASS =
   "rounded-sm border border-command-border bg-input px-1 py-0.5 text-xs";
 
@@ -101,14 +107,35 @@ export function ModeModelsTable() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   useEffect(() => setDraft(loaded), [loaded]);
 
+  // Off by default. Plan and Agent that differ in the config keep the switch
+  // on and locked, and a use behind Advanced that holds a choice keeps
+  // Advanced open: nothing the person set is hidden.
+  const [splitChosen, setSplitChosen] = useState(false);
+  const [advancedChosen, setAdvancedChosen] = useState(false);
+  const split = splitChosen || planActDiffer(draft);
+  const advanced = advancedChosen || advancedInUse(draft);
+  const columns = TABLE_MODES.filter(
+    (mode) =>
+      (mode !== "plan" || split) &&
+      (!ADVANCED_MODES.includes(mode) || advanced),
+  );
+
   const update = useMemo(() => buildUpdate(loaded, draft), [loaded, draft]);
   const dirty = hasChanges(update);
 
   if (models.length === 0) return null;
 
+  // With the switch off the Agent column also writes Plan, so the two stay
+  // the same until the person turns the switch on
   function edit(mode: TableMode, next: ModeDrafts[TableMode]) {
-    setDraft((d) => ({ ...d, [mode]: next }));
+    setDraft((d) =>
+      mode === "agent" && !split
+        ? { ...d, plan: next, agent: next }
+        : { ...d, [mode]: next },
+    );
   }
+  const columnLabel = (mode: TableMode) =>
+    mode === "agent" && !split ? PLAN_ACT_LABEL : MODE_LABEL[mode];
 
   async function save() {
     setStatus({ kind: "saving" });
@@ -154,6 +181,35 @@ export function ModeModelsTable() {
         </p>
       </div>
 
+      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <label className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            data-testid="split-plan-act"
+            checked={split}
+            disabled={planActDiffer(draft)}
+            onChange={(e) => setSplitChosen(e.target.checked)}
+          />
+          Use different models for Plan and Act
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            data-testid="show-advanced-uses"
+            checked={advanced}
+            disabled={advancedInUse(draft)}
+            onChange={(e) => setAdvancedChosen(e.target.checked)}
+          />
+          Advanced: Loop items, re-plans and subagents
+        </label>
+        {planActDiffer(draft) && (
+          <span className="text-description" data-testid="split-locked">
+            Plan and Agent are set differently. Make them match to turn this
+            off.
+          </span>
+        )}
+      </div>
+
       <table
         className="block w-full overflow-x-auto text-sm"
         data-testid="mode-models-table"
@@ -161,13 +217,13 @@ export function ModeModelsTable() {
         <thead>
           <tr className="text-left text-xs text-description">
             <th className="py-1 font-normal">Model</th>
-            {TABLE_MODES.map((mode) => (
+            {columns.map((mode) => (
               <th
                 key={mode}
                 className="px-2 py-1 text-center font-normal"
                 title={MODE_FALLBACK_HINT[mode]}
               >
-                {MODE_LABEL[mode]}
+                {columnLabel(mode)}
               </th>
             ))}
           </tr>
@@ -178,9 +234,10 @@ export function ModeModelsTable() {
               <td className="py-1.5 pr-2">
                 <span className="line-clamp-1">{model.title}</span>
               </td>
-              {TABLE_MODES.map((mode) => (
+              {columns.map((mode) => (
                 <td key={mode} className="px-2 py-1.5">
                   <ModeCell
+                    label={columnLabel(mode)}
                     mode={mode}
                     title={model.title}
                     draft={draft[mode]}
@@ -194,10 +251,10 @@ export function ModeModelsTable() {
             <td className="py-1.5 pr-2 text-xs text-description">
               Reasoning effort
             </td>
-            {TABLE_MODES.map((mode) => (
+            {columns.map((mode) => (
               <td key={mode} className="px-2 py-1.5 text-center">
                 <select
-                  aria-label={`Reasoning effort for ${MODE_LABEL[mode]}`}
+                  aria-label={`Reasoning effort for ${columnLabel(mode)}`}
                   value={draft[mode].effort ?? ""}
                   disabled={draft[mode].offered.length === 0}
                   onChange={(e) =>
@@ -223,7 +280,7 @@ export function ModeModelsTable() {
           </tr>
           <tr className="border-t border-command-border">
             <td className="py-1.5 pr-2 text-xs text-description">Prompt</td>
-            {TABLE_MODES.map((mode) => {
+            {columns.map((mode) => {
               if (!isTurnMode(mode)) return <td key={mode} />;
               const prompt = draft[mode].prompt;
               // A hand-written name that is not a loaded block still shows
@@ -246,7 +303,7 @@ export function ModeModelsTable() {
               return (
                 <td key={mode} className="px-2 py-1.5 text-center">
                   <select
-                    aria-label={`Prompt for ${MODE_LABEL[mode]}`}
+                    aria-label={`Prompt for ${columnLabel(mode)}`}
                     value={prompt ?? ""}
                     onChange={(e) =>
                       edit(
@@ -268,14 +325,14 @@ export function ModeModelsTable() {
           </tr>
           <tr className="border-t border-command-border">
             <td className="py-1.5 pr-2 text-xs text-description">Reminder</td>
-            {TABLE_MODES.map((mode) => {
+            {columns.map((mode) => {
               if (!isTurnMode(mode)) return <td key={mode} />;
               const tail = draft[mode].tail;
               const option = tailOption(tail);
               return (
                 <td key={mode} className="px-2 py-1.5 text-center">
                   <select
-                    aria-label={`Reminder for ${MODE_LABEL[mode]}`}
+                    aria-label={`Reminder for ${columnLabel(mode)}`}
                     value={option}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -312,7 +369,7 @@ export function ModeModelsTable() {
                   {option === TAIL_TEXT && (
                     <input
                       type="text"
-                      aria-label={`Reminder text for ${MODE_LABEL[mode]}`}
+                      aria-label={`Reminder text for ${columnLabel(mode)}`}
                       value={tail ?? ""}
                       placeholder="One line, added to your messages"
                       onChange={(e) =>

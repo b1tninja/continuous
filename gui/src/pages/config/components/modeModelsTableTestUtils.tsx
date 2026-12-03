@@ -26,6 +26,8 @@ export async function setupTable(
   modeModels?: any,
   response: { saved: boolean } | "fail" = { saved: true },
   extra: Record<string, any> = {},
+  /** Leave the two switches as a person first sees them (both off). */
+  firstView = false,
 ) {
   const ideMessenger = new MockIdeMessenger();
   const calls: any[] = [];
@@ -49,6 +51,13 @@ export async function setupTable(
       }),
     );
   });
+  if (!firstView) {
+    // Most tests are about the full table: turn on what is off
+    for (const id of ["split-plan-act", "show-advanced-uses"]) {
+      const sw = screen.queryByTestId(id) as HTMLInputElement | null;
+      if (sw && !sw.checked) await view.user.click(sw);
+    }
+  }
   return { ...view, store, calls };
 }
 
