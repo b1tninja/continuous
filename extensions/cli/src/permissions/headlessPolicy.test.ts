@@ -417,7 +417,7 @@ describe("the start-up line", () => {
     announceHeadlessPolicy({ auto: true }, (l) => out.push(l));
     announceHeadlessPolicy({ policy: "handsOff" }, (l) => out.push(l));
     expect(out[0]).toContain("at --auto");
-    expect(out[0]).toContain("IDGAF: no safety check is on");
+    expect(out[0]).toContain("no safety check is on");
     expect(out[1]).toContain("at --policy handsOff");
   });
 

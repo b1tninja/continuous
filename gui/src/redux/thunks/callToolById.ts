@@ -127,7 +127,7 @@ export const callToolById = createAsyncThunk<
     // Tool is called on core side
     const result = await extra.ideMessenger.request("tools/call", {
       toolCall: toolCallState.toolCall,
-      // File edits at IDGAF: the file tools may leave the workspace
+      // The outside-paths check is off: the file tools may leave the workspace
       ...(allowOutsideWorkspaceOf(getState())
         ? { allowOutsideWorkspace: true }
         : {}),

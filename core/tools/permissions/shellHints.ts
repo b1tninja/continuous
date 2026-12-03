@@ -374,7 +374,7 @@ const UNIX_TOOLS: Record<string, string> = {
 /**
  * Aliases that exist in PowerShell but reject the Unix flags models give them.
  * `rm -rf` / `rm -r` is not here: that is a destructive-command safety check,
- * so the shield asks, and IDGAF runs it when the shield is off.
+ * so it asks while that check is on, at IDGAF too.
  */
 const ALIAS_FLAGS: { name: RegExp; flags: RegExp; instead: string }[] = [
   // `ls -la`, `-al`, `-lah`, `-1`: short Unix flags, not `-Name` or `-Force`

@@ -141,7 +141,7 @@ export function effectiveWebLevel(
 
 /**
  * WB27's placeholder `web.policy`, read as `levels.web` when it holds a level
- * (a retired `idgaf` reads as `permissive`), with the notice that names
+ * (`idgaf` is one; `yolo` reads as `idgaf`), with the notice that names
  * the new home. Anything else is ignored.
  */
 export function webPolicyAlias(raw: unknown): {
@@ -223,7 +223,7 @@ export function webHeadlessLine(
 // ---------------------------------------------------------------------------
 // The decision for one web call (section 8.3)
 
-/** A protection that asks below IDGAF (step 8). */
+/** A protection that asks while its check is on, at IDGAF too (step 8). */
 export type WebProtection =
   "private" | "confusable" | "robots" | "reputation" | "guard";
 
@@ -239,7 +239,7 @@ export interface WebCallFacts {
   floorRule?: string;
   /** Step 5: `web.robots: respect` and robots.txt disallows the URL. */
   robotsRespectDisallow?: boolean;
-  /** Step 7: a deny rule (or another refusal below IDGAF), its reason. */
+  /** Step 7: a deny rule, its reason. Deny rules are not read at IDGAF. */
   denied?: string;
   /** Step 7: the host is blocked for this session. */
   sessionBlock?: boolean;
@@ -329,7 +329,7 @@ export function decideWebCall(given: WebCallFacts): WebDecision {
     return {
       outcome: "refused",
       step: 5,
-      reason: `Blocked by your floor rule ${facts.floorRule}, which binds at every level. Do not retry it unchanged.`,
+      reason: `Blocked by your floor rule ${facts.floorRule}, which binds at every level below IDGAF. Do not retry it unchanged.`,
     };
   }
   if (facts.robotsRespectDisallow) {

@@ -4,7 +4,7 @@ title: "permissions.yaml"
 
 `permissions.yaml` in the global folder (`~/.continuous/permissions.yaml`, or `CONTINUOUS_GLOBAL_DIR`) holds the permission settings that the VS Code extension and the terminal agent share: the level of each area, the loop's question and plan settings, the built-in rule switches, and the locked rules. It also holds the terminal agent's own `allow`, `ask` and `exclude` lists.
 
-Only this one file is read. A project cannot ship a `permissions.yaml` that changes yours. It is one of the locked policy files: an agent's write to it asks you, and is refused at Automatic. At IDGAF it runs, and the audit trail records that the lock would have refused it.
+Only this one file is read. A project cannot ship a `permissions.yaml` that changes yours. It is one of the locked policy files: an agent's write to it asks you, and is refused at Automatic. The lock is a safety switch, **Never change the permission files** (`builtin.protect-policy-files`), and holds at every level, IDGAF included, while it is on. The IDGAF preset turns it off with the other switches.
 
 ```yaml title="~/.continuous/permissions.yaml"
 levels:
@@ -58,13 +58,13 @@ Most of this is written for you: the toolbar and **Settings, Permissions, Levels
 
 ### `levels`
 
-One level per area: `manual`, `cautious`, `automatic`, `permissive` or `idgaf`, in any case. `yolo` is read as `idgaf`.
+One level per area: `manual`, `cautious`, `automatic`, `permissive` or `idgaf`, in any case. `yolo` is read as `idgaf`. `plan` and `questions` have no `idgaf`, and `questions` also takes `delegate`, its top level.
 
-`levels.web` also takes `off` (no agent web tools) and `listed` (only the hosts you allowed, never asks). When it is absent, Web follows `levels.tools`; an unknown value or `idgaf` is read as absent, with a notice. See [The Web level](/customize/web#the-web-level).
+`levels.web` also takes `off` (no agent web tools) and `listed` (only the hosts you allowed, never asks). When it is absent, Web follows `levels.tools`; an unknown value is read as absent, with a notice. See [The Web level](/customize/web#the-web-level).
 
 `idgaf` is saved like any level, on `context`, `tools`, `edits` and `web`. A stored `yolo` is read as `idgaf`. On `questions` either word is read as `delegate`, and on `plan` as `permissive`. A preset is not stored: the file holds the levels, and the preset is worked out from them.
 
-`levels.custom` keeps your last saved custom set, so you can go back to it after choosing a preset, and the preset it started from, so the chip can say **Custom (from Careful)**. It is a label and a memory, never a rule: nothing reads it to decide a call. It never holds IDGAF, and a set started from IDGAF is not kept.
+`levels.custom` keeps your last saved custom set, so you can go back to it after choosing a preset, and the preset it started from, so the chip can say **Custom (from Careful)**. It is a label and a memory, never a rule: nothing reads it to decide a call. A set with IDGAF in it, or one started from the IDGAF preset, is kept like any other.
 
 ```yaml
 levels:
@@ -101,7 +101,7 @@ A window that is not offered (7, or 30 for `headsUp`) is ignored, and a notice s
 ### `plan`
 
 - `maxNewItems`: at Plan edits **Permissive**, a re-plan in Loop mode that adds more new to-dos than this waits for you. It has no effect at the other levels.
-- `allowTerminal`: offer the shell tool in the terminal agent's plan mode. Each command still goes through the permission checks. One that changes files or state asks, whatever your levels (below IDGAF) or allow rules say; one that only reads runs where your Context use level lets it. Terminal agent only.
+- `allowTerminal`: offer the shell tool in the terminal agent's plan mode. Each command still goes through the permission checks. One that changes files or state asks, whatever your levels or allow rules say, while the **Hold changes in Plan mode** switch (`hold-plan-mode`) is on; one that only reads runs where your Context use level lets it. Terminal agent only.
 - `mcpTools`: MCP tools that Plan mode may use, whatever the server says about them.
 
 ### `background`
@@ -140,13 +140,13 @@ Switches for the built-in rules, by id. Absent means on. An unknown id or a valu
 | `ask-unknown-host`          | Ask before contacting an unlisted host        | When you list trusted domains in your own config, a fetch or network command to any other host asks                                                  |
 | `ask-outside-paths`         | Ask before a file tool leaves the workspace   | A read, listing or write of a real path outside the workspace folders                                                                                |
 | `plan-keeps-checks`         | Stop a re-plan that weakens a check           | A re-plan that changes a failing check or drops a finished item waits for you                                                                        |
-| `protect-policy-files`      | Never change the permission files             | Every file the product loads as config, code, rules or hooks. **Cannot be switched off**: `builtin.protect-policy-files` is refused as an unknown id |
+| `protect-policy-files`      | Never change the permission files             | Every file the product loads as config, code, rules or hooks. A write or delete asks, and is refused at Automatic |
 
-The first eleven can be switched off here. `protect-policy-files` is a lock: no setting, level or IDGAF lifts it. The threshold of `ask-large-change` is `toolPermissions.auto.environment.largeChangeLines` in your own `config.yaml` (default 300). [Command checks](/ide-extensions/agent/command-checks) describes the rules in more detail.
+Each can be switched off here. A switch that is on applies at every level, IDGAF included. The IDGAF preset turns them off; turn one back on and it applies again. The threshold of `ask-large-change` is `toolPermissions.auto.environment.largeChangeLines` in your own `config.yaml` (default 300). [Command checks](/ide-extensions/agent/command-checks) describes the rules in more detail.
 
 ### `floor`
 
-Locked rules: Never rules that bind at every level below IDGAF (at IDGAF the call runs and the audit trail records the rule). They are written in the `config.yaml` rule form, with the extension's tool names:
+Locked rules: Never rules that bind at every level below IDGAF. In an area at IDGAF they are not read. They are written in the `config.yaml` rule form, with the extension's tool names:
 
 ```yaml
 floor:

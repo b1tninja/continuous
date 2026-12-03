@@ -177,8 +177,8 @@ export interface RoleOptions {
    */
   unattendedMcpTools?: readonly string[];
   /**
-   * Tool use is IDGAF: a tool waiting for approval is offered, and its first
-   * call pins it (the owner's rule: IDGAF never asks and never refuses).
+   * The `approve-mcp-tools` check is off (the IDGAF preset turns it off): a
+   * tool waiting for approval is offered, and its first call pins it.
    */
   approvalWaived?: boolean;
 }
@@ -291,7 +291,8 @@ function isUnattended(role: ToolRole, options: RoleOptions): boolean {
 
 /**
  * The MCP part of the table (TR4, TR25), applied to every role: a tool that is
- * not approved is not offered (IDGAF waives it), and an unattended run gets
+ * not approved is not offered (unless the `approve-mcp-tools` check is off),
+ * and an unattended run gets
  * only the tools the person listed for it. A listed tool of a server that was
  * never approved is offered to the unattended run, since the list is the
  * person's approval by name; a tool added or changed since an approval stays

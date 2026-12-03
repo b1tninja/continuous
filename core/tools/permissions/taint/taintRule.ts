@@ -103,13 +103,11 @@ export function applyTaintedSessionRule(
  * permissions.yaml; one the open folder brought never counts as trusted). It
  * does not depend on `taintedSessionRule`.
  *
- * - Below IDGAF, while safety checks are on, it asks the person at every
- *   level: an allow becomes an ask, and an ask that Automatic's reviewer
- *   could have answered becomes the person's.
- * - At IDGAF it runs, unless the person turned safety checks on. IDGAF never
- *   asks, so that choice is run or refuse.
- * - Safety checks off, at any level, leaves the call as the rest of the
- *   policy decided it. So does switching off `protect-secrets`.
+ * - While the `protect-secrets` check is on it asks the person at every
+ *   level, IDGAF included: an allow becomes an ask, and an ask that
+ *   Automatic's reviewer could have answered becomes the person's.
+ * - With `protect-secrets` off, at any level, the call is left as the rest of
+ *   the policy decided it. The IDGAF preset turns it off.
  *
  * A call already refused stays refused.
  */
@@ -132,9 +130,8 @@ export function secretEgressReason(sink: Sink, read: SecretRead): string {
 }
 
 /**
- * The B92 step, after every other one. It applies only while safety checks
- * are on for this call. At IDGAF that is off unless the person turned the
- * shield on. `atIdgaf` is read only when the pair applies.
+ * The B92 step, after every other one. It applies only while the
+ * `protect-secrets` check is on, at every level.
  */
 export function applySecretEgressRule(
   input: EvaluateInput & TaintedSessionInput,

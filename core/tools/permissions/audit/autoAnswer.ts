@@ -1,7 +1,7 @@
 import type { AuditTrail } from "./trail";
 
 /**
- * A question the system answered for the person, where Questions is IDGAF:
+ * A question the system answered for the person, where Questions is Delegate:
  * one `decision` line, `by: system`, whose source names the setting. The
  * question and the answer are masked like any other argument. Never throws.
  */

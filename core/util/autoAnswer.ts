@@ -1,6 +1,6 @@
 /**
  * Answers the system gives when nobody is available to: a loop whose
- * Questions area is permissive (Automatic, Permissive or IDGAF) never waits
+ * Questions area is Automatic, Permissive or Delegate never waits
  * for the person, so a question the agent asks is answered from what it
  * offered. One rule for the IDE extension, the CLI and `continuous serve`.
  */
@@ -51,11 +51,11 @@ export function autoAnsweredLine(question: string, answer: string): string {
   return `Auto-answered: ${clip(question, 100)} -> ${clip(answer, 100)}`;
 }
 
-/** What a person at Questions: IDGAF is shown instead of a question. */
+/** What a person at Questions: Delegate is shown instead of a question. */
 export interface QuestionAnsweredForYou {
   text: string;
   basis: AutoAnswer["basis"];
-  /** The setting that decided, for the audit trail: "Questions: IDGAF" */
+  /** The setting that decided, for the audit trail: "Questions: Delegate" */
   source: string;
   /** The compact line: "Auto-answered: <question> -> <answer>" */
   line: string;
@@ -63,7 +63,7 @@ export interface QuestionAnsweredForYou {
 
 /**
  * Answers a question without asking anyone, the way every surface does when
- * the Questions area is IDGAF: the option labelled "(recommended)",
+ * the Questions area is Delegate: the option labelled "(recommended)",
  * else the model's pick, else the first option, else the best-judgment line.
  * One function, so the IDE extension, the terminal, headless runs and
  * `continuous serve` cannot give different answers.

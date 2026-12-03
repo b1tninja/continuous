@@ -8,7 +8,7 @@ import { normalizeHost } from "./destinations";
  *   adds a host to the session's grants: at Cautious and Automatic a fetch to
  *   it runs without asking for the rest of the session.
  * - **Block, Once** adds a session block: a fetch to it is refused at every
- *   level below IDGAF.
+ *   level, IDGAF included.
  *
  * Memory only, one store per session, gone when the session ends or the
  * process exits. Nothing here is written to disk: the lasting forms are

@@ -243,7 +243,7 @@ export const startLoopFromPlan = createAsyncThunk<
 );
 
 /**
- * Questions is permissive (Automatic, Permissive, IDGAF): the plan's open
+ * Questions is Automatic, Permissive or Delegate: the plan's open
  * decisions are answered from its own options and recorded on the loop as
  * the system's, so nothing waits for the person.
  */
@@ -324,8 +324,8 @@ export const chooseLoopMode = createAsyncThunk<void, undefined, ThunkApiType>(
     dispatch(setLoopRequested(true));
     const state = getState();
     // A loop paused by leaving Loop and still holding open items goes on at
-    // once when Plan edits would start a plan by itself (Permissive and
-    // IDGAF); otherwise the inbox offers Resume and Start fresh
+    // once when Plan edits would start a plan by itself (Automatic and
+    // Permissive); otherwise the inbox offers Resume and Start fresh
     if (
       isLoopPaused(state.session.loop) &&
       openLoopItems(state.session.loop!) > 0 &&
@@ -364,8 +364,8 @@ export const leaveLoopMode = createAsyncThunk<void, MessageModes, ThunkApiType>(
 
 /**
  * A plan presented while the person is in Loop is the first plan of the run,
- * and Plan edits decides whether it goes on by itself: Automatic, Permissive
- * and IDGAF start the loop (no reviewer for plans exists yet, so Automatic
+ * and Plan edits decides whether it goes on by itself: Automatic and
+ * Permissive start the loop (no reviewer for plans exists yet, so Automatic
  * works as Permissive, its cap on new to-dos included), and Manual and
  * Cautious leave the plan card for the person (Build or Build in a loop). A
  * loop already going is left alone: its own re-plan is accepted as before.

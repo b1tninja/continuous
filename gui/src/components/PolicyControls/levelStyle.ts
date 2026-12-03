@@ -73,8 +73,9 @@ export const CHIP =
   "flex-none min-h-6 gap-1 rounded-full border-none px-2 transition-colors duration-200 hover:brightness-110";
 
 /**
- * What the IDGAF chip's tooltip and description say: the part that is easy to
- * miss, that with no check on rules and locks stop applying too.
+ * What the IDGAF preset's chip says in its tooltip and description: the preset
+ * leaves no safety check on, and at the IDGAF level your deny, ask and floor
+ * rules are not read.
  */
 export const IDGAF_SENTENCE =
   "No safety check is on, so rules, protected files and locks stop nothing.";

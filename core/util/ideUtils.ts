@@ -77,9 +77,9 @@ export function staysInDir(fullUri: string, dirUri: string): boolean {
 export interface ResolveOptions {
   /**
    * Resolve a path that leaves the workspace to the file it names. Set only
-   * where the person's File edits level is IDGAF, which has said
-   * nothing asks: without it a path outside every workspace folder is not
-   * a target, as before.
+   * while the person's outside-paths check (`ask-outside-paths`) is off:
+   * without it a path outside every workspace folder is not a target, as
+   * before.
    */
   allowOutside?: boolean;
 }

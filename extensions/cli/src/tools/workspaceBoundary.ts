@@ -29,8 +29,9 @@ import type { ToolCallPreview } from "./types.js";
  * (`wroteOutsideResult`). The levels and switches are read from the same place
  * the permission check reads them, so a run behaves the same headless, in the
  * TUI and under `serve`. The permission layer (core's engine) still decides
- * every call first: the locked policy files, a tool switched off and the
- * person's own floor rules hold at every level.
+ * every call first: a tool switched off stays off at every level, the
+ * policy-file lock holds while its switch is on, and the person's own floor
+ * rules hold below IDGAF.
  */
 
 /** True while the outside-paths check is off, `--auto` included. */
@@ -114,7 +115,8 @@ export function wroteOutsideResult(resolvedPath: string): string {
 
 /**
  * Refuses the write in a headless run (nobody sees the preview) when the
- * target is outside the workspace, unless File edits is IDGAF; returns the
+ * target is outside the workspace, unless the outside-paths check is off;
+ * returns the
  * note otherwise so the preview can carry it. `toolName` names the tool in
  * the refusal.
  */

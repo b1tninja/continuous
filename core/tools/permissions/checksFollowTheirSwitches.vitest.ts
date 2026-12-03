@@ -5,9 +5,10 @@ import { POLICY_PRESETS, type PolicyLevels } from "./policy";
 import { builtinForPreset } from "./safetyDegrees";
 
 /**
- * IDGAF is a preset: Permissive on the areas, with every safety switch off.
- * Nothing reads the preset's name. Each check follows its own switch, so with
- * the switch off the call runs, and with it on the same levels still stop it.
+ * The IDGAF preset sets the IDGAF level on Context use, Tool use and File
+ * edits, with every safety switch off. Nothing reads the preset's name. Each
+ * check follows its own switch at every level, IDGAF included: with the switch
+ * off the call runs, and with it on the same levels still stop it.
  */
 const ASK = "allowedWithPermission" as const;
 const ALLOW = "allowedWithoutPermission" as const;

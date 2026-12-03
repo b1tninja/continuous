@@ -43,7 +43,7 @@ Defined on `continuous` and on `continuous plan build`.
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--config <path>`  | Use this `config.yaml` instead of `~/.continuous/config.yaml`. A hub slug (`owner/name`) is refused: `hub assistants are not supported; pass a config.yaml path`                                |
 | `--readonly`       | Start in plan mode: the edit tools are not offered. Cannot be combined with `--auto`                                                                                                            |
-| `--auto`           | Start in auto mode. The help says "all tools allowed"; the level this sets is IDGAF on Context use, Tool use and File edits, and Plan edits is raised to Permissive when it was Manual or Cautious |
+| `--auto`           | Start in auto mode. The help says "all tools allowed"; it is the IDGAF preset for this run and is not saved. Context use, Tool use and File edits are at IDGAF, Web too while it follows Tool use, Plan edits is raised to Permissive when it was Manual or Cautious, Questions is unchanged, and the safety switches are off |
 | `--auto-review`    | Experimental. A model with the `reviewer` role decides the calls that your rules do not decide. Needs a [reviewer model](/customize/model-roles/reviewer). With `-p`, a call it does not allow is refused |
 | `--policy <spec>`  | Set the level of each area for this run. See [`--policy`](#--policy)                                                                                                                            |
 | `--allow <tool>`   | Allow a tool without asking. Repeatable                                                                                                                                                         |
@@ -54,7 +54,7 @@ Defined on `continuous` and on `continuous plan build`.
 | `--agent <file>`   | Load an agent file. It must be a Markdown file (`.md` or `.markdown`)                                                                                                                           |
 | `--verbose`        | Debug logging. An interactive session prints the log file's path                                                                                                                                |
 
-`--allow`, `--ask` and `--exclude` take a tool name, or a tool name with a pattern in brackets: `--allow "Bash(npm test)"`, `--exclude Write`. The names are the terminal agent's own tool names (`Read`, `List`, `Search`, `Fetch`, `Diff`, `Edit`, `MultiEdit`, `Write`, `Bash`). The same form is used by the `allow`, `ask` and `exclude` lists of [`permissions.yaml`](/reference/permissions-yaml).
+`--allow`, `--ask` and `--exclude` take a tool name, or a tool name with a pattern in brackets: `--allow "Bash(npm test)"`, `--exclude Write`. The names are the terminal agent's own tool names (`Read`, `List`, `Search`, `Fetch`, `Diff`, `Edit`, `MultiEdit`, `Write`, `Bash`). The same form is used by the `allow`, `ask` and `exclude` lists of [`permissions.yaml`](/reference/permissions-yaml). For a call in an area at IDGAF, `--ask`, `--exclude` and the `ask` and `exclude` lists are not read; `--allow` and the `allow` list still work. Plan mode keeps them.
 
 Four more flags are defined and have no working use in Continuous. They are listed so that a search for them lands here:
 
@@ -76,10 +76,10 @@ continuous -p --policy careful "List the TODO comments in src/"
 
 The value is one of three things:
 
-- **A preset**: `careful`, `acceptEdits`, `handsOff`, `reviewer` or `idgaf`. It sets all five levels.
-- **`area=level` pairs**, separated by commas or spaces, applied on top of the levels already in force. Areas: `context`, `tools`, `edits`, `plan`, `questions`, `web`. Levels: `manual`, `cautious`, `automatic`, `permissive`, `idgaf`; `web` also takes `off` and `listed` ([The Web level](/customize/web#the-web-level)).
-- **A bare level**, which sets every area to it.
-- **A file**: a path that starts with `./`, `../`, `/`, `~` or a drive letter, or ends in `.yaml` or `.yml`. It is read in the `permissions.yaml` format, and its levels and settings stand in for the ones in your own `permissions.yaml` for this run. A file that does not exist stops the run. A file cannot set IDGAF, as `permissions.yaml` cannot.
+- **A preset**: `careful`, `acceptEdits`, `handsOff`, `reviewer` or `idgaf`. It sets all five levels and the safety switches, and Web follows Tool use again, which is the preset's Web level. `idgaf` sets Context use, Tool use, File edits and Web to IDGAF, Plan edits to Permissive and Questions to its default, and turns the safety switches off.
+- **`area=level` pairs**, separated by commas or spaces, applied on top of the levels already in force. Areas: `context`, `tools`, `edits`, `plan`, `questions`, `web`. Levels: `manual`, `cautious`, `automatic`, `permissive`, and `idgaf` on `context`, `tools`, `edits` and `web` only; `questions` also takes `delegate`, and `web` also takes `off` and `listed` ([The Web level](/customize/web#the-web-level)). `plan=idgaf` and `questions=idgaf` stop the run with an error. Pairs do not change the safety switches.
+- **A bare level**, which sets every area to it. `idgaf` alone is the preset, and `delegate` alone is an error, because not every area has those levels.
+- **A file**: a path that starts with `./`, `../`, `/`, `~` or a drive letter, or ends in `.yaml` or `.yml`. It is read in the `permissions.yaml` format, and its levels and settings stand in for the ones in your own `permissions.yaml` for this run. A file that does not exist stops the run. A file can set `idgaf` on `context`, `tools`, `edits` and `web`, as `permissions.yaml` can; `plan: idgaf` is read as `permissive` and `questions: idgaf` as `delegate`.
 
 `yolo` is read as `idgaf`, with a one-line note on standard error. A value that is none of these stops the run with an error that lists the valid words.
 
@@ -350,7 +350,7 @@ Show whether the `srt` sandbox runtime could run here and the policy it would ge
 | `--model-host <host>` | The model host the network allowlist names      |
 | `--workspace <dir>`   | The workspace the policy preview is for         |
 
-With the sandbox on, a command in it cannot read or write `~/.ssh`, `~/.aws`, `~/.config/gh` and the other credential folders, the OS credential stores (`~/Library/Keychains` on macOS; `~/.local/share/keyrings`, `~/.local/share/kwalletd` and `~/.password-store` on Linux and WSL2, where the Windows drives under `/mnt` are denied whole), or the policy folders (`~/.continuous`, `~/.continue` and the project's `.continuous` and `.continue`, whose `plans/` folders stay readable). `~/.gitconfig` and `~/.npmrc` stay readable and write-protected. Reading `~/.npmrc` with a tool, or with a command such as `cat ~/.npmrc`, still counts as reading a secret, so a network call after it asks (and is refused at IDGAF); a read npm makes by itself inside the sandbox is not seen. The rest of the home folder stays readable for now.
+With the sandbox on, a command in it cannot read or write `~/.ssh`, `~/.aws`, `~/.config/gh` and the other credential folders, the OS credential stores (`~/Library/Keychains` on macOS; `~/.local/share/keyrings`, `~/.local/share/kwalletd` and `~/.password-store` on Linux and WSL2, where the Windows drives under `/mnt` are denied whole), or the policy folders (`~/.continuous`, `~/.continue` and the project's `.continuous` and `.continue`, whose `plans/` folders stay readable). `~/.gitconfig` and `~/.npmrc` stay readable and write-protected. Reading `~/.npmrc` with a tool, or with a command such as `cat ~/.npmrc`, still counts as reading a secret, so a network call after it asks at every level, IDGAF included, while the **Ask before touching credentials** switch is on; a read npm makes by itself inside the sandbox is not seen. The rest of the home folder stays readable for now.
 
 ### `agents list`
 

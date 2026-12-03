@@ -179,7 +179,7 @@ export interface RuleSourcesInput extends PolicyInput {
   folder?: { file: string; permissions: ToolPermissions }[];
   /** The CLI's lists in permissions.yaml (`exclude` is its word for deny) */
   cliFile?: { allow?: string[]; ask?: string[]; exclude?: string[] };
-  /** Deny rules in permissions.yaml that bind at every level */
+  /** Deny rules in permissions.yaml that bind at every level below IDGAF */
   floor?: string[];
   /**
    * What an `allow` from the assistant source counts as. Effective until the

@@ -66,7 +66,7 @@ export const askQuestionTool: Tool = {
   }): Promise<string> => {
     const { question, options, defaultAnswer } = args;
 
-    // Questions is IDGAF: nobody is asked, in the TUI, headless or serve
+    // Questions is Delegate: nobody is asked, in the TUI, headless or serve
     const auto = answerIfIdgaf({ question, options, pick: defaultAnswer });
     if (auto) {
       return `${auto.line} (${auto.source}). Nobody was asked; go on with it and say so in your summary.`;

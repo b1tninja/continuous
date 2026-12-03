@@ -336,8 +336,9 @@ function BaseStep({
           className="my-1 text-2xs text-warning"
           data-testid="custom-idgaf-note"
         >
-          IDGAF sets Permissive and turns every safety check off, and it is
-          saved like any other preset. Turn a check back on below, one by one.
+          IDGAF sets Context use, Tool use, File edits and Web to IDGAF and Plan
+          edits to Permissive, and turns every safety check off. It is saved
+          like any other preset. Turn a check back on below, one by one.
         </p>
       )}
     </fieldset>

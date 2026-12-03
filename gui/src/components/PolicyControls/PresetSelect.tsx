@@ -146,7 +146,7 @@ export function PresetSelect({
   const levels = useAppSelector((s) => s.ui.policyLevels);
   const stored = useAppSelector((s) => s.ui.policyExtras.customSet);
   const builtin = useAppSelector((s) => s.ui.policyExtras.builtin);
-  // Hands off and IDGAF set the same levels: the switches say which one this is
+  // The switches count too: the IDGAF levels with a check back on are Custom
   const preset = presetOf(levels, builtin);
   // The saved custom set, offered when something else is in force
   const recall =

@@ -177,7 +177,7 @@ export function headlessPolicyNotice(args: {
     { transition: !!args.fetchTransition },
   );
   const checks = args.noChecks
-    ? "; IDGAF: no safety check is on, so rules, protected files and locks stop nothing"
+    ? "; no safety check is on, so rules, protected files and locks stop nothing"
     : "";
   return `continuous: headless run ${where}: ${describeLevels(args.levels)}${checks}; ${web}; ${tail}`;
 }

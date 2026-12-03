@@ -346,9 +346,15 @@ export function parsePolicySpec(
   return { ok: true, levels: next, ...(deprecated ? { deprecated } : {}) };
 }
 
-/** The five levels and what each means, for `/policy`. */
-export function describePolicy(l: PolicyLevels): string[] {
-  const preset = presetOf(l);
+/**
+ * The five levels and what each means, for `/policy`. The switches count for
+ * the preset's name: the IDGAF levels with a check on are Custom.
+ */
+export function describePolicy(
+  l: PolicyLevels,
+  builtin: PolicyFileSettings["builtin"] = extras.builtin ?? {},
+): string[] {
+  const preset = presetOf(l, builtin);
   const lines = [
     `Preset: ${preset ? POLICY_PRESETS[preset].label : "Custom"}`,
     "",
@@ -365,7 +371,7 @@ export function describePolicy(l: PolicyLevels): string[] {
   );
   lines.push(
     "",
-    "A preset sets all five levels at once. Rules (Never, Ask, Always) are listed with `continuous permissions list`; they and the built-in rules apply before the level.",
+    "A preset sets all five levels and the safety checks at once. Rules (Never, Ask, Always) are listed with `continuous permissions list`; they and the safety checks apply before the level. In an area at IDGAF your Never and Ask rules are not read.",
   );
   return lines;
 }

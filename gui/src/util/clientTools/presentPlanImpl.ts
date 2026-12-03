@@ -70,7 +70,7 @@ export const presentPlanImpl: ClientToolImpl = async (
     }),
   );
 
-  // Questions is IDGAF: the plan's open decisions are answered from what it
+  // Questions is Delegate: the plan's open decisions are answered from what it
   // offered, in the file, before the plan card or the loop sees them
   const autoLines = parsed.decisions.length
     ? await autoAnswerOpenDecisions(extras, fileUri)
@@ -104,7 +104,7 @@ export const presentPlanImpl: ClientToolImpl = async (
 };
 
 /**
- * Where Questions is IDGAF, answers the plan file's open decisions for the
+ * Where Questions is Delegate, answers the plan file's open decisions for the
  * person (core/util/autoAnswer.ts), tells the audit trail, and returns the
  * compact lines. Nothing at any other level.
  */

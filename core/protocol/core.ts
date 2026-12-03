@@ -1020,7 +1020,7 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     },
     void,
   ];
-  /** A question answered for the person, where Questions is IDGAF (core/util/autoAnswer.ts) */
+  /** A question answered for the person, where Questions is Delegate (core/util/autoAnswer.ts) */
   "audit/autoAnswer": [
     { callId: string; question: string; answer: string; source: string },
     void,

@@ -794,8 +794,9 @@ export function loadSession(options: LoadSessionOptions = {}): Session | null {
 }
 
 /**
- * The session `--resume` continues becomes the current one. IDGAF it ran at
- * is not restored, and one line says so (ID 5).
+ * The session `--resume` continues becomes the current one. It runs at the
+ * saved levels and this run's flags, not at the flags of the run that saved
+ * it, and one line says so when that run was at IDGAF (ID 5).
  */
 function resumeSession(session: Session): void {
   noteResumedSession(session);

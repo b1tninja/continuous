@@ -25,8 +25,9 @@ const AREA_HINTS = {
 
 /**
  * Settings > Permissions > Levels: the same five controls as the toolbar,
- * with their explanations, then the settings beside them. Deny rules, ask
- * rules and protected paths always win, except for an area set to IDGAF.
+ * with their explanations, then the settings beside them. Deny, ask and
+ * floor rules win below IDGAF and are not read in an area set to IDGAF. A
+ * safety check that is on applies at every level.
  */
 export function PolicyCard() {
   const dispatch = useAppDispatch();
@@ -40,7 +41,7 @@ export function PolicyCard() {
       <p className="mt-0 mb-2 text-xs text-description">
         One decision per area: who decides a call your rules do not decide.
         Fewer decisions reach you as you go from Manual to IDGAF. Saved in
-        permissions.yaml, which the CLI reads too. IDGAF is never saved.
+        permissions.yaml, which the CLI reads too.
       </p>
       <Card>
         <div className="flex flex-col gap-2 py-1">

@@ -267,7 +267,7 @@ export async function runLoopCheck(
                 status: "refused",
                 command,
                 output: held.ok
-                  ? "The check was not run: it needs approval, and Questions is IDGAF, so nobody is asked."
+                  ? "The check was not run: it needs approval, and Questions is Delegate, so nobody is asked."
                   : `The check needs your approval and could not be held: ${held.error}`,
               },
               new Date(),

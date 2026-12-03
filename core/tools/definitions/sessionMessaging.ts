@@ -77,7 +77,7 @@ export const GUI_ONLY_TOOLS: readonly Tool[] = [
  * The tool a policy check is about: the config's, else one the gui answers.
  * Without a tool, the person's levels and rules would not apply to the call
  * at all (evaluate.ts treats an unknown tool as having nothing to check), so
- * IDGAF would not run it and a deny rule would not stop it.
+ * a level would not run it and a deny rule would not stop it.
  */
 export function toolForPolicy<T extends Pick<Tool, "function">>(
   configTools: readonly T[],

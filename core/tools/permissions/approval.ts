@@ -26,14 +26,15 @@ import type { ProtectedKind } from "./protected";
  *   model, which the caller asks (core's `tools/autoReview`).
  * - permissive: a call the rules left open runs. A deny rule, an ask rule, a
  *   protected path and the safety floor still win.
- * - idgaf: every call runs, whatever a rule, a protected path or the safety
- *   floor says. Only a tool switched off stays off.
+ * - idgaf: as permissive, and the person's deny, ask and floor rules are not
+ *   read. Allow rules still work. Every safety check that is on still applies.
+ *   Context use, Tool use, File edits and Web offer it.
  */
 export interface ApprovalSettings {
   levels: PolicyLevels;
   /** Built-in rules by id; absent means on (see BUILTIN_RULES) */
   builtin?: Partial<Record<BuiltinRuleId, boolean>>;
-  /** Deny rules that bind at every level below IDGAF (IDGAF runs past them and records it) */
+  /** Deny rules that bind at every level below IDGAF, where they are not read */
   floor?: string[];
 }
 
@@ -174,7 +175,8 @@ export interface LooseningInput {
 /**
  * Whether the level for this call's area allows it without asking. The caller
  * applies the result only to a call that is still open (no rule matched, not
- * protected, not refused), except for IDGAF, which is absolute.
+ * protected, not refused). That holds at IDGAF too: there the caller has
+ * already left the deny, ask and floor rules unread.
  */
 export function approvalLoosening(
   input: LooseningInput,

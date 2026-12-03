@@ -105,7 +105,7 @@ export interface PolicyExtras {
    * command runs.
    */
   skipPermissionConfirm?: boolean;
-  /** Deny rules that bind at every level; read from the file, never written here */
+  /** Deny rules that bind at every level below IDGAF; read from the file, never written here */
   floor?: string[];
   /** MCP tools Plan mode may use ("server/tool", "server/*"); read from the file, never written here */
   planMcpTools?: string[];
