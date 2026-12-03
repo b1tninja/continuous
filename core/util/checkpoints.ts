@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-
 import type { FileCheckpoint, IDE, TurnCheckpoint } from "..";
 import { BuiltInToolNames } from "../tools/builtIn";
 import { protectedPathHit } from "../tools/permissions/protected";
@@ -102,7 +100,10 @@ export function utf8ByteLength(content: string): number {
 function pathForSecretCheck(uri: string): string {
   if (uri.startsWith("file:")) {
     try {
-      return fileURLToPath(uri);
+      // The page has no node:url, so decode by hand. A drive path keeps no
+      // leading slash: /C:/x -> C:/x.
+      const decoded = decodeURIComponent(new URL(uri).pathname);
+      return decoded.replace(/^\/([a-zA-Z]:)/, "$1");
     } catch {
       return uri;
     }

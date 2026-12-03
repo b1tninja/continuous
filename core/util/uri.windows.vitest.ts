@@ -19,6 +19,25 @@ describe("normalizedUriPathParts: Windows drive letters", () => {
   });
 });
 
+describe("normalizedUriPathParts: without node:path or node:url", () => {
+  it("decodes percent escapes and resolves dot segments", () => {
+    expect(normalizedUriPathParts("file:///a/b%20c/../d/./e")).toEqual([
+      "a",
+      "d",
+      "e",
+    ]);
+    expect(normalizedUriPathParts("file:///a/%2e%2e/%2E%2e/x")).toEqual(["x"]);
+  });
+  it("keeps the host of a share, so two machines are not one folder", () => {
+    const a = normalizedUriPathParts("file://Server/share/x");
+    expect(a).toEqual(["server", "share", "x"]);
+    expect(normalizedUriPathParts("file://other/share/x")).not.toEqual(a);
+  });
+  it("treats localhost as no host", () => {
+    expect(normalizedUriPathParts("file://localhost/a/b")).toEqual(["a", "b"]);
+  });
+});
+
 describe("findUriInDirs: case", () => {
   const inside = "file:///C:/work/my-project/infra/main.tf";
 
