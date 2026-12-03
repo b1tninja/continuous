@@ -784,7 +784,14 @@ function describeMcp(name: string, def: Record<string, unknown>): string {
     def.env && typeof def.env === "object"
       ? Object.keys(def.env as object)
       : [];
-  const envText = env.length > 0 ? ` (env names: ${env.join(", ")})` : "";
+  const passed = Array.isArray(def.envPassthrough)
+    ? def.envPassthrough.map(String)
+    : [];
+  const envText = [
+    env.length > 0 ? ` (env names: ${env.join(", ")})` : "",
+    passed.length > 0 ? ` (gets your own variables: ${passed.join(", ")})` : "",
+    typeof def.envFile === "string" ? ` (reads ${def.envFile})` : "",
+  ].join("");
   if (typeof def.command === "string") {
     const args = Array.isArray(def.args) ? def.args.map(String).join(" ") : "";
     return clip(`${name}: ${def.command}${args ? ` ${args}` : ""}${envText}`);

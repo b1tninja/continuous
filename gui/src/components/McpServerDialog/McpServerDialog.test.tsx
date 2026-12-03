@@ -331,7 +331,7 @@ describe("Add MCP server: values and secrets", () => {
     await open();
     expect(
       await screen.findByText(
-        "None: of the editor's own environment the server gets only PATH, HOME.",
+        "None. The server still gets PATH, HOME, and what is listed under Advanced.",
       ),
     ).toBeDefined();
   });

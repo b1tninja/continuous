@@ -208,3 +208,59 @@ describe("httpStatusIn", () => {
     expect(httpStatusIn([text])).toBe(status);
   });
 });
+
+describe("fixes offered after a failed test", () => {
+  const failed = (line: string) => ({
+    ran: true as const,
+    result: base({ stderr: { lines: [line], truncated: false } }),
+  });
+  const ids = (line: string, ctx = {}) =>
+    describeProbe(failed(line), ctx).fixes?.map((f) => f.id) ?? [];
+
+  it("offers a CA bundle for a certificate error", () => {
+    expect(ids("ssl: CERTIFICATE_VERIFY_FAILED")).toEqual(["ca-bundle"]);
+  });
+
+  it("offers the Node proxy only for Node with a proxy set", () => {
+    const ctx = { command: "npx", proxySet: true };
+    expect(ids("TypeError: fetch failed", ctx)).toEqual(["node-proxy"]);
+    for (const other of [
+      { ...ctx, command: "python" },
+      { ...ctx, proxySet: false },
+      { ...ctx, nodeProxyOn: true },
+    ]) {
+      expect(ids("TypeError: fetch failed", other)).toEqual([]);
+    }
+  });
+
+  it("offers the project folder for an unknown command, not a missing launcher", () => {
+    const missing = (code: "command-not-found" | "install-node") =>
+      describeProbe({
+        ran: true,
+        result: base({ hints: [{ code, text: "not found" }] }),
+      }).fixes?.map((f) => f.id) ?? [];
+    expect(missing("command-not-found")).toEqual(["find-in-folder"]);
+    expect(missing("install-node")).toEqual([]);
+  });
+
+  it("offers nothing it cannot tell from the output", () => {
+    expect(ids("boom")).toEqual([]);
+  });
+});
+
+describe("what the tools cost", () => {
+  const details = (toolTokens?: number) =>
+    describeProbe({
+      ran: true,
+      result: base({ ok: true, status: "connected", toolTokens }),
+    }).details;
+
+  it("says it, and points it out above the threshold", () => {
+    expect(details(500)).toEqual([
+      "Its tool definitions add about 500 tokens to a request.",
+    ]);
+    expect(details(3500)[0]).toContain("3,500 tokens");
+    expect(details(3500)[0]).toContain("That is a lot");
+    expect(details()).toEqual([]);
+  });
+});

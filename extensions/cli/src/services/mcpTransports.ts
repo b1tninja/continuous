@@ -1,6 +1,7 @@
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { stdioServerEnv } from "core/context/mcp/stdioEnv.js";
 import {
   HttpMcpServer,
   SseMcpServer,
@@ -70,7 +71,15 @@ export function constructStdioTransport(
   serverConfig: StdioMcpServer,
   connection: MCPConnectionInfo,
 ): StdioClientTransport {
-  const env = mcpStdioEnv(serverConfig.env);
+  // The terminal agent already hands its own environment on; what the server
+  // names, its env file and its CA bundle are added to that
+  const env = {
+    ...mcpStdioEnv(undefined),
+    ...stdioServerEnv(serverConfig, {
+      cwd: serverConfig.cwd,
+      commonNames: [],
+    }),
+  };
 
   const transport = new StdioClientTransport({
     command: serverConfig.command,

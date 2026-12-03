@@ -55,6 +55,14 @@ export interface McpForm {
   folder?: string;
   // Advanced. An empty string is "not set": nothing is written to the file.
   cwd: string;
+  envFile: string;
+  /** Names of the editor's variables to hand over, separated by commas or spaces. */
+  passthrough: string;
+  caBundlePath: string;
+  /** False: this server is not given the standard variables. */
+  standardVars: boolean;
+  /** "" is not set: the editor's own setting applies. */
+  systemCa: "" | "on" | "off";
   timeoutSeconds: string;
   toolTimeoutSeconds: string;
   /** "" is not set: the connection tries Streamable HTTP, then SSE. */
@@ -74,6 +82,11 @@ export function emptyForm(): McpForm {
     url: "",
     headers: [],
     cwd: "",
+    envFile: "",
+    passthrough: "",
+    caBundlePath: "",
+    standardVars: true,
+    systemCa: "",
     timeoutSeconds: "",
     toolTimeoutSeconds: "",
     transport: "",
@@ -143,6 +156,12 @@ export function formFromDraft(
     url: draft.url ?? "",
     headers: rows(draft.headers),
     cwd: draft.cwd ?? "",
+    envFile: draft.envFile ?? "",
+    passthrough: (draft.envPassthrough ?? []).join(", "),
+    caBundlePath: draft.caBundlePath ?? "",
+    standardVars: draft.envDefaults !== false,
+    systemCa:
+      draft.useSystemCa === undefined ? "" : draft.useSystemCa ? "on" : "off",
     timeoutSeconds:
       typeof draft.connectionTimeoutMs === "number"
         ? String(draft.connectionTimeoutMs / 1000)
@@ -269,6 +288,15 @@ export function draftFromForm(form: McpForm): McpServerDraft {
       args: argsOf(form),
       env: values(form.env),
       ...(form.cwd.trim() ? { cwd: form.cwd.trim() } : {}),
+      ...(form.envFile.trim() ? { envFile: form.envFile.trim() } : {}),
+      ...(passthroughNames(form).length
+        ? { envPassthrough: passthroughNames(form) }
+        : {}),
+      ...(form.caBundlePath.trim()
+        ? { caBundlePath: form.caBundlePath.trim() }
+        : {}),
+      ...(form.systemCa ? { useSystemCa: form.systemCa === "on" } : {}),
+      ...(form.standardVars ? {} : { envDefaults: false }),
     };
   }
   const url = form.url.trim();
@@ -281,6 +309,66 @@ export function draftFromForm(form: McpForm): McpServerDraft {
     url,
     headers: values(form.headers),
   };
+}
+
+/** The names typed into "your variables", each once. */
+export function passthroughNames(form: Pick<McpForm, "passthrough">): string[] {
+  return [...new Set(form.passthrough.split(/[\s,;]+/).filter(Boolean))];
+}
+
+/** Node's own fetch reads the proxy variables only with this set. */
+export const NODE_PROXY_VAR = "NODE_USE_ENV_PROXY";
+
+export const usesNodeProxy = (form: Pick<McpForm, "env">) =>
+  form.env.some((e) => e.name.trim() === NODE_PROXY_VAR && e.value === "1");
+
+export function withNodeProxy(env: ValueRow[], on: boolean): ValueRow[] {
+  const rest = env.filter((e) => e.name.trim() !== NODE_PROXY_VAR);
+  return on
+    ? [
+        ...rest,
+        { id: rowId(), name: NODE_PROXY_VAR, value: "1", secret: false },
+      ]
+    : rest;
+}
+
+/**
+ * Where each variable the server gets comes from, by name only. `inherited`
+ * is what core passes with nothing set.
+ */
+export function serverGets(
+  form: McpForm,
+  inherited: string[],
+  standard: { name: string; set: boolean }[] = [],
+): string[] {
+  const out = [`Always, when you have them: ${inherited.join(", ")}.`];
+  if (form.scope === "project") {
+    out.push(
+      "None of the standard proxy, certificate, locale and cache variables: a workspace server gets only the ones named for it.",
+    );
+  } else if (!form.standardVars) {
+    out.push("None of the standard variables: turned off for this server.");
+  } else if (standard.length) {
+    const set = standard.filter((v) => v.set).map((v) => v.name);
+    out.push(
+      set.length
+        ? `Standard variables you have set: ${set.join(", ")}.`
+        : "No standard variable: you have none of them set.",
+    );
+  }
+  const passed = passthroughNames(form);
+  if (passed.length) out.push(`From your environment: ${passed.join(", ")}.`);
+  if (form.envFile.trim()) {
+    out.push(`Every variable in ${form.envFile.trim()}, read at start.`);
+  }
+  const own = form.env.map((e) => e.name.trim()).filter(Boolean);
+  if (own.length) out.push(`Set above: ${own.join(", ")}.`);
+  if (form.caBundlePath.trim()) {
+    out.push(
+      "SSL_CERT_FILE, REQUESTS_CA_BUNDLE, NODE_EXTRA_CA_CERTS and CURL_CA_BUNDLE, pointing at the CA bundle, where nothing above sets them.",
+    );
+  }
+  return out;
 }
 
 const HIDDEN = "(hidden value)";
@@ -311,6 +399,11 @@ export function launchSignature(form: McpForm): string {
     argsOf(form),
     form.cwd.trim(),
     form.env.map((e) => [e.name, e.value]),
+    form.envFile.trim(),
+    passthroughNames(form),
+    form.caBundlePath.trim(),
+    form.systemCa,
+    form.standardVars,
   ]);
 }
 
@@ -448,7 +541,7 @@ export function unsetText(scopes: McpWizardScopesResponse | undefined): {
     timeoutPlaceholder: d ? String(d.connectionTimeoutMs / 1000) : "",
     transport: "Not set: tries streamable HTTP, then SSE",
     env: d
-      ? `None: of the editor's own environment the server gets only ${d.inheritedEnv.join(", ")}.`
+      ? `None. The server still gets ${d.inheritedEnv.join(", ")}, and what is listed under Advanced.`
       : "None.",
     headers: "None: no extra headers are sent.",
   };

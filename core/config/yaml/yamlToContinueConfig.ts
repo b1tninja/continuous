@@ -48,7 +48,11 @@ export function convertYamlMcpConfigToInternalMcpOptions(
   };
   // Stdio
   if ("command" in config) {
-    const { args, command, cwd, env, type } = config;
+    const { args, command, cwd, env, type, envFile, envPassthrough } = config;
+    const { envDefaults } = config;
+    const useSystemCa =
+      config.requestOptions?.useSystemCa ?? globalRequestOptions?.useSystemCa;
+    const caBundlePath = config.requestOptions?.caBundlePath;
     const stdioOptions: InternalStdioMcpOptions = {
       ...shared,
       type,
@@ -56,8 +60,18 @@ export function convertYamlMcpConfigToInternalMcpOptions(
       args,
       cwd,
       env,
-      // Only `useSystemCa` applies to stdio servers (see MCPConnection)
-      requestOptions: globalRequestOptions,
+      ...(envFile ? { envFile } : {}),
+      ...(envPassthrough?.length ? { envPassthrough } : {}),
+      ...(envDefaults === false ? { envDefaults } : {}),
+      // Only these two apply to a local server. A CA bundle is the server's
+      // own: the global one is for the editor's connections.
+      requestOptions:
+        useSystemCa === undefined && caBundlePath === undefined
+          ? undefined
+          : {
+              ...(useSystemCa === undefined ? {} : { useSystemCa }),
+              ...(caBundlePath === undefined ? {} : { caBundlePath }),
+            },
     };
     return stdioOptions;
   }

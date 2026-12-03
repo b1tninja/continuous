@@ -1,6 +1,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 
-import { InternalMcpOptions, MCPServerStatus } from "../..";
+import {
+  InternalMcpOptions,
+  InternalStdioMcpOptions,
+  MCPServerStatus,
+} from "../..";
 import MCPConnection, { MCPExtras } from "./MCPConnection";
 
 export class MCPManagerSingleton {
@@ -144,12 +148,27 @@ export class MCPManagerSingleton {
       return (
         a.command === b.command &&
         JSON.stringify(a.args) === JSON.stringify(b.args) &&
-        this.compareEnv(a.env, b.env)
+        this.compareEnv(a.env, b.env) &&
+        // Anything else that changes what the process is started with
+        JSON.stringify(this.startSettings(a)) ===
+          JSON.stringify(this.startSettings(b))
       );
     } else if ("url" in a && "url" in b) {
       return a.url === b.url;
     }
     return false;
+  }
+
+  private startSettings(o: InternalStdioMcpOptions): unknown[] {
+    return [
+      o.cwd,
+      o.envFile,
+      o.envPassthrough,
+      o.envDefaults,
+      o.envDefaultNames,
+      o.requestOptions?.useSystemCa,
+      o.requestOptions?.caBundlePath,
+    ];
   }
 
   private compareEnv(

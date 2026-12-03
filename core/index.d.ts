@@ -2825,6 +2825,12 @@ export type InternalStdioMcpOptions = BaseInternalMCPOptions & {
   args?: string[];
   env?: Record<string, string>;
   cwd?: string;
+  envFile?: string;
+  envPassthrough?: string[];
+  /** `false`: the standard variables are not passed to this server. */
+  envDefaults?: boolean;
+  /** The person's own list (`mcpEnvPassthrough`); not set: the built-in one. */
+  envDefaultNames?: string[];
 };
 
 export type InternalStreamableHttpMcpOptions = BaseInternalMCPOptions & {

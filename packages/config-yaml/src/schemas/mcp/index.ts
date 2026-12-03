@@ -22,6 +22,19 @@ const stdioMcpServerSchema = baseMcpServerSchema.extend({
   args: z.array(z.string()).optional(),
   env: z.record(z.string(), z.string()).optional(),
   cwd: z.string().optional(),
+  /** A `.env` file read at start; a relative path is looked up from `cwd`. */
+  envFile: z.string().optional(),
+  /** Names of the editor's own environment variables to hand to the server. */
+  envPassthrough: z.array(z.string()).optional(),
+  /**
+   * `false` keeps the standard proxy, certificate, locale and cache variables
+   * from this server. Not set: a server of your own gets them.
+   */
+  envDefaults: z.boolean().optional(),
+  /** The parts of `requestOptions` that apply to a local server. */
+  requestOptions: requestOptionsSchema
+    .pick({ useSystemCa: true, caBundlePath: true })
+    .optional(),
 });
 export type StdioMcpServer = z.infer<typeof stdioMcpServerSchema>;
 

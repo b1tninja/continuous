@@ -26,6 +26,81 @@ export interface ProbeOutcome {
   stderr: string[];
   /** Pages that help, opened by the person. */
   links: { text: string; href: string }[];
+  /** Changes the form can make for the person; none is made without a press. */
+  fixes?: ProbeFix[];
+}
+
+export interface ProbeFix {
+  id: "ca-bundle" | "node-proxy" | "find-in-folder";
+  /** The button. */
+  label: string;
+  /** Why it is offered. */
+  why: string;
+}
+
+const CERTIFICATE =
+  /CERTIFICATE_VERIFY_FAILED|certificate verify failed|UNABLE_TO_GET_ISSUER_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT|self[- ]signed certificate|unable to get local issuer|invalid peer certificate|UnknownIssuer/i;
+const NETWORK =
+  /ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|ConnectTimeoutError|fetch failed/i;
+const NODE_LAUNCHERS =
+  /(^|[\\/])(node|npx|npm|pnpm|yarn|bunx?)(\.(exe|cmd))?$/i;
+
+/** What is known about the form besides the probe's answer. */
+export interface ProbeContext {
+  command?: string;
+  /** A proxy variable is among those the server is given. */
+  proxySet?: boolean;
+  /** `NODE_USE_ENV_PROXY=1` is already set for it. */
+  nodeProxyOn?: boolean;
+}
+
+/** Fixes for a local server that failed, from what it wrote before stopping. */
+function fixesFor(
+  said: string,
+  notFound: boolean,
+  ctx: ProbeContext,
+): ProbeFix[] {
+  const fixes: ProbeFix[] = [];
+  if (CERTIFICATE.test(said)) {
+    fixes.push({
+      id: "ca-bundle",
+      label: "Set a CA bundle",
+      why: "The server did not trust a certificate, as behind a proxy that inspects TLS.",
+    });
+  }
+  if (
+    NETWORK.test(said) &&
+    ctx.proxySet &&
+    !ctx.nodeProxyOn &&
+    NODE_LAUNCHERS.test(ctx.command ?? "")
+  ) {
+    fixes.push({
+      id: "node-proxy",
+      label: "Use the proxy in Node",
+      why: "The network call failed, you have a proxy set, and Node ignores it unless told.",
+    });
+  }
+  if (notFound) {
+    fixes.push({
+      id: "find-in-folder",
+      label: "Look in the project folder",
+      why: "The command may be installed only in the project, such as in its .venv.",
+    });
+  }
+  return fixes;
+}
+
+/** Above this many tokens a request, the cost is pointed out (MCPW21). */
+export const TOOL_TOKENS_NOTE_ABOVE = 2000;
+
+function costLine(tokens: number | undefined): string[] {
+  if (!tokens) return [];
+  const about = `Its tool definitions add about ${tokens.toLocaleString("en-US")} tokens to a request.`;
+  return [
+    tokens > TOOL_TOKENS_NOTE_ABOVE
+      ? `${about} That is a lot: consider turning off tools you will not use.`
+      : about,
+  ];
 }
 
 const seconds = (ms: number) => {
@@ -75,7 +150,7 @@ const empty = {
 
 export function describeProbe(
   answer: ProbeAnswer,
-  ctx: { command?: string } = {},
+  ctx: ProbeContext = {},
 ): ProbeOutcome {
   if (!answer.ran) {
     return {
@@ -105,6 +180,7 @@ export function describeProbe(
       headline: `Connected in ${seconds(r.durationMs)}.`,
       details: [
         ...r.hints.map((h) => h.text),
+        ...costLine(r.toolTokens),
         ...(flagged.length
           ? [
               `Read ${flagged.length === 1 ? "this tool's description" : "these tools' descriptions"} before you approve: ${flagged.join(", ")}. The text reads like instructions to the model.`,
@@ -159,7 +235,16 @@ export function describeProbe(
     const first = e.split("\n")[0].trim();
     if (first && !details.includes(first)) details.push(first);
   }
+  const fixes =
+    r.transport === "stdio"
+      ? fixesFor(
+          [...r.errors, ...r.stderr.lines].join("\n"),
+          notFound?.code === "command-not-found",
+          ctx,
+        )
+      : [];
   return {
+    ...(fixes.length ? { fixes } : {}),
     tone: "error",
     headline,
     details,

@@ -220,3 +220,31 @@ describe("checkName", () => {
     ).toEqual({});
   });
 });
+
+describe("environment settings of a local server", () => {
+  const draft = {
+    name: "reports",
+    transport: "stdio" as const,
+    command: "reports-mcp",
+    envFile: ".env",
+    envPassthrough: ["HTTPS_PROXY", "NO_PROXY"],
+    caBundlePath: "roots.pem",
+    useSystemCa: false,
+  };
+
+  it("survive the trip through the form", () => {
+    expect(draftFromForm(formFromDraft(draft))).toMatchObject(draft);
+  });
+
+  it("are left out of the draft while empty", () => {
+    const out = draftFromForm({ ...emptyForm(), command: "x" });
+    for (const key of [
+      "envFile",
+      "envPassthrough",
+      "caBundlePath",
+      "useSystemCa",
+    ]) {
+      expect(out).not.toHaveProperty(key);
+    }
+  });
+});

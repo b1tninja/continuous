@@ -75,6 +75,7 @@ export interface McpCandidate {
   command?: string;
   args?: string[];
   cwd?: string;
+  envFile?: string;
   env: McpNamedValue[];
   url?: string;
   headers: McpNamedValue[];
@@ -107,6 +108,16 @@ export interface McpServerDraft {
   args?: string[];
   cwd?: string;
   env?: McpDraftValue[];
+  /** A `.env` file the server's variables are read from. */
+  envFile?: string;
+  /** Names of the editor's own variables handed to the server. */
+  envPassthrough?: string[];
+  /** `false`: the standard variables are not passed. */
+  envDefaults?: boolean;
+  /** A PEM file of certificate authorities, given to a local server. */
+  caBundlePath?: string;
+  /** Not set: the editor's own setting applies. */
+  useSystemCa?: boolean;
   url?: string;
   headers?: McpDraftValue[];
   /** Connection timeout in milliseconds, written as `connectionTimeout`. */

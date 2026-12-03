@@ -1,0 +1,119 @@
+import { readFileSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+
+import dotenv from "dotenv";
+
+import { DEFAULT_ENV_PASSTHROUGH } from "./envDefaults";
+
+/**
+ * The environment a local MCP server is started with, apart from PATH and the
+ * system certificate store, which MCPConnection adds. A later source wins:
+ * the few common user variables, the standard ones (envDefaults.ts, for the
+ * person's own servers only), the editor variables named in `envPassthrough`,
+ * the `envFile`, then `env`. A CA bundle replaces what the first two gave and
+ * yields to a variable named in any of the last three.
+ */
+
+/** What a CA bundle is put in: OpenSSL and Python, requests, Node, curl. */
+export const CA_BUNDLE_VARS = [
+  "SSL_CERT_FILE",
+  "REQUESTS_CA_BUNDLE",
+  "NODE_EXTRA_CA_CERTS",
+  "CURL_CA_BUNDLE",
+] as const;
+
+/** A variable of `source` by name; names ignore case on Windows. */
+function lookup(
+  source: NodeJS.ProcessEnv,
+  name: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  if (platform !== "win32") return source[name];
+  const wanted = name.toLowerCase();
+  const key = Object.keys(source).find((k) => k.toLowerCase() === wanted);
+  return key === undefined ? undefined : source[key];
+}
+
+function readEnvFile(
+  file: string,
+  cwd: string | undefined,
+): Record<string, string> {
+  const full = isAbsolute(file) ? file : resolve(cwd ?? process.cwd(), file);
+  try {
+    return dotenv.parse(readFileSync(full));
+  } catch {
+    // The path is said, the content never is
+    throw new Error(
+      `The environment file of this server cannot be read: ${full}`,
+    );
+  }
+}
+
+/**
+ * What of a server's options decides its environment. Written out rather than
+ * picked from InternalStdioMcpOptions: the terminal agent compiles this file
+ * and cannot resolve core's index types.
+ */
+export interface StdioEnvOptions {
+  env?: Record<string, string>;
+  envFile?: string;
+  envPassthrough?: string[];
+  envDefaults?: boolean;
+  envDefaultNames?: string[];
+  requestOptions?: { caBundlePath?: string | string[] };
+  configSource?: "user" | "workspace";
+  projectTrust?: "required";
+}
+
+export function stdioServerEnv(
+  options: StdioEnvOptions,
+  context: {
+    cwd?: string;
+    commonNames: readonly string[];
+    source?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+  },
+): Record<string, string> {
+  const source = context.source ?? process.env;
+  const platform = context.platform ?? process.platform;
+  const out: Record<string, string> = {};
+  const taken = new Set<string>();
+  const copy = (name: string) => {
+    const value = lookup(source, name, platform);
+    // On Windows `https_proxy` and `HTTPS_PROXY` are one variable
+    const key = platform === "win32" ? name.toLowerCase() : name;
+    if (value === undefined || taken.has(key)) return false;
+    taken.add(key);
+    out[name] = value;
+    return true;
+  };
+  context.commonNames.forEach(copy);
+  // Only a server known to be the person's own: unknown is not
+  if (
+    options.configSource === "user" &&
+    options.projectTrust !== "required" &&
+    options.envDefaults !== false
+  ) {
+    (options.envDefaultNames ?? DEFAULT_ENV_PASSTHROUGH).forEach(copy);
+  }
+
+  /** What the person wrote for this server, which nothing below replaces. */
+  const chosen: Record<string, string> = {};
+  for (const name of options.envPassthrough ?? []) {
+    const value = lookup(source, name, platform);
+    if (value !== undefined) chosen[name] = value;
+  }
+  if (options.envFile) {
+    Object.assign(chosen, readEnvFile(options.envFile, context.cwd));
+  }
+  Object.assign(chosen, options.env ?? {});
+  Object.assign(out, chosen);
+
+  const bundle = [options.requestOptions?.caBundlePath ?? []].flat()[0];
+  if (bundle) {
+    for (const name of CA_BUNDLE_VARS) {
+      if (chosen[name] === undefined) out[name] = bundle;
+    }
+  }
+  return out;
+}

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { detectLocalMcpServers } from "./detectLocalServer";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,6 +29,12 @@ import {
   type MoveMcpServerResult,
   updateMcpServer,
 } from "./editMcpServers";
+import {
+  type McpEnvPassthroughSaveResponse,
+  readEnvPassthrough,
+  standardEnvNames,
+  writeEnvPassthrough,
+} from "./envPassthrough";
 import {
   listMcpServers,
   type McpServerListing,
@@ -185,6 +193,8 @@ export interface McpWizardScopesResponse {
     toolCallTimeoutMs: number;
     /** A local server's environment besides its own `env`. */
     inheritedEnv: string[];
+    /** The standard variables, and whether the editor has each one. */
+    standardEnv?: { name: string; set: boolean }[];
     /** Where a local server starts when `cwd` is not set; none when no folder is open. */
     cwd?: string;
   };
@@ -451,6 +461,7 @@ export function candidateForWebview(
       ? {}
       : { command: c.command, args: webviewArgs(c.args ?? [], held) }),
     ...(c.cwd ? { cwd: c.cwd } : {}),
+    ...(c.envFile ? { envFile: c.envFile } : {}),
     ...(c.url === undefined ? {} : { url: webviewUrl(c.url, held) }),
     env,
     headers,
@@ -555,6 +566,15 @@ export function resolveHeld(draft: McpServerDraft, held: HeldValues): Resolved {
       ? { args: draft.args.map((a) => swap(String(a)) ?? "") }
       : {}),
     ...(draft.cwd ? { cwd: String(draft.cwd) } : {}),
+    ...(draft.envFile ? { envFile: String(draft.envFile) } : {}),
+    ...(draft.envDefaults === false ? { envDefaults: false } : {}),
+    ...(Array.isArray(draft.envPassthrough)
+      ? { envPassthrough: draft.envPassthrough.map(String) }
+      : {}),
+    ...(draft.caBundlePath ? { caBundlePath: String(draft.caBundlePath) } : {}),
+    ...(typeof draft.useSystemCa === "boolean"
+      ? { useSystemCa: draft.useSystemCa }
+      : {}),
     ...(draft.url === undefined ? {} : { url: swap(String(draft.url)) }),
     ...(draft.env ? { env: values(draft.env) } : {}),
     ...(draft.headers ? { headers: values(draft.headers) } : {}),
@@ -858,6 +878,7 @@ async function probe(
     ...(req.timeoutMs ? { timeoutMs: req.timeoutMs } : {}),
     ...(host.probeIde ? { ide: host.probeIde } : {}),
     platform: host.platform ?? process.platform,
+    ...(req.scope === "user" ? { own: true } : {}),
   });
   return scrubSecrets<McpWizardProbeResponse>({ ran: true, result }, [
     ...resolved.secrets,
@@ -960,6 +981,14 @@ export function registerMcpWizardHandlers(
 
   on("mcp/probe", async ({ data }) => probe(data, host, held));
 
+  on("mcp/detectFolder", async ({ data }): Promise<McpWizardParseResponse> => {
+    const found = detectLocalMcpServers(String(data?.folder ?? ""));
+    return {
+      candidates: found.candidates.map((c) => candidateForWebview(c, held)),
+      warnings: found.warnings,
+    };
+  });
+
   on("mcp/save", async ({ data }) => save(data, host, held));
 
   on("mcp/list", async (): Promise<McpWizardListResponse> => {
@@ -1004,6 +1033,7 @@ export function registerMcpWizardHandlers(
   on("mcp/scopes", async (): Promise<McpWizardScopesResponse> => {
     const dirs = await openFolders(host);
     const configPath = host.configPath();
+    const standardNames = standardEnvNames(configPath);
     return {
       user: { file: configPath, exists: fileExists(configPath) },
       folders: dirs.map((dir) => ({
@@ -1020,11 +1050,40 @@ export function registerMcpWizardHandlers(
         connectionTimeoutMs: DEFAULT_MCP_TIMEOUT,
         probeTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS,
         toolCallTimeoutMs: DEFAULT_MCP_TOOL_TIMEOUT,
-        inheritedEnv: ["PATH", ...COMMONS_ENV_VARS],
+        // What the MCP SDK adds is part of what a server gets
+        inheritedEnv: [
+          ...new Set([
+            "PATH",
+            ...COMMONS_ENV_VARS,
+            ...DEFAULT_INHERITED_ENV_VARS,
+          ]),
+        ],
+        standardEnv: standardNames.map((name) => ({
+          name,
+          set: process.env[name] !== undefined,
+        })),
         ...(dirs[0] ? { cwd: dirs[0] } : {}),
       },
     };
   });
+
+  on("mcp/getEnvPassthrough", async () =>
+    readEnvPassthrough(host.configPath()),
+  );
+
+  on(
+    "mcp/setEnvPassthrough",
+    async ({ data }): Promise<McpEnvPassthroughSaveResponse> => {
+      // Only an explicit null removes the setting
+      const r = writeEnvPassthrough(host.configPath(), data?.names);
+      if (r.ok && r.changed) {
+        await host.reload(
+          "MCP standard variables changed (mcp/setEnvPassthrough message)",
+        );
+      }
+      return r;
+    },
+  );
 
   on("mcp/getDraft", async ({ data }): Promise<McpWizardGetDraftResponse> => {
     const found = await findOne(host, data);

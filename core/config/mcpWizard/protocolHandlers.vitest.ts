@@ -41,10 +41,13 @@ const MESSAGES = [
   "mcp/parsePaste",
   "mcp/analyzeLaunch",
   "mcp/probe",
+  "mcp/detectFolder",
   "mcp/save",
   "mcp/list",
   "mcp/remove",
   "mcp/scopes",
+  "mcp/getEnvPassthrough",
+  "mcp/setEnvPassthrough",
   "mcp/getDraft",
   "mcp/update",
   "mcp/move",
@@ -705,14 +708,17 @@ describe("mcp/scopes", () => {
       connectionTimeoutMs: 20_000,
       probeTimeoutMs: 20_000,
       toolCallTimeoutMs: 60_000,
-      inheritedEnv: [
+      inheritedEnv: expect.arrayContaining([
         "PATH",
         "HOME",
         "USER",
         "USERPROFILE",
         "LOGNAME",
         "USERNAME",
-      ],
+      ]),
+      standardEnv: expect.arrayContaining([
+        { name: "HTTPS_PROXY", set: expect.any(Boolean) },
+      ]),
       cwd: projectDir,
     });
   });
@@ -958,5 +964,31 @@ describe("mcp/move", () => {
         to: { scope: "project" },
       }),
     ).toMatchObject({ ok: false, reason: "not-found" });
+  });
+});
+
+describe("mcp/getEnvPassthrough and mcp/setEnvPassthrough", () => {
+  it("reads, writes and removes the list, reloading only on a change", async () => {
+    expect(await call("mcp/getEnvPassthrough")).toMatchObject({
+      file: configPath,
+      own: null,
+    });
+    expect(await call("mcp/setEnvPassthrough", { names: null })).toEqual({
+      ok: true,
+      changed: false,
+    });
+    expect(reload).not.toHaveBeenCalled();
+
+    await call("mcp/setEnvPassthrough", { names: ["HOME_PROXY"] });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect((await call("mcp/getEnvPassthrough")).own).toEqual([
+      { name: "HOME_PROXY", set: false },
+    ]);
+    expect((await call("mcp/scopes")).defaults.standardEnv).toEqual([
+      { name: "HOME_PROXY", set: false },
+    ]);
+
+    await call("mcp/setEnvPassthrough", { names: null });
+    expect(fs.readFileSync(configPath, "utf8")).toBe(CONFIG);
   });
 });

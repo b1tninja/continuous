@@ -1,3 +1,4 @@
+import type { McpWizardParseResponse } from "core/config/mcpWizard/protocolHandlers";
 import {
   ChevronRightIcon,
   LockClosedIcon,
@@ -9,6 +10,7 @@ import { projectBlockFileName } from "core/config/mcpWizard/fileNames";
 import type { McpServerScope } from "core/config/mcpWizard/manageMcpServers";
 import {
   describeProbe,
+  type ProbeFix,
   type ProbeOutcome,
 } from "core/config/mcpWizard/probeOutcome";
 import type {
@@ -53,7 +55,17 @@ import {
   unsetText,
   type ValueRow,
   willRun,
+  usesNodeProxy,
+  withNodeProxy,
 } from "./mcpDialogForm";
+import {
+  environmentSummary,
+  EnvironmentFields,
+  networkSummary,
+  NetworkFields,
+  SettingsGroup,
+} from "./LocalEnvFields";
+import { LocalServerFolder } from "./LocalServerFolder";
 
 /*
   "Add MCP server" and "Edit MCP server": one form, no YAML. Nothing is
@@ -301,7 +313,13 @@ function WillRun({ words }: { words: string[] }) {
   );
 }
 
-function OutcomePanel({ outcome }: { outcome: ProbeOutcome }) {
+function OutcomePanel({
+  outcome,
+  onFix,
+}: {
+  outcome: ProbeOutcome;
+  onFix: (id: ProbeFix["id"]) => void;
+}) {
   const tone =
     outcome.tone === "success"
       ? "border-success"
@@ -343,6 +361,20 @@ function OutcomePanel({ outcome }: { outcome: ProbeOutcome }) {
           {outcome.stderr.join("\n")}
         </pre>
       )}
+      {outcome.fixes?.map((f) => (
+        <div key={f.id} className="flex min-w-0 flex-col items-start gap-0.5">
+          <p className="m-0 text-2xs break-words">{f.why}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="my-0"
+            onClick={() => onFix(f.id)}
+          >
+            {f.label}
+          </Button>
+        </div>
+      ))}
       {outcome.links.map((l) => (
         <p key={l.href} className="m-0 text-2xs">
           <a href={l.href} className="text-link">
@@ -393,6 +425,7 @@ export function McpServerDialog({
   );
 
   const [advanced, setAdvanced] = useState(false);
+  const [networkOpen, setNetworkOpen] = useState(0);
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState<"test" | "save">();
   const [outcome, setOutcome] = useState<ProbeOutcome>();
@@ -526,30 +559,35 @@ export function McpServerDialog({
       setPasteNote([String(res.error ?? "Could not read that.")]);
       return;
     }
-    const found = res.content.candidates;
+    if (showFound(res.content)) setPaste("");
+  };
+
+  /** Puts what core found into the form; false when there was nothing. */
+  const showFound = (content: McpWizardParseResponse) => {
+    const found = content.candidates;
     if (found.length === 0) {
       setCandidates([]);
       setPasteNote(
-        res.content.warnings.length
-          ? res.content.warnings
+        content.warnings.length
+          ? content.warnings
           : [
               "Nothing recognised. Paste a command such as npx -y some-server, an https:// address, or the JSON another tool uses.",
             ],
       );
-      return;
+      return false;
     }
     setCandidates(found);
     setCandidateAt(0);
     setSavedCandidates(new Set());
     applyCandidate(found[0]);
-    setPaste("");
     setPasteNote([
       found.length === 1
         ? `Filled in ${found[0].draft.name || "the server"} below. Nothing is saved until you press Save.`
         : `Found ${found.length} servers. Each is saved on its own: pick one, check it, press Save.`,
-      ...res.content.warnings,
+      ...content.warnings,
       ...found[0].warnings,
     ]);
+    return true;
   };
 
   // ---- test ----
@@ -589,6 +627,28 @@ export function McpServerDialog({
     }
   };
 
+  const applyFix = async (id: ProbeFix["id"]) => {
+    if (id === "ca-bundle") {
+      setAdvanced(true);
+      setNetworkOpen((n) => n + 1);
+      return;
+    }
+    if (id === "node-proxy") {
+      update({ env: withNodeProxy(form.env, true) });
+      setOutcome(undefined);
+      setPasteNote(["Node will use your proxy. Press Test again."]);
+      return;
+    }
+    const dir = form.cwd.trim() || scopes?.defaults.cwd;
+    if (!dir) {
+      setPasteNote(["Give the project folder above, then press Look."]);
+      return;
+    }
+    const res = await ideMessenger.request("mcp/detectFolder", { folder: dir });
+    if (res.status === "success") showFound(res.content);
+    else setPasteNote([String(res.error ?? "Could not read that folder.")]);
+  };
+
   const runTest = async () => {
     setBusy("test");
     setOutcome(undefined);
@@ -606,7 +666,13 @@ export function McpServerDialog({
       });
       setOutcome(
         res.status === "success"
-          ? describeProbe(res.content, { command: form.command.trim() })
+          ? describeProbe(res.content, {
+              command: form.command.trim(),
+              proxySet: (scopes?.defaults.standardEnv ?? []).some(
+                (v) => v.set && /^https?_proxy$|^all_proxy$/i.test(v.name),
+              ),
+              nodeProxyOn: usesNodeProxy(form),
+            })
           : {
               tone: "error",
               headline: String(res.error ?? "The test could not be run."),
@@ -740,6 +806,7 @@ export function McpServerDialog({
       <>
         {!editing && (
           <div className="flex min-w-0 flex-col gap-1">
+            <LocalServerFolder onFound={showFound} />
             <label htmlFor={`${titleId}-paste`} className="text-xs font-medium">
               Paste a command, a URL, or a JSON snippet
             </label>
@@ -1200,82 +1267,122 @@ export function McpServerDialog({
                   )}
                 </Field>
               )}
-              <Field
-                label="Connection timeout (seconds)"
-                error={err(problems.timeout)}
-                onReset={
-                  form.timeoutSeconds
-                    ? () => update({ timeoutSeconds: "" })
-                    : undefined
+              {form.kind === "command" && (
+                <>
+                  <SettingsGroup
+                    title="Environment"
+                    summary={environmentSummary(form)}
+                  >
+                    <EnvironmentFields
+                      form={form}
+                      update={update}
+                      inherited={scopes?.defaults.inheritedEnv ?? []}
+                      standard={scopes?.defaults.standardEnv ?? []}
+                    />
+                  </SettingsGroup>
+                  <SettingsGroup
+                    title="Proxy and certificates"
+                    summary={networkSummary(form)}
+                    openSignal={networkOpen}
+                  >
+                    <NetworkFields form={form} update={update} />
+                  </SettingsGroup>
+                </>
+              )}
+              <SettingsGroup
+                title="Timeouts"
+                summary={
+                  form.timeoutSeconds || form.toolTimeoutSeconds
+                    ? "set by you"
+                    : "nothing set"
                 }
-                help={
-                  form.timeoutSeconds.trim()
-                    ? `Set by you: the editor waits ${form.timeoutSeconds.trim()} seconds for the server to connect.`
-                    : words.timeout
-                }
-              >
-                {({ id, describedBy }) => (
-                  <input
-                    id={id}
-                    className={inputClass}
-                    inputMode="decimal"
-                    value={form.timeoutSeconds}
-                    aria-invalid={err(problems.timeout) ? true : undefined}
-                    aria-describedby={describedBy}
-                    placeholder={words.timeoutPlaceholder}
-                    onChange={(e) => update({ timeoutSeconds: e.target.value })}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Tool call timeout (seconds)"
-                error={err(problems.toolTimeout)}
-                onReset={
-                  form.toolTimeoutSeconds
-                    ? () => update({ toolTimeoutSeconds: "" })
-                    : undefined
-                }
-                help={
-                  form.toolTimeoutSeconds.trim() ? (
-                    `Set by you: each tool call may take ${form.toolTimeoutSeconds.trim()} seconds, whatever the connection timeout is.`
-                  ) : (
-                    <span data-testid="mcp-tool-timeout">
-                      {toolUnset.text}
-                      {toolUnset.follows !== undefined && (
-                        <>
-                          {" "}
-                          <button
-                            type="button"
-                            className="cursor-pointer border-0 bg-transparent p-0 text-2xs text-link underline"
-                            onClick={() =>
-                              update({
-                                toolTimeoutSeconds: String(toolUnset.follows),
-                              })
-                            }
-                          >
-                            Set it separately
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  )
+                openSignal={
+                  showErrors && (problems.timeout || problems.toolTimeout)
+                    ? 1
+                    : 0
                 }
               >
-                {({ id, describedBy }) => (
-                  <input
-                    id={id}
-                    className={inputClass}
-                    inputMode="decimal"
-                    value={form.toolTimeoutSeconds}
-                    aria-invalid={err(problems.toolTimeout) ? true : undefined}
-                    aria-describedby={describedBy}
-                    placeholder={toolUnset.placeholder}
-                    onChange={(e) =>
-                      update({ toolTimeoutSeconds: e.target.value })
-                    }
-                  />
-                )}
-              </Field>
+                <Field
+                  label="Connection timeout (seconds)"
+                  error={err(problems.timeout)}
+                  onReset={
+                    form.timeoutSeconds
+                      ? () => update({ timeoutSeconds: "" })
+                      : undefined
+                  }
+                  help={
+                    form.timeoutSeconds.trim()
+                      ? `Set by you: the editor waits ${form.timeoutSeconds.trim()} seconds for the server to connect.`
+                      : words.timeout
+                  }
+                >
+                  {({ id, describedBy }) => (
+                    <input
+                      id={id}
+                      className={inputClass}
+                      inputMode="decimal"
+                      value={form.timeoutSeconds}
+                      aria-invalid={err(problems.timeout) ? true : undefined}
+                      aria-describedby={describedBy}
+                      placeholder={words.timeoutPlaceholder}
+                      onChange={(e) =>
+                        update({ timeoutSeconds: e.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Tool call timeout (seconds)"
+                  error={err(problems.toolTimeout)}
+                  onReset={
+                    form.toolTimeoutSeconds
+                      ? () => update({ toolTimeoutSeconds: "" })
+                      : undefined
+                  }
+                  help={
+                    form.toolTimeoutSeconds.trim() ? (
+                      `Set by you: each tool call may take ${form.toolTimeoutSeconds.trim()} seconds, whatever the connection timeout is.`
+                    ) : (
+                      <span data-testid="mcp-tool-timeout">
+                        {toolUnset.text}
+                        {toolUnset.follows !== undefined && (
+                          <>
+                            {" "}
+                            <button
+                              type="button"
+                              className="cursor-pointer border-0 bg-transparent p-0 text-2xs text-link underline"
+                              onClick={() =>
+                                update({
+                                  toolTimeoutSeconds: String(toolUnset.follows),
+                                })
+                              }
+                            >
+                              Set it separately
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    )
+                  }
+                >
+                  {({ id, describedBy }) => (
+                    <input
+                      id={id}
+                      className={inputClass}
+                      inputMode="decimal"
+                      value={form.toolTimeoutSeconds}
+                      aria-invalid={
+                        err(problems.toolTimeout) ? true : undefined
+                      }
+                      aria-describedby={describedBy}
+                      placeholder={toolUnset.placeholder}
+                      onChange={(e) =>
+                        update({ toolTimeoutSeconds: e.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+              </SettingsGroup>
               {form.kind === "command" && (
                 <p className={helpClass}>
                   This server runs as a local process (stdio): the editor starts
@@ -1305,7 +1412,7 @@ export function McpServerDialog({
           )}
         </div>
 
-        {outcome && <OutcomePanel outcome={outcome} />}
+        {outcome && <OutcomePanel outcome={outcome} onFix={applyFix} />}
         {busy === "test" && (
           <p className="m-0 text-xs text-description" role="status">
             {form.kind === "command"

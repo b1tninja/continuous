@@ -57,18 +57,13 @@ export function convertJsonMcpConfigToYamlMcpConfig(
 
   // STDIO
   if ("command" in jsonConfig) {
-    if (jsonConfig.envFile) {
-      warnings.push(
-        `envFile is not supported in Continuous MCP configuration (server "${name}"). Environment variables from file will not be used.`,
-      );
-    }
-
     const stdioConfig: StdioMcpServer = {
       name,
       type: "stdio",
       command: jsonConfig.command,
       args: jsonConfig.args,
       env: convertJsonEnvToYamlEnv(jsonConfig.env),
+      ...(jsonConfig.envFile ? { envFile: jsonConfig.envFile } : {}),
     };
     return {
       warnings,
@@ -126,7 +121,15 @@ export function convertYamlMcpConfigToJsonMcpConfig(yamlConfig: MCPServer): {
 
   // STDIO
   if ("command" in yamlConfig) {
-    const { command, args, env, cwd } = yamlConfig;
+    const { command, args, env, cwd, envFile } = yamlConfig;
+
+    for (const key of ["envPassthrough", "requestOptions"] as const) {
+      if (yamlConfig[key]) {
+        warnings.push(
+          `\`${key}\` from YAML MCP config not supported in Claude-style JSON, will be removed from server ${name}`,
+        );
+      }
+    }
 
     if (cwd) {
       warnings.push(
@@ -143,6 +146,7 @@ export function convertYamlMcpConfigToJsonMcpConfig(yamlConfig: MCPServer): {
         command,
         args,
         env: convertYamlEnvToJsonEnv(env),
+        ...(envFile ? { envFile } : {}),
       },
     };
   }

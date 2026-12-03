@@ -132,6 +132,10 @@ continuous mcp add-json memory '{"command":"npx","args":["-y","@modelcontextprot
 
 When a name is in both your `config.yaml` and the project, pass `--scope user` or `--scope project` to `test` and `remove`. JSON files in `.continuous/mcpServers/` are loaded by the editor but are not listed or changed by these commands.
 
+## Add a server from a project folder
+
+In the editor's **Add MCP server** dialog, **Find a server in a project folder** fills the form from a local project. It reads, in order, a definition the project already has (`.mcp.json`, `mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.continuous/mcpServers/`), and otherwise `pyproject.toml` (a script in `[project.scripts]`, found in `.venv`) or `package.json`. Files are only read: nothing is run or imported until you press **Test**, which also shows whether the command really answers as a stdio MCP server. Arguments the server needs are yours to add.
+
 ## How to Configure MCP Servers
 
 To set up your own MCP server, read the [MCP
@@ -164,6 +168,10 @@ MCP components include a few additional properties specific to MCP servers.
 - `args`: Arguments to pass to the command.
 - `env`: Secrets to be injected into the command as environment variables.
 - `cwd`: The folder the command starts in. Not set: the open workspace folder.
+- `envPassthrough`: Names of more of your own environment variables to give a local server. Not set: none beyond [what every server gets](#what-a-local-server-gets-from-your-environment).
+- `envDefaults`: `false` keeps the standard variables from this server. Not set: a server of your own gets them.
+- `envFile`: A `.env` file read each time the server starts; a relative path is looked up from `cwd`. A variable in `env` wins. Not set: no file is read.
+- `requestOptions.caBundlePath`, `requestOptions.useSystemCa`: certificates for a local server, see [behind a proxy or TLS inspection](#how-to-use-mcp-servers-behind-a-proxy-or-tls-inspection).
 - `connectionTimeout`: How long to wait for the server to connect, in milliseconds. Not set: 20000 (20 seconds).
 - `toolTimeout`: How long one tool call may take, in milliseconds. Not set: tool calls follow `connectionTimeout` when you set that one, and otherwise may take 60000 (60 seconds).
 
@@ -310,7 +318,46 @@ mcpServers:
 - To set them once for everything, put `requestOptions` at the top level of `config.yaml`; per-server values take precedence.
 - If the certificate isn't trusted, the error says so and points at `useSystemCa` and `caBundlePath`.
 
-**stdio servers** run in their own process, so Continuous can't change their networking. For Node-based servers (for example `npx ...`), Continuous sets `NODE_OPTIONS=--use-system-ca` so they trust the OS certificate store too. This is on by default on Windows and macOS, can be turned off with `requestOptions: { useSystemCa: false }` at the top level, and is skipped when the `node` on your PATH is too old to know the flag (Node 22.15 or newer is needed). Anything you set in the server's own `env.NODE_OPTIONS` is kept.
+**stdio servers** run in their own process, so Continuous can't change their networking. For Node-based servers (for example `npx ...`), Continuous sets `NODE_OPTIONS=--use-system-ca` so they trust the OS certificate store too. This is on by default on Windows and macOS, can be turned off with `requestOptions: { useSystemCa: false }` at the top level, and is skipped when the `node` on your PATH is too old to know the flag (Node 22.15 or newer is needed). Anything you set in the server's own `env.NODE_OPTIONS` is kept. One server can set `requestOptions.useSystemCa` for itself.
+
+A server of your own is given your proxy and certificate variables (see [below](#what-a-local-server-gets-from-your-environment)). A workspace server is not, and a private certificate authority that is only a file has to be named:
+
+```yaml
+mcpServers:
+  - name: reports
+    command: /path/to/project/.venv/bin/reports-mcp
+    cwd: /path/to/project
+    envPassthrough: [HTTPS_PROXY, HTTP_PROXY, NO_PROXY]
+    requestOptions:
+      caBundlePath: /path/to/all-roots.pem
+```
+
+`caBundlePath` is put in `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and `CURL_CA_BUNDLE`, unless you set that variable yourself. Python and curl then trust only what is in the file, so include every authority the server needs; Node adds it to its own.
+
+### What a local server gets from your environment
+
+A local server does not get your whole environment. In the editor it gets:
+
+- **Always:** `PATH`, your user name and home variables, and the few system variables the MCP SDK adds (on Windows `APPDATA`, `LOCALAPPDATA`, `SYSTEMROOT`, `SYSTEMDRIVE`, `TEMP`, `PROGRAMFILES` and others; elsewhere `SHELL` and `TERM`).
+- **Your own servers only** (your `config.yaml` and your global MCP files), when you have them set:
+  - proxy: `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`, and the lowercase spellings
+  - certificates: `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`
+  - runtime switches: `NODE_USE_ENV_PROXY`, `NODE_USE_SYSTEM_CA`, `UV_SYSTEM_CERTS`, `UV_NATIVE_TLS`
+  - language, time and temporary files: `LANG`, `LC_ALL`, `TZ`, `TMPDIR`
+  - caches: `UV_CACHE_DIR`, `UV_PYTHON_CACHE_DIR`, `XDG_CACHE_HOME`, `npm_config_cache`
+- **Named for the server:** `envPassthrough`, `envFile` and `env`.
+
+A server that came with a workspace gets none of the standard variables, because a proxy address can carry a password; it gets only what it names, which the folder trust prompt lists.
+
+Change the standard list under Standard variables in Settings > MCP servers, or with a top-level key in your `config.yaml`; it replaces the list, and `[]` passes none:
+
+```yaml
+mcpEnvPassthrough: [HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE]
+```
+
+Node's own `fetch` reads the proxy variables only with `NODE_USE_ENV_PROXY=1` (Node 22.21 or 24). Continuous does not set it for you: the server dialog has a switch, or put it in the server's `env`.
+
+The terminal agent works differently: it hands its own environment, less the variables it keeps from shell commands, to every local server, so the standard list and `envDefaults` do not apply there.
 
 ### How to Work with Secrets in MCP Servers
 

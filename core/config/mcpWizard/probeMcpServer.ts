@@ -6,6 +6,7 @@ import type {
   InternalStreamableHttpMcpOptions,
 } from "../..";
 import MCPConnection from "../../context/mcp/MCPConnection";
+import { estimateTokens } from "../../tools/toolSearch";
 import { probeAuthRequirement } from "../../context/mcp/mcpAuthProbe";
 import { suspiciousToolDefinitions } from "../../context/mcp/toolPinning";
 import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
@@ -28,11 +29,16 @@ import { normalizeUntrustedText } from "./untrustedText";
 */
 
 export const DEFAULT_PROBE_TIMEOUT_MS = 20_000;
+/** A launcher may download the package before the server can answer. */
+export const FIRST_RUN_PROBE_TIMEOUT_MS = 90_000;
+const DOWNLOADING_LAUNCHERS = ["npx", "uvx", "pnpx", "bunx"];
 /** Characters of the server's stderr kept, from the end. */
 export const DEFAULT_STDERR_CAP = 64 * 1024;
 const STDERR_LINES = 20;
 
 export interface ProbeOptions {
+  /** The server is being saved for all the person's projects. */
+  own?: boolean;
   timeoutMs?: number;
   stderrCap?: number;
   /** For the working folder and a stored sign-in, as in a real run. */
@@ -89,6 +95,8 @@ export interface McpProbeResult {
   needsSignIn: boolean;
   /** One line for the success screen. */
   notice: string;
+  /** About how many tokens the tool definitions add to each request. */
+  toolTokens?: number;
   /** What the server calls itself. Its own words: untrusted text. */
   server?: { name: string; version: string };
   /**
@@ -124,6 +132,8 @@ class ProbeConnection extends MCPConnection {
 export function draftToOptions(
   draft: McpServerDraft,
   timeoutMs: number,
+  /** Said to be saved as the person's own: only then the standard variables. */
+  own = false,
 ): InternalMcpOptions {
   const id = `wizard-probe-${draft.name}`;
   const base = { id, name: draft.name, timeout: timeoutMs };
@@ -136,10 +146,28 @@ export function draftToOptions(
       // `type` set: MCPConnection only adds the process output to its error
       // message for an explicit stdio entry
       type: "stdio",
+      ...(own ? { configSource: "user" as const } : {}),
       command: draft.command ?? "",
       args: draft.args ?? [],
       env: Object.fromEntries((draft.env ?? []).map((e) => [e.name, e.value])),
       ...(draft.cwd ? { cwd: draft.cwd } : {}),
+      ...(draft.envFile ? { envFile: draft.envFile } : {}),
+      ...(draft.envPassthrough?.length
+        ? { envPassthrough: draft.envPassthrough }
+        : {}),
+      ...(draft.envDefaults === false ? { envDefaults: false } : {}),
+      ...(draft.useSystemCa === undefined && !draft.caBundlePath
+        ? {}
+        : {
+            requestOptions: {
+              ...(draft.useSystemCa === undefined
+                ? {}
+                : { useSystemCa: draft.useSystemCa }),
+              ...(draft.caBundlePath
+                ? { caBundlePath: draft.caBundlePath }
+                : {}),
+            },
+          }),
     };
     return o;
   }
@@ -178,13 +206,18 @@ export async function probeMcpServer(
   draft: McpServerDraft,
   opts: ProbeOptions = {},
 ): Promise<McpProbeResult> {
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const timeoutMs =
+    opts.timeoutMs ??
+    (draft.transport === "stdio" &&
+    DOWNLOADING_LAUNCHERS.includes(programOf(draft.command))
+      ? FIRST_RUN_PROBE_TIMEOUT_MS
+      : DEFAULT_PROBE_TIMEOUT_MS);
   const stderrCap = opts.stderrCap ?? DEFAULT_STDERR_CAP;
   const platform = opts.platform ?? process.platform;
   const mask = masker(draft);
   const started = Date.now();
   const conn = new ProbeConnection(
-    draftToOptions(draft, timeoutMs),
+    draftToOptions(draft, timeoutMs, opts.own),
     opts.ide ? { ide: opts.ide } : undefined,
   );
   const abort = new AbortController();
@@ -295,6 +328,19 @@ export async function probeMcpServer(
 
   return {
     ok: connected,
+    ...(status.tools.length
+      ? {
+          toolTokens: estimateTokens(
+            JSON.stringify(
+              status.tools.map((t) => ({
+                name: t.name,
+                description: t.description,
+                parameters: t.inputSchema,
+              })),
+            ),
+          ),
+        }
+      : {}),
     status: connected ? "connected" : timedOut ? "timeout" : "error",
     durationMs,
     transport: draft.transport,

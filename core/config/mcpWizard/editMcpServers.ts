@@ -24,6 +24,7 @@ import {
   projectMcpServerDir,
   removeListedMcpServer,
   secretNamesIn,
+  stdioExtras,
 } from "./manageMcpServers";
 import type { McpDraftValue, McpServerDraft } from "./types";
 import { looksLikeSecretValue, referenceIn } from "./valueHints";
@@ -45,12 +46,25 @@ const FORM_KEYS = new Set([
   "args",
   "env",
   "cwd",
+  "envFile",
+  "envPassthrough",
+  "envDefaults",
   "url",
   "type",
   "connectionTimeout",
   "toolTimeout",
 ]);
-const STDIO_KEYS = ["command", "args", "env", "cwd"];
+const STDIO_KEYS = [
+  "command",
+  "args",
+  "env",
+  "cwd",
+  "envFile",
+  "envPassthrough",
+  "envDefaults",
+];
+/** The parts of a local server's `requestOptions` the form shows. */
+const STDIO_TLS = ["useSystemCa", "caBundlePath"];
 const REMOTE_KEYS = ["url", "type", "apiKey", "oauth", "requestOptions"];
 
 const SECRET_FLAG =
@@ -111,7 +125,11 @@ export function entryToEditDraft(entry: Record<string, unknown>): McpEditDraft {
       (k) => !FORM_KEYS.has(k) && k !== "requestOptions",
     ),
     ...Object.keys(requestOptions ?? {})
-      .filter((k) => k !== "headers")
+      .filter(
+        (k) =>
+          k !== "headers" &&
+          !(typeof entry.command === "string" && STDIO_TLS.includes(k)),
+      )
       .map((k) => `requestOptions.${k}`),
   ];
   const timeout = {
@@ -136,6 +154,7 @@ export function entryToEditDraft(entry: Record<string, unknown>): McpEditDraft {
           ? { cwd: entry.cwd }
           : {}),
         env: editValues(entry.env),
+        ...stdioExtras(entry),
         ...(secretArgs.length ? { secretArgs } : {}),
         ...timeout,
       },
@@ -189,7 +208,19 @@ export function mergeEditedEntry(
   for (const [k, v] of Object.entries(next)) {
     if (k !== "requestOptions" && !(k in out)) out[k] = v;
   }
-  if (!nextIsStdio) {
+  if (nextIsStdio) {
+    // Settings the form does not show are kept; the two it shows are its own
+    const kept = Object.entries(
+      typeof old.command === "string" && isRecord(old.requestOptions)
+        ? old.requestOptions
+        : {},
+    ).filter(([k]) => !STDIO_TLS.includes(k));
+    const merged = {
+      ...Object.fromEntries(kept),
+      ...(isRecord(next.requestOptions) ? next.requestOptions : {}),
+    };
+    if (Object.keys(merged).length) out.requestOptions = merged;
+  } else {
     const oldOptions = isRecord(old.requestOptions) ? old.requestOptions : {};
     const { headers: _old, ...rest } = oldOptions;
     const headers = isRecord(next.requestOptions)

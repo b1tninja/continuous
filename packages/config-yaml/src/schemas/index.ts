@@ -314,6 +314,11 @@ export const baseConfigYamlSchema = z.object({
   modelCatalogRefreshHours: z.number().positive().optional(),
   env: envRecord.optional(),
   requestOptions: requestOptionsSchema.optional(),
+  /**
+   * The variables of yours that your own local MCP servers are given. Replaces
+   * the built-in list; `[]` passes none.
+   */
+  mcpEnvPassthrough: z.array(z.string()).optional(),
 });
 
 const modelsUsesSchema = z
