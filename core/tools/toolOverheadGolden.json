@@ -1,0 +1,103 @@
+{
+  "ide": {
+    "relativeExceptions": {
+      "code_navigation": "over twice the median of the others when the golden was first written",
+      "finish_item": "over twice the median of the others when the golden was first written",
+      "hold_question": "over twice the median of the others when the golden was first written",
+      "multi_edit": "over twice the median of the others when the golden was first written",
+      "present_plan": "over twice the median of the others when the golden was first written",
+      "read_command_output": "over twice the median of the others when the golden was first written",
+      "remind_me": "over twice the median of the others when the golden was first written",
+      "run_terminal_command": "over twice the median of the others when the golden was first written",
+      "subagent": "over twice the median of the others when the golden was first written",
+      "task_list": "over twice the median of the others when the golden was first written"
+    },
+    "lists": {
+      "plan": {
+        "tokens": 2835,
+        "ceiling": 3000,
+        "tools": {
+          "read_file": 86,
+          "read_command_output": 280,
+          "file_glob_search": 96,
+          "view_diff": 28,
+          "read_currently_open_file": 69,
+          "ls": 99,
+          "fetch_url_content": 88,
+          "present_plan": 1182,
+          "read_skill": 98,
+          "subagent": 299,
+          "code_navigation": 388,
+          "grep_search": 122
+        }
+      },
+      "agent": {
+        "tokens": 2737,
+        "ceiling": 2750,
+        "tools": {
+          "read_file": 86,
+          "create_new_file": 197,
+          "run_terminal_command": 465,
+          "read_command_output": 280,
+          "stop_command": 97,
+          "file_glob_search": 96,
+          "view_diff": 28,
+          "read_currently_open_file": 69,
+          "ls": 99,
+          "fetch_url_content": 88,
+          "read_skill": 98,
+          "subagent": 299,
+          "multi_edit": 325,
+          "code_navigation": 388,
+          "grep_search": 122
+        }
+      },
+      "agent + task list": {
+        "tokens": 3192,
+        "ceiling": 3250,
+        "tools": {
+          "read_file": 86,
+          "create_new_file": 197,
+          "run_terminal_command": 465,
+          "read_command_output": 280,
+          "stop_command": 97,
+          "file_glob_search": 96,
+          "view_diff": 28,
+          "read_currently_open_file": 69,
+          "ls": 99,
+          "fetch_url_content": 88,
+          "task_list": 455,
+          "read_skill": 98,
+          "subagent": 299,
+          "multi_edit": 325,
+          "code_navigation": 388,
+          "grep_search": 122
+        }
+      },
+      "loop item": {
+        "tokens": 4053,
+        "ceiling": 4250,
+        "tools": {
+          "read_file": 86,
+          "create_new_file": 197,
+          "run_terminal_command": 465,
+          "read_command_output": 280,
+          "stop_command": 97,
+          "file_glob_search": 96,
+          "view_diff": 28,
+          "read_currently_open_file": 69,
+          "ls": 99,
+          "fetch_url_content": 88,
+          "hold_question": 447,
+          "remind_me": 337,
+          "finish_item": 532,
+          "read_skill": 98,
+          "subagent": 299,
+          "multi_edit": 325,
+          "code_navigation": 388,
+          "grep_search": 122
+        }
+      }
+    }
+  }
+}

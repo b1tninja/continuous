@@ -13,6 +13,7 @@ import {
   MeasuredTool,
 } from "core/tools/toolOverhead";
 import { MCP_FIXTURES } from "core/tools/toolOverheadFixtures";
+import { verifyToolOverheadGolden } from "core/tools/toolOverheadGoldenFile";
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { applyToolSearch } from "../util/applyToolSearch";
@@ -136,6 +137,12 @@ describe("IDE tool overhead", () => {
     if (process.env.TOOL_OVERHEAD_OUT) {
       writeFileSync(process.env.TOOL_OVERHEAD_OUT, report);
     }
+
+    // Z6: the built-in lists (no MCP tools) against the per-tool golden
+    const builtIn = sets.filter(
+      (s) => s.count > 0 && !s.label.includes("mcp-"),
+    );
+    expect(verifyToolOverheadGolden("ide", builtIn)).toEqual([]);
   });
 
   it("toolSearch off is byte-identical to the selector's own list", async () => {
