@@ -74,6 +74,16 @@ Two settings let a failed hook through, and they mean the same thing:
 
 If a hook sets both, the stricter one applies, and a value that is not understood blocks. **The default differs from Claude Code**: with neither set, a failed hook blocks here, and the Claude Code hooks page ([code.claude.com/docs/en/hooks](https://code.claude.com/docs/en/hooks), read 2026-11-11) says the action goes ahead there unless `onFailure` is `"block"` (Claude Code v2.1.295 or later). A file shared between the two tools therefore fails closed here without changing anything, and a hook you want to fail open must say so in one of these two spellings. On events that cannot stop anything (`Stop`, `SessionStart`, `SessionEnd`, `Notification`, `PreCompact`) a failure is only logged.
 
+## Running a program without a shell
+
+A command hook with an `args` list starts the program named in `command` directly, with no shell. Each entry of `args` reaches the program as one argument, so a space, a quote, `&`, `|`, `$` or `%` in it is not split, expanded or quoted again:
+
+```json
+{ "type": "command", "command": "node", "args": [".continue/hooks/check.js", "two words"] }
+```
+
+An empty list is the exec form too. Without `args` the command goes through the shell as before. On Windows the program must be an executable such as `node.exe`: a `.cmd` or `.bat` file needs the shell form. A program that cannot be started is a failed hook, so it blocks where a failure blocks. For project hooks the arguments are part of what you trust, and the trust prompt and `hooks list` show the program with its arguments.
+
 ## Events
 
 | Event | When it runs | Input fields besides `session_id`, `transcript_path`, `cwd`, `permission_mode` and `hook_event_name` |
@@ -87,7 +97,7 @@ If a hook sets both, the stricter one applies, and a value that is not understoo
 
 `transcript_path` is empty: there is no transcript file. Some things are logged and not obeyed yet: a `PreCompact` hook that blocks, context from `SessionStart` (it is not added to the conversation), and `additionalContext` from a `Stop` hook. A `PermissionRequest` hook can deny a call but its `allow` does not skip the question, because the question may be one a rule insisted on. `SessionEnd` does not run on a signal or a crash.
 
-Not covered yet: the `args` form that runs a command without a shell, an `if` filter, `prompt_id`, `agent_id` and the other optional input fields, and hooks in the IDE extensions. Hooks are a guardrail, not a boundary. Every tool call in the terminal agent, MCP tools and the search and list tools included, fires `PreToolUse` and `PostToolUse`; hooks do not exist in the IDE extensions.
+Not covered yet: an `if` filter, `prompt_id`, `agent_id` and the other optional input fields, and hooks in the IDE extensions. Hooks are a guardrail, not a boundary. Every tool call in the terminal agent, MCP tools and the search and list tools included, fires `PreToolUse` and `PostToolUse`; hooks do not exist in the IDE extensions.
 
 ## A Stop hook that asks to continue
 
