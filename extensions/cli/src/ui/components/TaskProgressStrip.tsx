@@ -8,6 +8,18 @@ import {
   getSessionTaskPlan,
   onTaskPlanChange,
 } from "../../session.js";
+import {
+  expandedTaskLines,
+  isTaskListExpanded,
+  onTaskListExpandedChange,
+} from "../taskListExpand.js";
+
+/** Whether Ctrl+T has the task list open, re-rendering when it flips. */
+function useTaskListOpen(): boolean {
+  const [open, setOpen] = useState(isTaskListExpanded);
+  useEffect(() => onTaskListExpandedChange(setOpen), []);
+  return open;
+}
 
 /** The plan file's name ("add-retry.md"), when the session has one. */
 function planFileName(): string | undefined {
@@ -38,18 +50,29 @@ export function useTaskPlan(): TaskPlan | undefined {
  */
 export const TaskProgressStrip: React.FC<{ plan?: TaskPlan }> = ({ plan }) => {
   const live = useTaskPlan();
+  const open = useTaskListOpen();
   const progress = formatTaskProgress(plan ?? live);
   if (!progress) {
     return null;
   }
   const planFile = planFileName();
+  const items = (plan ?? live)?.items ?? [];
   return (
-    <Box paddingLeft={1}>
-      <Text color="dim">Tasks </Text>
-      <Text color="cyan" wrap="truncate-end">
-        {progress}
-      </Text>
-      {planFile && <Text color="dim"> · plan {planFile}</Text>}
+    <Box flexDirection="column">
+      <Box paddingLeft={1}>
+        <Text color="dim">Tasks </Text>
+        <Text color="cyan" wrap="truncate-end">
+          {progress}
+        </Text>
+        {planFile && <Text color="dim"> · plan {planFile}</Text>}
+        <Text color="dim"> · ctrl+t {open ? "hides" : "shows"} the list</Text>
+      </Box>
+      {open &&
+        expandedTaskLines(items).map((line, index) => (
+          <Box key={index} paddingLeft={3}>
+            <Text wrap="truncate-end">{line}</Text>
+          </Box>
+        ))}
     </Box>
   );
 };
