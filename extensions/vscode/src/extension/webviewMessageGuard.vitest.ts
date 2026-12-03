@@ -39,6 +39,18 @@ describe("policySavePayloadOk", () => {
     );
   });
 
+  it("accepts a Web level beside the areas, and rejects a bad one", () => {
+    expect(
+      policySavePayloadOk({ levels: { tools: "idgaf", web: "idgaf" } }),
+    ).toBe(true);
+    expect(policySavePayloadOk({ levels: { web: "listed" } })).toBe(true);
+    expect(policySavePayloadOk({ levels: { web: "off" } })).toBe(true);
+    expect(policySavePayloadOk({ levels: { web: "bogus" } })).toBe(false);
+    expect(policySavePayloadOk({ levels: { web: "delegate" } })).toBe(false);
+    expect(policySavePayloadOk({ levels: { plan: "idgaf" } })).toBe(false);
+    expect(policySavePayloadOk({ levels: { questions: "idgaf" } })).toBe(false);
+  });
+
   // Raising a level is confirmed by core now (policySave.vitest.ts); the
   // stored custom set travels beside the levels, never inside them
   it("accepts a save that stores a custom set beside the levels", () => {
