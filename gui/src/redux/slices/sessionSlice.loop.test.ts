@@ -30,10 +30,13 @@ function saved(loop: Session["loop"], extra: Partial<Session> = {}): Session {
 const empty = () => getEmptyRootState().session;
 
 describe("Loop mode across a reload", () => {
-  it("a loop saved between runs comes back as it was", () => {
+  it("a loop saved running between two items comes back stopped, with its plan as it was", () => {
     const loop = createLoop(taskPlan, { now: T0, sessionTokens: 10 });
     const state = sessionReducer(empty(), newSession(saved(loop)));
-    expect(state.loop).toEqual(loop);
+    expect(state.loop?.status).toBe("stopped");
+    expect(state.loop?.stopDetail).toMatch(/session ended/i);
+    expect(state.loop?.items).toEqual(loop.items);
+    expect(state.loop?.round).toBe(loop.round);
   });
 
   it("a loop saved mid-item comes back stopped, the item pending, steering dropped", () => {
