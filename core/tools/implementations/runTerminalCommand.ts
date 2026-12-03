@@ -7,6 +7,7 @@ import {
   spawnAgentCommand,
 } from "../../util/commandSpawn";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
+import { signingFailureNote } from "./signingFailureNote";
 import { resolveRequestedCwd } from "./terminalCwd";
 
 // Default timeout for terminal commands (2 minutes)
@@ -275,7 +276,9 @@ function finalContent(
     record.stoppedFor && record.stoppedFor !== "stopped"
       ? `[Stopped by Continuous: ${runawayMessage(record.stoppedFor, record.capture, record.limits)}. The command and what it started were ended. If the output was expected, write it to a file or filter it instead of printing it all.]\n`
       : "";
-  return stopped + text;
+  // A failed signature gets one line, so the model does not retry a locked key
+  const note = failed ? signingFailureNote(text) : undefined;
+  return stopped + text + (note ? `\n${note}` : "");
 }
 
 /**

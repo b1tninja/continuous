@@ -351,6 +351,38 @@ describe("handleApplyStateUpdate", () => {
       expect(streamResponseAfterToolCall).toHaveBeenCalledWith({
         toolCallId: "test-tool-call",
       });
+      // The usage log records the tool's result: the edit failed
+      expect(logToolUsage).toHaveBeenCalledWith(
+        toolCallState,
+        true,
+        false,
+        mockExtra.ideMessenger,
+      );
+    });
+
+    it("an errored edit in edit mode is logged as a failure", async () => {
+      const toolCallState: ToolCallState = {
+        toolCallId: "test-tool-call",
+        status: "errored",
+        ...UNUSED_TOOL_CALL_PARAMS,
+      };
+      vi.mocked(findToolCallById).mockReturnValue(toolCallState);
+      mockGetState.mockReturnValue({ session: { history: [] } });
+
+      await handleApplyStateUpdate({
+        streamId: EDIT_MODE_STREAM_ID,
+        toolCallId: "test-tool-call",
+        status: "closed",
+        filepath: "test.txt",
+        numDiffs: 1,
+      })(mockDispatch, mockGetState, mockExtra);
+
+      expect(logToolUsage).toHaveBeenCalledWith(
+        toolCallState,
+        true,
+        false,
+        mockExtra.ideMessenger,
+      );
     });
 
     it("a call that failed and said nothing says no cause is known, never the bare 'Failed to edit'", async () => {
