@@ -74,6 +74,7 @@ export type EnvFieldId =
   | "containerHint"
   | "roots"
   | "isGitRepo"
+  | "projectTools"
   | "date"
   | "timeZone"
   | "locale"
@@ -277,6 +278,18 @@ export const ENV_FIELDS: readonly EnvFieldSpec[] = [
     stability: "S1",
     placement: ["firstUser"],
     defaultAt: FROM_STANDARD,
+  },
+  {
+    id: "projectTools",
+    label: "project tools",
+    source: "the file names in the workspace root, matched to a fixed list",
+    attackerControlled: false,
+    mask: [],
+    capChars: 200,
+    stability: "S2",
+    placement: ["firstUser"],
+    defaultAt: FROM_STANDARD,
+    note: "names a package manager and runtime only; no file is opened",
   },
   {
     id: "date",

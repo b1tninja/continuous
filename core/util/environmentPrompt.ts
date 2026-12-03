@@ -47,6 +47,7 @@ import {
   type MaskContext,
 } from "./envDisclosure";
 import { stripInvisible } from "./fetchedText";
+import { projectToolsLine } from "./projectTools";
 import {
   describeExecutionShellParts,
   remoteKindOf,
@@ -87,6 +88,8 @@ export interface EnvironmentSnapshot {
     roots?: readonly string[];
     /** The home folder on the remote machine, when known (ENV48). */
     remoteHome?: string;
+    /** File names (not paths) in the workspace root, for the project tools line (ENV39). */
+    rootFileNames?: readonly string[];
   };
   git?: {
     isRepo: boolean;
@@ -579,6 +582,15 @@ function gitLines(r: Renderer): string[] {
   return lines;
 }
 
+function projectToolsLines(r: Renderer): string[] {
+  if (r.s.shell.remote !== undefined) return [];
+  if (r.setting("projectTools") === "off") return [];
+  const line = projectToolsLine(r.s.workspace.rootFileNames ?? []);
+  if (!line) return [];
+  r.place("projectTools", "firstUser");
+  return [line];
+}
+
 function capBody(lines: string[], cap: number): string[] {
   const out: string[] = [];
   let length = 0;
@@ -611,7 +623,11 @@ function firstMessageBlock(r: Renderer): string {
     r.place("locale", "firstUser");
     facts.push(`Locale: ${r.value(s.locale, 16)}`);
   }
-  const workspace = [...folderLines(r), ...gitLines(r)];
+  const workspace = [
+    ...folderLines(r),
+    ...gitLines(r),
+    ...projectToolsLines(r),
+  ];
   if (workspace.length > 0) lines.push(WORKSPACE_DATA_NOTICE);
   lines.push(...facts, ...workspace);
   if (r.removed > 0) {
