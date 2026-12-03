@@ -476,7 +476,7 @@ export async function processStreamingResponse(
     taskListBlock,
     isCompacting,
     turnTail,
-    promptTokens: validation.inputTokens,
+    promptTokens: fit.validation.inputTokens,
   });
   // llama.cpp and Strata say how far they are in a long prompt when asked;
   // asked only when someone will see it, and only of a server whose /props

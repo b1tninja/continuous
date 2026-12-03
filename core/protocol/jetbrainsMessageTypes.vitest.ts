@@ -74,6 +74,7 @@ describe("MessageTypes.kt against the TypeScript protocol", () => {
         "audit/timer",
         "config/convertConnectionToAccount",
         "config/setModelRoles",
+        "history/archive",
         "model/dismissRetirementNotice",
         "model/retirementNotice",
         "model/retirementNotices",
