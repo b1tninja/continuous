@@ -607,25 +607,15 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
           allowed: mcpRemoteFallbackAllowed(),
         });
         if (decision === "rethrow") throw error;
+        const { name, url } = serverConfig;
         if (decision === "refuse") {
-          throw new McpSignInNotAllowedError(
-            serverConfig.name,
-            serverConfig.url,
-            error,
-          );
+          throw new McpSignInNotAllowedError(name, url, error);
         }
-        const notice = mcpRemoteRunningWarning(
-          serverConfig.name,
-          serverConfig.url,
-        );
+        const notice = mcpRemoteRunningWarning(name, url);
         logger.info(notice);
         connection.warnings.push(notice);
         const transport = constructStdioTransport(
-          {
-            name: serverConfig.name,
-            command: "npx",
-            args: mcpRemoteArgs(serverConfig.url),
-          },
+          { name, command: "npx", args: mcpRemoteArgs(url) },
           connection,
         );
         await client.connect(transport, {});
