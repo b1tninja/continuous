@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+// node --test bench/src/paired.test.mjs
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 
 import {
   bootstrapMedianCI,
@@ -9,6 +11,25 @@ import {
   passKText,
   prng,
 } from "./paired.mjs";
+
+/** The few matchers this file uses, over node:assert. */
+function expect(v) {
+  return {
+    toBe: (x) => assert.equal(v, x),
+    toEqual: (x) => assert.deepEqual(v, x),
+    toBeNull: () => assert.equal(v, null),
+    toBeCloseTo: (x, digits = 2) =>
+      assert.ok(
+        Math.abs(v - x) < 10 ** -digits / 2,
+        `${v} is not close to ${x}`,
+      ),
+    toBeGreaterThan: (x) => assert.ok(v > x, `${v} is not above ${x}`),
+    toBeGreaterThanOrEqual: (x) => assert.ok(v >= x, `${v} is below ${x}`),
+    toBeLessThan: (x) => assert.ok(v < x, `${v} is not below ${x}`),
+    toBeLessThanOrEqual: (x) => assert.ok(v <= x, `${v} is above ${x}`),
+    toThrow: (type) => assert.throws(v, type),
+  };
+}
 
 describe("passHatK", () => {
   it("is the plain pass rate for k = 1", () => {
