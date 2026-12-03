@@ -10,6 +10,7 @@ import { createHistoryItem } from "core/util/messageConversion.js";
 import {
   isAutoReviewEnabled,
   liftAtIdgaf,
+  levelOfCliCall,
   ownRulesAreOff,
 } from "src/permissions/coreRules.js";
 import { headlessLegacyAllow } from "src/permissions/headlessPolicy.js";
@@ -484,10 +485,23 @@ export async function handleToolCalls(
   return false;
 }
 
-/** The CLI's own ask and exclude lists are not read in this mode; never throws. */
-function safeOwnRulesOff(mode: Parameters<typeof ownRulesAreOff>[0]): boolean {
+/**
+ * The CLI's own ask and exclude lists are not read for this tool (apply-rules
+ * off, or the tool's area at IDGAF); never throws.
+ */
+function safeOwnRulesOff(
+  mode: Parameters<typeof ownRulesAreOff>[0],
+  tool: { name: string; readonly?: boolean },
+): boolean {
   try {
-    return ownRulesAreOff(mode, approvalExtras(mode).builtin);
+    return ownRulesAreOff(
+      mode,
+      approvalExtras(mode).builtin,
+      levelOfCliCall(
+        { name: tool.name, arguments: {}, readonly: tool.readonly },
+        mode,
+      ),
+    );
   } catch {
     return false;
   }
@@ -520,7 +534,7 @@ export async function getRequestTools(isHeadless: boolean) {
         ),
         tool,
       ),
-      safeOwnRulesOff(mode),
+      safeOwnRulesOff(mode, tool),
     );
 
     // An "ask" tool is offered headless too (CO2): the levels and the rules

@@ -4,7 +4,7 @@ import type { ShellKind } from "../../util/shell";
 import { canonicalRuleName } from "./names";
 import { classifyReadOnly, type ReadOnlyClaim } from "./readOnlyCommand";
 import {
-  isRetiredTopLevel,
+  isTopLevel,
   parsePolicyLevel,
   POLICY_LEVELS,
   type PolicyLevel,
@@ -13,7 +13,8 @@ import {
 export {
   DEPRECATED_LEVEL_ALIASES,
   isDeprecatedLevelSpelling,
-  isRetiredTopLevel,
+  isOpenLevel,
+  isTopLevel,
   levelRank,
   modernizeLevelText,
   parsePolicyLevel,
@@ -51,6 +52,7 @@ export const WEB_LEVELS: readonly WebLevel[] = [
   "listed",
   "automatic",
   "permissive",
+  "idgaf",
   "off",
 ];
 
@@ -63,11 +65,16 @@ export type PolicyLevels = Record<PolicyArea, PolicyLevel> & {
   web?: WebLevel;
 };
 
-/** The levels an area offers: `delegate` is Questions' alone. */
+/**
+ * The levels an area offers: `delegate` is Questions' alone, and `idgaf`
+ * (accepting risk) is not offered where the level says who decides.
+ */
 export function levelsOfArea(area: PolicyArea): readonly PolicyLevel[] {
-  return area === "questions"
-    ? POLICY_LEVELS
-    : POLICY_LEVELS.filter((l) => l !== "delegate");
+  return POLICY_LEVELS.filter((l) => {
+    if (l === "delegate") return area === "questions";
+    if (l === "idgaf") return area !== "questions" && area !== "plan";
+    return true;
+  });
 }
 
 /** A Web level from stored or typed text: any case, `yolo` read as `idgaf`. */
@@ -210,7 +217,7 @@ export const BUILTIN_RULES: readonly {
     id: "apply-rules",
     label: "Apply my deny, ask and floor rules",
     description:
-      "Your Never, Ask and floor rules decide a call, at every level. Off, they are not read. Always rules still work.",
+      "Your Never, Ask and floor rules decide a call, at every level below IDGAF. Off, they are not read. Always rules still work.",
   },
   {
     id: "protect-policy-files",
@@ -346,12 +353,12 @@ export const POLICY_PRESETS: Record<
   idgaf: {
     label: "IDGAF",
     description:
-      "Everything runs, nothing asks and no safety check is on. Turn checks back on one by one if you want them.",
+      "You accept the risk: your rules are not read and the safety checks are turned off. Turn checks back on one by one if you want them.",
     safety: "none",
     levels: {
-      context: "permissive",
-      tools: "permissive",
-      edits: "permissive",
+      context: "idgaf",
+      tools: "idgaf",
+      edits: "idgaf",
       plan: "permissive",
       // Not a safety check: delegating every decision is Delegate, never part of IDGAF
       questions: DEFAULT_POLICY_LEVELS.questions,
@@ -374,15 +381,16 @@ export const POLICY_PRESET_WEB: Record<PolicyPresetName, WebLevel> = {
   acceptEdits: "cautious",
   handsOff: "permissive",
   reviewer: "automatic",
-  idgaf: "permissive",
+  idgaf: "idgaf",
 };
 
 /**
  * The preset the levels are, or undefined (Custom). An absent `web` matches,
  * since it follows Tool use; Off or Listed on Web makes it Custom.
  *
- * IDGAF is Permissive with no safety check on, so given the switches it is
- * the preset only while none is on: turn one back on and it is Custom.
+ * The IDGAF preset also switches every safety check off, so given the switches
+ * it is the preset only while none is on: turn one back on and it is Custom
+ * (that check then applies, at the IDGAF level too).
  */
 export function presetOf(
   levels: PolicyLevels,
@@ -423,6 +431,7 @@ export const POLICY_AREA_LABELS: Record<PolicyArea, string> = {
 };
 
 export function policyLevelLabel(area: PolicyArea, level: PolicyLevel): string {
+  if (level === "idgaf") return "IDGAF";
   return level.charAt(0).toUpperCase() + level.slice(1);
 }
 
@@ -437,6 +446,8 @@ export const POLICY_LEVEL_DESCRIPTIONS: Record<
       "Reads what your Always rules and tool settings cover, asks otherwise.",
     automatic: "As Cautious, and a reviewer model decides what is left.",
     permissive: "Reads anything no rule stops.",
+    idgaf:
+      "Like Permissive, and your deny, ask and floor rules are not read. Safety checks that are on still apply.",
   },
   tools: {
     manual: "Asks before each command and tool.",
@@ -444,12 +455,16 @@ export const POLICY_LEVEL_DESCRIPTIONS: Record<
       "Runs what your Always rules and tool settings cover, asks otherwise.",
     automatic: "As Cautious, and a reviewer model decides what is left.",
     permissive: "Runs anything no rule stops.",
+    idgaf:
+      "Like Permissive, and your deny, ask and floor rules are not read. Safety checks that are on still apply.",
   },
   edits: {
     manual: "You review each diff.",
     cautious: "Accepts what your Always rules cover, you review the rest.",
     automatic: "A reviewer model accepts, refuses or sends it to you.",
     permissive: "Accepts anything no rule stops.",
+    idgaf:
+      "Like Permissive, and your deny, ask and floor rules are not read. Safety checks that are on still apply.",
   },
   plan: {
     manual: "In Loop, every plan and re-plan waits for you.",
@@ -484,9 +499,10 @@ export interface NormalizedPolicy {
 }
 
 /**
- * Levels from saved or typed text, made safe to use: the retired `idgaf` and
- * `yolo` are read as the level they became, Delegate is kept for Questions
- * only, and anything else falls back to that area's default and is reported.
+ * Levels from saved or typed text, made safe to use: `yolo` is read as `idgaf`,
+ * Delegate is kept for Questions only, IDGAF is Delegate on Questions and
+ * Permissive on Plan edits (neither offers it), and anything else falls back to
+ * that area's default and is reported.
  * Settings files, the webview's saved state and messages from an older host
  * all come through here, so they cannot disagree.
  */
@@ -500,12 +516,11 @@ export function normalizeLevels(raw: unknown): {
   for (const area of POLICY_AREAS) {
     const value = given[area];
     if (value === undefined) continue;
-    // Questions never had a safety check to switch off: its old IDGAF was
-    // "the agent decides everything", which is Delegate
-    const level =
-      area === "questions" && isRetiredTopLevel(value)
-        ? "delegate"
-        : parsePolicyLevel(value);
+    // On Questions the old IDGAF meant "the agent decides everything", which
+    // is Delegate; on Plan edits, "plans go on", which is Permissive
+    let level = parsePolicyLevel(value);
+    if (isTopLevel(value) && area === "questions") level = "delegate";
+    if (isTopLevel(value) && area === "plan") level = "permissive";
     if (level === "delegate" && area !== "questions") {
       problems.push(`${area}: "delegate" is a Questions level only`);
     } else if (level) levels[area] = level;

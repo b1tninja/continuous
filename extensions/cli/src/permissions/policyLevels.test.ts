@@ -76,22 +76,29 @@ describe("parsePolicySpec", () => {
       expect(r.ok && noChecksOn(r.builtin)).toBe(true);
       expect(r.ok && r.deprecated).toBe(YOLO_DEPRECATION_NOTE);
     }
-    // as a level the old word is read as Permissive
+    // as a level the old word is read as IDGAF
     const pair = parsePolicySpec("tools=yolo,plan=manual");
-    expect(pair.ok && pair.levels.tools).toBe("permissive");
+    expect(pair.ok && pair.levels.tools).toBe("idgaf");
     expect(pair.ok && pair.deprecated).toBe(YOLO_DEPRECATION_NOTE);
     // the new name carries no note, and the note never repeats the profanity
     expect(parsePolicySpec("idgaf")).not.toHaveProperty("deprecated");
     expect(YOLO_DEPRECATION_NOTE).not.toContain("\n");
   });
 
-  it("a bare level sets every area, and idgaf is a preset, not a level", () => {
+  it("a bare level sets every area; idgaf alone is the preset", () => {
     const r = parsePolicySpec("permissive");
     expect(r.ok && Object.values(r.levels)).toEqual(
       Array(5).fill("permissive"),
     );
     const idgaf = parsePolicySpec("idgaf");
-    expect(idgaf.ok && idgaf.levels.tools).toBe("permissive");
+    expect(idgaf.ok && idgaf.levels.tools).toBe("idgaf");
+    // IDGAF is not a level of Plan edits or Questions
+    for (const spec of ["plan=idgaf", "questions=idgaf"]) {
+      expect(parsePolicySpec(spec)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("is not a level of"),
+      });
+    }
     // Delegate is a Questions level only
     expect(parsePolicySpec("delegate")).toMatchObject({ ok: false });
     expect(parsePolicySpec("tools=delegate")).toMatchObject({ ok: false });
@@ -116,13 +123,9 @@ describe("effectiveLevels", () => {
     expect(effectiveLevels("normal").tools).toBe("manual");
   });
 
-  it("--auto is Permissive on the tool areas and a plan that goes on", () => {
+  it("--auto is IDGAF on the tool areas and a plan that goes on", () => {
     const l = effectiveLevels("auto");
-    expect([l.context, l.tools, l.edits]).toEqual([
-      "permissive",
-      "permissive",
-      "permissive",
-    ]);
+    expect([l.context, l.tools, l.edits]).toEqual(["idgaf", "idgaf", "idgaf"]);
     expect(l.plan).toBe("permissive");
   });
 
@@ -299,8 +302,7 @@ describe("the shared settings file", () => {
       savePolicyFile(file);
       const text = fs.readFileSync(file, "utf-8");
       expect(text).toContain("Bash(ls)");
-      expect(text).not.toContain("idgaf");
-      expect(text).toContain("tools: permissive");
+      expect(text).toContain("tools: idgaf");
       // the switches are in the file: reading it back is the same preset
       const back = readPolicyFile(file).settings;
       expect(presetOf(back.levels, back.builtin)).toBe("idgaf");

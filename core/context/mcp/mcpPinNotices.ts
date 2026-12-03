@@ -1,7 +1,8 @@
 /**
  * What the person is told when MCP pins change on their behalf: the tools
- * the first approval pinned, and a launch definition that was re-pinned (at
- * IDGAF nothing asked first, so this is the only trace). Also written to the
+ * the first approval pinned, and a launch definition that was re-pinned (with
+ * the `approve-mcp-tools` check off nothing asked first, so this is the only
+ * trace). Also written to the
  * audit trail. Messages carry names only: never arguments, URLs or env values.
  */
 import { getAuditTrail } from "../../tools/permissions/audit/global";

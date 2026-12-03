@@ -11,7 +11,7 @@ import {
 import { cliAuditSession, cliAuditTrail } from "../audit/cliAudit.js";
 import { getPolicyLevels } from "../permissions/policyLevels.js";
 
-/** Whether the Questions area is IDGAF for this process. */
+/** Whether the Questions area is Delegate for this process. */
 export function questionsNeverAskHere(): boolean {
   return questionsNeverAsk(getPolicyLevels().questions);
 }
@@ -20,7 +20,7 @@ export function questionsNeverAskHere(): boolean {
  * The one place the CLI answers a question for the person: the TUI, headless
  * runs and `continuous serve` all come through here, so what they answer and
  * what they record cannot differ. Returns undefined where the person is to be
- * asked (any level but IDGAF).
+ * asked (any level but Delegate).
  */
 export function answerIfIdgaf(input: {
   question: string;

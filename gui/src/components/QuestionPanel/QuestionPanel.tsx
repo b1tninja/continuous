@@ -252,7 +252,7 @@ export function QuestionPanel() {
   } = useOpenQuestions();
   const ideMessenger = useContext(IdeMessengerContext);
 
-  // Questions is IDGAF: a plan's open decisions are answered from what it
+  // Questions is Delegate: a plan's open decisions are answered from what it
   // offered, so the person is shown a line and nothing waits (a plan made
   // earlier or opened later is covered here; present_plan covers a new one)
   const [autoLines, setAutoLines] = useState<string[]>([]);

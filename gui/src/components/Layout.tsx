@@ -47,7 +47,7 @@ const Layout = () => {
   const location = useLocation();
   const dispatch = useAppDispatch();
   // The shared settings file replaces what the webview remembered (IDGAF is
-  // for one session only)
+  // saved there like any other level)
   useEffect(() => {
     void dispatch(loadPolicySettings());
   }, [dispatch]);

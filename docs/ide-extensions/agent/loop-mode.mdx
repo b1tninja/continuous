@@ -11,7 +11,7 @@ Use it for work that is already a list: a migration over many files, a set of fa
 In the VS Code extension:
 
 1. Pick **Loop** in the mode picker and send your request. The first reply is a plan, written to a file in `.continuous/plans`.
-2. Review the plan card. Whether the loop waits here depends on your **Plan edits** level: at Manual and Cautious the first plan waits for you; at Automatic, Permissive and IDGAF it goes on.
+2. Review the plan card. Whether the loop waits here depends on your **Plan edits** level: at Manual and Cautious the first plan waits for you; at Automatic and Permissive it goes on.
 
 Or, from Plan mode, choose **Build in a loop** on a plan card. **Set a budget…** next to it divides the loop's limits among the to-dos first; see [Loop budgets](/ide-extensions/agent/loop-budgets).
 
@@ -37,19 +37,21 @@ You do not pick the autonomy level directly. A loop follows two of your [permiss
 
 | Your levels                                              | Autonomy level |
 | -------------------------------------------------------- | -------------- |
-| Questions is IDGAF                                       | IDGAF          |
-| Otherwise, Plan edits is Permissive or IDGAF             | Unattended     |
+| Questions is Delegate                                    | IDGAF          |
+| Otherwise, Plan edits is Permissive                      | Unattended     |
 | Otherwise, Plan edits is Manual                          | Supervised     |
 | Otherwise (Plan edits is Cautious or Automatic)          | Auto           |
 
 With the default levels (the Careful preset: Plan edits Cautious, Questions Cautious) a loop is at **Auto**.
+
+The autonomy level named IDGAF is not the IDGAF permission level. Plan edits and Questions do not offer IDGAF; the top Questions level is Delegate. The IDGAF preset sets Plan edits to Permissive and leaves Questions at its default, so by itself it puts a loop at Unattended.
 
 The two things have separate jobs:
 
 - **The Plan edits and Questions levels decide who decides**: whether a re-plan goes on or waits on its card, and whether a question is yours or the agent's. The table on the Permissions page has every case.
 - **The autonomy level supplies the numbers**: the default limits below, the default strategy, and the default for what happens when a to-do reaches its own budget.
 
-The terminal agent's inbox has a **Level** row that names an autonomy level. Changing it there sets the two permission levels for you (Supervised: Manual and Manual; Auto: Cautious and Cautious; Unattended: Permissive and Cautious; IDGAF: Permissive and IDGAF) and resets the loop's limits to that level's.
+The terminal agent's inbox has a **Level** row that names an autonomy level. Changing it there sets the two permission levels for you (Supervised: Manual and Manual; Auto: Cautious and Cautious; Unattended: Permissive and Cautious; IDGAF: Permissive and Delegate) and resets the loop's limits to that level's.
 
 ## Default limits
 
@@ -105,7 +107,6 @@ A re-plan is a read-only planning turn that proposes the next round: it may rewo
 | Cautious   | Waits for you   | Goes on if it adds no to-do; otherwise waits                                                |
 | Automatic  | Goes on         | As Permissive (no reviewer for plans exists yet)                                            |
 | Permissive | Goes on         | Goes on, unless it adds more new to-dos than `plan.maxNewItems` (default 5); then it waits  |
-| IDGAF      | Goes on         | Goes on                                                                                     |
 
 At Manual and Cautious, the built-in rule `plan-keeps-checks` also holds a re-plan that changes a failing check or drops a finished to-do. A waiting re-plan shows a card with **Continue the loop**; to refuse it, edit the plan file or stop the loop.
 
@@ -122,7 +123,7 @@ When a to-do needs something only you can say, the agent holds a question instea
 | `design`       | Architecture, libraries, approaches                      | You                    |
 | `detail`       | Naming, formatting, small defaults                       | The agent              |
 
-That column is the Questions level **Cautious**, the default. At Manual you decide every question. At Automatic and Permissive the agent decides, except the types you put on your own "you decide" list. At IDGAF the agent decides everything and nothing is held. The two lists are `questions.youDecide` and `questions.agentDecides` in [`permissions.yaml`](/reference/permissions-yaml).
+That column is the Questions level **Cautious**, the default. At Manual you decide every question. At Automatic and Permissive the agent decides, except the types you put on your own "you decide" list. At Delegate the agent decides everything and nothing is held. The two lists are `questions.youDecide` and `questions.agentDecides` in [`permissions.yaml`](/reference/permissions-yaml).
 
 A question that is yours waits until you answer it; there is no timer. Other to-dos go on meanwhile. When every open to-do is waiting on you, the loop's status reads `paused until you answer`, and an answer starts it again. A to-do can hold up to 4 open questions and a loop 40.
 
@@ -176,7 +177,7 @@ A finished loop has no **Resume**. **Close** removes its record from the session
 
 Whatever the levels, the strategy and the autonomy level:
 
-- Never rules, Ask rules and protected paths still decide each call, except in the areas you set to IDGAF.
+- Never rules and Ask rules still decide each call, except in the areas you set to IDGAF, where they are not read. Protected paths and the other safety checks apply at every level, IDGAF included, while they are on; the IDGAF preset and `--auto` turn them off.
 - A call left for you is held as a question. It is never run on your behalf.
 - The limits, the no-progress stop, the failures stop and the limit on repeating an identical call stop the loop.
 

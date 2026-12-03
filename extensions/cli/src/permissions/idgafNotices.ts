@@ -4,7 +4,8 @@ import {
   idgafAreasOf,
   idgafStartLine,
 } from "core/tools/permissions/idgafNotice.js";
-import { DEFAULT_POLICY_LEVELS } from "core/tools/permissions/policy.js";
+import type { PolicyLevels } from "core/tools/permissions/policy.js";
+import { noChecksOn } from "core/tools/permissions/safetyDegrees.js";
 
 import { logger } from "../util/logger.js";
 import { userNotice } from "../util/userNotice.js";
@@ -30,14 +31,20 @@ export function rememberIdgafFlag(source: string | undefined): void {
   flagSource = source;
 }
 
-/** The line `--resume` prints for a session that ran at IDGAF (ID 5). */
+/**
+ * The line `--resume` prints for a session that ran at IDGAF or with no
+ * safety check on (ID 5). Levels and checks belong to the process, not the
+ * session: a resumed session gets the saved ones (permissions.yaml, which
+ * `/policy` writes) and this run's flags, never the earlier run's flags.
+ */
 export const RESUMED_WITHOUT_IDGAF_NOTICE =
-  "Resumed at your configured levels and checks: this session ran with no safety check on, and that is not restored. Pass --policy idgaf to turn it on again.";
+  "This session ran at IDGAF or with no safety check on. It resumes at your saved levels and checks: --auto or --policy from the earlier run is not carried over. Pass the flag again to use it.";
 
 /**
  * Called by session.ts on `--resume`: the IDGAF areas the session was saved
- * with are dropped (they are not restored) and the person is told once,
- * unless a flag of this process turned IDGAF on again.
+ * with are dropped (the session does not set a level) and the person is told
+ * once, unless a flag of this process turned IDGAF on again. The line is also
+ * printed when the saved levels are themselves IDGAF.
  */
 export function noteResumedSession(session: Session): void {
   if (!session.idgafAreas?.length) return;
@@ -48,31 +55,34 @@ export function noteResumedSession(session: Session): void {
 
 /**
  * At the start of each main turn: the IDGAF line, once per process, while an
- * area is at IDGAF, with a B21 `idgaf-session` audit record; and the session is
- * marked so a later `--resume` can say IDGAF was not restored.
+ * area is at the IDGAF level or no safety check is on, with a B21
+ * `idgaf-session` audit record; and the session is marked so a later
+ * `--resume` can say that a flag of that run is not carried over.
  */
 export function announceIdgaf(
+  levels: Partial<PolicyLevels>,
   builtin: Parameters<typeof idgafAreasOf>[1],
   session: Session | undefined,
 ): void {
-  // IDGAF is the preset with no check on: the switches say so, the levels do not
-  const areas = idgafAreasOf(DEFAULT_POLICY_LEVELS, builtin);
-  if (areas.length === 0) return;
+  // The level says where rules are not read; the switches say which checks apply
+  const line = idgafStartLine({ levels, builtin, source: flagSource });
+  if (!line) return;
+  const areas = idgafAreasOf(levels, builtin);
   if (session) {
     const marked = new Set([...(session.idgafAreas ?? []), ...areas]);
     session.idgafAreas = [...marked];
   }
   if (announced) return;
   announced = true;
-  userNotice(idgafStartLine({ areas, source: flagSource }), "idgaf-start");
+  userNotice(line, "idgaf-start");
   try {
     getAuditTrail((m) => logger.warn(m)).setting({
       ...(session?.sessionId ? { session: session.sessionId } : {}),
       kind: IDGAF_SESSION_KIND,
       op: "set",
       source: flagSource ? "flag" : "cli-command",
-      name: areas.join(", "),
-      to: "no checks on",
+      name: [...areas, ...(levels.web === "idgaf" ? ["web"] : [])].join(", "),
+      to: noChecksOn(builtin) ? "no checks on" : "rules not read",
       loosens: true,
       ...(flagSource ? { confirmed: "flag" as const } : {}),
     });

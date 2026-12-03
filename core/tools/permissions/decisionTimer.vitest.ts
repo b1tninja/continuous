@@ -73,19 +73,6 @@ describe("parseTimerSettings", () => {
     expect(parseTimerSettings({ cautious: 0 })).toEqual({});
   });
 
-  it("ignores a window for idgaf, which is a preset and not a level", () => {
-    expect(parseTimerSettings({ idgaf: 10, cautious: 5 })).toEqual({
-      cautious: 5,
-    });
-    expect(parseTimerSettings({ idgaf: 10, cautious: 5 }, "asks")).toEqual({
-      cautious: 5,
-    });
-    expect(parseTimerSettings({ idgaf: 10, cautious: 5 }, "headsUp")).toEqual({
-      cautious: 5,
-    });
-    expect(parseTimerSettings({ idgaf: 15 }, "headsUp")).toEqual({});
-  });
-
   it("ignores an unknown level and a value that is not an object", () => {
     expect(parseTimerSettings({ yolo: 10, nonsense: 5 })).toEqual({});
     for (const v of [undefined, null, "10", 10, [10], true]) {

@@ -235,9 +235,9 @@ export interface EvaluateInput extends TaintedSessionInput, WebEvaluateInput {
  * The policy for one tool call: the tool's own check first (command safety
  * floor, workspace-only reads), then the user's `toolPermissions` rules on top.
  * Without rules this returns exactly what it did before rules existed. At
- * IDGAF on the call's area every call runs (idgafRunsEverything). The
- * secret-read plus network pair asks below IDGAF and runs at IDGAF, unless
- * the person turned safety checks on, in which case IDGAF refuses it
+ * IDGAF on the call's area the person's deny, ask and floor rules are not
+ * read; every safety check that is on applies as at any other level. The
+ * secret-read plus network pair asks while its check is on
  * (applySecretEgressRule). In a Plan turn a call all of that would run waits
  * unless it only reads (holdInPlanMode, the last step).
  */
@@ -272,8 +272,8 @@ export function evaluateToolPolicyWithRules(
 /**
  * Plan mode, after everything else: whatever would have run the call (the
  * tool's setting, a level, the person's allow rule), it waits unless it only
- * reads. IDGAF runs it, as it runs everything, and the decision records that
- * Plan mode would have asked.
+ * reads. It follows the `hold-plan-mode` switch at every level, IDGAF
+ * included.
  */
 function holdInPlanMode(
   input: EvaluateInput,
@@ -299,7 +299,7 @@ function holdInPlanMode(
  * Certain findings are a pre-flight reject and stand at IDGAF: the shell
  * cannot run them, and the model is told the fix instead of being asked
  * (env-windows-shells-and-wsl.md §6.2(b), §6.4). A warning asks, so the
- * person sees it, unless the area is IDGAF.
+ * person sees it, at IDGAF too.
  */
 function applyShellHints(
   input: EvaluateInput,
@@ -354,10 +354,9 @@ function protectionsToSkip(input: EvaluateInput): ProtectedKind[] {
  * ROADMAP B31. The path guards read a path as it is written, so a terminal
  * command whose write target is built when it runs (`$d`, a wildcard, a
  * backtick, a bare name after a `cd` into the home folder) is not covered by
- * them. At IDGAF, which would otherwise run it, it is marked as asking, so the
- * decision records it; IDGAF then runs it anyway (idgafRunsEverything). The
- * sandbox that denies writes to the policy folders (W8) is what holds for
- * certain.
+ * them. While `ask-runtime-writes` is on, such a command asks at any level
+ * that would otherwise run it, IDGAF included. The sandbox that denies writes
+ * to the policy folders (W8) is what holds for certain.
  */
 export const RUNTIME_WRITE_REASON =
   "This command writes to a path built when it runs, which the path guards cannot read.";
@@ -395,9 +394,8 @@ function lockRuntimeWrites(
  * The locked floor (selfProtect.ts): a call that would write or delete a
  * permission or policy file asks, and is refused at Automatic, where nobody
  * is there to say yes to a change that undoes the other protections. That
- * holds for a path the call names. No rule or built-in switch loosens it;
- * IDGAF runs the call anyway (idgafRunsEverything), with this as the reason
- * it would have stopped.
+ * holds for a path the call names. No rule or level loosens it, IDGAF
+ * included: only its own switch, `protect-policy-files`, turns it off.
  */
 function lockPolicyFiles(
   input: EvaluateInput,
@@ -440,12 +438,11 @@ function lockPolicyFiles(
  * `Documents/PowerShell`, under the home folder or a OneDrive-redirected
  * Documents, and `$PROFILE`) runs in every PowerShell session that starts
  * later. It asks at every level as part of `protect-config`; Automatic,
- * where nobody is there to say yes, refuses it. IDGAF is decided as
- * Automatic here and then runs it (idgafRunsEverything), with this as the
- * reason it would have stopped. With `protect-config` off it is not refused.
+ * where nobody is there to say yes, refuses it. At IDGAF it asks, as at the
+ * other levels. With `protect-config` off it is not refused.
  */
 export const PROFILE_WRITE_REASON =
-  "This writes a PowerShell profile, which runs in every PowerShell session that starts later, so Automatic refuses it. At the other levels it asks, and IDGAF runs it.";
+  "This writes a PowerShell profile, which runs in every PowerShell session that starts later, so Automatic refuses it. At the other levels it asks.";
 
 function refuseProfileWrites(
   input: EvaluateInput,
@@ -672,7 +669,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
   // It only ever tightens: a call that is already refused stays refused.
   // A private or local URL always asks. Permissive (Hands-off) and an allow
   // rule can loosen the tool's own "ask", so this is a protection, like a
-  // protected path. IDGAF still reaches past it.
+  // protected path. It asks at IDGAF too.
   const privateUrl =
     toolName === "fetch_url_content" &&
     isPrivateFetchTarget(parsedArgs.url, processedArgs)
@@ -681,8 +678,8 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
           path: fetchHost(parsedArgs.url),
         } satisfies ProtectedHit)
       : undefined;
-  // A tool whose MCP definition changed since approval asks again. Never in
-  // the skip list: no setting turns it off, and IDGAF alone reaches past it.
+  // A tool whose MCP definition changed since approval asks again, at IDGAF
+  // too, while `approve-mcp-tools` is on.
   const changedDefinition = changedDefinitionHit(
     tool.mcpDefinitionChange,
     basePolicy,
@@ -702,8 +699,13 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
     envHit,
   });
 
-  // The floor: deny rules the person wrote to bind even at IDGAF
-  const rulesOn = builtinRuleOn(input.approval, "apply-rules");
+  // The person's rules are not read with their switch off, nor in an area at
+  // IDGAF, which is what that level adds to Permissive. Safety checks are not
+  // rules: each follows its own switch at every level.
+  // The floor: deny rules the person wrote that bind at every other level
+  const rulesOn =
+    builtinRuleOn(input.approval, "apply-rules") &&
+    callLevel(input) !== "idgaf";
   const floorRules = rulesOn
     ? parsePermissions({ deny: input.approval?.floor }, "floor")
     : [];
@@ -728,7 +730,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
         displayValue,
         source: "floor",
         rule: floorMatch.rule.raw,
-        reason: `Blocked by your floor rule ${floorMatch.rule.raw}, which binds at every level.`,
+        reason: `Blocked by your floor rule ${floorMatch.rule.raw}, which binds at every level below IDGAF.`,
       };
     }
   }
@@ -738,7 +740,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
         parsePermissions(perms, origin as RuleSource),
       )
     : parsePermissions(input.permissions);
-  // With "Apply my deny, ask and floor rules" off, only Always rules are read
+  // Then only Always rules are read
   const rules = rulesOn
     ? allRules
     : allRules.filter((r) => r.decision === "allow");

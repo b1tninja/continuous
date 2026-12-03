@@ -46,14 +46,6 @@ describe("levels.timer in permissions.yaml", () => {
     expect(r.notices).toEqual([]);
   });
 
-  it("never reads a window for IDGAF", () => {
-    expect(
-      read("levels:\n  timer:\n    idgaf: 10\n    manual: 5\n").settings.timer,
-    ).toEqual({
-      manual: 5,
-    });
-  });
-
   it("an empty timer map is no timer and no notice", () => {
     const r = read("levels:\n  timer: {}\n");
     expect(r.settings.timer).toBeUndefined();
@@ -129,7 +121,7 @@ describe("writing the timer", () => {
 
   it("writes only valid windows", () => {
     const out = written(undefined, {
-      timer: { cautious: 10, idgaf: 5 } as never,
+      timer: { cautious: 10, bogus: 5 } as never,
     });
     expect(out.levels.timer).toEqual({ cautious: 10 });
   });
@@ -152,10 +144,7 @@ describe("policyUpdateProblem for the timer", () => {
     expect(why).toContain("5, 10, 15 or 30");
   });
 
-  it("refuses IDGAF and an unknown level", () => {
-    expect(policyUpdateProblem({ timer: { idgaf: 10 } as never })).toContain(
-      "idgaf",
-    );
+  it("refuses an unknown level", () => {
     expect(policyUpdateProblem({ timer: { bogus: 10 } as never })).toContain(
       "bogus",
     );

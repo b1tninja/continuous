@@ -251,7 +251,7 @@ describe("each level, headless", () => {
 
   it("--auto: the IDGAF preset for the run, so the command runs headless", async () => {
     const levels = effectiveLevels("auto");
-    expect(levels.tools).toBe("permissive");
+    expect(levels.tools).toBe("idgaf");
     setPolicyLevels(levels);
     // the permission service is in auto mode, as --auto leaves it
     state.mode = "auto";
@@ -388,13 +388,13 @@ describe("--policy <level|file>", () => {
     ).toThrow(/--policy: no policy file at/);
   });
 
-  it("a file's idgaf is read as Permissive, as in permissions.yaml", () => {
+  it("a file's idgaf is read as IDGAF, as in permissions.yaml", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cn-policy-"));
     try {
       const file = path.join(dir, "p.yaml");
       fs.writeFileSync(file, "levels:\n  tools: idgaf\n");
       processCommandFlags({ policy: file });
-      expect(getPolicyLevels().tools).toBe("permissive");
+      expect(getPolicyLevels().tools).toBe("idgaf");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -417,7 +417,7 @@ describe("the start-up line", () => {
     announceHeadlessPolicy({ auto: true }, (l) => out.push(l));
     announceHeadlessPolicy({ policy: "handsOff" }, (l) => out.push(l));
     expect(out[0]).toContain("at --auto");
-    expect(out[0]).toContain("IDGAF: no safety check is on");
+    expect(out[0]).toContain("no safety check is on");
     expect(out[1]).toContain("at --policy handsOff");
   });
 

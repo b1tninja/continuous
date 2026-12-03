@@ -6,7 +6,7 @@ import {
   BUILTIN_RULES,
   DEFAULT_POLICY_LEVELS,
   normalizePolicy,
-  isRetiredTopLevel,
+  isTopLevel,
   levelsOfArea,
   parseWebLevel,
   parsePolicyLevel,
@@ -30,11 +30,13 @@ import { storedWebLevel } from "./webPolicy.js";
  * with the CLI's own `allow`, `ask` and `exclude` lists, which this module
  * never touches.
  *
- * IDGAF is session-only: a saved `idgaf` (or `yolo`, which 2.14.x wrote for
- * it) is read as that area's default with a notice, and is never written.
+ * IDGAF is a level and is saved like any other, on Context use, Tool use,
+ * File edits and Web. A saved `yolo` (which 2.14.x wrote for it) is read as
+ * `idgaf`. On Plan edits a saved `idgaf` is read as Permissive and on
+ * Questions as Delegate, and that is what is written back.
  */
 export interface PolicyFileSettings extends PolicySettings {
-  /** Deny rules that bind at every level below IDGAF (recorded at IDGAF). */
+  /** Deny rules that bind at every level below IDGAF, where they are not read. */
   floor?: string[];
   /** MCP servers whose read-only hints the person trusts, by display name. */
   mcpServers?: Record<string, "trusted">;
@@ -147,10 +149,11 @@ export function parsePolicyFile(text: string | undefined): PolicyFileRead {
     }
   }
 
-  // `idgaf` and `yolo` are old spellings of Permissive (Questions: Automatic);
-  // the switches in the file say what is checked
+  // `yolo` is the old spelling of `idgaf`. Plan edits reads either as
+  // Permissive and Questions as Delegate (normalizeLevels); the switches in the
+  // file say what is checked
   const levelsIn: Record<string, unknown> = { ...(raw.levels ?? {}) };
-  // Web (WB45): absent follows Tool use; IDGAF or an unknown value does too
+  // Web (WB45): absent follows Tool use; an unknown value does too
   if (levelsIn.web !== undefined) {
     const web = storedWebLevel(levelsIn.web);
     if (web.level) levelsIn.web = web.level;
@@ -262,7 +265,7 @@ export function parsePolicyFile(text: string | undefined): PolicyFileRead {
   return { settings, notices };
 }
 
-/** A stored custom set, or undefined when it is not one (missing area, IDGAF, unknown preset). */
+/** A stored custom set, or undefined when it is not one (missing area, a level its area does not offer, unknown preset). */
 export function readCustomSet(value: unknown): StoredCustomSet | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -341,7 +344,7 @@ export function policyUpdateProblem(
     }
   }
   if (update.custom && !readCustomSet(update.custom)) {
-    return "levels.custom: a custom set needs all five levels, none of them IDGAF, and a preset name in from.";
+    return "levels.custom: a custom set needs all five levels, each one a level its area offers, and a preset name in from.";
   }
   if (update.timer) {
     const given = Object.keys(update.timer);
@@ -422,12 +425,12 @@ function writeLevels(
   levels: NonNullable<PolicyFileUpdate["levels"]>,
 ): void {
   for (const area of POLICY_AREAS as readonly PolicyArea[]) {
-    // Always the current spelling: a retired `idgaf` or `yolo` is never written
+    // Always the current spelling (`yolo` is never written), and never a level
+    // the area does not offer
     const raw = levels[area];
-    const level =
-      area === "questions" && isRetiredTopLevel(raw)
-        ? "delegate"
-        : (parsePolicyLevel(raw) ?? raw);
+    let level: unknown = parsePolicyLevel(raw) ?? raw;
+    if (area === "questions" && isTopLevel(raw)) level = "delegate";
+    if (area === "plan" && isTopLevel(raw)) level = "permissive";
     doc.setIn(["levels", area], level);
   }
   // Web: written when given; given as undefined it follows Tool use again;
@@ -443,7 +446,8 @@ function writeLevels(
 
 /**
  * The file's text with the update applied, keeping every other key and
- * comment. A retired `idgaf` or `yolo` is written as its current level.
+ * comment. `yolo` is written as `idgaf`, and an `idgaf` on Plan edits or
+ * Questions as the level that area reads it as.
  */
 export function applyPolicyUpdate(
   text: string | undefined,

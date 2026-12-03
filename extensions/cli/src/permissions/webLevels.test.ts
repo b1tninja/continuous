@@ -151,10 +151,10 @@ describe("the levels in force", () => {
       setPolicyLevels(preset.levels);
       savePolicyFile(file);
       expect(readPolicyFile(file).settings.levels.web).toBeUndefined();
-      // a retired idgaf is written as the level it means
+      // idgaf is a Web level, written as it is
       setPolicyLevels({ ...careful, web: "idgaf" as never });
       savePolicyFile(file);
-      expect(readPolicyFile(file).settings.levels.web).toBe("permissive");
+      expect(readPolicyFile(file).settings.levels.web).toBe("idgaf");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

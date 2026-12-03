@@ -272,7 +272,7 @@ function ruleControls(ctx: ControlContext): ControlReport[] {
     {
       id: "floor",
       group: "Rules",
-      label: "Floor (Never at every level)",
+      label: "Floor (Never at every level below IDGAF)",
       value: floor,
       ...(floor ? from("user-file", ctx.permissionsFile) : from("default")),
     },

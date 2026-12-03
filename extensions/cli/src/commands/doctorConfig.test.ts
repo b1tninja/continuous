@@ -383,7 +383,7 @@ describe("doctor config", () => {
 
     const auto = collect({ flags: { auto: true } });
     expect(control(auto, "level.tools")).toMatchObject({
-      value: "permissive",
+      value: "idgaf",
       source: "flag",
       sourceDetail: "--auto",
     });

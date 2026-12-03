@@ -286,7 +286,7 @@ export function notEnforcedItems(
       "allowed-home-reads",
       "`~/.gitconfig` and `~/.npmrc` are readable",
       "The decided allow list (S9-X3): git and npm read them on every run. `~/.npmrc` can hold a registry token, so a command in the jail can read that token.",
-      "a read of `~/.npmrc` by a tool, or by a command that reads or sends it (`cat`, `curl -d @`), marks the session as having read a secret, and a network call after it asks at every level and is refused at IDGAF (B92); a read npm makes on its own is not seen",
+      "a read of `~/.npmrc` by a tool, or by a command that reads or sends it (`cat`, `curl -d @`), marks the session as having read a secret, and a network call after it asks at every level while the Ask before touching credentials check is on (B92); a read npm makes on its own is not seen",
     ),
   );
   if (readPolicy === "open") {

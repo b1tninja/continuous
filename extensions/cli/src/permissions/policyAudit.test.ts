@@ -77,7 +77,7 @@ describe("/policy raises ask once, and every change is audited", () => {
 
   it("confirmed, the IDGAF preset sets its levels, and its switches are saved with them", async () => {
     await handleSlashCommands("/policy idgaf --yes", {} as never);
-    expect(getPolicyLevels().tools).toBe("permissive");
+    expect(getPolicyLevels().tools).toBe("idgaf");
     expect(noChecksOn(approvalExtras("normal").builtin)).toBe(true);
   });
 
@@ -117,17 +117,17 @@ describe("flags are explicit: no prompt, but audited", () => {
     ).toBe(true);
   });
 
-  it("--auto records the tool areas going to Permissive", () => {
+  it("--auto records the tool areas going to IDGAF", () => {
     processCommandFlags({ auto: true });
     const rows = changes();
     expect(rows.map((r) => r.summary)).toContain(
-      "set tools: cautious -> permissive (confirmed: flag)",
+      "set tools: cautious -> idgaf (confirmed: flag)",
     );
   });
 
   it("--policy idgaf sets the preset's switches for the run, and the file is not touched", () => {
     processCommandFlags({ policy: "idgaf" });
-    expect(getPolicyLevels().tools).toBe("permissive");
+    expect(getPolicyLevels().tools).toBe("idgaf");
     expect(noChecksOn(approvalExtras("normal").builtin)).toBe(true);
   });
 });

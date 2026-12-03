@@ -140,7 +140,8 @@ class MCPConnection {
   public tools: MCPTool[] = [];
   /**
    * Tools whose definition changed (or that appeared) since the person
-   * approved this server. They ask again, at every level but IDGAF. Empty for a
+   * approved this server. They ask again at every level, IDGAF included, while
+   * the `approve-mcp-tools` check is on. Empty for a
    * server seen for the first time: the normal approval flow handles that.
    */
   public changedTools: Map<
@@ -149,7 +150,7 @@ class MCPConnection {
   > = new Map();
   /**
    * Tools the person has not approved (TR4): not offered to the model until
-   * they are (`approveTools`), except at IDGAF.
+   * they are (`approveTools`), unless the `approve-mcp-tools` check is off.
    */
   public pendingTools: Map<string, McpPendingApproval> = new Map();
   /** Told when the tool list or its pin state changed after connect. */
@@ -281,7 +282,8 @@ class MCPConnection {
   }
 
   /**
-   * A call to this tool ran, so it was approved (or the person runs at IDGAF).
+   * A call to this tool ran, so it was approved (or the `approve-mcp-tools`
+   * check is off).
    * Pins it: a `new` server is pinned whole, a changed server only has this
    * tool's new definition accepted. Reloads the tool flags if that changed
    * anything.

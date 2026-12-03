@@ -452,9 +452,9 @@ export interface Session {
   forkedFrom?: { sessionId: string; index?: number };
   /**
    * Optional, written by `cn`: the policy areas that were at IDGAF while this
-   * session ran. IDGAF is per session and never restored: `--resume` starts at
-   * the configured levels and says so in one line (ID 5). The IDE keeps
-   * IDGAF across a reload of the same editor session instead (#828).
+   * session ran. A session does not set a level: `--resume` starts at the
+   * saved levels and that run's flags and says so in one line (ID 5). IDGAF is
+   * saved in permissions.yaml like any other level, in `cn` and in the IDE.
    */
   idgafAreas?: string[];
 }
@@ -626,7 +626,7 @@ export type QuestionType =
 /**
  * Something the loop decided for the person under the policy they set (a
  * re-plan it accepted, a question it answered). Always by `system`; `source`
- * names the setting ("Plan edits: IDGAF", "Questions: Permissive").
+ * names the setting ("Plan edits: Permissive", "Questions: Delegate").
  */
 export interface LoopAutoDecision {
   kind: "plan" | "question";
@@ -637,7 +637,7 @@ export interface LoopAutoDecision {
 }
 
 export interface LoopQuestion {
-  /** IDGAF: the agent decided this itself; it never reached the inbox */
+  /** Questions is Delegate: the agent decided this itself; it never reached the inbox */
   decidedAlone?: boolean;
   /** Questions is permissive: the answer the system chose, and under which setting */
   autoAnswer?: { text: string; by: "system"; source: string };
@@ -2519,8 +2519,8 @@ export interface Tool {
   mcpMeta?: McpToolMeta;
   /**
    * An MCP tool whose definition changed, or that appeared, after the person
-   * approved its server. It asks again at every level but IDGAF until a call to
-   * it is approved. `summary` says what changed.
+   * approved its server. While the `approve-mcp-tools` check is on it asks
+   * again at every level, IDGAF included, until a call to it is approved. `summary` says what changed.
    */
   mcpDefinitionChange?: {
     kind: "changed" | "added" | "launch";
@@ -2529,8 +2529,8 @@ export interface Tool {
   /**
    * An MCP tool the person has not approved (TR4): its server was never
    * approved, or the tool appeared or changed since. It is not offered to the
-   * model until it is approved (Settings > Tools); at IDGAF it is offered and
-   * its first call pins it.
+   * model until it is approved (Settings > Tools); with the
+   * `approve-mcp-tools` check off it is offered and its first call pins it.
    */
   mcpPendingApproval?: "new" | "added" | "changed";
 }

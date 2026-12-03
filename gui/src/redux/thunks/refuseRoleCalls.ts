@@ -21,7 +21,7 @@ export function refuseRoleCalls(
     trustedMcpServers?: string[];
     /** `background.mcpTools`: what a background run may use (TR25) */
     backgroundMcpTools?: string[];
-    /** Tool use is IDGAF: a tool waiting for approval runs (TR4) */
+    /** The approve-mcp-tools check is off: a tool waiting for approval runs (TR4) */
     approvalWaived?: boolean;
   },
 ): ToolCallState[] {

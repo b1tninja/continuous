@@ -123,11 +123,8 @@ export const migrations: MigrationManifest = {
       },
     };
   },
-  // The retired IDGAF level (and its older spelling) was saved as a level. It is
-  // now a preset, so a saved one is read the way a settings file reads it:
-  // Permissive, and
-  // Delegate on Questions. Without this the saved value reaches the level
-  // chips, which have no entry for it, and the page cannot be shown.
+  // Saved levels are read the way a settings file reads them (old spellings,
+  // IDGAF on Questions as Delegate), so no chip gets a value it has no entry for.
   "3": (state) => {
     const ui = (state as any)?.ui;
     if (!ui?.policyLevels) return state as any;

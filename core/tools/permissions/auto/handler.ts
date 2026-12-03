@@ -81,8 +81,8 @@ export interface AutoReviewReply {
   /** The reviewer's reply could not be read, so the call was left for the user. */
   unusable?: boolean;
   /**
-   * IDGAF only: the call carries text addressed to the reviewer. IDGAF runs it
-   * anyway; the notice is for the person to see.
+   * IDGAF only: the call carries text addressed to the reviewer. The call was
+   * allowed by the level, so it runs; the notice is for the person to see.
    */
   notice?: string;
   /** Which model answered, how long it took and what it used (for the audit trail) */

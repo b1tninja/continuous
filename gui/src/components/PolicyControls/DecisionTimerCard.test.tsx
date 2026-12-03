@@ -59,19 +59,19 @@ describe("withWindow", () => {
 });
 
 describe("DecisionTimerCard", () => {
-  it("lists the four levels, each with an ask window and a heads-up, and no IDGAF", async () => {
+  it("lists the levels that can wait, each with an ask window and a heads-up", async () => {
     await setup();
     for (const level of ["manual", "cautious", "automatic", "permissive"]) {
       expect(screen.getByTestId(`timer-${level}`)).toBeTruthy();
       expect(screen.getByTestId(`headsUp-${level}`)).toBeTruthy();
     }
-    expect(screen.queryByTestId("timer-idgaf")).toBeNull();
+    expect(screen.getByTestId("timer-idgaf")).toBeTruthy();
   });
 
-  it("has no row for IDGAF, which is a preset, and none for Delegate, which never asks", async () => {
+  it("has a row for IDGAF, and none for Delegate, which never asks", async () => {
     await setup();
     expect(screen.queryByTestId("timer-idgaf-none")).toBeNull();
-    expect(screen.queryByTestId("headsUp-idgaf")).toBeNull();
+    expect(screen.getByTestId("headsUp-idgaf")).toBeTruthy();
     expect(screen.queryByTestId("timer-delegate")).toBeNull();
     expect(screen.queryByTestId("headsUp-delegate")).toBeNull();
   });

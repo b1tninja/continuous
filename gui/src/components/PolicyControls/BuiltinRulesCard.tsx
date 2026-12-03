@@ -11,7 +11,8 @@ import { Card } from "../ui";
 /**
  * Settings > Permissions > Protections: the built-in rules, each with its
  * switch, and the locked rule that has none. A rule is on until it is
- * switched off; IDGAF ignores them all.
+ * switched off, at every level, IDGAF included. The IDGAF preset switches
+ * them all off.
  */
 export function BuiltinRulesCard() {
   const dispatch = useAppDispatch();
@@ -19,9 +20,9 @@ export function BuiltinRulesCard() {
   return (
     <div data-testid="builtin-rules">
       <p className="mt-0 mb-1 text-2xs text-description">
-        Protections you can see and switch off. IDGAF ignores them. Not set, a
-        rule is on, except Check shell commands, which runs only when you turn
-        it on.
+        Protections you can see and switch off. One that is on applies at every
+        level, IDGAF too. Not set, a rule is on, except Check shell commands,
+        which runs only when you turn it on.
       </p>
       <Card>
         <div className="flex flex-col gap-2 py-1">
@@ -50,8 +51,7 @@ export function BuiltinRulesCard() {
             <div key={rule.id} data-testid={`locked-${rule.id}`}>
               <div className="text-xs">{rule.label} (locked)</div>
               <div className="text-2xs text-description">
-                {rule.description} No setting turns this off; at IDGAF it is
-                recorded, not applied.
+                {rule.description} No setting turns this off.
               </div>
             </div>
           ))}

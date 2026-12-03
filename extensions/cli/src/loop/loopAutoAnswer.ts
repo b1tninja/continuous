@@ -12,7 +12,7 @@ import { addAutoDecision } from "core/util/loopMode.js";
 import { reloadPlanFile } from "../util/planFileReload.js";
 
 /**
- * Questions is permissive (Automatic, Permissive, IDGAF): the plan file's open
+ * Questions is Automatic, Permissive or Delegate: the plan file's open
  * decisions are answered from the plan's own options (core/util/autoAnswer.ts)
  * and recorded on the loop as the system's. Shared by the terminal loop and
  * `continuous serve`, which both go through here.

@@ -70,6 +70,7 @@ import {
   getReviewer,
   isAutoReviewEnabled,
   liftAtIdgaf,
+  levelOfCliCall,
   ownRulesAreOff,
   type CoreVerdict,
 } from "../permissions/coreRules.js";
@@ -553,7 +554,12 @@ export function announceIdgafAtTurnStart(): void {
     } catch {
       session = undefined;
     }
-    announceIdgaf(approvalExtras(currentPermissionMode()).builtin, session);
+    const mode = currentPermissionMode();
+    announceIdgaf(
+      effectiveLevels(mode ?? "normal"),
+      approvalExtras(mode).builtin,
+      session,
+    );
   } catch (e) {
     logger.debug("IDGAF line not shown", { error: e });
   }
@@ -743,10 +749,20 @@ function noCheckIsOn(mode: "normal" | "plan" | "auto" | undefined): boolean {
   }
 }
 
-/** True when the CLI's own ask and exclude lists are not read (apply-rules off); never throws. */
-function ownRulesOff(mode: "normal" | "plan" | "auto" | undefined): boolean {
+/**
+ * True when the CLI's own ask and exclude lists are not read for this call
+ * (apply-rules off, or the call's area at IDGAF); never throws.
+ */
+function ownRulesOff(
+  mode: "normal" | "plan" | "auto" | undefined,
+  call: Parameters<typeof levelOfCliCall>[0],
+): boolean {
   try {
-    return ownRulesAreOff(mode, approvalExtras(mode).builtin);
+    return ownRulesAreOff(
+      mode,
+      approvalExtras(mode).builtin,
+      levelOfCliCall(call, mode),
+    );
   } catch {
     return false;
   }
@@ -870,9 +886,13 @@ async function decideToolApproval(
     };
     return { approved: false, denialReason: "policy", denialMessage: withheld };
   }
-  // With "Apply my deny, ask and floor rules" off the CLI's own ask and
-  // exclude lists are not read (ownRulesAreOff)
-  const idgaf = ownRulesOff(mode);
+  // With "Apply my deny, ask and floor rules" off, or the call's area at
+  // IDGAF, the CLI's own ask and exclude lists are not read (ownRulesAreOff)
+  const idgaf = ownRulesOff(mode, {
+    name: toolCall.name,
+    arguments: toolCall.arguments,
+    readonly: toolCall.tool?.readonly,
+  });
   // A call that is allowed runs
   const run = async (): Promise<ReturnType<typeof askResult>> => ({
     approved: true,

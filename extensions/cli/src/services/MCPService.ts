@@ -222,7 +222,8 @@ export class MCPService
   }
 
   /**
-   * A call ran, so it was approved (or the person runs at IDGAF): pin it. The
+   * A call ran, so it was approved (or the approve-mcp-tools check is off):
+   * pin it. The
    * first call to a server pins all of its tools (only the called one in an
    * unattended run), and a changed launch definition is accepted here; both
    * are announced.

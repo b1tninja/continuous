@@ -41,12 +41,37 @@ describe("IdgafNotice (D-001, D-002)", () => {
     expect(line()).toBeNull();
   });
 
-  it("says nothing for the levels alone: the switches are what makes it IDGAF", async () => {
+  it("the IDGAF level with the checks on: rules are not read, the checks still apply", async () => {
     const store = await setup();
     await act(async () => {
       store.dispatch(setPolicyLevels({ ...POLICY_PRESETS.idgaf.levels }));
     });
-    expect(line()).toBeNull();
+    const text = line()!.textContent!;
+    expect(text).toContain("IDGAF is on");
+    expect(text).toContain("deny, ask and floor rules are not read");
+    expect(text).toContain("Every safety check that is on still applies");
+    expect(text).not.toContain("stop nothing");
+  });
+
+  it("names the areas when only some are at IDGAF", async () => {
+    const store = await setup();
+    await act(async () => {
+      store.dispatch(
+        setPolicyLevels({ ...DEFAULT_POLICY_LEVELS, tools: "idgaf" }),
+      );
+    });
+    expect(line()!.textContent).toContain("IDGAF is on for Tool use:");
+  });
+
+  it("no check on below the IDGAF level is said as that, not as IDGAF", async () => {
+    const store = await setup();
+    await act(async () => {
+      store.dispatch(setPolicyLevels({ ...DEFAULT_POLICY_LEVELS }));
+      store.dispatch(setPolicyExtras({ builtin: builtinForPreset("idgaf") }));
+    });
+    const text = line()!.textContent!;
+    expect(text).toContain("No safety check is on");
+    expect(text).not.toContain("IDGAF");
   });
 
   it("states once that rules, locked rules and protected files stop nothing", async () => {
@@ -60,10 +85,10 @@ describe("IdgafNotice (D-001, D-002)", () => {
     expect(line()!.querySelectorAll("button")).toHaveLength(1);
   });
 
-  it("goes away when one check is turned back on", async () => {
+  it("says the checks apply once one is turned back on at the IDGAF level", async () => {
     const store = await setup();
     await act(async () => idgaf(store));
-    expect(line()).not.toBeNull();
+    expect(line()!.textContent).toContain("stop nothing");
     await act(async () => {
       store.dispatch(
         setPolicyExtras({
@@ -71,7 +96,8 @@ describe("IdgafNotice (D-001, D-002)", () => {
         }),
       );
     });
-    expect(line()).toBeNull();
+    expect(line()!.textContent).toContain("still applies");
+    expect(line()!.textContent).not.toContain("stop nothing");
   });
 
   it("stays dismissed for the chat session and shows again in a new one", async () => {
@@ -86,7 +112,7 @@ describe("IdgafNotice (D-001, D-002)", () => {
     });
     expect(line()).toBeNull();
     // Dismissing changes nothing about the settings
-    expect(store.getState().ui.policyLevels.tools).toBe("permissive");
+    expect(store.getState().ui.policyLevels.tools).toBe("idgaf");
     await act(async () => {
       store.dispatch(newSession());
     });

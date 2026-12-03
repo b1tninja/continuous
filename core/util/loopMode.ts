@@ -28,7 +28,7 @@ import { stableStringify } from "../tools/permissions/auto/state.js";
 import { refusalText } from "../tools/refusalText";
 import {
   DEFAULT_POLICY_LEVELS,
-  isRetiredTopLevel,
+  isTopLevel,
   parsePolicyLevel,
   planHandoff,
   policyLevelLabel,
@@ -232,7 +232,7 @@ export const LOOP_AUTONOMY: Record<LoopAutonomy, LoopAutonomyPreset> = {
       "The agent answers every question itself, even important decisions, and never waits for you. Re-plans that add up to 5 to-dos go on by themselves.",
     replan: "bounded",
     maxNewItemsPerReplan: 5,
-    // Approvals are the approval mode's business (IDGAF runs them all). One
+    // Approvals are the business of the levels and the safety checks. One
     // that is held anyway must not stop the loop.
     waitTimeoutMs: 1000,
     budget: {
@@ -310,7 +310,7 @@ export function loopPolicyOf(settings: PolicySettings): LoopPolicy {
   };
 }
 
-const EXPANSIVE: readonly PolicyLevel[] = ["permissive"];
+const EXPANSIVE: readonly PolicyLevel[] = ["permissive", "idgaf"];
 
 /**
  * The preset that supplies a policy loop's budgets and default strategy. The
@@ -373,14 +373,14 @@ export function loopQuestionDecider(
  */
 export function setLoopPolicy(loop: LoopState, policy: LoopPolicy): LoopState {
   const next = { ...loop, policy, autonomy: autonomyForPolicy(policy) };
-  // Moved to IDGAF with questions already held: nobody is going to answer them
+  // Moved to Delegate with questions already held: nobody is going to answer them
   return questionsNeverAsk(policy.questions)
     ? answerHeldWithoutAsking(next, new Date())
     : next;
 }
 
 /**
- * Questions is IDGAF: whatever the inbox holds is answered the way a new
+ * Questions is Delegate: whatever the inbox holds is answered the way a new
  * question would be (the labelled option, else the first, else the
  * best-judgment line; an approval is refused), as the system's, so no item
  * keeps waiting for a person who said nobody is asked.
@@ -1976,7 +1976,7 @@ function statusAfterRun(
     // again, and its next prompt carries the answer
     return outOfAttempts ? "failed" : "pending";
   }
-  // IDGAF: there is nobody to wait for
+  // Questions is Delegate: there is nobody to wait for
   if (outcome === "waiting" && !blocked && loopDecidesAlone(loop)) {
     return outOfAttempts ? "failed" : "pending";
   }
@@ -2543,7 +2543,7 @@ export type HoldResult =
 
 /** Records a question the running item holds for the person. */
 /**
- * IDGAF: nobody answers, so the question never reaches the inbox. It is kept,
+ * Questions is Delegate: nobody answers, so the question never reaches the inbox. It is kept,
  * already closed, as a record of what the agent decided for itself.
  */
 function decideAlone(
@@ -3341,7 +3341,7 @@ export function loopItemPrompt(input: {
   reminders?: LoopDeliveredReminder[];
   /** A run set this item aside before (finish_item outcome "later") */
   returning?: boolean;
-  /** IDGAF: nobody answers, so the agent makes every decision itself */
+  /** Questions is Delegate: nobody answers, so the agent makes every decision itself */
   decideAlone?: boolean;
   /**
    * The run is a worker of a parallel wave, in its own worktree, beside
@@ -3904,7 +3904,8 @@ export function isLoopState(value: unknown): value is LoopState {
 }
 
 /**
- * A loop saved by 2.14.x can name its top level `yolo`: it is IDGAF now.
+ * A loop saved by 2.14.x can name its top level `yolo`: on Plan edits it is
+ * read as `idgaf` and on Questions as Delegate.
  * Nothing is written back in the old spelling.
  */
 function withCurrentLevelNames(loop: LoopState): LoopState {
@@ -3912,7 +3913,7 @@ function withCurrentLevelNames(loop: LoopState): LoopState {
   if (!policy) return loop;
   const plan = parsePolicyLevel(policy.plan) ?? policy.plan;
   // Questions' old IDGAF meant "the agent decides everything": Delegate now
-  const questions = isRetiredTopLevel(policy.questions)
+  const questions = isTopLevel(policy.questions)
     ? "delegate"
     : (parsePolicyLevel(policy.questions) ?? policy.questions);
   if (plan === policy.plan && questions === policy.questions) return loop;
@@ -4004,7 +4005,7 @@ export function approvalHeldResult(
   names: LoopToolNames = LOOP_TOOL_NAMES,
 ): string {
   if (question.decidedAlone) {
-    return `This call was not run, and nobody was asked: Questions is IDGAF, so a call that would need approval is refused. Do not report "waiting", and do not try to reach the same result another way; do what you can without it and say so in your summary.`;
+    return `This call was not run, and nobody was asked: Questions is Delegate, so a call that would need approval is refused. Do not report "waiting", and do not try to reach the same result another way; do what you can without it and say so in your summary.`;
   }
   return `This call needs the person's approval, so it was not run. It is held as question ${question.id} in their inbox. Do not try to reach the same result another way. Do what you can without it, then call ${names.finishItem} with outcome "waiting"; the item will run again once they answer.`;
 }

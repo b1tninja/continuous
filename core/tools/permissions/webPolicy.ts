@@ -34,7 +34,7 @@ import { hostRuleMatches } from "./webHostRules";
  * cloud metadata address, public-to-private redirects, the byte cap and
  * deadline, cookie isolation) bind at every level; so do the person's own
  * `web.robots: respect` and, while "Apply my deny, ask and floor rules" is on,
- * their `floor:` rules. No level is special: each check has its own switch.
+ * their `floor:` rules, except at IDGAF, which reads no rule of theirs.
  */
 
 export const WEB_AREA_LABEL = "Web";
@@ -47,9 +47,11 @@ export const WEB_LEVEL_DESCRIPTIONS: Record<WebLevel, string> = {
   listed: "Only domains you allowed. Never asks; everything else is refused.",
   automatic: "As Cautious, and a reviewer model decides new domains.",
   permissive: "Fetches anything no rule or switched-on check stops.",
+  idgaf: "Like Permissive, and your deny, ask and floor rules are not read.",
 };
 
 export function webLevelLabel(level: WebLevel): string {
+  if (level === "idgaf") return "IDGAF";
   return level.charAt(0).toUpperCase() + level.slice(1);
 }
 
@@ -139,7 +141,7 @@ export function effectiveWebLevel(
 
 /**
  * WB27's placeholder `web.policy`, read as `levels.web` when it holds a level
- * (a retired `idgaf` reads as `permissive`), with the notice that names
+ * (`idgaf` is one, and so is its old alias), with the notice that names
  * the new home. Anything else is ignored.
  */
 export function webPolicyAlias(raw: unknown): {
@@ -221,7 +223,7 @@ export function webHeadlessLine(
 // ---------------------------------------------------------------------------
 // The decision for one web call (section 8.3)
 
-/** A protection that asks below IDGAF (step 8). */
+/** A protection that asks while its check is on, at IDGAF too (step 8). */
 export type WebProtection =
   "private" | "confusable" | "robots" | "reputation" | "guard";
 
@@ -237,7 +239,7 @@ export interface WebCallFacts {
   floorRule?: string;
   /** Step 5: `web.robots: respect` and robots.txt disallows the URL. */
   robotsRespectDisallow?: boolean;
-  /** Step 7: a deny rule (or another refusal below IDGAF), its reason. */
+  /** Step 7: a deny rule, its reason. Deny rules are not read at IDGAF. */
   denied?: string;
   /** Step 7: the host is blocked for this session. */
   sessionBlock?: boolean;
@@ -299,7 +301,11 @@ function askOrRefuse(
  * Step 1 (an organisation ceiling) is not built yet; step 3 (hooks) runs
  * before the permission layer.
  */
-export function decideWebCall(facts: WebCallFacts): WebDecision {
+export function decideWebCall(given: WebCallFacts): WebDecision {
+  // Nothing is dropped here for IDGAF: the layer before this one already
+  // left the person's rules unread at that level (evaluate.ts, `rulesOn`), so
+  // a refusal or an ask that arrives is a check with its own switch
+  const facts = given;
   const { level } = facts;
   const host = hostText(facts);
 
@@ -323,7 +329,7 @@ export function decideWebCall(facts: WebCallFacts): WebDecision {
     return {
       outcome: "refused",
       step: 5,
-      reason: `Blocked by your floor rule ${facts.floorRule}, which binds at every level. Do not retry it unchanged.`,
+      reason: `Blocked by your floor rule ${facts.floorRule}, which binds at every level below IDGAF. Do not retry it unchanged.`,
     };
   }
   if (facts.robotsRespectDisallow) {
@@ -426,6 +432,7 @@ export function decideWebCall(facts: WebCallFacts): WebDecision {
         step: 12,
         reason: `${host} is a new domain: at Web Automatic the reviewer model decides.`,
       };
+    case "idgaf":
     case "permissive":
       return {
         outcome: "run",
@@ -465,6 +472,7 @@ export function decideWebRedirect(
     case "automatic":
       return "review";
     case "permissive":
+    case "idgaf":
       return "follow-labelled";
   }
 }

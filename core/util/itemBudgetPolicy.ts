@@ -298,7 +298,7 @@ export function applyLimitPolicy(
   const state = loop.items.find((i) => i.id === item.id);
   const breach = state?.overBudget;
   if (!state || !breach) return undefined;
-  // Questions is IDGAF: nobody is asked, so a limit that would ask (Suggest)
+  // Questions is Delegate: nobody is asked, so a limit that would ask (Suggest)
   // is decided by the review rule instead (extend, split or stop)
   const policy =
     limitPolicyOf(loop) === "suggest" &&

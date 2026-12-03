@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { Session } from "core/index.js";
+import {
+  DEFAULT_POLICY_LEVELS,
+  POLICY_PRESETS,
+} from "core/tools/permissions/policy.js";
 import { builtinForPreset } from "core/tools/permissions/safetyDegrees.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,8 +33,9 @@ import {
   RESUMED_WITHOUT_IDGAF_NOTICE,
 } from "./idgafNotices.js";
 
-// The IDGAF preset is in force while no safety check is on: the switches say so
+// The IDGAF preset: its levels, and every safety check off
 const IDGAF = builtinForPreset("idgaf");
+const LEVELS = POLICY_PRESETS.idgaf.levels;
 
 let notices: string[];
 
@@ -58,32 +63,57 @@ const session = (over: Partial<Session> = {}): Session => ({
 describe("the IDGAF start line (D-001, D-002)", () => {
   it("is said once per session, never asked, and names what stops nothing", () => {
     const s = session();
-    announceIdgaf(IDGAF, s);
-    announceIdgaf(IDGAF, s);
-    announceIdgaf(IDGAF, s);
+    announceIdgaf(LEVELS, IDGAF, s);
+    announceIdgaf(LEVELS, IDGAF, s);
+    announceIdgaf(LEVELS, IDGAF, s);
     expect(notices).toHaveLength(1);
     expect(notices[0]).toBe(
       "IDGAF is on: no safety check is on, so rules, protected files and locks stop nothing. Tools you switched off stay off. Turn a check back on in Settings.",
     );
   });
 
-  it("says nothing while any check is on", () => {
-    announceIdgaf(undefined, session());
-    announceIdgaf({}, session());
-    announceIdgaf({ ...IDGAF, "protect-secrets": true }, session());
+  it("says nothing below the IDGAF level while any check is on", () => {
+    announceIdgaf(DEFAULT_POLICY_LEVELS, undefined, session());
+    announceIdgaf(DEFAULT_POLICY_LEVELS, {}, session());
+    announceIdgaf(
+      DEFAULT_POLICY_LEVELS,
+      { ...IDGAF, "protect-secrets": true },
+      session(),
+    );
     expect(notices).toEqual([]);
     expect(audit.settings).toEqual([]);
   });
 
+  it("the IDGAF level with a check on: rules are not read, the checks still apply", () => {
+    const s = session();
+    announceIdgaf(
+      { ...DEFAULT_POLICY_LEVELS, tools: "idgaf" },
+      { ...IDGAF, "protect-secrets": true },
+      s,
+    );
+    expect(notices).toEqual([
+      "IDGAF is on for Tool use: your deny, ask and floor rules are not read there. Every safety check that is on still applies, and tools you switched off stay off.",
+    ]);
+    expect(s.idgafAreas).toEqual(["tools"]);
+    expect(audit.settings).toEqual([
+      expect.objectContaining({ name: "tools", to: "rules not read" }),
+    ]);
+  });
+
+  it("no check on below the IDGAF level is said as that, not as IDGAF", () => {
+    announceIdgaf(DEFAULT_POLICY_LEVELS, IDGAF, session());
+    expect(notices[0]).toMatch(/^No safety check is on: /);
+  });
+
   it("names the flag that turned it on", () => {
     rememberIdgafFlag("--auto");
-    announceIdgaf(IDGAF, session());
+    announceIdgaf(LEVELS, IDGAF, session());
     expect(notices[0]).toMatch(/^IDGAF is on \(--auto\): /);
   });
 
   it("marks the session so a later --resume can say it was not restored", () => {
     const s = session();
-    announceIdgaf(IDGAF, s);
+    announceIdgaf(LEVELS, IDGAF, s);
     expect(s.idgafAreas).toEqual([
       "context",
       "tools",
@@ -95,8 +125,8 @@ describe("the IDGAF start line (D-001, D-002)", () => {
 
   it("writes one idgaf-session audit record", () => {
     rememberIdgafFlag("--policy idgaf");
-    announceIdgaf(IDGAF, session());
-    announceIdgaf(IDGAF, session());
+    announceIdgaf(LEVELS, IDGAF, session());
+    announceIdgaf(LEVELS, IDGAF, session());
     expect(audit.settings).toEqual([
       expect.objectContaining({
         kind: "idgaf-session",

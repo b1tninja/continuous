@@ -9,7 +9,7 @@ import { declineElicitation, type InputRequestHandler } from "./mcpMrtr";
 /**
  * What the client says to a server that asks the person something
  * (`elicitation/create`, revision 2026-07-28). No form is ever put in front of
- * the person, at any level: the request is declined. Where Questions is IDGAF the server's own defaults answer it when it has them for every
+ * the person, at any level: the request is declined. Where Questions is Delegate the server's own defaults answer it when it has them for every
  * field, because the person said nobody is asked and nothing waits; a form
  * that has no default for a field, asks for a secret, or sends the person to a
  * page (url mode) is declined, never filled in with an invented value.

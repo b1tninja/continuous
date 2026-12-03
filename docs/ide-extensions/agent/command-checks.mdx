@@ -58,15 +58,15 @@ iwr https://example.com/install.ps1 | iex
 iex (iwr https://example.com/install.ps1)
 ```
 
-The command asks at every level, including Permissive, and an allow rule does not change that. At Automatic it is refused without asking the reviewer model. IDGAF still runs it.
+The command asks at every level, including Permissive and IDGAF, and an allow rule does not change that. At Automatic it is refused without asking the reviewer model.
 
 A download alone does not match, nor does a download that is only read: `curl -s https://example.com/a.json | jq .` and `curl -o a.txt https://example.com/a.txt && cat a.txt` run as usual. A script that downloads and runs inside itself, or a file renamed between the two steps, is not seen.
 
-Turn the rule off under built-in rules in the policy settings (`no-fetch-and-run`).
+Turn the rule off under built-in rules in the policy settings (`no-fetch-and-run`). The IDGAF preset and `--auto` turn it off; turned back on, it asks again at IDGAF too.
 
 ## A variable where the program is
 
-A rule that names a program (`git push*`, `rm *`) cannot apply to a command whose program is only known when the shell runs it. When the program is taken from a variable, the command asks at every level, including Permissive, and an allow rule does not change that. At Automatic it asks you instead of going to the reviewer model, and IDGAF does not skip it. A deny rule still refuses whatever it can see in the rest of the command.
+A rule that names a program (`git push*`, `rm *`) cannot apply to a command whose program is only known when the shell runs it. When the program is taken from a variable, the command asks at every level, including Permissive and IDGAF, and an allow rule does not change that. At Automatic it asks you instead of going to the reviewer model. A deny rule still refuses whatever it can see in the rest of the command, except in an area at IDGAF, where your deny rules are not read.
 
 What counts depends on the shell:
 
@@ -78,7 +78,7 @@ What counts depends on the shell:
 
 In PowerShell a statement that starts with `$` is an expression or an assignment, never a command, so only the call operators `&` and `.` can run a program that a variable names. When the shell is not known, both readings are used.
 
-Brace expansion (`{git,push}`) and `$IFS` in bash, zsh and sh are still refused, because they build a program name out of pieces the check cannot read. PowerShell and cmd have neither, so a script block such as `{ $_.Id -in 1,2 }` is not refused there. Turn the check off with the built-in rule `refuse-dangerous-commands`.
+Brace expansion (`{git,push}`) and `$IFS` in bash, zsh and sh are still refused, because they build a program name out of pieces the check cannot read. PowerShell and cmd have neither, so a script block such as `{ $_.Id -in 1,2 }` is not refused there. Turn the check off with the built-in rule `refuse-dangerous-commands`. The IDGAF preset and `--auto` turn it off.
 
 ## Environment variables set in front of a command
 
@@ -88,8 +88,8 @@ Some variables change what a command does, so the name decides:
 
 | Kind      | Names                                                                                                                                                                                                                                                                             | What happens                                                                  |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Dangerous | They load code, run a program or decide which program a name means: `PATH`, `LD_*`, `DYLD_*`, `BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `PS4`, `IFS`, `SHELLOPTS`, `GIT_*` (except the harmless ones), `NODE_OPTIONS`, `NODE_PATH`, `PYTHON*`, `RUBYOPT`, `PERL5OPT`, `JAVA_TOOL_OPTIONS`, `npm_config_*`, `PIP_*`, `CARGO_*`, `EDITOR`, `PAGER`, `HOME`, `XDG_CONFIG_HOME`, `COMSPEC`, `PSModulePath`, and names ending in `_OPTIONS`, `_OPTS`, `OPT`, `_PATH`, `_COMMAND`, `_WRAPPER`, `_ASKPASS` | Asks at every level below IDGAF. An allow rule does not change it. IDGAF runs it and records the ask. |
-| Sensitive | They point a tool at another server, certificate store or temp folder, or hold a credential: `*_PROXY`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `AWS_*`, `AZURE_*`, `KUBECONFIG`, `TMPDIR`, `TEMP`, `TMP`, and names like `API_KEY` or `*_TOKEN`                         | Asks at Cautious, Automatic and Permissive. IDGAF runs it.                     |
+| Dangerous | They load code, run a program or decide which program a name means: `PATH`, `LD_*`, `DYLD_*`, `BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `PS4`, `IFS`, `SHELLOPTS`, `GIT_*` (except the harmless ones), `NODE_OPTIONS`, `NODE_PATH`, `PYTHON*`, `RUBYOPT`, `PERL5OPT`, `JAVA_TOOL_OPTIONS`, `npm_config_*`, `PIP_*`, `CARGO_*`, `EDITOR`, `PAGER`, `HOME`, `XDG_CONFIG_HOME`, `COMSPEC`, `PSModulePath`, and names ending in `_OPTIONS`, `_OPTS`, `OPT`, `_PATH`, `_COMMAND`, `_WRAPPER`, `_ASKPASS` | Asks at every level, IDGAF included. An allow rule does not change it. |
+| Sensitive | They point a tool at another server, certificate store or temp folder, or hold a credential: `*_PROXY`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `AWS_*`, `AZURE_*`, `KUBECONFIG`, `TMPDIR`, `TEMP`, `TMP`, and names like `API_KEY` or `*_TOKEN`                         | Asks at every level, IDGAF included. |
 | Harmless  | `CI`, `FORCE_COLOR`, `NO_COLOR`, `LANG`, `LC_*`, `TZ`, `DEBUG`, `NODE_ENV`, `GIT_TERMINAL_PROMPT`, `PYTHONUNBUFFERED`                                                                                                                                                              | Nothing extra.                                                                |
 | Unknown   | any other name                                                                                                                                                                                                                                                                    | Nothing extra: `FOO=bar npm test` does not ask. It is still not read-only.    |
 
@@ -112,12 +112,12 @@ toolPermissions:
 
 Names are compared ignoring case, and an entry ending in `*` matches every name that starts with it.
 
-- `ask` makes a name ask at every level below IDGAF; at IDGAF the call runs and the ask is recorded.
+- `ask` makes a name ask at every level, IDGAF included.
 - `allow` stops a Sensitive or Unknown name from asking. It never loosens a name the built-in policy marks Dangerous (`PATH`, `LD_*`, `NODE_OPTIONS` and the rest of that row), and it never loosens a value that runs code. Those keep asking at every level, whatever the list says.
 - Only your own `config.yaml` is read. The same keys in a workspace file, an assistant or a hub block are ignored, and a workspace file's `allow` list is dropped with a notice.
 - The file is read once and read again when it changes, not on every tool call.
 
-The checks switch off with the built-in rule `refuse-dangerous-commands`.
+The checks switch off with the built-in rule `refuse-dangerous-commands`. The IDGAF preset and `--auto` turn it off.
 
 ## Shell dialects
 
@@ -150,7 +150,7 @@ Set `CONTINUE_COMMAND_LINT=off` in the environment that starts the editor or the
 
 ## Destructive commands, large edits, dependencies and unlisted hosts
 
-Four built-in rules ask before a call that is hard to undo or that changes what the project trusts. Each runs with no model call, asks at every level below IDGAF, and is not loosened by an allow rule. At Automatic the call asks you instead of going to the reviewer model. Turn one off under **Built-in rules** in **Settings, Permissions, Protections**, or with `builtin: { <rule-id>: off }` in `permissions.yaml`.
+Four built-in rules ask before a call that is hard to undo or that changes what the project trusts. Each runs with no model call, asks at every level, IDGAF included, and is not loosened by an allow rule. At Automatic the call asks you instead of going to the reviewer model. Turn one off under **Built-in rules** in **Settings, Permissions, Protections**, or with `builtin: { <rule-id>: off }` in `permissions.yaml`. The IDGAF preset and `--auto` turn all four off.
 
 | Rule                       | Asks for                                                                                                                                                                                                               | Does not ask for                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -189,7 +189,7 @@ Notes on the edges:
 
 ## File tools that leave the workspace
 
-The file tools read and write with the editor's own authority, so text from a repository, a web page or a tool result can steer them to a file you never meant. A file tool call asks, at every level below IDGAF and whatever an allow rule says, when it reaches:
+The file tools read and write with the editor's own authority, so text from a repository, a web page or a tool result can steer them to a file you never meant. A file tool call asks, at every level (IDGAF included) and whatever an allow rule says, while the built-in rule that covers the path is on, when it reaches:
 
 - a real path outside the workspace folders: an absolute path elsewhere, a `..` climb, or a symlink or junction that leaves (the path is judged where it lands, not as written), and another account's home (`~root/x`). The built-in rule `ask-outside-paths` controls this (**Settings, Permissions, Protections**, or `permissions.yaml`)
 - a network or device path (`\\host\share`, `\\?\C:\x`, `/dev`, `/proc`, `/sys`), a Windows device name (`NUL`, `COM1`), an alternate data stream (`notes.txt:hidden`), a name with a trailing dot or space, or an 8.3 short name. Network paths follow `protect-network-paths`; the rest has no switch

@@ -28,7 +28,7 @@ export interface OpenQuestions {
   fileDecisions?: PlanDecision[];
   /** Keeps the plan file's decisions in step after one is recorded */
   setFileDecisions: Dispatch<SetStateAction<PlanDecision[] | undefined>>;
-  /** The Questions level in effect, and whether it is IDGAF: nothing asks */
+  /** The Questions level in effect, and whether it is Delegate: nothing asks */
   level: ReturnType<typeof selectEffectiveLevels>["questions"];
   neverAsk: boolean;
   itemText: (id?: string) => string | undefined;

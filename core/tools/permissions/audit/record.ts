@@ -263,7 +263,8 @@ export type SettingChangeKind =
   | "hook-trust"
   /**
    * IDGAF came into force for one session (a flag, `/policy`, the mode
-   * cycle, the IDE's level picker). Never saved; `name` lists the areas.
+   * cycle, the IDE's level picker). Written once per session; `name` lists the
+   * areas.
    */
   | "idgaf-session"
   /**
@@ -385,7 +386,7 @@ export type AuditRecord =
 
 /**
  * B92: a secret was read in the session, so a later call that can send data
- * out asks (and is refused at IDGAF) with source `secret-egress`. Written
+ * out asks, at IDGAF too, with source `secret-egress`. Written
  * whatever `taintedSessionRule` says, once per session, when the session is
  * marked. `source` is what read it with the path cut to the file's name
  * (`read_file .npmrc`, `a command that reads credentials`), never the content.

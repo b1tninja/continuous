@@ -179,7 +179,7 @@ export interface RuleSourcesInput extends PolicyInput {
   folder?: { file: string; permissions: ToolPermissions }[];
   /** The CLI's lists in permissions.yaml (`exclude` is its word for deny) */
   cliFile?: { allow?: string[]; ask?: string[]; exclude?: string[] };
-  /** Deny rules in permissions.yaml that bind at every level */
+  /** Deny rules in permissions.yaml that bind at every level below IDGAF */
   floor?: string[];
   /**
    * What an `allow` from the assistant source counts as. Effective until the
@@ -194,7 +194,7 @@ const DECISION_ORDER =
   "A call is weighed by decision, not by position: locked rules, then Never rules, then protected paths, then Ask rules, then Always rules, then the area's level. Where a rule sits in a list does not matter.";
 
 export const FLOOR_LOCK_REASON =
-  "A locked rule (floor:) in your permissions.yaml. It binds at every level below IDGAF (IDGAF runs the call and records the rule), so it is changed only by editing that file.";
+  "A locked rule (floor:) in your permissions.yaml. It binds at every level below IDGAF, and is changed only by editing that file.";
 
 export const FOLDER_ALLOW_REASON =
   "It came with the workspace. A repository can add deny and ask rules but not allow rules; move it to your own config.yaml to use it.";
@@ -422,6 +422,9 @@ function toRule(
     reason =
       'The "Apply my deny, ask and floor rules" check is off, so this rule is not read at any level. Always rules still work.';
     cause = "switch";
+  } else if (p.decision !== "allow" && atIdgaf(parsed.toolName, area, levels)) {
+    reason = `Not read: ${atIdgaf(parsed.toolName, area, levels)} is at IDGAF. Lower the level to use this rule.`;
+    cause = "level";
   } else if (p.source === "folder" && p.decision === "allow") {
     reason = FOLDER_ALLOW_REASON;
     cause = "trust";
@@ -442,6 +445,22 @@ function toRule(
     rule.ignoredCause = cause;
   }
   return rule;
+}
+
+/**
+ * The label of the IDGAF area a rule falls in, if it does: no deny, ask or
+ * floor rule is read there, whatever its source (evaluate.ts). A web rule
+ * follows the Web level, which follows Tool use while it is not set.
+ */
+function atIdgaf(
+  tool: string,
+  area: PolicyArea | undefined,
+  levels: PolicyLevels,
+): string | undefined {
+  if (!area) return undefined;
+  const web = ["fetchUrl", "searchWeb"].includes(canonicalRuleName(tool));
+  if (web && levels.web) return levels.web === "idgaf" ? "Web" : undefined;
+  return levels[area] === "idgaf" ? POLICY_AREA_LABELS[area] : undefined;
 }
 
 const DECISION_RANK: Record<RuleDecision, number> = {

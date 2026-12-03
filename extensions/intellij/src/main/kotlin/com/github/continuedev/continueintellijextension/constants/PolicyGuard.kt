@@ -7,11 +7,17 @@ package com.github.continuedev.continueintellijextension.constants
  */
 object PolicyGuard {
     val POLICY_AREAS = listOf("context", "tools", "edits", "plan", "questions")
-    val POLICY_LEVELS = listOf("manual", "cautious", "permissive", "automatic", "delegate")
+    val POLICY_LEVELS = listOf("manual", "cautious", "permissive", "automatic", "idgaf", "delegate")
 
-    /** The levels of each area: Delegate is Questions' only (core's levelsOfArea). */
+    /** The levels of each area, as core's levelsOfArea. */
     fun levelsOfArea(area: String): List<String> =
-        if (area == "questions") POLICY_LEVELS else POLICY_LEVELS.filter { it != "delegate" }
+        POLICY_LEVELS.filter {
+            when (it) {
+                "delegate" -> area == "questions"
+                "idgaf" -> area != "questions" && area != "plan"
+                else -> true
+            }
+        }
 
     /** The areas whose level goes up from [current] to [next], in area order. */
     fun raisedAreas(current: Map<*, *>?, next: Map<*, *>?): List<String> {
@@ -24,14 +30,14 @@ object PolicyGuard {
 
     /**
      * The level's rank as core ranks it: Manual, Cautious, then Permissive and
-     * Automatic together (different deciders, neither looser), then Delegate;
+     * Automatic together (different deciders, neither looser), then IDGAF and Delegate;
      * -1 for anything else.
      */
     private fun rank(level: Any?): Int = when (level) {
         "manual" -> 0
         "cautious" -> 1
         "permissive", "automatic" -> 2
-        "delegate" -> 3
+        "idgaf", "delegate" -> 3
         else -> -1
     }
 

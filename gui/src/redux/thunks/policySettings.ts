@@ -201,7 +201,7 @@ export const changePolicyLevel = createAsyncThunk<
 /**
  * A preset sets every knob: the five levels and its safety checks together.
  * It is given by name, because levels alone cannot say which one it is
- * (Hands off and IDGAF set the same levels and differ in their switches).
+ * (the IDGAF levels with a check turned back on are Custom, not the preset).
  */
 export const applyPolicyPreset = createAsyncThunk<
   void,

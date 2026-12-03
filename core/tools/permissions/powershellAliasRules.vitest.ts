@@ -88,11 +88,11 @@ describe("a deny rule on a cmdlet sees every one of its aliases", () => {
   });
 
   it.each(cases)(
-    "%s: %s is a floor rule at IDGAF, and no allow rule loosens it",
+    "%s: %s is a floor rule below IDGAF, and no allow rule loosens it",
     (cmdlet, alias, args) => {
       const r = run(`${alias} ${args}`, "powershell", {
         approval: {
-          levels: { ...DEFAULT_POLICY_LEVELS, tools: "idgaf" },
+          levels: { ...DEFAULT_POLICY_LEVELS, tools: "permissive" },
           floor: [`runTerminalCommand(${cmdlet}*)`],
         },
         permissions: { allow: ["runTerminalCommand(*)"] },

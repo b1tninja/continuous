@@ -11,48 +11,74 @@ import { noChecksOn } from "./safetyDegrees";
  * The words a session says when IDGAF is in force (plans/decisions-2026-11-15.md,
  * D-001, D-002 and B21), shared by the IDE and `cn` so the two say the same
  * thing. They are notices only: nothing here asks or refuses.
+ *
+ * Two facts are told apart, because they are set apart. IDGAF is a level: in
+ * an area at IDGAF the person's deny, ask and floor rules are not read. The
+ * safety checks are switches: each one that is on applies at every level. The
+ * IDGAF preset sets both, the level and every switch off.
  */
 
-/** The areas where a rule or a lock would otherwise stop a tool call. */
+/** The areas that offer the IDGAF level besides Web. */
 const RULE_AREAS: readonly PolicyArea[] = ["context", "tools", "edits"];
 
-/**
- * The areas the IDGAF preset is in force for, in the order of POLICY_AREAS: all
- * of them while no safety check is on, none otherwise. IDGAF is not a level;
- * it is Permissive with every switch off, so the switches say whether it is on.
- */
-export function idgafAreasOf(
-  _levels: Partial<PolicyLevels>,
-  builtin: Partial<Record<BuiltinRuleId, boolean>> | undefined,
-): PolicyArea[] {
-  return noChecksOn(builtin) ? [...POLICY_AREAS] : [];
+type Switches = Partial<Record<BuiltinRuleId, boolean>> | undefined;
+
+/** The areas at the IDGAF level, in the order of POLICY_AREAS. Web is told apart (`webAtIdgaf`). */
+export function idgafLevelAreas(levels: Partial<PolicyLevels>): PolicyArea[] {
+  return POLICY_AREAS.filter((a) => levels[a] === "idgaf");
+}
+
+/** Whether the Web area is at the IDGAF level. */
+export function webAtIdgaf(levels: Partial<PolicyLevels>): boolean {
+  return levels.web === "idgaf";
 }
 
 /**
- * What still holds and what does not. With no check on, your rules, locked
- * rules and protected files stop nothing. A tool you switched off is not
- * offered at all, so it stays off.
+ * The areas where nothing the person wrote stops a tool call, for the mark a
+ * session keeps: every area while no safety check is on (their rules are a
+ * check too), otherwise the areas at the IDGAF level.
  */
+export function idgafAreasOf(
+  levels: Partial<PolicyLevels>,
+  builtin: Switches,
+): PolicyArea[] {
+  return noChecksOn(builtin) ? [...POLICY_AREAS] : idgafLevelAreas(levels);
+}
+
+/** With IDGAF on and no check on: rules, locked rules and protected files stop nothing. */
 export const IDGAF_RULES_SENTENCE =
   "no safety check is on, so rules, protected files and locks stop nothing. Tools you switched off stay off. Turn a check back on in Settings.";
 
-/** At IDGAF on Plan edits or Questions only: no rule is involved. */
-export const IDGAF_NOBODY_ASKED_SENTENCE =
-  "the agent answers its own questions and plans go on without you.";
+/** With IDGAF on and a check on: only the person's rules are out. */
+export const IDGAF_CHECKS_ON_SENTENCE =
+  "your deny, ask and floor rules are not read there. Every safety check that is on still applies, and tools you switched off stay off.";
 
 /**
- * The one line a session starts with while an area is at IDGAF, said once.
- * `source` is what turned it on ("--auto", "--policy idgaf") when that is known.
+ * The one line a session starts with, said once, or undefined when there is
+ * nothing to say: no area is at IDGAF and a safety check is on. `source` is
+ * what turned it on ("--auto", "--policy idgaf") when that is known.
  */
 export function idgafStartLine(args: {
-  areas: readonly PolicyArea[];
+  levels: Partial<PolicyLevels>;
+  builtin: Switches;
   source?: string;
-}): string {
-  const all = args.areas.length === POLICY_AREAS.length;
-  const which = all
-    ? "IDGAF is on"
-    : `IDGAF is on for ${args.areas.map((a) => POLICY_AREA_LABELS[a]).join(", ")}`;
+}): string | undefined {
+  const areas = idgafLevelAreas(args.levels);
+  const web = webAtIdgaf(args.levels);
+  const noChecks = noChecksOn(args.builtin);
   const by = args.source ? ` (${args.source})` : "";
-  const rules = args.areas.some((a) => RULE_AREAS.includes(a));
-  return `${which}${by}: ${rules ? IDGAF_RULES_SENTENCE : IDGAF_NOBODY_ASKED_SENTENCE}`;
+  if (areas.length === 0 && !web) {
+    return noChecks
+      ? `No safety check is on${by}: rules, protected files and locks stop nothing. Tools you switched off stay off. Turn a check back on in Settings.`
+      : undefined;
+  }
+  const everywhere = RULE_AREAS.every((a) => areas.includes(a));
+  const names = [
+    ...areas.map((a) => POLICY_AREA_LABELS[a]),
+    ...(web ? ["Web"] : []),
+  ];
+  const which = everywhere
+    ? "IDGAF is on"
+    : `IDGAF is on for ${names.join(", ")}`;
+  return `${which}${by}: ${noChecks ? IDGAF_RULES_SENTENCE : IDGAF_CHECKS_ON_SENTENCE}`;
 }

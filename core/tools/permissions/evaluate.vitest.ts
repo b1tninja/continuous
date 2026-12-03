@@ -161,7 +161,7 @@ describe("candidate cap", () => {
       },
       permissions: undefined,
       approval: {
-        levels: POLICY_PRESETS.idgaf.levels,
+        levels: POLICY_PRESETS.handsOff.levels,
         ...(builtin ? { builtin } : {}),
         floor: ["runTerminalCommand(git push*)"],
       },

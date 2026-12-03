@@ -24,7 +24,7 @@ export const editToolImpl: ClientToolImpl = async (
     filepath = filepath.slice(2);
   }
 
-  // File edits at IDGAF: a path outside the workspace is a target
+  // The outside-paths check is off: a path outside the workspace is a target
   const allowOutside = allowOutsideWorkspaceOf(extras.getState?.());
   let firstUriMatch = await resolveRelativePathInDir(
     filepath,

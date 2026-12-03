@@ -262,7 +262,7 @@ describe("the Custom policy editor", () => {
     await step(1);
     expect(
       (screen.getByTestId("custom-level-edits") as HTMLSelectElement).value,
-    ).toBe("permissive");
+    ).toBe("idgaf");
   });
 
   it("opened from an area, it starts at the levels with that area focused", async () => {

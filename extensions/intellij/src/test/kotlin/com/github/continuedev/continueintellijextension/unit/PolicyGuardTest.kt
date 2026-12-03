@@ -21,8 +21,10 @@ class PolicyGuardTest : TestCase() {
         assertEquals(emptyList<String>(), PolicyGuard.raisedAreas(mapOf("tools" to "automatic"), mapOf("tools" to "permissive")))
     }
 
-    fun `test idgaf is a preset, not a level, and delegate is a questions level only`() {
-        assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("tools" to "idgaf"))))
+    fun `test idgaf is a level of the areas that guard calls, and delegate of questions only`() {
+        assertTrue(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("tools" to "idgaf"))))
+        assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("plan" to "idgaf"))))
+        assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("questions" to "idgaf"))))
         assertFalse(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("tools" to "delegate"))))
         assertTrue(PolicyGuard.savePayloadOk(mapOf("levels" to mapOf("questions" to "delegate"))))
     }

@@ -101,7 +101,7 @@ describe("PolicyControls", () => {
     }
     // Delegate is a Questions level only, and IDGAF is a preset, not a level
     expect(screen.queryByTestId("policy-option-tools-delegate")).toBeNull();
-    expect(screen.queryByTestId("policy-option-tools-idgaf")).toBeNull();
+    expect(screen.getByTestId("policy-option-tools-idgaf")).toBeDefined();
     await user.click(screen.getByTestId("policy-option-tools-permissive"));
     expect(store.getState().ui.policyLevels).toMatchObject({
       tools: "permissive",
@@ -121,7 +121,7 @@ describe("PolicyControls", () => {
     expect(auto.getAttribute("data-disabled")).not.toBeNull();
   });
 
-  it("only Questions offers Delegate, and no area lists IDGAF as a level", async () => {
+  it("only Questions offers Delegate, and it does not offer IDGAF", async () => {
     const { user } = await setup();
     await user.click(screen.getAllByTestId("policy-select-questions")[0]);
     const delegate = screen.getByTestId("policy-option-questions-delegate");
@@ -159,7 +159,18 @@ describe("PolicyControls", () => {
     expect(screen.getByTestId("idgaf-chip")).toBeDefined();
   });
 
-  it("the levels alone do not show the chip: the switches say whether a check is on", async () => {
+  it("an area at the IDGAF level shows the chip while the checks are on, and says they still apply", async () => {
+    const { store } = await setup();
+    await act(async () => {
+      store.dispatch(setPolicyLevel({ area: "tools", level: "idgaf" }));
+    });
+    const title = screen.getByTestId("idgaf-chip").getAttribute("title")!;
+    expect(title).toContain("IDGAF is on for Tool use");
+    expect(title).toContain("Every safety check that is on still applies");
+    expect(title).not.toContain("stop nothing");
+  });
+
+  it("levels below IDGAF do not show the chip", async () => {
     const { store } = await setup();
     await act(async () => {
       store.dispatch(setPolicyLevel({ area: "tools", level: "permissive" }));
@@ -241,7 +252,7 @@ describe("PolicyControls", () => {
     await user.click(chip());
     await user.click(screen.getByTestId("policy-preset-idgaf"));
     expect(chip().className).toContain("bg-error/20");
-    expect(store.getState().ui.policyLevels.tools).toBe("permissive");
+    expect(store.getState().ui.policyLevels.tools).toBe("idgaf");
     expect(store.getState().ui.policyExtras.builtin).toEqual(
       builtinForPreset("idgaf"),
     );
@@ -288,9 +299,9 @@ describe("PolicyControls", () => {
     expect(screen.getByTestId("policy-preset-careful").textContent).toContain(
       "Cautious: Tool use, Plan edits, Questions.",
     );
-    // The IDGAF preset is Permissive on four areas and leaves Questions alone
+    // The IDGAF preset sets the level where one guards calls
     expect(screen.getByTestId("policy-preset-idgaf").textContent).toContain(
-      "Permissive: Context use, Tool use, File edits, Plan edits.",
+      "IDGAF: Context use, Tool use, File edits.",
     );
     const checks = (name: string) =>
       screen
@@ -440,7 +451,7 @@ describe("a level saved by an older build", () => {
     _persist: { version: 2, rehydrated: true },
   });
 
-  it("the migration reads a saved idgaf as Permissive, and Delegate on Questions", () => {
+  it("the migration keeps a saved idgaf where the area offers it", () => {
     const state = migrations["3"](
       saved({
         context: "idgaf",
@@ -451,9 +462,9 @@ describe("a level saved by an older build", () => {
       }) as never,
     ) as any;
     expect(state.ui.policyLevels).toEqual({
-      context: "permissive",
-      tools: "permissive",
-      edits: "permissive",
+      context: "idgaf",
+      tools: "idgaf",
+      edits: "idgaf",
       plan: "permissive",
       questions: "delegate",
     });
@@ -471,7 +482,7 @@ describe("a level saved by an older build", () => {
       }) as never,
     ) as any;
     expect(state.ui.policyLevels).toEqual({
-      context: "permissive",
+      context: "idgaf",
       tools: "manual",
       edits: "automatic",
       plan: "cautious",
@@ -515,7 +526,7 @@ describe("a level saved by an older build", () => {
         setPolicyLevel({ area: "questions", level: "idgaf" as never }),
       );
     });
-    expect(store.getState().ui.policyLevels.tools).toBe("permissive");
+    expect(store.getState().ui.policyLevels.tools).toBe("idgaf");
     expect(store.getState().ui.policyLevels.questions).toBe("delegate");
     await act(async () => {
       store.dispatch(
@@ -529,7 +540,7 @@ describe("a level saved by an older build", () => {
       );
     });
     expect(store.getState().ui.policyLevels).toMatchObject({
-      context: "permissive",
+      context: "idgaf",
       tools: "cautious",
       edits: "manual",
     });
@@ -538,7 +549,7 @@ describe("a level saved by an older build", () => {
   it("a level this build does not know gets the Cautious glyph and tint, not a crash", () => {
     // The chips look a level up by name; a value from saved state or another
     // host that is not one of the five used to be undefined, and .chip threw
-    for (const level of ["idgaf", "yolo", "somethingnew", "", "constructor"]) {
+    for (const level of ["yolo", "somethingnew", "", "constructor"]) {
       expect(toneOf(level)).toBe(LEVEL_TONES.cautious);
       expect(glyphOf(level)).toBe(LEVEL_GLYPHS.cautious);
     }
