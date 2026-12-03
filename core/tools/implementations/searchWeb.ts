@@ -1,6 +1,7 @@
 import { ToolImpl } from ".";
 import { fetchSearchResults } from "../../context/providers/webSearchBackend";
 import { getStringArg } from "../parseArgs";
+import { spotlightEnabled, spotlightItems } from "./fetchUrlContent";
 
 const DEFAULT_WEB_SEARCH_CHAR_LIMIT = 8000;
 
@@ -38,5 +39,14 @@ export const searchWebImpl: ToolImpl = async (args, extras) => {
     });
   }
 
-  return processedResults;
+  // Titles, URLs and snippets are the search engine's text, which anyone can
+  // write into: they go between the session's markers like a fetched page
+  return spotlightEnabled(extras.config?.experimental?.spotlightUntrusted)
+    ? spotlightItems(
+        processedResults,
+        "web search results",
+        undefined,
+        "Web search result",
+      )
+    : processedResults;
 };
