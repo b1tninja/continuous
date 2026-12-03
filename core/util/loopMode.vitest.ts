@@ -743,11 +743,11 @@ describe("leaving Loop pauses the loop", () => {
 });
 
 describe("persistence", () => {
-  test("a saved loop restores as it was", () => {
+  test("a saved loop that waits on the person restores as it was", () => {
     let loop = runItem(loopOn(), "1", { outcome: "done", summary: "ok" });
     const r = answerLoop(loop, { text: "plan note" }, T0);
     if (!r.ok) throw new Error(r.error);
-    loop = r.loop;
+    loop = { ...r.loop, status: "waiting" };
     const restored = restoreLoop(JSON.parse(JSON.stringify(loop)));
     expect(restored).toEqual(loop);
   });
@@ -758,6 +758,19 @@ describe("persistence", () => {
     expect(restored.status).toBe("stopped");
     expect(restored.current).toBeUndefined();
     expect(status(restored, "1")).toBe("pending");
+  });
+
+  test("a loop saved running between two items restores stopped, in words that fit both products", () => {
+    const loop = runItem(loopOn(), "1", { outcome: "done", summary: "ok" });
+    expect(loop.status).toBe("running");
+    expect(loop.current).toBeUndefined();
+    const restored = restoreLoop(JSON.parse(JSON.stringify(loop)))!;
+    expect(restored.status).toBe("stopped");
+    expect(restored.stopDetail).toBe(
+      "The session ended while the loop was running. Resume to go on.",
+    );
+    expect(restored.stopDetail).not.toMatch(/window/i);
+    expect(status(restored, "1")).toBe("done");
   });
 
   test("anything else is not a loop", () => {

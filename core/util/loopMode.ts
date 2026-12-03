@@ -3920,10 +3920,11 @@ function withCurrentLevelNames(loop: LoopState): LoopState {
 }
 
 /**
- * A loop restored from a saved session. A run that was going when the window
- * closed did not finish: its item goes back to pending (its next run checks
- * what is already done) and the loop is stopped, so a reload never starts
- * work by itself.
+ * A loop restored from a saved session. A loop that was running did not
+ * finish, whether an item was in flight or it was between two items: its item
+ * goes back to pending (its next run checks what is already done) and the
+ * loop is stopped, so a reload or a resume never starts work by itself.
+ * Waiting, awaiting a plan and stopped loops need the person already.
  */
 export function restoreLoop(raw: unknown): LoopState | undefined {
   if (!isLoopState(raw)) return undefined;
@@ -3931,7 +3932,8 @@ export function restoreLoop(raw: unknown): LoopState | undefined {
   if (
     !value.current &&
     !value.parallel?.length &&
-    value.status !== "replanning"
+    value.status !== "replanning" &&
+    value.status !== "running"
   ) {
     return value;
   }
@@ -3941,7 +3943,7 @@ export function restoreLoop(raw: unknown): LoopState | undefined {
       status: value.status === "replanning" ? "running" : value.status,
     },
     "stopped",
-    "The window reloaded while the loop was running. Resume to go on.",
+    "The session ended while the loop was running. Resume to go on.",
   );
 }
 
