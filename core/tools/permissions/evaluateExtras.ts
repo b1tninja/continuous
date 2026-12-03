@@ -2,6 +2,7 @@ import type { BuiltinRuleId } from "./policy";
 import { exemptedRules, type ExemptableRule } from "./builtinExemptions";
 import { levelOfCall } from "./approval";
 import { hostTrusted } from "./askProtections";
+import { isUserPublishedHost } from "./publishHosts";
 import { isPrivateFetchTarget } from "../../util/networkAddress";
 import type { EvaluateInput, ToolPolicyResult } from "./evaluate";
 
@@ -97,6 +98,8 @@ export function trustedFetchAllow(
   if (!open || Object.keys(parsedArgs).some((k) => k !== "url")) return result;
   const host = plainHttpsHost(parsedArgs.url);
   if (!host || !hostTrusted(host, trustedDomains)) return result;
+  // Anyone can publish on these, so trusting the name is not trusting the page
+  if (isUserPublishedHost(host)) return result;
   if (isPrivateFetchTarget(parsedArgs.url, input.processedArgs)) return result;
   const level = levelOfCall(input.approval, toolName, tool, {
     parsedArgs,
