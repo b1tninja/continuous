@@ -103,3 +103,21 @@ export function finishItemNudge(finishItem: string): string {
 export function presentPlanNudge(presentPlan: string): string {
   return `You ended without presenting the plan. Call ${presentPlan} now with the whole to-do list. Writing the call out as text does not count; the tool must be called.`;
 }
+
+/** Stops that asking again cannot change: the reply hit a limit or was filtered. */
+const NO_RETRY_STOPS = new Set([
+  "length",
+  "max_tokens",
+  "model_context_window_exceeded",
+  "content_filter",
+  "refusal",
+]);
+
+/**
+ * Whether a reply that came back with no text and no tool call may be asked
+ * for once more. Unknown and absent stop reasons may: an empty reply to a
+ * tool result is most often a "stop" with nothing behind it.
+ */
+export function stopAllowsEmptyRetry(stopReason: string | undefined): boolean {
+  return !stopReason || !NO_RETRY_STOPS.has(stopReason);
+}

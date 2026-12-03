@@ -83,7 +83,7 @@ import { interceptSystemToolCalls } from "core/tools/systemMessageTools/intercep
 
 import { countingSafetyBuffer } from "core/llm/contextThresholds";
 import { localOutputLimit } from "core/llm/outputLimit";
-import { fitCompiledRequest } from "core/llm/requestFit";
+import { fitCompiledRequest, windowIsStandIn } from "core/llm/requestFit";
 import { allowOutsideWorkspaceOf } from "../../util/outsideEdits";
 import { withheldTools } from "../../util/toolListHold";
 import {
@@ -328,6 +328,12 @@ export const streamNormalInput = createAsyncThunk<
       configured: askedMaxTokens,
       contextLength,
       promptTokens,
+      // Core does not shorten a reply for a guessed window; neither does
+      // the record of what was sent
+      contextLengthUnknown: windowIsStandIn(
+        selectedChatModel.contextLengthSource,
+        selectedChatModel.underlyingProviderName,
+      ),
     });
     noteRequestSent({
       model: selectedChatModel.model,
