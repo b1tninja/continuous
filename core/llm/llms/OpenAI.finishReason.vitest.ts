@@ -47,6 +47,22 @@ describe("the finish reason of an OpenAI-format reply", () => {
     expect(usage.response?.stopReason).toBe("length");
   });
 
+  it("takes the reason from the chunk that carries the usage (the Gemini adapter's last chunk)", async () => {
+    const usage = await lastUsage([
+      chunk({
+        choices: [
+          { index: 0, delta: { content: "par" }, finish_reason: "stop" },
+        ],
+      }),
+      chunk({
+        choices: [{ index: 0, delta: {}, finish_reason: "length" }],
+        usage: { prompt_tokens: 7, completion_tokens: 2 },
+      }),
+    ]);
+    expect(usage.response?.stopReason).toBe("length");
+    expect(usage.promptTokens).toBe(7);
+  });
+
   it("adds nothing when the server sent no finish reason", async () => {
     const usage = await lastUsage([
       chunk({ choices: [{ index: 0, delta: { content: "hi" } }] }),

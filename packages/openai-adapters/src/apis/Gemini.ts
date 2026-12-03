@@ -29,6 +29,7 @@ import {
 } from "../util.js";
 import {
   convertOpenAIToolToGeminiFunction,
+  geminiFinishReason,
   GeminiChatContent,
   GeminiChatContentPart,
   GeminiToolFunctionDeclaration,
@@ -432,6 +433,8 @@ export class GeminiApi implements BaseLlmApi {
   ): Promise<ChatCompletion> {
     let completion = "";
     let usage: UsageInfo | undefined = undefined;
+    // The stream's last chunk carries the reason the reply stopped
+    let finishReason: ChatCompletion.Choice["finish_reason"] = "stop";
     for await (const chunk of this.chatCompletionStream(
       {
         ...body,
@@ -441,6 +444,8 @@ export class GeminiApi implements BaseLlmApi {
     )) {
       if (chunk.choices.length > 0) {
         completion += chunk.choices[0].delta.content || "";
+        const reason = chunk.choices[0].finish_reason;
+        if (reason && reason !== "function_call") finishReason = reason;
       }
       if (chunk.usage) {
         usage = chunk.usage;
@@ -455,7 +460,7 @@ export class GeminiApi implements BaseLlmApi {
         {
           index: 0,
           logprobs: null,
-          finish_reason: "stop",
+          finish_reason: finishReason,
           message: {
             role: "assistant",
             content: completion,
@@ -578,7 +583,17 @@ export class GeminiApi implements BaseLlmApi {
       );
     }
 
-    if (usage) {
+    // The reason goes out on the last chunk, with the usage when there is
+    // one: content chunks all say "stop", and a reply that was cut at the
+    // output limit or filtered often has no content chunk at all.
+    if (finishReason) {
+      yield chatChunkFromDelta({
+        model,
+        delta: {},
+        finish_reason: geminiFinishReason(finishReason),
+        usage,
+      });
+    } else if (usage) {
       yield usageChatChunk({
         model,
         usage,
