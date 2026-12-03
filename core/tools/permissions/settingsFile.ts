@@ -234,7 +234,7 @@ export function parsePolicyFile(text: string | undefined): PolicyFileRead {
   if (allowTerminal !== undefined) settings.planAllowTerminal = allowTerminal;
   const rawCustom = raw.levels?.custom;
   if (rawCustom !== undefined) {
-    const custom = readCustomSet(rawCustom);
+    const custom = readCustomSet(rawCustom, notices);
     if (custom) settings.custom = custom;
     else {
       notices.push(
@@ -265,8 +265,16 @@ export function parsePolicyFile(text: string | undefined): PolicyFileRead {
   return { settings, notices };
 }
 
-/** A stored custom set, or undefined when it is not one (missing area, a level its area does not offer, unknown preset). */
-export function readCustomSet(value: unknown): StoredCustomSet | undefined {
+/**
+ * A stored custom set, or undefined when it is not one (missing area, a level
+ * its area does not offer, unknown preset). Plan edits and Questions have no
+ * IDGAF, so an `idgaf` (or the old alias) there is read as Permissive and as
+ * Delegate, as `normalizeLevels` reads it; `notices` hears of it.
+ */
+export function readCustomSet(
+  value: unknown,
+  notices?: string[],
+): StoredCustomSet | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
@@ -276,7 +284,14 @@ export function readCustomSet(value: unknown): StoredCustomSet | undefined {
   }
   const out: Partial<PolicyLevels> = {};
   for (const area of POLICY_AREAS) {
-    const level = parsePolicyLevel((levels as Record<string, unknown>)[area]);
+    const given = (levels as Record<string, unknown>)[area];
+    let level = parsePolicyLevel(given);
+    if (isTopLevel(given) && (area === "plan" || area === "questions")) {
+      level = area === "plan" ? "permissive" : "delegate";
+      notices?.push(
+        `levels.custom.${area}: "idgaf" is not a ${area === "plan" ? "Plan edits" : "Questions"} level, so it is read as ${area === "plan" ? "Permissive" : "Delegate"}.`,
+      );
+    }
     if (!level || !levelsOfArea(area).includes(level)) return undefined;
     out[area] = level;
   }
@@ -297,6 +312,12 @@ function isStorablePreset(value: unknown): value is PolicyPresetName {
 /** What `save` is given: the parts of the settings a person can change. */
 export interface PolicyFileUpdate {
   levels?: PolicyLevels;
+  /**
+   * Remove `levels.web` when `levels` gives no Web level, so Web follows Tool
+   * use again. For a sender whose transport drops an undefined `web` (the
+   * panel, applying a preset); without it, a `web` left out keeps the file's.
+   */
+  webFollowsTools?: boolean;
   maxNewPlanItems?: number;
   questions?: {
     delivery?: QuestionDelivery;
@@ -351,7 +372,7 @@ export function policyUpdateProblem(
     const kept = Object.keys(parseTimerSettings(update.timer));
     const bad = given.filter((k) => !kept.includes(k));
     if (bad.length > 0) {
-      return `levels.timer: ${bad.join(", ")} cannot be set. Use manual, cautious, permissive or automatic, with 5, 10, 15 or 30 seconds.`;
+      return `levels.timer: ${bad.join(", ")} cannot be set. Use manual, cautious, permissive, automatic, idgaf or delegate, with 5, 10, 15 or 30 seconds.`;
     }
   }
   if (update.headsUp) {
@@ -359,7 +380,7 @@ export function policyUpdateProblem(
     const kept = Object.keys(parseTimerSettings(update.headsUp, "headsUp"));
     const bad = given.filter((k) => !kept.includes(k));
     if (bad.length > 0) {
-      return `levels.headsUp: ${bad.join(", ")} cannot be set. Use manual, cautious, permissive, automatic or delegate, with 5 or 10 seconds.`;
+      return `levels.headsUp: ${bad.join(", ")} cannot be set. Use manual, cautious, permissive, automatic, idgaf or delegate, with 5 or 10 seconds.`;
     }
   }
   return undefined;
@@ -457,6 +478,9 @@ export function applyPolicyUpdate(
   if (!YAML.isMap(doc.contents)) doc.contents = doc.createNode({}) as any;
 
   if (update.levels) writeLevels(doc, update.levels);
+  if (update.webFollowsTools && update.levels?.web === undefined) {
+    if (doc.hasIn(["levels", "web"])) doc.deleteIn(["levels", "web"]);
+  }
   if (update.maxNewPlanItems !== undefined) {
     doc.setIn(["plan", "maxNewItems"], update.maxNewPlanItems);
   }
