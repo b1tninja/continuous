@@ -20,8 +20,10 @@ import {
 } from "./permissions/policyAudit.js";
 import {
   describePolicy,
+  getPolicyExtras,
   getPolicyLevels,
   parsePolicySpec,
+  persistPolicyChange,
   savePolicyFile,
   setPolicyBuiltin,
   setPolicyLevels,
@@ -160,7 +162,13 @@ function handlePolicy(args: string[]): SlashCommandResult {
     const before = getPolicyLevels();
     // Lowering never asks. Moving an area up to Automatic, Permissive or IDGAF
     // asks once, in a line that names what changes.
-    const question = raiseConfirmation(before, parsed.levels);
+    // The switches a preset turns off count too: IDGAF levels with the checks
+    // on, moved to the IDGAF preset, is a raise
+    const builtinBefore = getPolicyExtras().builtin;
+    const question = raiseConfirmation(before, parsed.levels, {
+      before: builtinBefore,
+      after: parsed.builtin ?? builtinBefore,
+    });
     if (question && !confirmed) {
       return {
         exit: false,
@@ -172,11 +180,15 @@ function handlePolicy(args: string[]): SlashCommandResult {
     setPolicyLevels(parsed.levels);
     // A preset sets the safety checks with the levels, and they are saved with them
     if (parsed.builtin) setPolicyBuiltin(parsed.builtin);
+    // A flag's levels and switches (--policy idgaf) are for this run: the
+    // file gets the file's own state with this change, not the flag's
+    persistPolicyChange(spec);
     auditLevelChange(
       before,
       parsed.levels,
       "cli-policy",
       question ? "prompt" : undefined,
+      { builtin: builtinBefore },
     );
     if (parsed.deprecated) process.stderr.write(`${parsed.deprecated}\n`);
     syncRunningLoopPolicy();

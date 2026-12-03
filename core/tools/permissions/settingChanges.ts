@@ -7,13 +7,17 @@ import type {
 } from "./audit/record";
 import type { AuditTrail } from "./audit/trail";
 import {
+  BUILTIN_RULES,
   POLICY_AREAS,
+  PRESET_FREE_RULES,
   levelRank,
   presetOf,
   type PolicyLevel,
+  type WebLevel,
   type PolicyLevels,
 } from "./policy";
 import type { PolicyFileSettings } from "./settingsFile";
+import { effectiveWebLevel } from "./webPolicy";
 
 /**
  * Changes to the permission settings that are not rules (plans/research/
@@ -39,14 +43,17 @@ const rank = levelRank;
 
 export interface RaisedLevel {
   area: string;
-  from: PolicyLevel;
-  to: PolicyLevel;
+  from: PolicyLevel | WebLevel;
+  to: PolicyLevel | WebLevel;
 }
 
 /**
  * The areas a change moves to Permissive or Automatic from Manual or
  * Cautious. Lowering, moving between Manual and Cautious, and moving between
- * Permissive and Automatic are not listed.
+ * Permissive and Automatic are not listed. Web is the sixth area: its Off and
+ * Listed rank below every shared level, so a move out of them is a raise too.
+ * Web is listed only when one side sets it apart from Tool use; when both
+ * follow Tool use, the Tool use row already says it.
  */
 export function raisedLevels(
   before: PolicyLevels,
@@ -60,21 +67,54 @@ export function raisedLevels(
       out.push({ area, from: b, to: a });
     }
   }
+  if (before.web !== undefined || after.web !== undefined) {
+    const b = effectiveWebLevel(before).level;
+    const a = effectiveWebLevel(after).level;
+    if (rank(a) > rank(b) && rank(a) >= CONFIRM_FROM_RANK) {
+      out.push({ area: "web", from: b, to: a });
+    }
+  }
   return out;
+}
+
+type Switches = Partial<Record<string, boolean>> | undefined;
+
+/**
+ * The safety checks a change switches off: on before (absent counts as on),
+ * off after. A rule no preset sets is not a safety check, so it is not
+ * listed. Switching a check on, or leaving it as it was, is not listed.
+ */
+export function switchedOffChecks(before: Switches, after: Switches): string[] {
+  return BUILTIN_RULES.filter(
+    (r) =>
+      !PRESET_FREE_RULES.has(r.id) &&
+      before?.[r.id] !== false &&
+      after?.[r.id] === false,
+  ).map((r) => r.id);
 }
 
 /**
  * The one-line question asked before a raise takes effect, or undefined when
- * nothing needs asking. It names every area and both levels.
+ * nothing needs asking. It names every area and both levels, and counts the
+ * safety checks switched off (the IDGAF preset turns them all off, so it asks
+ * even when the levels are IDGAF already).
  */
 export function raiseConfirmation(
   before: PolicyLevels,
   after: PolicyLevels,
+  switches?: { before?: Switches; after?: Switches },
 ): string | undefined {
   const raised = raisedLevels(before, after);
-  if (raised.length === 0) return undefined;
+  const off = switchedOffChecks(switches?.before, switches?.after);
+  if (raised.length === 0 && off.length === 0) return undefined;
   const parts = raised.map((r) => `${r.area} ${r.from} to ${r.to}`);
-  return `Permission levels: ${parts.join(", ")}. Fewer calls will ask first.`;
+  if (off.length > 0) {
+    parts.push(
+      `${off.length} safety ${off.length === 1 ? "check" : "checks"} switched off`,
+    );
+  }
+  const head = off.length > 0 ? "Permission changes" : "Permission levels";
+  return `${head}: ${parts.join(", ")}. Fewer calls will ask first.`;
 }
 
 function presetName(levels: PolicyLevels): string {
@@ -106,6 +146,22 @@ export function diffPolicySettings(
       loosens: rank(a) > rank(b),
     });
   }
+  // Web: compared as it is in force, so Tool use moving it is not listed twice
+  if (before.levels.web !== undefined || after.levels.web !== undefined) {
+    const b = effectiveWebLevel(before.levels).level;
+    const a = effectiveWebLevel(after.levels).level;
+    if (a !== b) {
+      levelChanged = true;
+      out.push({
+        kind: "level",
+        op: "set",
+        name: "web",
+        from: b,
+        to: a,
+        loosens: rank(a) > rank(b),
+      });
+    }
+  }
   if (levelChanged) {
     const b = presetName(before.levels);
     const a = presetName(after.levels);
@@ -116,9 +172,12 @@ export function diffPolicySettings(
         name: "preset",
         from: b,
         to: a,
-        loosens: POLICY_AREAS.some(
-          (area) => rank(after.levels[area]) > rank(before.levels[area]),
-        ),
+        loosens:
+          POLICY_AREAS.some(
+            (area) => rank(after.levels[area]) > rank(before.levels[area]),
+          ) ||
+          rank(effectiveWebLevel(after.levels).level) >
+            rank(effectiveWebLevel(before.levels).level),
       });
     }
   }

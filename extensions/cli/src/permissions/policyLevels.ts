@@ -37,6 +37,11 @@ import {
 import { capAtDefaults, isSafeMode } from "../safeMode.js";
 
 import { isAutoReviewEnabled } from "./coreRules.js";
+import {
+  updateForState,
+  withPolicyChange,
+  type PolicyFileState,
+} from "./policyFileState.js";
 import { PERMISSIONS_YAML_PATH } from "./permissionsYamlLoader.js";
 import type { PermissionMode } from "./types.js";
 
@@ -49,6 +54,24 @@ let levels: PolicyLevels = { ...DEFAULT_POLICY_LEVELS };
 
 /** The rest of the settings file: switches, floor, plan limit, question lists. */
 let extras: Omit<PolicyFileSettings, "levels"> = {};
+
+/**
+ * What the file held when a flag overlaid this run's levels or switches, or
+ * undefined while nothing is overlaid. `savePolicyFile` writes this, with the
+ * person's own `/policy` changes applied to it (`persistPolicyChange`), so a
+ * flag's levels and switches (`--policy idgaf`) are never saved by a later
+ * command. `--auto` needs none of this: approvalExtras adds its switches at
+ * read time.
+ */
+let fileState: PolicyFileState | undefined;
+
+/**
+ * Call before a flag sets levels or switches for this run: remembers what the
+ * file holds, so the flag's state is not what a later save writes.
+ */
+export function keepFileStateApart(): void {
+  fileState ??= { levels: { ...levels }, extras };
+}
 
 /** `--allow`, `--ask` and `--exclude` for this process, so a loop worker can use them. */
 let commandFlags: { allow?: string[]; ask?: string[]; exclude?: string[] } = {};
@@ -91,19 +114,39 @@ export function loadPolicyFile(file: string = PERMISSIONS_YAML_PATH): string[] {
   const { levels: fileLevels, ...rest } = settings;
   levels = isSafeMode() ? capAtDefaults(fileLevels) : { ...fileLevels };
   extras = rest;
+  // Reading the person's own file again drops any overlay; another file
+  // (`--policy <file>`) is an overlay, and what the person's file holds stays
+  if (file === PERMISSIONS_YAML_PATH) fileState = undefined;
   return notices;
 }
 
-/** Writes the levels and the other settings back to the file. */
+/**
+ * Writes the levels and the other settings back to the file: the file's own
+ * state when a flag overlaid this run's, otherwise the state in force.
+ */
 export function savePolicyFile(
   file: string = PERMISSIONS_YAML_PATH,
   // `web` always given, so a Web level cleared here (a preset) is cleared there
-  update: PolicyFileUpdate = {
-    levels: { ...levels, web: levels.web },
-    ...(extras.builtin ? { builtin: extras.builtin } : {}),
-  },
+  update: PolicyFileUpdate = updateForState(fileState ?? { levels, extras }),
 ): void {
   writePolicyFile(file, update);
+}
+
+/**
+ * The person's `/policy <spec>`, for the file: while a flag overlay is on,
+ * the spec is applied to what the file held (the run has it applied already),
+ * so the next save writes the file's state with this change and nothing the
+ * flag set. Does nothing when no overlay is on.
+ */
+export function persistPolicyChange(spec: string): void {
+  if (!fileState) return;
+  const parsed = parsePolicySpec(spec, fileState.levels);
+  if (!parsed.ok) return;
+  const next = isSafeMode() ? capAtDefaults(parsed.levels) : parsed.levels;
+  fileState = withPolicyChange(fileState, {
+    levels: next,
+    builtin: parsed.builtin,
+  });
 }
 
 export function getPolicyLevels(): PolicyLevels {
@@ -131,6 +174,7 @@ export function setPolicyLevels(next: PolicyLevels): void {
 export function resetPolicyLevels(): void {
   levels = { ...DEFAULT_POLICY_LEVELS };
   extras = {};
+  fileState = undefined;
   commandFlags = {};
 }
 

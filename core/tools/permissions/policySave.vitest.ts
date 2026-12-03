@@ -134,6 +134,40 @@ describe("policySaveLoosenings: what a save loosens", () => {
   });
 });
 
+describe("policySaveLoosenings: Web", () => {
+  const lv = (over = {}) => ({ ...before.levels, ...over });
+
+  it("raising Web is a loosening; lowering it, or leaving it, is not", () => {
+    const up = policySaveLoosenings(before, {
+      levels: lv({ web: "idgaf" }),
+    });
+    expect(up.map((l) => l.key)).toEqual(["levels.web"]);
+    expect(up[0].text).toContain("Web");
+    expect(
+      policySaveLoosenings(before, { levels: lv({ web: "off" }) }),
+    ).toEqual([]);
+    expect(policySaveLoosenings(before, { levels: lv() })).toEqual([]);
+  });
+
+  it("clearing an explicit Web level back to Tool use is judged by the level it lands on", () => {
+    const open = parsePolicyFile("levels:\n  web: idgaf\n").settings;
+    const cleared = { ...open.levels, web: undefined };
+    expect(policySaveLoosenings(open, { levels: cleared })).toEqual([]);
+    const closed = parsePolicyFile("levels:\n  web: off\n").settings;
+    expect(
+      policySaveLoosenings(closed, {
+        levels: { ...closed.levels, web: undefined, tools: "permissive" },
+      }).map((l) => l.key),
+    ).toContain("levels.web");
+  });
+
+  it("a Web level the update does not mention keeps the file's", () => {
+    const open = parsePolicyFile("levels:\n  web: idgaf\n").settings;
+    const { web: _web, ...rest } = open.levels;
+    expect(policySaveLoosenings(open, { levels: rest as never })).toEqual([]);
+  });
+});
+
 describe("savePolicyWithConfirmation: the native confirmation", () => {
   let dir: string;
   let file: string;

@@ -10,6 +10,7 @@ import {
   parsePolicyLevel,
   policyLevelLabel,
 } from "./policy.js";
+import type { PolicyLevels } from "./policy.js";
 import {
   applyPolicyUpdate,
   parsePolicyFile,
@@ -18,6 +19,7 @@ import {
   type PolicyFileSettings,
   type PolicyFileUpdate,
 } from "./settingsFile.js";
+import { effectiveWebLevel, webLevelLabel } from "./webPolicy.js";
 
 /**
  * A `policy/save` that loosens waits for the IDE's own dialog, which the page
@@ -61,6 +63,21 @@ export function policySaveLoosenings(
         key: `levels.${area}`,
         text: `${POLICY_AREA_LABELS[area]}: ${policyLevelLabel(area, was)} → ${policyLevelLabel(area, level)}`,
       });
+    }
+  }
+  if (update.levels) {
+    // Web: a key left out keeps the file's; one given as undefined clears it
+    const next: PolicyLevels = { ...before.levels, ...update.levels };
+    if (!Object.hasOwn(update.levels, "web")) next.web = before.levels.web;
+    if (before.levels.web !== undefined || next.web !== undefined) {
+      const was = effectiveWebLevel(before.levels).level;
+      const now = effectiveWebLevel(next).level;
+      if (levelRank(now) > levelRank(was)) {
+        out.push({
+          key: "levels.web",
+          text: `Web: ${webLevelLabel(was)} → ${webLevelLabel(now)}`,
+        });
+      }
     }
   }
   for (const rule of BUILTIN_RULES) {

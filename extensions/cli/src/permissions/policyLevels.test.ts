@@ -22,8 +22,10 @@ import {
   effectiveLevels,
   getPolicyLevels,
   levelsForAutonomy,
+  keepFileStateApart,
   loadPolicyFile,
   parsePolicySpec,
+  persistPolicyChange,
   policyIsDefault,
   YOLO_DEPRECATION_NOTE,
   resetPolicyLevels,
@@ -43,6 +45,50 @@ const withFile = (text: string) => {
 afterEach(() => {
   resetPolicyLevels();
   setAutoReviewEnabled(false);
+});
+
+describe("a flag's levels and switches are for the run, not the file", () => {
+  it("--policy idgaf, then /policy tools=manual: the file gets tools=manual and no switches off", () => {
+    const { dir, file } = withFile("levels:\n  edits: permissive\n");
+    try {
+      loadPolicyFile(file);
+      // what processCommandFlags does for --policy idgaf
+      keepFileStateApart();
+      const preset = parsePolicySpec("idgaf");
+      if (!preset.ok) throw new Error(preset.error);
+      setPolicyLevels(preset.levels);
+      setPolicyBuiltin(preset.builtin);
+      // what /policy tools=manual does
+      const change = parsePolicySpec("tools=manual");
+      if (!change.ok) throw new Error(change.error);
+      setPolicyLevels(change.levels);
+      persistPolicyChange("tools=manual");
+      savePolicyFile(file);
+      const back = readPolicyFile(file).settings;
+      expect(back.levels.tools).toBe("manual");
+      // the file's own edits level, not the flag's
+      expect(back.levels.edits).toBe("permissive");
+      expect(back.levels.context).toBe(DEFAULT_POLICY_LEVELS.context);
+      expect(back.builtin).toBeUndefined();
+      expect(fs.readFileSync(file, "utf-8")).not.toContain("builtin");
+      // this run still has the flag's switches off
+      expect(noChecksOn(approvalExtras("normal").builtin)).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("without a flag overlay, a save writes the state in force", () => {
+    const { dir, file } = withFile("");
+    try {
+      setPolicyLevels({ ...DEFAULT_POLICY_LEVELS, tools: "permissive" });
+      persistPolicyChange("tools=permissive");
+      savePolicyFile(file);
+      expect(readPolicyFile(file).settings.levels.tools).toBe("permissive");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("parsePolicySpec", () => {
