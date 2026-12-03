@@ -997,7 +997,7 @@ export const advanceLoop = createAsyncThunk<void, undefined, ThunkApiType>(
         commitLoop(
           dispatch,
           getState,
-          stopLoop(loop, action.reason, action.detail),
+          stopLoop(loop, action.reason, action.detail, action.budget),
         );
         return;
       case "run": {

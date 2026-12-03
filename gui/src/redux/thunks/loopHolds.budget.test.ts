@@ -1,10 +1,18 @@
 import { createLoop, startItemRun } from "core/util/loopMode";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEmptyRootState } from "../../util/test/mockStore";
 import { RootState } from "../store";
 import { addItemBudgetNote, endRunAtTurnLimit } from "./loopHolds";
 
 const NOW = new Date("2026-11-09T10:00:00Z");
+
+// The loop is clocked from NOW: the checks read the real clock, so pin it
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 const PLAN = {
   items: [
     {
