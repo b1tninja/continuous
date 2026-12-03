@@ -29,6 +29,7 @@ import MCPContextProvider from "../../context/providers/MCPContextProvider";
 import { initSlashCommand } from "../../promptFiles/initPrompt";
 import { getConfigDependentToolDefinitions } from "../../tools";
 import { encodeMCPToolUri } from "../../tools/callTool";
+import { limitMcpTool } from "../../tools/mcpDescriptionLimits";
 import { assignMcpToolNames, getMCPToolName } from "../../tools/mcpToolName";
 import { readPolicyFile } from "../../tools/permissions/settingsFile";
 import { GlobalContext } from "../../util/GlobalContext";
@@ -310,16 +311,24 @@ export default async function doLoadConfig(options: {
       const fromWorkspace = workspaceDirs.some((dir) =>
         server.sourceFile?.startsWith(dir),
       );
+      const limitNotices: string[] = [];
       const serverTools: Tool[] = server.tools.map((tool) => {
         const readOnly = mcpToolIsReadOnly(tool, server, trustContext);
+        // TR14: what the server says about the tool is cleaned and capped
+        const limited = limitMcpTool(
+          tool.name,
+          tool.description,
+          tool.inputSchema,
+        );
+        limitNotices.push(...limited.notices);
         return {
           displayTitle: server.name + " " + tool.name,
           function: {
-            description: tool.description,
+            description: tool.description ? limited.description : undefined,
             name:
               mcpToolNames.get(JSON.stringify([server.id, tool.name])) ??
               getMCPToolName(server, tool),
-            parameters: tool.inputSchema,
+            parameters: limited.parameters,
           },
           faviconUrl: server.faviconUrl,
           // A server's word that the tool only fetches context: it runs without
@@ -347,6 +356,12 @@ export default async function doLoadConfig(options: {
           }),
         };
       });
+      if (limitNotices.length > 0) {
+        errors.push({
+          fatal: false,
+          message: `MCP server ${server.name}: ${limitNotices.join("; ")}`,
+        });
+      }
       newConfig.tools.push(...serverTools);
 
       // Fetch MCP prompt content during config load
