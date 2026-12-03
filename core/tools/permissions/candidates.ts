@@ -82,6 +82,66 @@ function unquoteWord(word: string): string {
   return dequote(stripGrouping(word));
 }
 
+/** Start-Process options that take a value; the rest are switches. */
+const START_PROCESS_VALUE_FLAGS = [
+  "filepath",
+  "argumentlist",
+  "workingdirectory",
+  "verb",
+  "windowstyle",
+  "credential",
+  "redirectstandardinput",
+  "redirectstandardoutput",
+  "redirectstandarderror",
+];
+
+function startProcessFlag(word: string): string | undefined {
+  const m = /^-([A-Za-z]+)$/.exec(word);
+  if (!m) return undefined;
+  const n = m[1].toLowerCase();
+  if (n === "args") return "argumentlist";
+  return START_PROCESS_VALUE_FLAGS.find((f) => f.startsWith(n)) ?? "switch";
+}
+
+/**
+ * `Start-Process git -ArgumentList 'push --force'`: the argument string is the
+ * command line of the program started, so a rule on `git push*` must see it.
+ * Returns the program and its arguments as one command, or undefined.
+ */
+function startProcessCommand(tail: string[]): string | undefined {
+  let file: string | undefined;
+  let args: string | undefined;
+  const positional: string[] = [];
+  for (let i = 0; i < tail.length; i++) {
+    const flag = startProcessFlag(tail[i]);
+    if (flag === undefined) {
+      positional.push(tail[i]);
+    } else if (flag === "filepath") {
+      file = tail[++i];
+    } else if (flag === "argumentlist") {
+      args = tail[++i];
+    } else if (flag !== "switch") {
+      i++;
+    }
+  }
+  file ??= positional[0];
+  args ??= file === positional[0] ? positional[1] : positional[0];
+  if (!file) return undefined;
+  const list = (args ?? "").replace(/["']?\s*,\s*["']?/g, " ");
+  return `${file} ${list}`.trim();
+}
+
+/**
+ * cmd's `start [title] [/switches] program args`: the program and its
+ * arguments, with the optional window title kept or dropped (both are tried).
+ */
+function cmdStartCommands(tail: string[]): string[] {
+  const rest = tail.filter((w) => !/^\/[A-Za-z]+$/.test(w));
+  const out = [rest.join(" ").trim()];
+  if (rest.length > 1) out.push(rest.slice(1).join(" ").trim());
+  return out.filter(Boolean);
+}
+
 /** Scripts a command word can run, so a rule sees the command inside them. */
 function nested(
   name: string,
@@ -124,6 +184,13 @@ function nested(
   } else if (name === "cmd") {
     const k = tail.findIndex((w) => /^\/[ck]$/i.test(w));
     if (k >= 0) run(tail.slice(k + 1).join(" "), "cmd");
+  } else if (name === "start-process" || name === "saps") {
+    run(startProcessCommand(tail));
+  } else if (name === "start") {
+    // PowerShell's `start` is Start-Process; cmd's `start` takes /switches
+    // and an optional title. Read it both ways: candidates only ever add.
+    run(startProcessCommand(tail));
+    for (const c of cmdStartCommands(tail)) run(c);
   } else if (name === "env") {
     // `env -S 'FOO=1 git push'` splits a string into a command
     const k = tail.findIndex((w) => /^(-S|--split-string)/.test(w));
