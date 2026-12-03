@@ -11,7 +11,7 @@ export default defineConfig({
       "**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*",
     ],
     environment: "node",
-    timeout: 10000,
+    testTimeout: 10000,
     globals: true,
     include: ["**/*.{test,spec}.?(c|m)[jt]s?(x)"],
   },
