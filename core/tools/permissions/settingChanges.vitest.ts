@@ -7,7 +7,12 @@ import { callRows, listChanges, readAuditSession } from "./audit/reader";
 import { settingDraft, POLICY_SESSION } from "./audit/record";
 import { AuditTrail } from "./audit/trail";
 import { readAuditFile } from "./audit/writer";
-import { DEFAULT_POLICY_LEVELS, type PolicyLevels } from "./policy";
+import {
+  DEFAULT_POLICY_LEVELS,
+  POLICY_PRESETS,
+  type PolicyLevels,
+} from "./policy";
+import { builtinForPreset } from "./safetyDegrees";
 import {
   diffPolicySettings,
   raiseConfirmation,
@@ -109,6 +114,102 @@ describe("raise confirmation (pure)", () => {
     const q = raiseConfirmation(lv(), lv({ plan: "idgaf" as never }));
     expect(q).toContain("plan");
     expect(raisedLevels(lv(), lv({ plan: "idgaf" as never }))).toHaveLength(1);
+  });
+});
+
+describe("raise confirmation: Web and the safety switches", () => {
+  const idgaf = POLICY_PRESETS.idgaf.levels;
+  const allOff = builtinForPreset("idgaf");
+
+  it("the IDGAF preset over IDGAF levels with the switches on is a raise", () => {
+    const q = raiseConfirmation(idgaf, idgaf, { before: {}, after: allOff });
+    expect(q).toContain("safety checks switched off");
+    expect(q).not.toContain("\n");
+    // and nothing asks without the switches
+    expect(raiseConfirmation(idgaf, idgaf)).toBeUndefined();
+    expect(
+      raiseConfirmation(idgaf, idgaf, { before: allOff, after: allOff }),
+    ).toBeUndefined();
+  });
+
+  it("one switch from on to off is a raise; off to on is not", () => {
+    const one = { "ask-outside-paths": false };
+    expect(raiseConfirmation(lv(), lv(), { before: {}, after: one })).toContain(
+      "1 safety check switched off",
+    );
+    expect(
+      raiseConfirmation(lv(), lv(), { before: one, after: {} }),
+    ).toBeUndefined();
+    expect(
+      raiseConfirmation(lv(), lv(), {
+        before: { "ask-outside-paths": true },
+        after: one,
+      }),
+    ).toBeDefined();
+  });
+
+  it("Web moving up past Cautious is a raise, with Off and Listed below every level", () => {
+    expect(raisedLevels(lv(), lv({ web: "idgaf" }))).toEqual([
+      { area: "web", from: "cautious", to: "idgaf" },
+    ]);
+    expect(raisedLevels(lv({ web: "off" }), lv({ web: "permissive" }))).toEqual(
+      [{ area: "web", from: "off", to: "permissive" }],
+    );
+    expect(
+      raisedLevels(lv({ web: "listed" }), lv({ web: "automatic" })),
+    ).toEqual([{ area: "web", from: "listed", to: "automatic" }]);
+    expect(raiseConfirmation(lv(), lv({ web: "idgaf" }))).toContain(
+      "web cautious to idgaf",
+    );
+  });
+
+  it("Web following Tool use is listed once, under Tool use", () => {
+    expect(raisedLevels(lv(), lv({ tools: "idgaf" }))).toEqual([
+      { area: "tools", from: "cautious", to: "idgaf" },
+    ]);
+  });
+
+  it("lowering Web, or moving it below Permissive, never asks", () => {
+    expect(
+      raiseConfirmation(lv({ web: "idgaf" }), lv({ web: "cautious" })),
+    ).toBeUndefined();
+    expect(
+      raiseConfirmation(lv({ web: "idgaf" }), lv({ web: "off" })),
+    ).toBeUndefined();
+    expect(
+      raiseConfirmation(lv({ web: "off" }), lv({ web: "listed" })),
+    ).toBeUndefined();
+    expect(raiseConfirmation(lv(), lv({ web: "cautious" }))).toBeUndefined();
+  });
+});
+
+describe("diffPolicySettings: Web", () => {
+  it("a Web change is a level change, and a loosening when it ranks higher", () => {
+    const changes = diffPolicySettings(
+      settings({ levels: lv({ web: "off" }) }),
+      settings({ levels: lv({ web: "idgaf" }) }),
+    );
+    expect(changes[0]).toEqual({
+      kind: "level",
+      op: "set",
+      name: "web",
+      from: "off",
+      to: "idgaf",
+      loosens: true,
+    });
+    const lowered = diffPolicySettings(
+      settings({ levels: lv({ web: "idgaf" }) }),
+      settings({ levels: lv({ web: "listed" }) }),
+    );
+    expect(lowered[0]).toMatchObject({ name: "web", loosens: false });
+  });
+
+  it("Tool use moving a Web that follows it is not reported as a Web change", () => {
+    const changes = diffPolicySettings(
+      settings(),
+      settings({ levels: lv({ tools: "permissive" }) }),
+    );
+    expect(changes.filter((c) => c.name === "web")).toEqual([]);
   });
 });
 
