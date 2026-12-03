@@ -78,6 +78,16 @@ jobs:
         run: |
           node --test scripts/ci/check-npm-pin.test.mjs
           node scripts/ci/check-npm-pin.mjs
+      # The checker's own tests block: a broken checker must fail CI, not hide behind the step below.
+      - name: Lockfile sync checker tests
+        run: node --test scripts/ci/check-lockfile-sync.test.mjs
+      # Not blocking yet: today's tree has real drift (extensions/vscode lockfile at 2.38.9 against
+      # package.json 2.38.15, and the embedded core ranges in the gui, cli and vscode lockfiles).
+      # Remove continue-on-error once the lockfiles are regenerated; see the lockfile-sync rows of
+      # the roadmap.
+      - name: Lockfile sync (versions and embedded core ranges; not blocking)
+        continue-on-error: true
+        run: node scripts/ci/check-lockfile-sync.mjs
       - name: Fixture provenance and licences (strict)
         run: |
           node scripts/ci/check-notice.mjs --strict

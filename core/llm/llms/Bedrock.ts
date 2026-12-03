@@ -1901,7 +1901,13 @@ class Bedrock extends BaseLLM {
   }
 
   /** Seam over the AWS SDK credential chain (overridden in tests). */
-  protected async _credentialChain(profile: string | undefined) {
+  // The return type is spelled through fromNodeProviderChain rather than
+  // AwsCredentialIdentity: inferring it makes tsc (TS2742) try to name the
+  // @smithy/types copy nested under @aws-sdk/client-bedrock when a dependency
+  // bump leaves one, and @smithy/types is not a direct dependency of core.
+  protected async _credentialChain(
+    profile: string | undefined,
+  ): Promise<Awaited<ReturnType<ReturnType<typeof fromNodeProviderChain>>>> {
     return fromNodeProviderChain(await this._credentialChainInit(profile))();
   }
 
