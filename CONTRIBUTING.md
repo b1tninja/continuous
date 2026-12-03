@@ -139,6 +139,12 @@ npm i -g vite
 
 4. Send your pull request to the main branch.
 
+In a fork clone, `gh pr create` targets the parent repository until `gh repo set-default` has been run in that
+clone, and every new worktree starts without it. Open pull requests with `npm run pr -- --title "..." --body "..."`
+(or `scripts/pr-create.sh`), which always passes `--repo b1tninja/continuous` and refuses when the clone's default
+repository is another one. By hand: run `gh repo set-default b1tninja/continuous` once per clone, or
+`gh alias set prc 'pr create --repo b1tninja/continuous'`.
+
 #### VS Code
 
 1. Open the VS Code command pallet (`cmd/ctrl+shift+p`) and select `Tasks: Run Task` and then select
