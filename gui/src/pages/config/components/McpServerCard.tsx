@@ -89,18 +89,24 @@ export function readOnlyReason(server: { sourceFile?: string }): string {
  * in core.
  */
 export function draftFromStatus(server: MCPServerStatus): McpServerDraft {
+  // Every row is `required`: an empty value is not saved as an empty string
   const rows = (names: string[] | undefined) =>
     (names ?? []).map((name) => ({
       name,
       value: "",
       secret: looksLikeCredentialName(name),
+      required: true,
     }));
   if ("command" in server) {
+    // The status hides a credential in an argument: it starts empty, and the
+    // person enters it again
+    const hidden = new Set(server.maskedArgs ?? []);
     return {
       name: server.name,
       transport: "stdio",
       command: server.command,
-      args: server.args ?? [],
+      args: (server.args ?? []).map((a, i) => (hidden.has(i) ? "" : a)),
+      ...(hidden.size ? { secretArgs: [...hidden].sort((a, b) => a - b) } : {}),
       env: rows(server.envNames),
       ...(server.cwd ? { cwd: server.cwd } : {}),
     };
@@ -109,7 +115,8 @@ export function draftFromStatus(server: MCPServerStatus): McpServerDraft {
     name: server.name,
     transport: server.type === "sse" ? "sse" : "http",
     ...(server.type === undefined ? { autoTransport: true } : {}),
-    url: server.url,
+    // The status hides a key in the address: it starts empty (`?api_key=`)
+    url: server.url.replace(/«masked:[^»]*»/g, ""),
     headers: rows(server.headerNames),
   };
 }

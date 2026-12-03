@@ -56,6 +56,13 @@ export interface McpEntryPlan {
   errors: string[];
 }
 
+/** `?api_key=` or `&token=&x=1`: a credential-named parameter with no value. */
+const EMPTY_QUERY_CREDENTIAL =
+  /[?&]([^=&#]*(?:key|token|secret|auth|passw)[^=&#]*)=(?=[&#]|$)/gi;
+
+/** What the masker writes where it hid a value (`«masked:value»`). */
+const MASKED_MARK = "«masked:";
+
 const ref = (name: string) => `\${{ secrets.${name} }}`;
 
 /**
@@ -84,6 +91,11 @@ export function planMcpServerEntry(
   const convert = (v: McpDraftValue, usedBy: string): string | undefined => {
     const own = referenceIn(v.value);
     if (own?.kind === "secret") return v.value;
+    if (v.required && v.value.trim() === "") {
+      // Copied from a server whose values were never here: not a choice
+      errors.push(`Fill in a value for ${v.name}.`);
+      return undefined;
+    }
     if (own) {
       errors.push(
         `${v.name} still refers to another tool's variable (${own.name}). Enter the value instead.`,
@@ -105,6 +117,9 @@ export function planMcpServerEntry(
     if (!draft.command?.trim())
       errors.push("A command-line server needs a command.");
     entry.command = draft.command;
+    if (draft.args?.some((a) => a.includes(MASKED_MARK))) {
+      errors.push("An argument still has a hidden value. Enter it.");
+    }
     if (draft.args?.length) {
       const secretArgs = new Set(draft.secretArgs ?? []);
       entry.args = draft.args.map((a, i) => {
@@ -141,6 +156,13 @@ export function planMcpServerEntry(
     let url = draft.url?.trim() ?? "";
     if (!/^https?:\/\//i.test(url)) {
       errors.push("A remote server needs an http:// or https:// URL.");
+    }
+    // A key that was hidden in a copy, or left empty: the person fills it in
+    for (const m of url.matchAll(EMPTY_QUERY_CREDENTIAL)) {
+      errors.push(`Fill in the value of ${m[1]} in the address.`);
+    }
+    if (url.includes(MASKED_MARK)) {
+      errors.push("The address still has a hidden value. Enter it.");
     }
     // A credential in the query string, such as ?api_key=..., as the importer does
     url = url.replace(
