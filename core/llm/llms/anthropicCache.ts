@@ -80,9 +80,13 @@ export function resolveCacheParts(
   behavior:
     { cacheSystemMessage?: boolean; cacheConversation?: boolean } | undefined,
   hasSystem: boolean,
+  systemOnly?: boolean,
 ): CacheParts {
   if (requested === false) {
     return { tools: false, system: false, conversation: false };
+  }
+  if (requested === true && systemOnly) {
+    return { tools: false, system: hasSystem, conversation: false };
   }
   if (requested === true) {
     return { tools: true, system: hasSystem, conversation: true };

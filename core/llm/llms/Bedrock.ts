@@ -1452,6 +1452,7 @@ class Bedrock extends BaseLLM {
       options.promptCaching,
       this.cacheBehavior,
       !!systemMessage,
+      options.promptCacheSystemOnly,
     );
     const cacheTtl = bedrockCacheTtl(
       options.model,
