@@ -1,4 +1,4 @@
-import { execSync, fork } from "child_process";
+import { fork } from "child_process";
 import path from "node:path";
 
 import type { LoopReminder, LoopState, TaskItem, Usage } from "core/index.js";
@@ -16,10 +16,6 @@ import {
 
 import { emitAgent, ensureMainAgent, tokensOf } from "../agents/feed.js";
 import { cliAuditSession } from "../audit/cliAudit.js";
-import {
-  cleanupWorktree,
-  createWorktree,
-} from "../commands/review/worktree.js";
 import {
   approvalExtras,
   effectiveLevels,
@@ -43,6 +39,7 @@ import {
 import { logger } from "../util/logger.js";
 
 import { usageSince } from "./loopBudget.js";
+import { withoutGrants } from "./loopGrants.js";
 import { prepareItemRun } from "./loopItemRun.js";
 import {
   commitLoop,
@@ -56,6 +53,11 @@ import {
   type LoopWorkerMessage,
   type LoopWorkerOutput,
 } from "./loopWorker.js";
+import {
+  createCoreLoopWorktrees,
+  planSlug,
+  type LoopWorktreeOps,
+} from "./loopWorktrees.js";
 import { nextWorkerAgent } from "./workerIdentity.js";
 
 /**
@@ -102,13 +104,7 @@ export function workerTimeoutMs(
   return Math.max(LOOP_WORKER_MIN_TIMEOUT_MS, timeout);
 }
 
-export interface LoopWorktreeOps {
-  /** A worktree for the item, with the main checkout's uncommitted changes */
-  create(itemId: string): Promise<string>;
-  /** Applies a worker's patch to the main checkout; a refusal says why */
-  apply(patch: string): Promise<{ ok: true } | { ok: false; reason: string }>;
-  remove(path: string): Promise<void>;
-}
+export type { LoopWorktreeOps };
 
 export type LoopWorkerRunner = (
   input: LoopWorkerInput,
@@ -121,36 +117,12 @@ const gitErrorText = (e: unknown): string => {
   return stderr || err.message || String(e);
 };
 
-/**
- * The worktree helper `cn review` uses. The core helper
- * (`core/util/worktree.ts`, L4 P2) exists and the IDE uses it, but the CLI
- * has not moved to it: a detached worktree in the temp directory with the
- * uncommitted changes and a baseline commit, and a plain `git apply` to the
- * main checkout, checked first so a refusal changes nothing.
- */
-const defaultWorktrees: LoopWorktreeOps = {
-  create: (itemId) => createWorktree(Number.parseInt(itemId, 10) || 0),
-  async apply(patch) {
-    if (!patch.trim()) return { ok: true };
-    const run = (args: string) =>
-      execSync(`git apply ${args}`, {
-        input: patch,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-    try {
-      run("--check -");
-    } catch (e) {
-      return { ok: false, reason: gitErrorText(e) };
-    }
-    try {
-      run("-");
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, reason: gitErrorText(e) };
-    }
-  },
-  remove: cleanupWorktree,
-};
+/** The core worktree service (`core/util/worktree.ts`), the one the IDE uses. */
+const defaultWorktrees: LoopWorktreeOps = createCoreLoopWorktrees({
+  cwd: () => process.cwd(),
+  slug: () => planSlug(planFileDisplayPath()),
+  notify: (message) => logger.warn(message),
+});
 
 const emptyOutput = (error: string): LoopWorkerOutput => ({
   questions: [],
@@ -532,7 +504,12 @@ async function settleRun(
     new Date(),
     { check: itemCheck(loop, entry.item) },
   );
-  commitLoop(withWorkerReminders(finished, output.reminders));
+  commitLoop(
+    withoutGrants(
+      withWorkerReminders(finished, output.reminders),
+      output.consumedGrants,
+    ),
+  );
 }
 
 /** The reminders a worker saved, numbered after the loop's own. */
