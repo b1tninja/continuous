@@ -562,7 +562,10 @@ program
   )
   .option("--api-base <url>", "API base URL (defaults per provider)")
   .option("--api-key-env <name>", "Environment variable holding the API key")
-  .option("--model <id>", "Also send one tool-call probe to this model")
+  .option(
+    "--model <id>",
+    "Also send one tool-call probe to this model; without --provider, the connection is read from this model's entry in config.yaml",
+  )
   .option("--json", "Machine-readable output")
   .option("--no-record", "Do not write the result to the local facts file")
   .action(async (options) => {
