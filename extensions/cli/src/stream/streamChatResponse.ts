@@ -82,6 +82,11 @@ import {
   trackFirstTokenTime,
 } from "./streamChatResponse.helpers.js";
 import { StreamCallbacks } from "./streamChatResponse.types.js";
+import {
+  modelIsLocal,
+  throwIfStalled,
+  withStallDeadline,
+} from "./streamStall.js";
 import { taskListBlockForRequest } from "./taskListBlock.js";
 import { hintToolDialectLeak } from "./toolDialectLeak.js";
 import {
@@ -525,8 +530,14 @@ export async function processStreamingResponse(
       abortController.signal,
     );
 
+    // A stream that goes silent is ended instead of waited on (streamStall.ts)
+    const streamWithDeadline = withStallDeadline(streamWithBackoff, {
+      local: modelIsLocal(model),
+      onStall: () => abortController.abort(),
+    });
+
     let chunkCount = 0;
-    for await (const chunk of streamWithBackoff) {
+    for await (const chunk of streamWithDeadline) {
       chunkCount++;
 
       logger.debug("Received chunk", { chunkCount, chunk });
@@ -628,8 +639,12 @@ export async function processStreamingResponse(
       error: error.message || String(error),
     });
 
+    // A stall ended the request itself. It is a failure, not a stop: thrown, so
+    // that the terminal, headless runs, `cn serve`, Loop workers and a
+    // compaction all see it (streamStall.ts)
+    throwIfStalled(error);
     if (error.name === "AbortError" || abortController?.signal.aborted) {
-      logger.debug("Stream aborted by user");
+      logger.debug("Stream aborted");
       return {
         content: aiResponse,
         finalContent: aiResponse,

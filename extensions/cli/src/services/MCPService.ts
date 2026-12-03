@@ -21,6 +21,14 @@ import {
   type PendingMcpTool,
 } from "./mcpApproval.js";
 import {
+  mcpRemoteArgs,
+  mcpRemoteDecision,
+  mcpRemoteFallbackAllowed,
+  mcpRemoteRunningWarning,
+  McpSignInNotAllowedError,
+  signInWarnings,
+} from "./mcpRemoteFallback.js";
+import {
   constructHttpTransport,
   constructSseTransport,
   constructStdioTransport,
@@ -459,6 +467,8 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
       } else {
         connection.error = errorMessage;
       }
+      // What the person can do about a refused sign-in stays on the connection
+      connection.warnings.push(...signInWarnings(error));
 
       logger.error("Failed to connect to MCP server", {
         name: serverName,
@@ -590,42 +600,26 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
           }
         });
       } catch (error: unknown) {
-        // If token refresh didn't work and it's a 401, fall back to mcp-remote
-        if (isAuthError(error) && !this.isHeadless) {
-          // Build mcp-remote args with Supabase-specific OAuth scopes if needed
-          const mcpRemoteArgs = ["-y", "mcp-remote", serverConfig.url];
-
-          // Detect Supabase MCP and add custom OAuth scopes
-          if (serverConfig.url.includes("mcp.supabase.com")) {
-            const supabaseScopes = [
-              "organizations:read",
-              "projects:read",
-              "database:read",
-              "analytics:read",
-              "secrets:read",
-              "edge_functions:read",
-              "environment:read",
-              "storage:read",
-            ].join(" ");
-
-            mcpRemoteArgs.push(
-              "--static-oauth-client-metadata",
-              JSON.stringify({ scope: supabaseScopes }),
-            );
-          }
-
-          const transport = constructStdioTransport(
-            {
-              name: serverConfig.name,
-              command: "npx",
-              args: mcpRemoteArgs,
-            },
-            connection,
-          );
-          await client.connect(transport, {});
-        } else {
-          throw error;
+        // A 401: sign in through mcp-remote, only when the person allowed it
+        // (mcpRemoteFallback.ts). Otherwise nothing is started.
+        const decision = mcpRemoteDecision({
+          authError: isAuthError(error),
+          headless: !!this.isHeadless,
+          allowed: mcpRemoteFallbackAllowed(),
+        });
+        if (decision === "rethrow") throw error;
+        const { name, url } = serverConfig;
+        if (decision === "refuse") {
+          throw new McpSignInNotAllowedError(name, url, error);
         }
+        const notice = mcpRemoteRunningWarning(name, url);
+        logger.info(notice);
+        connection.warnings.push(notice);
+        const transport = constructStdioTransport(
+          { name, command: "npx", args: mcpRemoteArgs(url) },
+          connection,
+        );
+        await client.connect(transport, {});
       }
     }
 
