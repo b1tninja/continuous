@@ -41,6 +41,26 @@ export const RETIREMENT_ROWS = (data as { rows: RetirementRow[] }).rows;
 /** Anthropic gives at least this many days' notice; we warn inside the same window. */
 export const WARN_WINDOW_DAYS = 60;
 
+/** The table is read by hand; it counts as stale this many days after its newest `fetchedOn`. */
+export const RETIREMENT_STALE_DAYS = 45;
+
+/**
+ * Days from the newest `fetchedOn` in the table to `now` (YYYY-MM-DD), or
+ * undefined for a table with no row. A check for whoever cuts a release, not
+ * a rule the product applies: a wall-clock failure must not break CI.
+ */
+export function retirementTableAgeDays(
+  now: string,
+  rows: RetirementRow[] = RETIREMENT_ROWS,
+): number | undefined {
+  const newest = rows
+    .map((r) => r.fetchedOn)
+    .sort()
+    .at(-1);
+  if (!newest) return undefined;
+  return Math.round((Date.parse(now) - Date.parse(newest)) / 86_400_000);
+}
+
 /** The lifecycle fields of one model in a live `GET /v1/models`. */
 export interface LiveLifecycle {
   lifecycle?: string;
