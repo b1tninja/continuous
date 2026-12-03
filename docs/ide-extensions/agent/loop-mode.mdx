@@ -27,7 +27,7 @@ No flag starts a loop in a headless run. `continuous plan build <name>` looks si
 
 - The to-do runs until the agent reports it finished, or it uses up its attempts or its budget.
 - If the to-do has a `check:` line in the [plan file](/ide-extensions/agent/plan-files), the harness runs that command itself. Exit code 0 makes the to-do done. A failing check sends the to-do round again with the check's output, up to the attempts limit, and then marks it failed. A check that was not allowed to run (a rule refused it, or you did not allow it) fails the to-do; it never counts as done.
-- A call that would ask for approval is not run. It is held as a question in the inbox with **Allow once** and **Don't allow**.
+- A call that would ask for approval is not run. It is held as a question in the inbox with **Allow once** and **Don't allow**. When Questions is at Delegate nobody is asked, so a held call is refused instead.
 
 ## Autonomy levels
 
