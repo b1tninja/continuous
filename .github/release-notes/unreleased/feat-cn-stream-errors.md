@@ -1,0 +1,4 @@
+## Fixes
+
+- When the connection drops in the middle of a reply that was calling tools, `cn` no longer throws those calls away. It shows a notice, tells the model the calls were cut off and were not run (nothing was written, even for a call that had arrived whole), and the model sends them again. This happens once per turn, so a poor connection cannot loop; a second drop in the same turn is shown as an error, as before. A drop with no tool call in the reply still shows an error. In a headless run and in `cn serve` the notice goes to the log or to the error output.
+- When `cn` cannot reach a model server on your machine or local network, the error now says which one: for example "Could not reach Ollama at localhost:11434. The connection was refused.", with what to check. These are the messages the editor already shows. A model on a remote host keeps its usual error.
