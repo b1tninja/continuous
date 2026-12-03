@@ -103,6 +103,19 @@ describe("retryEmptyReply", () => {
     expect(onStatusMessage).not.toHaveBeenCalled();
   });
 
+  it("says nothing more for any output-limit stop, in any letter case", () => {
+    for (const finishReason of ["length", "max_tokens", "MAX_TOKENS"]) {
+      const onStatusMessage = vi.fn();
+      expect(
+        retryEmptyReply(
+          { retried: false },
+          { ...input, finishReason, history: [user], onStatusMessage },
+        ),
+      ).toBe(false);
+      expect(onStatusMessage).not.toHaveBeenCalled();
+    }
+  });
+
   it("tells the person when the answer to their own message is empty", () => {
     const onStatusMessage = vi.fn();
     expect(

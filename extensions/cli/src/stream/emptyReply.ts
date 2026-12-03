@@ -48,6 +48,20 @@ export function shouldRetryEmptyReply(input: {
   );
 }
 
+/** Stops that mean the reply hit a limit; the truncation notice covers them. */
+const OUTPUT_LIMIT_STOPS = new Set([
+  "length",
+  "max_tokens",
+  "model_context_window_exceeded",
+]);
+
+function isOutputLimitStop(finishReason: string | undefined): boolean {
+  return (
+    finishReason !== undefined &&
+    OUTPUT_LIMIT_STOPS.has(finishReason.trim().toLowerCase())
+  );
+}
+
 /** What the person is told when a turn ends on a reply with nothing in it. */
 export function emptyReplyMessage(finishReason: string | undefined): string {
   return `The model ended the turn without a reply (finish_reason: ${finishReason ?? "not given"}). Send "continue" to ask it again.`;
@@ -87,7 +101,8 @@ export function retryEmptyReply(
     });
     return true;
   }
-  if (input.finishReason !== "length") {
+  // An output-limit stop has its own notice (noteTruncation); say nothing more
+  if (!isOutputLimitStop(input.finishReason)) {
     input.onStatusMessage?.(emptyReplyMessage(input.finishReason));
   }
   return false;
