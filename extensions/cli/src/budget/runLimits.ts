@@ -3,6 +3,7 @@ import * as path from "path";
 
 import type { Command } from "commander";
 import { loadCommunityPrices } from "core/llm/communityCatalogStore.js";
+import { cacheReadShare } from "core/llm/utils/cacheStats.js";
 import { costSince, costMarkOf } from "core/util/loopCost.js";
 import { userPriceOf, type PricedModel } from "core/util/modelPrice.js";
 
@@ -207,12 +208,29 @@ export function runStoppedBefore(
 /** After a request is counted in the session totals: true means stop. */
 export function runStoppedAfter(
   isCompacting: boolean,
-  usage?: { completionTokens?: number; completion_tokens?: number },
+  usage?: {
+    completionTokens?: number;
+    completion_tokens?: number;
+    promptTokens?: number;
+    promptTokensDetails?: { cachedTokens?: number; cacheWriteTokens?: number };
+  },
 ): boolean {
-  if (!active || isCompacting) return false;
+  if (!active) return false;
+  if (isCompacting) {
+    active.noteCompaction();
+    return false;
+  }
   return (
-    active.afterCall(usage?.completionTokens ?? usage?.completion_tokens) !==
-    undefined
+    active.afterCall(
+      usage?.completionTokens ?? usage?.completion_tokens,
+      usage
+        ? cacheReadShare(active.model.provider, active.model.model, {
+            promptTokens: usage.promptTokens ?? 0,
+            completionTokens: usage.completionTokens ?? 0,
+            promptTokensDetails: usage.promptTokensDetails,
+          })
+        : undefined,
+    ) !== undefined
   );
 }
 

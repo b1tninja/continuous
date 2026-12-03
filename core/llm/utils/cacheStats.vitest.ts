@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { Usage } from "../..";
 
-import { promptTokensExcludeCache, totalInputTokens } from "./cacheStats";
+import {
+  cacheReadShare,
+  promptTokensExcludeCache,
+  totalInputTokens,
+} from "./cacheStats";
 
 describe("promptTokensExcludeCache", () => {
   it.each([
@@ -17,6 +21,44 @@ describe("promptTokensExcludeCache", () => {
     ["openrouter", "anthropic/claude-sonnet-4.5", false],
   ])("%s %s -> %s", (provider, model, expected) => {
     expect(promptTokensExcludeCache(provider, model)).toBe(expected);
+  });
+});
+
+describe("cacheReadShare", () => {
+  const usage: Usage = {
+    promptTokens: 100,
+    completionTokens: 10,
+    promptTokensDetails: { cachedTokens: 7500, cacheWriteTokens: 400 },
+  };
+
+  it("is the read part of all the input, where the prompt count leaves the cache out", () => {
+    expect(cacheReadShare("anthropic", "claude-sonnet-4-6", usage)).toBe(
+      0.9375,
+    );
+  });
+
+  it("is the read part of the prompt count where that includes the cache", () => {
+    const openai: Usage = {
+      promptTokens: 1000,
+      completionTokens: 1,
+      promptTokensDetails: { cachedTokens: 250 },
+    };
+    expect(cacheReadShare("openai", "gpt-4o", openai)).toBe(0.25);
+  });
+
+  it("is zero with no reads and undefined with no input", () => {
+    expect(
+      cacheReadShare("openai", "gpt-4o", {
+        promptTokens: 10,
+        completionTokens: 1,
+      }),
+    ).toBe(0);
+    expect(
+      cacheReadShare("openai", "gpt-4o", {
+        promptTokens: 0,
+        completionTokens: 1,
+      }),
+    ).toBeUndefined();
   });
 });
 
