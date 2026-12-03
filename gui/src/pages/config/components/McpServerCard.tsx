@@ -80,12 +80,19 @@ export function readOnlyReason(server: { sourceFile?: string }): string {
   return "This page does not change the file it is defined in.";
 }
 
-/** A running server as a draft for "Copy to": what the page already holds. */
+/**
+ * A server this page cannot write, as a draft for "Copy to": its non-secret
+ * settings and the names of its variables and headers. The page never holds
+ * their values (an environment value or a header value can be a secret), so
+ * each row starts empty for the person to fill in. A server this page can
+ * write is copied through `mcp/getDraft` instead, which keeps its credentials
+ * in core.
+ */
 export function draftFromStatus(server: MCPServerStatus): McpServerDraft {
-  const rows = (map: Record<string, string> | undefined) =>
-    Object.entries(map ?? {}).map(([name, value]) => ({
+  const rows = (names: string[] | undefined) =>
+    (names ?? []).map((name) => ({
       name,
-      value: String(value ?? ""),
+      value: "",
       secret: looksLikeCredentialName(name),
     }));
   if ("command" in server) {
@@ -94,7 +101,7 @@ export function draftFromStatus(server: MCPServerStatus): McpServerDraft {
       transport: "stdio",
       command: server.command,
       args: server.args ?? [],
-      env: rows(server.env),
+      env: rows(server.envNames),
       ...(server.cwd ? { cwd: server.cwd } : {}),
     };
   }
@@ -103,7 +110,7 @@ export function draftFromStatus(server: MCPServerStatus): McpServerDraft {
     transport: server.type === "sse" ? "sse" : "http",
     ...(server.type === undefined ? { autoTransport: true } : {}),
     url: server.url,
-    headers: rows(server.requestOptions?.headers),
+    headers: rows(server.headerNames),
   };
 }
 

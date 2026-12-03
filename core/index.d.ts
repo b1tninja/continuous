@@ -2879,6 +2879,13 @@ export type MCPServerStatus = InternalMcpOptions & {
   resources: MCPResource[];
   resourceTemplates: MCPResourceTemplate[];
   sourceFile?: string;
+  /**
+   * In the settings page's copy of the status: the names of the environment
+   * variables and of the request headers the server is given. Their values
+   * (`env`, `requestOptions.headers`) are left out of that copy.
+   */
+  envNames?: string[];
+  headerNames?: string[];
 };
 
 export interface ContinueUIConfig {
