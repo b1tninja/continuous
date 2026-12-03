@@ -18,6 +18,7 @@
 // headline rates use; "auto" is "prompt" when the records show passes made at
 // temperature 0, and "pass" otherwise. The interval for the difference always
 // resamples whole prompts (a cluster bootstrap), never single passes.
+import { powerNote } from "./comparePower.mjs";
 import { armOf } from "./report.mjs";
 import { effectiveCounts, fmtRate, wilson, wilsonP } from "./stats.mjs";
 
@@ -374,6 +375,8 @@ export function formatCompare(res, labels = ["A", "B"]) {
       `| **A invalid** | ${res.onlyB} | ${res.neither} |`,
       "",
       `McNemar exact (two-sided) on the discordant ${unitName}s ${res.onlyA} and ${res.onlyB}: p = ${res.p.toFixed(4)}.`,
+      "",
+      powerNote(res.onlyA, res.onlyB, res.pairs, unitName, MIN_PAIRS),
       "",
     );
   }
