@@ -873,6 +873,7 @@ describe("Loop mode", () => {
       text: "Drop it",
       by: "system",
       source: "Questions: Delegate",
+      basis: "recommended",
     });
     expect(h.loop().autoDecisions?.[0].text).toBe(
       "Auto-answered: Drop the old table? -> Drop it",
