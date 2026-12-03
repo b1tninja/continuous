@@ -1,0 +1,51 @@
+---
+title: "Stuck notes"
+---
+
+When the terminal agent (`cn`) repeats itself without getting anywhere, it adds one short note to the result of its last tool call. The note tells the agent what the pattern is and asks it to change what it does. Nothing is stopped and nothing is asked of you.
+
+The notes come from signals computed locally from the tool-call history. No model is called and nothing is stored.
+
+## What the signals look for
+
+| Signal               | Fires when                                                              |
+| -------------------- | ----------------------------------------------------------------------- |
+| `near-repeat`        | Calls differ only in spacing, case, numbers or flag order               |
+| `repeat-error`       | Different calls fail with the same error text                           |
+| `ping-pong`          | The agent alternates between the same two calls                         |
+| `edit-revert`        | A file goes back to content it already had                              |
+| `no-progress`        | Steps in a row change no file, read no new file and hit no new error    |
+| `retry-after-fail`   | The same command fails again and again with no file change in between   |
+| `repeated-block`     | Calls are refused or held for you with the same answer, again and again |
+| `persistent-failure` | The same command fails the same way, even across edits                  |
+
+Two more signals, an identical repeated call (`repeat-call`) and a restated plan with no tool call (`monologue`), are counted but get no note: the first is refused by the repeat guard itself, and the second has no tool result to write on.
+
+## When a note is added
+
+Each signal has two levels, `note` and `stuck`, reached at the counts below. A note is added when a signal reaches `note`. If one signal reaches `stuck`, or two reach `note`, the history as a whole counts as stuck. When several signals are active, one that names the cause (`repeated-block`, `persistent-failure`) is chosen first, then the most severe.
+
+<!-- stuck-thresholds:start -->
+| Signal               | `note` | `stuck` |
+| -------------------- | ------ | ------- |
+| `repeat-call`        | 3      | 4       |
+| `near-repeat`        | 3      | 4       |
+| `repeat-error`       | 2      | 3       |
+| `ping-pong`          | 2      | 3       |
+| `edit-revert`        | 1      | 2       |
+| `no-progress`        | 4      | 6       |
+| `monologue`          | 2      | 3       |
+| `retry-after-fail`   | 3      | 4       |
+| `repeated-block`     | 3      | 5       |
+| `persistent-failure` | 4      | 6       |
+<!-- stuck-thresholds:end -->
+
+The counts are in different units: calls, cycles of two calls, reverts or steps, depending on the signal.
+
+## Where the note goes
+
+The note is appended to the newest tool result only, after a line that starts `[Stuck check]`. The system prompt and every earlier message stay exactly as they were, so the prompt cache is not disturbed. When the signals are read again, earlier notes are taken out first, so a note never counts as evidence of its own.
+
+## Turning the notes off
+
+Notes are on by default. Set `CONTINUE_CLI_DISABLE_STUCK_NOTES=1` to turn them off. See [environment variables](/reference/environment-variables).
