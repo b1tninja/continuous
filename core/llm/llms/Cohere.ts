@@ -4,10 +4,47 @@ import {
   Chunk,
   CompletionOptions,
   LLMOptions,
+  Usage,
 } from "../../index.js";
 import { renderChatMessage, stripImages } from "../../util/messageContent.js";
 import { BaseLLM } from "../index.js";
 import { DEFAULT_REASONING_TOKENS } from "../constants.js";
+import { withResponseInfo } from "../utils/cacheStats.js";
+
+/**
+ * A Cohere `finish_reason` in the OpenAI words the rest of the app reads:
+ * COMPLETE and TOOL_CALL are the two the recorded streams show
+ * (Cohere.vitest.ts). Any other value is passed through as it came.
+ */
+export function cohereStopReason(
+  finishReason: string | undefined | null,
+): string | undefined {
+  if (!finishReason) return undefined;
+  switch (finishReason) {
+    case "COMPLETE":
+      return "stop";
+    case "TOOL_CALL":
+      return "tool_calls";
+    default:
+      return finishReason;
+  }
+}
+
+/** The usage of a `message-end` event's `delta`: token counts plus why it ended. */
+export function cohereMessageEndUsage(delta: any): Usage | undefined {
+  const stopReason = cohereStopReason(delta?.finish_reason);
+  const input = delta?.usage?.tokens?.input_tokens;
+  const output = delta?.usage?.tokens?.output_tokens;
+  const hasCounts = typeof input === "number" || typeof output === "number";
+  if (!stopReason && !hasCounts) return undefined;
+  return withResponseInfo(
+    {
+      promptTokens: typeof input === "number" ? input : 0,
+      completionTokens: typeof output === "number" ? output : 0,
+    },
+    { stopReason },
+  );
+}
 
 class Cohere extends BaseLLM {
   static providerName = "cohere";
@@ -274,6 +311,12 @@ class Cohere extends BaseLLM {
           lastToolUseId = undefined;
           lastToolUseName = undefined;
           break;
+        // The last event carries why the reply ended and the token counts
+        case "message-end": {
+          const usage = cohereMessageEndUsage(value.delta);
+          if (usage) yield { role: "assistant", content: "", usage };
+          break;
+        }
         default:
           break;
       }

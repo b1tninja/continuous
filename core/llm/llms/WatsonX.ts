@@ -11,6 +11,7 @@ import {
 } from "../../index.js";
 import { BaseLLM } from "../index.js";
 import { messagesFromChatCompletionChunk } from "../openaiTypeConverters.js";
+import { withResponseInfo } from "../utils/cacheStats.js";
 
 let watsonxToken = {
   expiration: 0,
@@ -331,11 +332,21 @@ class WatsonX extends BaseLLM {
     let toolCallId = null;
     let accumulatedArgs = "";
 
+    // The finish_reason arrives on a chunk before the usage chunk; it goes
+    // onto the usage so an empty reply can say why it stopped
+    let finishReason: string | undefined;
     for await (const value of streamSse(response)) {
+      const reason = value?.choices?.[0]?.finish_reason;
+      if (reason) finishReason = reason;
       for (const message of messagesFromChatCompletionChunk(value)) {
         if (message.role !== "assistant") {
           yield message;
           continue;
+        }
+        if (message.usage && finishReason) {
+          message.usage = withResponseInfo(message.usage, {
+            stopReason: finishReason,
+          });
         }
         if (message.toolCalls?.length) {
           // Text that arrived in the same chunk as the tool call.
