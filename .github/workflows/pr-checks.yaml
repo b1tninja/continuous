@@ -200,6 +200,14 @@ jobs:
           node --test scripts/ci/page-tests.test.mjs
           (cd core && npm run test:page)
 
+      # The same page has no `process` or `Buffer` to read without asking
+      # first: a bundled core file that uses one with no `typeof` test fails
+      # here. Known cases: scripts/ci/page-globals.baseline.json.
+      - name: Check the page's core files for bare process and Buffer
+        run: |
+          node --test scripts/ci/check-page-globals.test.mjs
+          node scripts/ci/check-page-globals.mjs
+
   gui-checks:
     if: inputs.run_gui != 'false'
     runs-on: ubuntu-latest
