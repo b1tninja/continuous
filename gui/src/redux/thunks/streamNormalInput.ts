@@ -26,6 +26,7 @@ import {
   noteRequestSent,
   noteTurnEnded,
 } from "../../util/chatDebugLog";
+import { stopWasOutputLimit } from "core/util/turnEnd";
 import { emptyStopDetail, shouldRetryEmptyTurn } from "../../util/emptyStop";
 import { sentHistoryItems } from "../../util/forkCost";
 import { localCacheWarmMs } from "../../util/localWarmWindow";
@@ -761,7 +762,7 @@ export const streamNormalInput = createAsyncThunk<
       contextLength: selectedChatModel.contextLength,
     });
     if (detail) {
-      if (lastStopReason === "length" || lastStopReason === "max_tokens") {
+      if (stopWasOutputLimit(lastStopReason)) {
         noteContextWindow(detail);
       }
       dispatch(

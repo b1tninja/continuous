@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { announcesNextStep, stopAllowsEmptyRetry } from "./turnEnd";
+import {
+  announcesNextStep,
+  stopAllowsEmptyRetry,
+  stopWasFiltered,
+  stopWasOutputLimit,
+} from "./turnEnd";
 
 describe("announcesNextStep", () => {
   test("a reply that names the next step and stops", () => {
@@ -64,5 +69,38 @@ describe("stopAllowsEmptyRetry", () => {
     ]) {
       expect(stopAllowsEmptyRetry(reason)).toBe(false);
     }
+  });
+
+  test("Bedrock's own filter and guardrail stops may not either", () => {
+    expect(stopAllowsEmptyRetry("guardrail_intervened")).toBe(false);
+    expect(stopAllowsEmptyRetry("content_filtered")).toBe(false);
+    // Bedrock's ordinary end of turn still may
+    expect(stopAllowsEmptyRetry("stop_sequence")).toBe(true);
+  });
+
+  test("the case a provider writes its stop reason in does not matter", () => {
+    expect(stopAllowsEmptyRetry("MAX_TOKENS")).toBe(false);
+    expect(stopAllowsEmptyRetry("Content_Filter")).toBe(false);
+    expect(stopAllowsEmptyRetry("GUARDRAIL_INTERVENED")).toBe(false);
+    expect(stopAllowsEmptyRetry("STOP")).toBe(true);
+  });
+});
+
+describe("stopWasFiltered and stopWasOutputLimit", () => {
+  test("name the filter family and the output limit in any case", () => {
+    for (const reason of [
+      "content_filter",
+      "refusal",
+      "content_filtered",
+      "Guardrail_Intervened",
+    ]) {
+      expect(stopWasFiltered(reason)).toBe(true);
+      expect(stopWasOutputLimit(reason)).toBe(false);
+    }
+    expect(stopWasOutputLimit("length")).toBe(true);
+    expect(stopWasOutputLimit("MAX_TOKENS")).toBe(true);
+    expect(stopWasFiltered("length")).toBe(false);
+    expect(stopWasFiltered(undefined)).toBe(false);
+    expect(stopWasOutputLimit(undefined)).toBe(false);
   });
 });

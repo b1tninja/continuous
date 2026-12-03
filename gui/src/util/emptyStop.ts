@@ -1,6 +1,11 @@
 import type { ChatMessage } from "core";
 import { renderChatMessage } from "core/util/messageContent";
-import { stopAllowsEmptyRetry } from "core/util/turnEnd";
+import {
+  normalizeStopReason,
+  stopAllowsEmptyRetry,
+  stopWasFiltered,
+  stopWasOutputLimit,
+} from "core/util/turnEnd";
 
 /** One history item, as far as an empty stop needs to see it. */
 export interface TurnItem {
@@ -99,7 +104,9 @@ function turnHasReasoning(history: readonly TurnItem[]): boolean {
 /**
  * What to show when the model finished with no answer and no tool call.
  * Undefined when the turn has either. An output-limit stop keeps the
- * sentence that names the cap. Any other stop says the turn produced no reply.
+ * sentence that names the cap; a filter, guardrail or refusal stop says the
+ * reply was filtered. Any other stop says the turn produced no reply. Stop
+ * reasons are matched in any case (providers write them differently).
  */
 export function emptyStopDetail(input: {
   history: readonly TurnItem[];
@@ -111,7 +118,9 @@ export function emptyStopDetail(input: {
   contextLength?: number;
 }): string | undefined {
   if (!modelTurnLacksReply(input.history)) return undefined;
-  if (input.stopReason === "model_context_window_exceeded") {
+  if (
+    normalizeStopReason(input.stopReason) === "model_context_window_exceeded"
+  ) {
     const window = input.contextLength ?? "unknown";
     const maxOut = input.maxTokens ?? "unknown";
     return (
@@ -119,7 +128,7 @@ export function emptyStopDetail(input: {
       `The output cap sent with the request was ${maxOut} tokens.`
     );
   }
-  if (input.stopReason === "length" || input.stopReason === "max_tokens") {
+  if (stopWasOutputLimit(input.stopReason)) {
     const maxOut = input.maxTokens;
     const window = input.contextLength ?? "unknown";
     const asked =
@@ -131,6 +140,14 @@ export function emptyStopDetail(input: {
       `${maxOut !== undefined ? ` (${maxOut} tokens${asked})` : ""}. ` +
       `The context window in use is ${window} tokens. ` +
       `Change either under Models → Configure → Context & cost.`
+    );
+  }
+  if (stopWasFiltered(input.stopReason)) {
+    return (
+      `The model stopped without a reply because the reply was filtered: ` +
+      `a content filter, a guardrail or the model's own refusal held it back. ` +
+      `Sending the same request again will most likely be filtered again. ` +
+      `Stop reason: ${input.stopReason}.`
     );
   }
   const reasoning = turnHasReasoning(input.history)

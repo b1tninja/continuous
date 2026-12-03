@@ -104,14 +104,45 @@ export function presentPlanNudge(presentPlan: string): string {
   return `You ended without presenting the plan. Call ${presentPlan} now with the whole to-do list. Writing the call out as text does not count; the tool must be called.`;
 }
 
+/**
+ * Stops that mean the reply was filtered or refused: OpenAI's
+ * `content_filter`, Anthropic's `refusal`, and Bedrock's own
+ * `content_filtered` and `guardrail_intervened`, which Bedrock.ts stores as
+ * they arrive.
+ */
+const FILTER_STOPS = new Set([
+  "content_filter",
+  "refusal",
+  "content_filtered",
+  "guardrail_intervened",
+]);
+
 /** Stops that asking again cannot change: the reply hit a limit or was filtered. */
 const NO_RETRY_STOPS = new Set([
   "length",
   "max_tokens",
   "model_context_window_exceeded",
-  "content_filter",
-  "refusal",
+  ...FILTER_STOPS,
 ]);
+
+/** A stop reason as these sets name it: providers differ in case. */
+export function normalizeStopReason(
+  stopReason: string | undefined | null,
+): string | undefined {
+  return stopReason ? stopReason.trim().toLowerCase() : undefined;
+}
+
+/** Whether the stop says the reply was filtered, refused or blocked by a guardrail. */
+export function stopWasFiltered(stopReason: string | undefined): boolean {
+  const reason = normalizeStopReason(stopReason);
+  return !!reason && FILTER_STOPS.has(reason);
+}
+
+/** Whether the stop says the reply ran into the output limit. */
+export function stopWasOutputLimit(stopReason: string | undefined): boolean {
+  const reason = normalizeStopReason(stopReason);
+  return reason === "length" || reason === "max_tokens";
+}
 
 /**
  * Whether a reply that came back with no text and no tool call may be asked
@@ -119,5 +150,6 @@ const NO_RETRY_STOPS = new Set([
  * tool result is most often a "stop" with nothing behind it.
  */
 export function stopAllowsEmptyRetry(stopReason: string | undefined): boolean {
-  return !stopReason || !NO_RETRY_STOPS.has(stopReason);
+  const reason = normalizeStopReason(stopReason);
+  return !reason || !NO_RETRY_STOPS.has(reason);
 }
