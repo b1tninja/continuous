@@ -28,6 +28,7 @@ import { createMockStore, getEmptyRootState } from "../test/mockStore";
 import {
   answerSubagentApproval,
   cancelInboxMessage,
+  interruptSubagentRun,
   peekInbox,
   sendToSubagent,
   stopSubagentRun,
@@ -1076,5 +1077,90 @@ describe("messages between subagents started together", () => {
       'No subagent with id \\"elsewhere\\" was started with you',
     );
     expect(runOf(store, "s1")!.toolCalls[0].status).toBe("errored");
+  });
+});
+
+describe("interrupting a running subagent", () => {
+  it("cancels the reply in flight, keeps its partial text and delivers the queue; the run goes on", async () => {
+    const { store, messenger } = makeStore(["s1"]);
+    const requests = script(messenger, [
+      blockingTurn("halfway through a.ts"),
+      [{ role: "assistant", content: "switched to b.ts" }],
+    ]);
+    const done = runSubagentTool(args(), "s1", extras(store, messenger));
+    await until(() => runOf(store, "s1")?.status === "running");
+    await until(() => runOf(store, "s1")?.text === "halfway through a.ts");
+
+    // Nothing queued: nothing to deliver, so nothing is interrupted
+    expect(interruptSubagentRun("s1")).toBe("nothing-queued");
+    sendToSubagent("s1", "Look at b.ts instead", { steer: false });
+    expect(interruptSubagentRun("s1")).toBe("interrupted");
+    await done;
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1].messages.map((m) => m.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(renderChatMessage(requests[1].messages[2])).toBe(
+      "halfway through a.ts",
+    );
+    expect(userTexts(requests[1])[1]).toBe(wrapped("Look at b.ts instead"));
+    const run = runOf(store, "s1")!;
+    expect(run.status).toBe("completed");
+    expect(run.text).toContain("switched to b.ts");
+    expect(run.messages).toEqual([
+      { text: "Look at b.ts instead", at: expect.any(Number), delivered: true },
+    ]);
+    expect(interruptSubagentRun("s1")).toBe("not-live");
+  });
+
+  it("cancels the call waiting for approval, not the run, and delivers the queue", async () => {
+    const { store, messenger } = makeStore(["s1"], {
+      toolSettings: {
+        [BuiltInToolNames.RunTerminalCommand]: "allowedWithPermission",
+      },
+    });
+    const request = vi.spyOn(messenger, "request");
+    const requests = script(messenger, [
+      [
+        toolCallChunk("c1", BuiltInToolNames.RunTerminalCommand, {
+          command: "rm -rf build",
+        }),
+      ],
+      [{ role: "assistant", content: "Left the build alone." }],
+    ]);
+    const done = runSubagentTool(
+      args("runner"),
+      "s1",
+      extras(store, messenger),
+    );
+    await until(() => !!runOf(store, "s1")?.pendingApproval);
+
+    sendToSubagent("s1", "Do not clean anything", { steer: false });
+    expect(interruptSubagentRun("s1")).toBe("interrupted");
+    await done;
+
+    expect(
+      request.mock.calls.filter(([type]) => type === "tools/call"),
+    ).toHaveLength(0);
+    const run = runOf(store, "s1")!;
+    expect(run.status).toBe("completed");
+    expect(run.pendingApproval).toBeUndefined();
+    expect(run.toolCalls[0].status).toBe("canceled");
+    expect(requests).toHaveLength(2);
+    expect(userTexts(requests[1])[1]).toBe(wrapped("Do not clean anything"));
+  });
+
+  it("is not Stop: Stop still ends the run", async () => {
+    const { store, messenger } = makeStore(["s1"]);
+    script(messenger, [blockingTurn("halfway")]);
+    const done = runSubagentTool(args(), "s1", extras(store, messenger));
+    await until(() => runOf(store, "s1")?.status === "running");
+    expect(stopSubagentRun("s1")).toBe(true);
+    await done;
+    expect(runOf(store, "s1")!.status).toBe("cancelled");
   });
 });

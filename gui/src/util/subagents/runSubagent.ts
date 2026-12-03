@@ -77,6 +77,7 @@ import {
 import { splitPromptProgress } from "../promptProgress";
 import { subagentResultItem } from "./interrupt";
 import {
+  registerSubagentInterrupt,
   registerSubagentRun,
   subagentPrefixGate,
   subagentServerSlots,
@@ -97,6 +98,7 @@ import {
 } from "./subagentCacheTtl";
 
 const CANCELLED_BY_PARENT = "The parent conversation was stopped";
+const INTERRUPTED_BY_USER = "Interrupted by the user";
 
 function reasonOf(signal: AbortSignal): string {
   const reason: unknown = signal.reason;
@@ -394,6 +396,34 @@ export async function acquireSubagentSlots(
 export async function driveSubagent(
   input: SubagentDriveInput,
 ): Promise<SubagentDriveResult> {
+  // Interrupt (not Stop): cancels the model call or tool call in flight
+  // without ending the run; the queued messages are delivered next.
+  const hold: TurnHold = { interrupted: false };
+  const unregister = input.inboxId
+    ? registerSubagentInterrupt(input.inboxId, () => {
+        if (!hold.turn || hold.turn.signal.aborted) return false;
+        hold.interrupted = true;
+        hold.turn.abort(new Error(INTERRUPTED_BY_USER));
+        return true;
+      })
+    : undefined;
+  try {
+    return await driveSubagentTurns(input, hold);
+  } finally {
+    unregister?.();
+  }
+}
+
+/** The turn in flight and whether the person interrupted it. */
+interface TurnHold {
+  turn?: AbortController;
+  interrupted: boolean;
+}
+
+async function driveSubagentTurns(
+  input: SubagentDriveInput,
+  hold: TurnHold,
+): Promise<SubagentDriveResult> {
   const {
     ideMessenger,
     dispatch,
@@ -412,6 +442,12 @@ export async function driveSubagent(
   } = input;
   let autoCacheState: PromptCacheSessionState | undefined;
   const signal = controller.signal;
+  // Aborted by Stop (with the run) or by an interrupt (this turn only)
+  let turnController = new AbortController();
+  let turnSignal = turnController.signal;
+  signal.addEventListener("abort", () => turnController.abort(signal.reason), {
+    once: true,
+  });
   let local = input.local;
   const reduce = (action: Parameters<typeof sessionSlice.reducer>[1]) => {
     local = sessionSlice.reducer(local, action);
@@ -451,6 +487,10 @@ export async function driveSubagent(
 
   for (let turn = 1; ; turn++) {
     if (signal.aborted) return result("cancelled", reasonOf(signal));
+    turnController = new AbortController();
+    turnSignal = turnController.signal;
+    hold.turn = turnController;
+    hold.interrupted = false;
     const wrapUp = turn > maxTurns;
     if (wrapUp) {
       if (!wrapUpAtLimit || turn > maxTurns + 1) {
@@ -506,15 +546,15 @@ export async function driveSubagent(
       }
       let gen = ideMessenger.llmStreamChat(
         { completionOptions: options, title: model.title, messages },
-        signal,
+        turnSignal,
       );
       if (framework) {
-        gen = interceptSystemToolCalls(gen, controller, framework);
+        gen = interceptSystemToolCalls(gen, turnController, framework);
       }
       let next = await gen.next();
       while (!next.done) {
         gate?.opened();
-        if (signal.aborted) break;
+        if (turnSignal.aborted) break;
         // A server's prompt-reading updates are not part of the reply
         const { reply } = splitPromptProgress(next.value);
         if (reply.length > 0) reduce(streamUpdate(reply));
@@ -537,6 +577,13 @@ export async function driveSubagent(
       gate?.opened();
     }
     if (signal.aborted) return result("cancelled", reasonOf(signal));
+    if (hold.interrupted && !wrapUp && turn < maxTurns) {
+      // Interrupted while writing: the partial text stays, a call that was
+      // still being written is cancelled, and the queue goes in next.
+      cancelCalls();
+      deliver(takeInbox(input.inboxId ?? "", "all"));
+      continue;
+    }
     if (wrapUp) {
       return result(
         "partial",
@@ -560,27 +607,41 @@ export async function driveSubagent(
     }
     let ended = false;
     for (const call of lastToolCalls(local)) {
-      if (signal.aborted) {
+      if (turnSignal.aborted) {
         reduce(cancelToolCall({ toolCallId: call.toolCallId }));
         continue;
       }
       if (await runChildToolCall(call)) ended = true;
     }
-    // A tool message after the calls, as the parent's history has, so the
-    // next answer starts a new assistant message. Its content is rebuilt
-    // from the call's output when the request is assembled.
+    addToolMessages();
+    if (ended) return result("completed");
+    // Tool boundary: "Send now" messages go in after the tool results, before
+    // the next request, as the main chat's steering does. An interrupt
+    // delivers the whole queue.
+    if (input.inboxId && !signal.aborted && turn < maxTurns) {
+      deliver(takeInbox(input.inboxId, hold.interrupted ? "all" : "steer"));
+    }
+  }
+
+  /** Calls that have not run are cancelled, with their tool messages. */
+  function cancelCalls() {
+    const calls = lastToolCalls(local);
+    for (const call of calls) {
+      reduce(cancelToolCall({ toolCallId: call.toolCallId }));
+    }
+    if (calls.length) addToolMessages();
+  }
+
+  // A tool message after the calls, as the parent's history has, so the
+  // next answer starts a new assistant message. Its content is rebuilt
+  // from the call's output when the request is assembled.
+  function addToolMessages() {
     for (const call of lastToolCalls(local)) {
       reduce(
         streamUpdate([
           { role: "tool", content: "", toolCallId: call.toolCallId },
         ]),
       );
-    }
-    if (ended) return result("completed");
-    // Tool boundary: "Send now" messages go in after the tool results, before
-    // the next request, as the main chat's steering does
-    if (input.inboxId && !signal.aborted && turn < maxTurns) {
-      deliver(takeInbox(input.inboxId, "steer"));
     }
   }
 
@@ -706,7 +767,7 @@ export async function driveSubagent(
             ...(policy.reason && { note: policy.reason }),
           },
         });
-        const allowed = await waitForSubagentApproval(approvalId, signal);
+        const allowed = await waitForSubagentApproval(approvalId, turnSignal);
         update({ pendingApproval: undefined });
         if (!allowed) {
           reduce(cancelToolCall({ toolCallId: call.toolCallId }));
@@ -715,7 +776,7 @@ export async function driveSubagent(
         }
       }
 
-      const answered = signal.aborted
+      const answered = turnSignal.aborted
         ? undefined
         : await input.localCall?.(current);
       if (answered) {
@@ -738,7 +799,7 @@ export async function driveSubagent(
           ...(allowSecretFilesOf(getState()) ? { allowSecretFiles: true } : {}),
           ...(input.webSessionId ? { sessionId: input.webSessionId } : {}),
         }),
-        signal,
+        turnSignal,
       );
       if (result === ABORTED) {
         if (name === BuiltInToolNames.RunTerminalCommand) {
