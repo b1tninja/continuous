@@ -9,6 +9,7 @@ import {
   getSessionFilePath,
   getSessionUsage,
 } from "./session.js";
+import { formatCacheMiss } from "./util/cacheMiss.js";
 import { formatCacheTally, splitInputTokens } from "./util/cacheTally.js";
 import { logger } from "./util/logger.js";
 import { formatReplyTally } from "./util/replyTally.js";
@@ -110,6 +111,8 @@ function getUsageInfo(): string[] {
       // totals above when the session was resumed.
       const cacheLine = formatCacheTally();
       if (cacheLine) lines.push(`  ${cacheLine}`);
+      const missLine = formatCacheMiss();
+      if (cacheLine && missLine) lines.push(`  ${missLine}`);
       const textCalls = formatRecoveryStats();
       if (textCalls) lines.push(`  ${textCalls}`);
       const cutOff = formatReplyTally();
