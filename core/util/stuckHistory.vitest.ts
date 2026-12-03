@@ -4,6 +4,7 @@ import {
   detectHost,
   hashText,
   historyOfSessionJson,
+  lastUserSegment,
   looksLikeError,
   segmentAtUserMessages,
   shellWrites,
@@ -358,5 +359,25 @@ describe("segmentAtUserMessages", () => {
       user("two"),
     ]);
     expect(parts.map((p) => p.length)).toEqual([2, 3, 1]);
+  });
+});
+
+describe("lastUserSegment", () => {
+  const user = (t: string): ChatHistoryItem => ({
+    message: { role: "user", content: t },
+    contextItems: [],
+  });
+  const turn = cliTurn([
+    { name: "read_file", args: { filepath: "a" }, result: "x" },
+  ]);
+
+  it("is the stretch after the last user message", () => {
+    const all = [...turn, user("one"), ...turn, user("two"), ...turn];
+    expect(lastUserSegment(all)).toEqual(all.slice(-(turn.length + 1)));
+  });
+
+  it("is the whole history when no user message starts a stretch, and empty for none", () => {
+    expect(lastUserSegment(turn)).toEqual(turn);
+    expect(lastUserSegment([])).toEqual([]);
   });
 });

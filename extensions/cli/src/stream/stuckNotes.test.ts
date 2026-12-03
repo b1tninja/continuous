@@ -129,3 +129,54 @@ describe("stuckNoteForHistory: an agent that is not the main one", () => {
     ).toBeUndefined();
   });
 });
+
+describe("stuckNoteForHistory: the stretch since the last user message (S13)", () => {
+  const user = (text: string): ChatHistoryItem =>
+    ({
+      message: { role: "user", content: text },
+      contextItems: [],
+    }) as ChatHistoryItem;
+
+  const turnOne = [
+    failing("npm test --silent", "1"),
+    failing("npm test --verbose", "2"),
+  ];
+
+  it("does not carry a failure from an earlier turn into a clean one", () => {
+    expect(stuckNoteForHistory(turnOne)).toContain("same error");
+    const next = [
+      ...turnOne,
+      user("never mind that, look at the readme"),
+      item("Read", { path: "README.md" }, "# hi", "done", "3"),
+    ];
+    expect(stuckNoteForHistory(next)).toBeUndefined();
+  });
+
+  it("does not count one failure of this turn with those of the last", () => {
+    const next = [
+      ...turnOne,
+      user("try again"),
+      failing("npm test --quiet", "3"),
+    ];
+    expect(stuckNoteForHistory(next)).toBeUndefined();
+  });
+
+  it("still notes a repeat inside the current turn", () => {
+    const next = [
+      item("Read", { path: "a.ts" }, "a", "done", "0"),
+      user("try again"),
+      failing("npm test --silent", "3"),
+      failing("npm test --verbose", "4"),
+    ];
+    expect(stuckNoteForHistory(next)).toContain("same error");
+  });
+
+  it("does not ask the audit trail when the history has steps from an earlier turn", () => {
+    let asked = false;
+    stuckNoteForHistory([...turnOne, user("hello")], () => {
+      asked = true;
+      return [];
+    });
+    expect(asked).toBe(false);
+  });
+});

@@ -339,3 +339,12 @@ export function segmentAtUserMessages(
   }
   return out;
 }
+
+/**
+ * The stretch after the person's last message: what the live notes read, so a
+ * block or a failure from a turn the person has moved past does not count
+ * (S13). A history with no user message is one stretch, whole.
+ */
+export function lastUserSegment(history: ChatHistoryItem[]): ChatHistoryItem[] {
+  return segmentAtUserMessages(history).at(-1) ?? [];
+}

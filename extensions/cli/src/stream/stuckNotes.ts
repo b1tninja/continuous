@@ -3,7 +3,7 @@ import { readAuditSession } from "core/tools/permissions/audit/reader.js";
 import type { AuditRecord } from "core/tools/permissions/audit/record.js";
 import { auditToSteps } from "core/tools/permissions/audit/steps.js";
 import { stuckAgentNoteOf } from "core/tools/permissions/audit/stuckAgents.js";
-import { stepsFromHistory } from "core/util/stuckHistory.js";
+import { lastUserSegment, stepsFromHistory } from "core/util/stuckHistory.js";
 import {
   stripStuckNote,
   STUCK_NOTE_MARK,
@@ -57,8 +57,16 @@ export function stuckNoteForHistory(
   auditRecords?: () => readonly AuditRecord[],
 ): string | undefined {
   if (!stuckNotesEnabled()) return undefined;
-  let steps = stepsFromHistory(withoutNotes(history));
-  if (steps.length === 0 && auditSteps) {
+  const clean = withoutNotes(history);
+  // Only the stretch since the person's last message (S13): a block or a
+  // failure from an earlier turn must not count in this one. The audit trail
+  // stands in only when the history holds no steps at all.
+  let steps = stepsFromHistory(lastUserSegment(clean));
+  if (
+    steps.length === 0 &&
+    auditSteps &&
+    stepsFromHistory(clean).length === 0
+  ) {
     try {
       steps = auditSteps();
     } catch {
