@@ -242,6 +242,19 @@ export const COMMAND_SPECS: Record<string, CommandSpec> = {
   },
   xargs: { base: EXEC },
   sudo: { base: EXEC },
+  // Wrappers that run another program. The program they run is its own
+  // candidate; the wrapper is exec for `effect:exec` rules. `env`, `time` and
+  // `command` are left out: with no program they only print or look up.
+  doas: { base: EXEC },
+  runas: { base: EXEC },
+  wsl: { base: EXEC },
+  timeout: { base: EXEC },
+  nohup: { base: EXEC },
+  nice: { base: EXEC },
+  ionice: { base: EXEC },
+  stdbuf: { base: EXEC },
+  setsid: { base: EXEC },
+  watch: { base: EXEC },
   su: { base: EXEC },
   eval: { base: EXEC },
   exec: { base: EXEC },

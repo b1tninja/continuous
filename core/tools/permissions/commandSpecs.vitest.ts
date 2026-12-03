@@ -96,6 +96,29 @@ describe("effect rules", () => {
     expect(matchTerminalCommand(rules, "git log")).toBeUndefined();
   });
 
+  it("an ask rule on effect:exec sees the program behind a wrapper", () => {
+    const rules = [rule("effect:exec", "ask")];
+    for (const c of ["wsl -e ls", "timeout 5 ls", "nohup node app.js"]) {
+      expect(matchTerminalCommand(rules, c)?.decision, c).toBe("ask");
+    }
+    expect(matchTerminalCommand(rules, "ls -la")).toBeUndefined();
+  });
+
+  it("effect:delete sees the program a wrapper runs (P7)", () => {
+    const rules = [rule("effect:delete")];
+    for (const c of [
+      "find . -name x -exec rm {} \;",
+      "ls | xargs -I{} rm {}",
+      "ssh host 'rm -rf x'",
+      "cmd /c del x",
+      "wsl -d Ubuntu -- rm -rf x",
+      "uv run rm x",
+      "kubectl exec p -- rm x",
+    ]) {
+      expect(matchTerminalCommand(rules, c)?.decision, c).toBe("deny");
+    }
+  });
+
   it("an unknown effect name matches nothing", () => {
     expect(
       matchTerminalCommand([rule("effect:telepathy")], "rm -rf x"),
@@ -151,5 +174,14 @@ describe("the spec table", () => {
     ]) {
       expect(COMMAND_SPECS[name], name).toBeDefined();
     }
+  });
+
+  it("reads a wrapper as exec and the program it runs as its own effects", () => {
+    for (const w of ["wsl -e", "timeout 5", "nohup", "nice -n 5", "doas"]) {
+      expect(effects(`${w} rm -rf x`), w).toEqual(["exec"]);
+    }
+    expect(effects("wsl -d Ubuntu -- ls")).toEqual(["exec"]);
+    expect(effects("env")).toEqual([]);
+    expect(effects("command -v git")).toEqual([]);
   });
 });
