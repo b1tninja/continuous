@@ -70,7 +70,6 @@ const ErrorPage: React.FC = () => {
 
       <Button
         className="mb-3"
-        variant="secondary"
         data-testid="error-page-copy"
         onClick={() => {
           navigator.clipboard
