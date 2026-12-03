@@ -86,6 +86,8 @@ jobs:
         run: node --test scripts/ci/check-artefact-licences.test.mjs scripts/licenses/third-party-notices.test.mjs
       - name: Process-guard scripts (merge-tree matrix, worktree hygiene, stash guard, checkpoint)
         run: node --test scripts/ci/combine.test.mjs scripts/ci/changed-areas.test.mjs scripts/ci/affected-tests.test.mjs scripts/ci/check-stash.test.mjs scripts/ci/worktree-hygiene.test.mjs "scripts/agents/*.test.mjs"
+      - name: Sandbox gate verifier and diff (tools/sandbox)
+        run: node --test tools/sandbox/gate.test.mjs
       - name: Lab boundary (the product never imports bench/; contract, result schema, governor)
         run: |
           node scripts/ci/check-bench-boundary.mjs

@@ -1,0 +1,4 @@
+{
+  "comment": "Test ids the sandbox gate may report as fail, skip or na (SB1). Each entry needs id, statuses, ticket, reason and an ISO expires date; an expired entry fails the gate. Empty until the first gated release.",
+  "waivers": []
+}
