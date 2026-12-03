@@ -41,6 +41,17 @@ export interface PromptCacheKey {
   toolChoice?: string;
   /** Whether any message carries an image; it appearing or going rebuilds it. */
   images?: boolean;
+  /**
+   * The speed setting ("fast" or "standard"). Fast and standard speed keep
+   * separate caches (C81). Absent on older keys.
+   */
+  speed?: string;
+  /**
+   * Whether the provider's own web search or citations were on; turning them
+   * on or off changes the request's tool block and rebuilds the cache (C81).
+   * Absent on older keys.
+   */
+  webTools?: boolean;
 }
 
 /** A request that should have read the cache and mostly did not. */

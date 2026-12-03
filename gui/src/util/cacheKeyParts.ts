@@ -59,6 +59,8 @@ export interface KeyRequestParts {
   effort?: string;
   toolChoice?: string;
   images?: boolean;
+  speed?: string;
+  webTools?: boolean;
 }
 
 /**
@@ -87,6 +89,26 @@ export function requestPartChanges(
   if (before.images !== undefined && after.images !== undefined) {
     if (!before.images && after.images) changes.push("an image was added");
     if (before.images && !after.images) changes.push("an image was removed");
+  }
+  if (
+    before.speed !== undefined &&
+    after.speed !== undefined &&
+    before.speed !== after.speed
+  ) {
+    changes.push(
+      `the speed setting changed to ${after.speed} (each speed keeps its own cache)`,
+    );
+  }
+  if (
+    before.webTools !== undefined &&
+    after.webTools !== undefined &&
+    before.webTools !== after.webTools
+  ) {
+    changes.push(
+      after.webTools
+        ? "web search or citations was turned on"
+        : "web search or citations was turned off",
+    );
   }
   return changes;
 }

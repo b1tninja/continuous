@@ -1,10 +1,12 @@
 import type { ModelDescription } from "core";
+import { minCacheableTokens } from "core/llm/utils/cacheMinimums";
 import {
   bedrockRegionalPriceFactor,
   findModelPricing,
   normalizeClaudeModelId,
 } from "core/llm/utils/calculateRequestCost";
 import {
+  entryInputTokens,
   replayAll,
   type CacheLedgerEntry,
   type ReplayPolicy,
@@ -74,6 +76,9 @@ function regionalPremiumFactor(modelId: string): number {
   }
   return bedrockRegionalPriceFactor(modelId);
 }
+
+/** Consecutive requests above the cache minimum with no cache use reported. */
+export const SILENT_CACHE_TIP_MIN = 3;
 
 /** Throttled requests in a conversation before the throttling tip appears. */
 export const THROTTLE_TIP_MIN = 2;
@@ -173,6 +178,9 @@ export function cacheTips(
   const throttle = throttlingTip(model, setting, failures);
   if (throttle) tips.push(throttle);
 
+  const silent = silentCacheTip(model, ledger);
+  if (silent) tips.push(silent);
+
   if (fromSession) tips.push(fromSession);
   return tips;
 }
@@ -254,5 +262,43 @@ function throttlingTip(
     body:
       `${where} does not count tokens read from a cache against your rate limit, but with caching off every input token of every request counts. ` +
       `Turning caching on can reduce how often this conversation is throttled. It will not stop throttling by itself: output tokens and cache writes still count, and so does a burst of requests.`,
+  };
+}
+
+/**
+ * Cache markers were sent on the last few requests, each prompt was above the
+ * model's minimum from the table, and the response reported neither a cache
+ * read nor a cache write. The marker was accepted but nothing says it did
+ * anything, which is what an endpoint or proxy that drops markers looks like.
+ * It can also be an endpoint that does not report cache use, so the tip says
+ * "may". Quiet when the table has no minimum for the model, since then a short
+ * prompt cannot be told from a dropped marker.
+ */
+function silentCacheTip(
+  model: ModelDescription,
+  ledger: CacheLedgerEntry[] | undefined,
+): CacheTip | undefined {
+  if (!ledger || ledger.length < SILENT_CACHE_TIP_MIN) return undefined;
+  const min = minCacheableTokens(model.model, model.provider);
+  if (min === undefined) return undefined;
+  const silent = ledger
+    .slice(-SILENT_CACHE_TIP_MIN)
+    .every(
+      (e) =>
+        e.cachingOn &&
+        entryInputTokens(e) >= min &&
+        e.read === 0 &&
+        e.write5m === 0 &&
+        e.write1h === 0,
+    );
+  if (!silent) return undefined;
+  return {
+    id: "cache-not-reported",
+    severity: "info",
+    title: "This endpoint is not reporting cache use",
+    body:
+      `The last ${SILENT_CACHE_TIP_MIN} requests sent cache markers on prompts above the ${min.toLocaleString("en-US")}-token minimum, ` +
+      `and each response reported no cache reads and no cache writes. The endpoint may be dropping the markers, ` +
+      `or it may use a cache and not report it. If you route through a proxy or gateway, check that it passes cache markers on.`,
   };
 }
