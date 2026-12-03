@@ -247,6 +247,7 @@ export function nextLoopTurn(
     const action = decideNext(loop, plan, {
       now,
       sessionTokens: sessionTokens(),
+      costMark: sessionCostMark(),
     });
     const planFile = planFileDisplayPath();
     logger.debug("Loop step", { action });

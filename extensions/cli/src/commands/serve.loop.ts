@@ -48,9 +48,10 @@ import {
  *   levels that do not ask, items whose `files:` do not overlap run at the
  *   same time as workers in their own worktrees (plans/loop-mode.md, L4).
  * - `loopBudget: {maxRounds?, maxTokens?, maxWallMs?, maxAttempts?,
- *   maxConsecutiveFailures?}` changes the limits while the loop runs, checked
+ *   maxConsecutiveFailures?, maxCostUsd?, maxTurns?}` changes the limits while the loop runs, checked
  *   by core's setLoopBudget: maxRounds 1 is "never re-plan" and N + 1 is "up
- *   to N re-plans"; 0 means no limit for tokens and time. An out-of-range
+ *   to N re-plans"; 0 means no limit for tokens, time, `maxCostUsd` (dollars,
+ *   at list price) and `maxTurns` (model requests of the whole loop). An out-of-range
  *   value is refused and nothing changes. It applies after `loopAutonomy`
  *   when both are given.
  * - `loopFallbackCheck: "<command>"` is the check an item without its own

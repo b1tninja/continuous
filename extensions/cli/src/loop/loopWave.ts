@@ -47,6 +47,7 @@ import { prepareItemRun } from "./loopItemRun.js";
 import {
   commitLoop,
   planFileDisplayPath,
+  sessionCostMark,
   sessionTokens,
   setWaveAbort,
 } from "./loopSession.js";
@@ -434,6 +435,7 @@ function stopWaveIfOverBudget(): void {
   const stop = loopBudgetStop(loop, {
     now: new Date(),
     sessionTokens: sessionTokens(),
+    costMark: sessionCostMark(),
   });
   if (!stop) return;
   commitLoop(stopLoop(loop, stop.reason, stop.detail, stop.budget));

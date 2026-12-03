@@ -1,5 +1,6 @@
 import type { LoopCostMark, LoopState } from "..";
 import { formatCostAmount } from "./costOf";
+import { loopRequestsUsed } from "./loopCap";
 import { itemCostNow, loopCostUsed } from "./loopCost";
 import { loopElapsedMs, loopTokensUsed } from "./loopMode";
 
@@ -30,6 +31,10 @@ export interface LoopUsage {
    * list price.
    */
   cost: number | "unknown";
+  /** The dollar limit (LoopBudget.maxCostUsd), 0 for none */
+  costMax: number;
+  /** Model requests of the whole loop against LoopBudget.maxTurns; used is 0 when none was measured */
+  turns: LoopLimitUsage;
   items: { done: number; total: number };
   /** Item runs started, counting each re-run of an item */
   runs: number;
@@ -75,6 +80,11 @@ export function loopUsage(
     ),
     time: limit(elapsed, loop.budget.maxWallMs),
     cost: loopCostUsed(loop, ctx.costMark).amount,
+    costMax: loop.budget.maxCostUsd ?? 0,
+    turns: limit(
+      loopRequestsUsed(loop, ctx.costMark) ?? 0,
+      loop.budget.maxTurns ?? 0,
+    ),
     items: { done: Math.max(0, done), total: loop.items.length },
     runs: loop.items.reduce((n, i) => n + i.attempts, 0),
     perItem: loop.items.map((i) => ({

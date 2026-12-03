@@ -49,6 +49,7 @@ import {
 import { TASK_LIST_BLOCK_CLOSE, TASK_LIST_BLOCK_OPEN } from "./taskPlan.js";
 import { describeBreach } from "./itemBudget";
 import { addCost } from "./costOf";
+import { loopCapStop } from "./loopCap";
 import { costSince } from "./loopCost";
 import {
   autoAnswerFor,
@@ -1102,7 +1103,7 @@ export function loopBudgetStop(
       budget: { kind: "time", used: elapsed, max: budget.maxWallMs },
     };
   }
-  return undefined;
+  return loopCapStop(loop, ctx);
 }
 
 function hasUndeliveredPlanAnswers(loop: LoopState): boolean {
@@ -2421,6 +2422,9 @@ export const LOOP_BUDGET_BOUNDS = {
   maxWallMs: { min: 60_000, max: 24 * HOUR, unlimited: true },
   maxAttempts: { min: 1, max: 5, unlimited: false },
   maxConsecutiveFailures: { min: 1, max: 10, unlimited: false },
+  maxTurns: { min: 10, max: 100_000, unlimited: true },
+  // Dollars, so not a whole number
+  maxCostUsd: { min: 0.01, max: 10_000, unlimited: true, fractional: true },
 } as const;
 
 export type LoopBudgetLimit = keyof typeof LOOP_BUDGET_BOUNDS;
@@ -2456,13 +2460,15 @@ export function setLoopBudget(
     const bounds = LOOP_BUDGET_BOUNDS[key as LoopBudgetLimit];
     const inRange =
       typeof value === "number" &&
-      Number.isInteger(value) &&
+      ("fractional" in bounds
+        ? Number.isFinite(value)
+        : Number.isInteger(value)) &&
       ((bounds.unlimited && value === 0) ||
         (value >= bounds.min && value <= bounds.max));
     if (!inRange) {
       return {
         ok: false,
-        error: `${key} must be ${bounds.unlimited ? "0 (no limit) or " : ""}an integer from ${bounds.min} to ${bounds.max}`,
+        error: `${key} must be ${bounds.unlimited ? "0 (no limit) or " : ""}${"fractional" in bounds ? "a number" : "an integer"} from ${bounds.min} to ${bounds.max}`,
       };
     }
     change[key as LoopBudgetLimit] = value;
@@ -2529,7 +2535,18 @@ export function describeLoopBudget(budget: LoopBudget): string {
     budget.maxWallMs > 0
       ? `${Math.round(budget.maxWallMs / 60000)} minutes`
       : "no time limit";
-  return `${budget.maxRounds} round${budget.maxRounds === 1 ? "" : "s"}, ${tokens}, ${minutes}`;
+  const extra = [
+    budget.maxCostUsd ? `$${budget.maxCostUsd.toFixed(2)}` : "",
+    budget.maxTurns
+      ? `${budget.maxTurns.toLocaleString("en-US")} requests`
+      : "",
+  ].filter(Boolean);
+  return [
+    `${budget.maxRounds} round${budget.maxRounds === 1 ? "" : "s"}`,
+    tokens,
+    minutes,
+    ...extra,
+  ].join(", ");
 }
 
 export type HoldResult =
