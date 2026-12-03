@@ -48,6 +48,7 @@ describe("FileIndexService", () => {
 
     // Initialize the service
     await service.initialize();
+    await service.ensureIndexed();
 
     // Should have indexed the files
     const files = service.getFiles();
@@ -66,6 +67,7 @@ describe("FileIndexService", () => {
     fs.writeFileSync("readme.md", "# Documentation");
 
     await service.initialize();
+    await service.ensureIndexed();
 
     // Test filtering with more specific terms that won't fuzzy match
     const tsxFiles = await service.filterFiles("tsx");
@@ -82,6 +84,7 @@ describe("FileIndexService", () => {
 
   it("should handle empty directory", async () => {
     await service.initialize();
+    await service.ensureIndexed();
 
     const files = service.getFiles();
     expect(files).toEqual([]);
@@ -104,6 +107,7 @@ describe("FileIndexService", () => {
     fs.writeFileSync("src.js", 'console.log("src")');
 
     await service.initialize();
+    await service.ensureIndexed();
 
     const files = service.getFiles();
     const filePaths = files.map((f) => f.path);
@@ -123,6 +127,7 @@ describe("FileIndexService", () => {
     fs.writeFileSync("beta.js", 'console.log("beta")');
 
     await service.initialize();
+    await service.ensureIndexed();
 
     const files = await service.filterFiles("");
     expect(files[0].path).toBe("alpha.js");
@@ -137,6 +142,7 @@ describe("FileIndexService", () => {
     fs.writeFileSync("test.js", "test file");
 
     await service.initialize();
+    await service.ensureIndexed();
 
     const filtered = await service.filterFiles("test");
 
@@ -155,6 +161,7 @@ describe("FileIndexService", () => {
     }
 
     await service.initialize();
+    await service.ensureIndexed();
 
     const files = await service.filterFiles("", 5);
     expect(files.length).toBe(5);
@@ -165,6 +172,7 @@ describe("FileIndexService", () => {
     fs.writeFileSync("initial.js", 'console.log("initial")');
 
     await service.initialize();
+    await service.ensureIndexed();
     expect(service.getFiles().length).toBe(1);
 
     // Add another file
@@ -182,6 +190,7 @@ describe("FileIndexService", () => {
     fs.writeFileSync("config.json", "{}");
 
     await service.initialize();
+    await service.ensureIndexed();
 
     // Test fuzzy search (should match both user files)
     const userFiles = await service.filterFiles("usmo"); // us(er) mo(del)
@@ -196,6 +205,7 @@ describe("FileIndexService", () => {
     fs.writeFileSync("other@456.md", "other content");
 
     await service.initialize();
+    await service.ensureIndexed();
 
     // Search for "test@123" - should match "test@123.txt"
     const results = await service.filterFiles("test@123");
@@ -205,5 +215,31 @@ describe("FileIndexService", () => {
 
     // Should not match files that don't contain the @ pattern
     expect(results.some((f) => f.path === "regular-file.js")).toBe(false);
+  });
+
+  it("does not walk the directory at start-up", async () => {
+    fs.writeFileSync("test.js", "x");
+
+    await service.initialize();
+
+    expect(service.getFiles()).toEqual([]);
+    expect(service.isIndexing()).toBe(false);
+  });
+
+  it("builds the index on the first search, once", async () => {
+    fs.writeFileSync("first.js", "x");
+    await service.initialize();
+
+    const [a, b] = await Promise.all([
+      service.filterFiles("first"),
+      service.filterFiles("first"),
+    ]);
+    expect(a.map((f) => f.path)).toEqual(["first.js"]);
+    expect(b.map((f) => f.path)).toEqual(["first.js"]);
+
+    // A file added now is not seen: no second walk without a refresh
+    fs.writeFileSync("second.js", "x");
+    await service.ensureIndexed();
+    expect(service.getFiles().length).toBe(1);
   });
 });
