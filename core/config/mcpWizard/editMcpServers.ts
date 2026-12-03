@@ -340,29 +340,25 @@ export type MoveMcpServerResult =
       error: string;
     };
 
-/**
- * A copy of `entry` with each credential written in it stored as a secret
- * and replaced by a reference. Used before an entry goes to a folder's file,
- * which can be committed and shared.
- */
-async function literalSecretsToReferences(
-  entry: Record<string, unknown>,
-  secrets: AddMcpServerOptions["secrets"],
-): Promise<
-  | { ok: true; entry: Record<string, unknown>; stored: string[] }
-  | { ok: false; error: string }
-> {
-  const serverName = String(entry.name ?? "");
-  const found: { key: string; value: string; set: (ref: string) => void }[] =
-    [];
-  const out = structuredClone(entry);
-  const collect = (map: unknown) => {
+interface LiteralSecret {
+  key: string;
+  /** Where it is written: `env`, `args`, `headers`, `apiKey` or `oauth`. */
+  where: "env" | "args" | "headers" | "apiKey" | "oauth";
+  value: string;
+  set: (ref: string) => void;
+}
+
+/** Every credential written directly in `out`, with a way to replace it. */
+function collectLiteralSecrets(out: Record<string, unknown>): LiteralSecret[] {
+  const found: LiteralSecret[] = [];
+  const collect = (map: unknown, where: LiteralSecret["where"]) => {
     if (!isRecord(map)) return;
     for (const [k, raw] of Object.entries(map)) {
       if (typeof raw !== "string" || !looksLikeSecretValue(k, raw)) continue;
       const scheme = SCHEME.exec(raw);
       found.push({
         key: k,
+        where,
         value: scheme ? scheme[2] : raw,
         set: (ref) => {
           map[k] = scheme ? `${scheme[1]} ${ref}` : ref;
@@ -370,13 +366,16 @@ async function literalSecretsToReferences(
       });
     }
   };
-  collect(out.env);
-  if (isRecord(out.requestOptions)) collect(out.requestOptions.headers);
+  collect(out.env, "env");
+  if (isRecord(out.requestOptions)) {
+    collect(out.requestOptions.headers, "headers");
+  }
   if (Array.isArray(out.args)) {
     const args = out.args.map(String);
     for (const i of secretLookingArgs(args)) {
       const prev = args[i - 1] ?? "";
       found.push({
+        where: "args",
         key: /^--?[A-Za-z]/.test(prev)
           ? prev.replace(/^-+/, "")
           : `arg${i + 1}`,
@@ -394,6 +393,7 @@ async function literalSecretsToReferences(
     !referenceIn(out.apiKey)
   ) {
     found.push({
+      where: "apiKey",
       key: "API_KEY",
       value: out.apiKey,
       set: (ref) => {
@@ -409,6 +409,7 @@ async function literalSecretsToReferences(
   ) {
     const value = oauth.clientSecret;
     found.push({
+      where: "oauth",
       key: "CLIENT_SECRET",
       value,
       set: (ref) => {
@@ -416,6 +417,43 @@ async function literalSecretsToReferences(
       },
     });
   }
+  return found;
+}
+
+/** Where a saved entry holds a credential, without the value. */
+export interface PlaintextSecretSite {
+  where: LiteralSecret["where"];
+  /** The variable, header or flag name; `API_KEY` or `CLIENT_SECRET` for the two fixed keys. */
+  key: string;
+}
+
+/**
+ * The credentials an entry holds directly in its file. Names only: a value
+ * never leaves this function. Pure.
+ */
+export function findPlaintextSecrets(
+  entry: Record<string, unknown>,
+): PlaintextSecretSite[] {
+  return collectLiteralSecrets(structuredClone(entry)).map(
+    ({ where, key }) => ({ where, key }),
+  );
+}
+
+/**
+ * A copy of `entry` with each credential written in it stored as a secret
+ * and replaced by a reference. Used before an entry goes to a folder's file,
+ * which can be committed and shared.
+ */
+async function literalSecretsToReferences(
+  entry: Record<string, unknown>,
+  secrets: AddMcpServerOptions["secrets"],
+): Promise<
+  | { ok: true; entry: Record<string, unknown>; stored: string[] }
+  | { ok: false; error: string }
+> {
+  const serverName = String(entry.name ?? "");
+  const out = structuredClone(entry);
+  const found = collectLiteralSecrets(out);
   if (!found.length) return { ok: true, entry: out, stored: [] };
   if (!secrets) {
     return {
@@ -462,6 +500,88 @@ async function literalSecretsToReferences(
     f.set(`\${{ secrets.${n} }}`);
   }
   return { ok: true, entry: out, stored };
+}
+
+export type MoveSecretsResult =
+  | { ok: true; secretsStored: string[]; file: string }
+  | {
+      ok: false;
+      reason: "nothing" | "no-file" | "unparseable" | "secret" | "write";
+      error: string;
+    };
+
+/**
+ * "Move to secrets": store each credential an existing server holds in its
+ * file and write a `${{ secrets.NAME }}` reference in its place, in the same
+ * file, keeping comments and the other servers. Call it only after the person
+ * agreed. If a secret cannot be stored nothing is written.
+ */
+export async function moveServerSecretsToStore(
+  target: McpServerListing,
+  secrets: AddMcpServerOptions["secrets"],
+): Promise<MoveSecretsResult> {
+  let text: string;
+  try {
+    text = fs.readFileSync(target.file, "utf8");
+  } catch {
+    return {
+      ok: false,
+      reason: "no-file",
+      error: `There is no ${path.basename(target.file)} at ${target.file}.`,
+    };
+  }
+  const problem = parseProblem(text);
+  if (problem) {
+    return {
+      ok: false,
+      reason: "unparseable",
+      error: `${path.basename(target.file)} does not parse (${problem}). It was not changed.`,
+    };
+  }
+  if (!findPlaintextSecrets(target.entry).length) {
+    return {
+      ok: false,
+      reason: "nothing",
+      error: `${target.name} has no credential written in its file.`,
+    };
+  }
+  const converted = await literalSecretsToReferences(target.entry, secrets);
+  if (!converted.ok) {
+    return { ok: false, reason: "secret", error: converted.error };
+  }
+  let found = false;
+  let edit;
+  try {
+    edit = editConfigYamlFile(target.file, (c: ConfigYaml) => ({
+      ...c,
+      mcpServers: (c.mcpServers ?? []).map((s) => {
+        if (
+          !found &&
+          isRecord(s) &&
+          sameName((s as { name?: unknown }).name, target.name)
+        ) {
+          found = true;
+          return converted.entry as never;
+        }
+        return s;
+      }),
+    }));
+  } catch (e) {
+    edit = {
+      ok: false as const,
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
+  if (!edit.ok || !found) {
+    return {
+      ok: false,
+      reason: "write",
+      error: edit.ok
+        ? `${target.name} is no longer in ${path.basename(target.file)}. It was not changed.`
+        : edit.error,
+    };
+  }
+  return { ok: true, secretsStored: converted.stored, file: target.file };
 }
 
 /**
