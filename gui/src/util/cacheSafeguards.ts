@@ -316,6 +316,8 @@ export function promptCacheKey(
         options.reasoningBudgetTokens ?? null,
       ]),
       toolChoice: toolChoiceText(options.toolChoice),
+      speed: options.speed ?? "standard",
+      webTools: options.webTools ?? false,
     }),
     ...(messages && options && { images: hasImages(messages) }),
   };
@@ -324,11 +326,16 @@ export function promptCacheKey(
 /** What `promptCacheKey` takes beyond the prompt itself. */
 export interface PromptCacheKeyExtras {
   route?: string;
-  /** The completion options of the request: reasoning and tool choice. */
+  /**
+   * The completion options of the request: reasoning and tool choice, plus
+   * the speed setting and whether the provider's web search or citations are
+   * on (C81). Neither of those two is a completion option in core yet, so the
+   * caller that has them passes them here.
+   */
   options?: Pick<
     LLMFullCompletionOptions,
     "reasoning" | "reasoningBudgetTokens" | "toolChoice"
-  >;
+  > & { speed?: string; webTools?: boolean };
 }
 
 /**
