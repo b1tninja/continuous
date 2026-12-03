@@ -10,9 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   modelIsLocal,
-  noteStreamStall,
   STALL_FIRST_CHUNK_FACTOR,
   stallMessage,
+  stallFailure,
   stallSecondsSetting,
   STREAM_STALL_ENV,
   streamStallLimitMs,
@@ -131,7 +131,9 @@ describe("stallMessage", () => {
   it("says how long the model was silent and how to ask again", () => {
     const after = stallMessage({ silentMs: 120_000, sawChunk: true });
     expect(after).toContain("silent for 2 minutes");
-    expect(after).toContain("What arrived is kept");
+    expect(after).toContain(
+      "What arrived is shown above and is not part of the conversation",
+    );
     expect(after).toContain('send "continue"');
     const before = stallMessage({ silentMs: 600_000, sawChunk: false });
     expect(before).toContain("sent nothing for 10 minutes");
@@ -181,10 +183,10 @@ describe("withStallDeadline", () => {
     expect(isStreamStalled(error)).toBe(true);
     expect((error as StreamStalledError).sawChunk).toBe(true);
 
-    noteStreamStall(error, { onStatusMessage });
-    expect(onStatusMessage).toHaveBeenCalledTimes(1);
-    expect(onStatusMessage).toHaveBeenCalledWith(
-      'The model stopped sending its reply and was silent for 2 minutes, so the request was ended. What arrived is kept; send "continue" to ask again.',
+    const failure = stallFailure(error);
+    expect(failure?.name).toBe("StreamStalledError");
+    expect(failure?.message).toBe(
+      'The model stopped sending its reply and was silent for 2 minutes, so the request was ended. What arrived is shown above and is not part of the conversation; send "continue" to ask again.',
     );
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -327,20 +329,26 @@ describe("withStallDeadline", () => {
   });
 });
 
-describe("noteStreamStall", () => {
-  it("says nothing for any other error", () => {
-    const onStatusMessage = vi.fn();
-    const print = vi.fn();
-    noteStreamStall(new Error("Request aborted"), { onStatusMessage }, print);
-    noteStreamStall(undefined, undefined, print);
-    expect(onStatusMessage).not.toHaveBeenCalled();
-    expect(print).not.toHaveBeenCalled();
+describe("stallFailure", () => {
+  it("is undefined for any other error", () => {
+    expect(stallFailure(new Error("Request aborted"))).toBeUndefined();
+    expect(stallFailure(undefined)).toBeUndefined();
   });
 
-  it("prints the sentence when there is no status line", () => {
-    const print = vi.fn();
-    noteStreamStall(new StreamStalledError(600_000, false), undefined, print);
-    expect(print).toHaveBeenCalledTimes(1);
-    expect(print.mock.calls[0][0]).toContain("sent nothing for 10 minutes");
+  it("is an error that carries the sentence, and says what the person's message did", () => {
+    const failure = stallFailure(new StreamStalledError(600_000, false));
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure?.message).toContain("sent nothing for 10 minutes");
+    expect(failure?.message).toContain("Your message is kept");
+  });
+
+  it("avoids the words the backoff wrapper retries on", () => {
+    for (const sawChunk of [true, false]) {
+      const text = stallFailure(
+        new StreamStalledError(120_000, sawChunk),
+      )!.message.toLowerCase();
+      expect(text).not.toContain("aborted");
+      expect(text).not.toContain("overloaded");
+    }
   });
 });

@@ -85,7 +85,7 @@ export function stallMessage(stall: {
 }): string {
   const silence = describeSilence(stall.silentMs);
   return stall.sawChunk
-    ? `The model stopped sending its reply and was silent for ${silence}, so the request was ended. What arrived is kept; send "continue" to ask again.`
+    ? `The model stopped sending its reply and was silent for ${silence}, so the request was ended. What arrived is shown above and is not part of the conversation; send "continue" to ask again.`
     : `The model sent nothing for ${silence}, so the request was ended. Your message is kept; send "continue" to ask again.`;
 }
 
@@ -130,21 +130,19 @@ export async function* withStallDeadline<T>(
 }
 
 /**
- * Tell the person, once, that the stream was ended for silence: on the status
- * line when there is one (the TUI, `cn serve`'s log), else on stderr. Does
- * nothing for any other error.
+ * The error a stalled stream becomes, or undefined for any other error. It is
+ * thrown, not turned into a clean finish: the request was ended by `cn`, so
+ * every caller (the terminal, headless runs, `cn serve`, Loop workers, a
+ * compaction) must see that it failed and why, and not take a silent partial
+ * reply for an answer. The message is the one sentence the person reads.
  */
-export function noteStreamStall(
-  error: unknown,
-  callbacks: { onStatusMessage?: (message: string) => void } | undefined,
-  print: (line: string) => void = (line) => console.error(line),
-): void {
-  if (!isStreamStalled(error)) return;
-  const message = stallMessage(error);
+export function stallFailure(error: unknown): Error | undefined {
+  if (!isStreamStalled(error)) return undefined;
   logger.warn("Model stream ended for silence", {
     silentMs: error.silentMs,
     sawChunk: error.sawChunk,
   });
-  if (callbacks?.onStatusMessage) callbacks.onStatusMessage(message);
-  else print(message);
+  const failure = new Error(stallMessage(error));
+  failure.name = "StreamStalledError";
+  return failure;
 }

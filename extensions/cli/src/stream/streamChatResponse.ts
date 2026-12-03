@@ -83,7 +83,7 @@ import {
 import { StreamCallbacks } from "./streamChatResponse.types.js";
 import {
   modelIsLocal,
-  noteStreamStall,
+  stallFailure,
   withStallDeadline,
 } from "./streamStall.js";
 import { taskListBlockForRequest } from "./taskListBlock.js";
@@ -638,8 +638,11 @@ export async function processStreamingResponse(
       error: error.message || String(error),
     });
 
-    // A stall ended the request itself; the text so far is kept as for a stop
-    noteStreamStall(error, callbacks);
+    // A stall ended the request itself. It is a failure, not a stop: thrown, so
+    // that the terminal, headless runs, `cn serve`, Loop workers and a
+    // compaction all see it (streamStall.ts)
+    const stalled = stallFailure(error);
+    if (stalled) throw stalled;
     if (error.name === "AbortError" || abortController?.signal.aborted) {
       logger.debug("Stream aborted");
       return {
