@@ -5,3 +5,4 @@
 ## Fixes
 
 - The usage log now records an edit that failed as failed. Before, edits that errored were logged as successful.
+- A command to another shell is no longer flagged as a PowerShell mistake. Text after `wsl` or `cmd /c`, such as `wsl -d Ubuntu -- chmod +x a.sh`, is read as that shell's. A mistake that PowerShell itself reads in the same line, such as `2>/dev/null`, is still caught.
