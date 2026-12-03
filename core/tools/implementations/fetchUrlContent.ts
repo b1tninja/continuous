@@ -15,6 +15,7 @@ import {
 import type { BrowserTail } from "../../util/web/outcomes";
 import { getStringArg } from "../parseArgs";
 import { hostTrusted } from "../permissions/askProtections";
+import { isUserPublishedHost } from "../permissions/publishHosts";
 import { readUserTrustedDomains } from "../permissions/userTrustedDomains";
 
 const DEFAULT_FETCH_URL_CHAR_LIMIT = 20000;
@@ -46,7 +47,10 @@ export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
       callId: extras.toolCallId,
       browser: browserTail(extras.config?.tools),
       ...(confined
-        ? { allowRedirectHost: (h: string) => hostTrusted(h, trusted) }
+        ? {
+            allowRedirectHost: (h: string) =>
+              hostTrusted(h, trusted) && !isUserPublishedHost(h),
+          }
         : {}),
     });
   } catch (e) {

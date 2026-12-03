@@ -41,6 +41,12 @@ import {
 } from "../../util/web/fetchOutcome";
 import { needsJavaScript } from "../../util/web/needsJs";
 import {
+  extractPageLinks,
+  formatPageLinks,
+  LINKS_ITEM_NAME,
+  type PageLink,
+} from "../../util/web/pageLinks";
+import {
   needsJsOutcome,
   notTextOutcome,
   type BrowserTail,
@@ -187,7 +193,7 @@ export async function getUrlContextItems(
     );
   }
 
-  const { markdown, title } = convert(text, kind, url);
+  const { markdown, title, links } = convert(text, kind, url, byModel);
   if (kind === "html") {
     const verdict = needsJavaScript(text, contentType, markdown);
     if (verdict.needsJs) {
@@ -218,6 +224,14 @@ export async function getUrlContextItems(
       },
     },
   ];
+  // Only for the model's fetch: a person who typed the address reads the page
+  if (links && links.links.length > 0) {
+    items.push({
+      name: LINKS_ITEM_NAME,
+      description: url.toString(),
+      content: formatPageLinks(links.links, links.total),
+    });
+  }
   if (truncated) {
     items.push({
       name: TRUNCATION_ITEM_NAME,
@@ -241,7 +255,12 @@ function convert(
   text: string,
   kind: BodyKind,
   url: URL,
-): { markdown: string; title: string } {
+  wantLinks = false,
+): {
+  markdown: string;
+  title: string;
+  links?: { links: PageLink[]; total: number };
+} {
   if (kind === "json") {
     return { markdown: prettyJson(text), title: url.pathname };
   }
@@ -251,6 +270,10 @@ function convert(
   // Comments carry nothing a reader sees and are a place to hide instructions
   const dom = new JSDOM(stripHtmlComments(text));
   const body = visibleText(dom.window.document);
+  // Before Readability, which takes the document apart
+  const links = wantLinks
+    ? extractPageLinks(dom.window.document, url)
+    : undefined;
   const reader = new Readability(dom.window.document);
   const article = reader.parse();
   let markdown = NodeHtmlMarkdown.translate(
@@ -264,5 +287,5 @@ function convert(
   if (body.length > 0 && markdown.trim().length < body.length / 4) {
     markdown = body;
   }
-  return { markdown, title: article?.title || url.pathname };
+  return { markdown, title: article?.title || url.pathname, links };
 }
