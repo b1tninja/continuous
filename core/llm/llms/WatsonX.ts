@@ -88,9 +88,11 @@ class WatsonX extends BaseLLM {
     }
   }
 
-  /** `?version=...`, left out when none is set rather than sent as "undefined". */
+  /** The query string for the API version: empty when none is set, never "version=undefined". */
   private versionQuery(): string {
-    return this.apiVersion ? `?version=${this.apiVersion}` : "";
+    return this.apiVersion
+      ? `?version=${encodeURIComponent(this.apiVersion)}`
+      : "";
   }
 
   _getEndpoint(endpoint: string): string {

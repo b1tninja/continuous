@@ -312,6 +312,23 @@ describe("llmsFromModelConfig requestOptions merging", () => {
     });
   });
 
+  it("does not present the provider class's default cap as one the person set", async () => {
+    const model: ModelConfig = {
+      name: "no-cap",
+      provider: "anthropic",
+      model: "claude-3-5-sonnet-20241022",
+    };
+
+    const [llm] = await llmsFromModelConfig({
+      model,
+      uniqueId: "test-id",
+      llmLogger: mockLLMLogger,
+      config: mockConfig,
+    });
+
+    expect(llm.completionOptions?.maxTokens).toBeUndefined();
+  });
+
   it("honors a context length written next to maxTokens", async () => {
     const model: ModelConfig = {
       name: "Claude Sonnet 4.6",
