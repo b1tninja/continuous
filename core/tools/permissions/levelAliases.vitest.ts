@@ -64,11 +64,13 @@ describe("reading the old spelling", () => {
     expect(isDeprecatedLevelSpelling("idgaf")).toBe(false);
   });
 
-  it("normalizePolicy reads yolo as idgaf without a problem", () => {
+  it("normalizePolicy reads yolo as idgaf without a problem on a tool area", () => {
     const { policy, problems } = normalizePolicy({
       levels: { tools: "yolo", questions: "YOLO", plan: "Manual" },
     });
-    expect(problems).toEqual([]);
+    // Only Questions reads it differently, and says so
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("levels.questions");
     expect(policy.levels.tools).toBe("idgaf");
     // Questions' old IDGAF meant "the agent decides everything": Delegate
     expect(policy.levels.questions).toBe("delegate");
@@ -79,7 +81,7 @@ describe("reading the old spelling", () => {
     expect(policy.levels.context).toBe(DEFAULT_POLICY_LEVELS.context);
   });
 
-  it("a saved yolo in permissions.yaml is IDGAF, with no notice", () => {
+  it("a saved yolo in permissions.yaml is IDGAF, with no notice for a tool area", () => {
     const r = parsePolicyFile(
       "levels:\n  tools: yolo\n  edits: YOLO\n  plan: manual\n  questions: idgaf\n",
     );
@@ -88,7 +90,26 @@ describe("reading the old spelling", () => {
     expect(r.settings.levels.plan).toBe("manual");
     // Questions never had a check to switch off: it was "the agent decides"
     expect(r.settings.levels.questions).toBe("delegate");
-    expect(r.notices.join("\n")).not.toMatch(/yolo|idgaf|session/i);
+    // The one notice is about Questions reading idgaf as Delegate
+    expect(r.notices).toEqual([
+      'permissions.yaml: levels.questions: "idgaf" is not a Questions level, so it is read as Delegate.',
+    ]);
+  });
+
+  it("a file's plan or questions idgaf is one notice each; a clean file has none", () => {
+    const plan = parsePolicyFile("levels:\n  plan: idgaf\n");
+    expect(plan.settings.levels.plan).toBe("permissive");
+    expect(plan.notices).toEqual([
+      'permissions.yaml: levels.plan: "idgaf" is not a Plan edits level, so it is read as Permissive.',
+    ]);
+    const questions = parsePolicyFile("levels:\n  questions: idgaf\n");
+    expect(questions.settings.levels.questions).toBe("delegate");
+    expect(questions.notices).toHaveLength(1);
+    expect(parsePolicyFile("levels:\n  tools: idgaf\n").notices).toEqual([]);
+    expect(
+      parsePolicyFile("levels:\n  plan: permissive\n  questions: delegate\n")
+        .notices,
+    ).toEqual([]);
   });
 });
 

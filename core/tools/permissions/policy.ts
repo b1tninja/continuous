@@ -519,8 +519,20 @@ export function normalizeLevels(raw: unknown): {
     // On Questions the old IDGAF meant "the agent decides everything", which
     // is Delegate; on Plan edits, "plans go on", which is Permissive
     let level = parsePolicyLevel(value);
-    if (isTopLevel(value) && area === "questions") level = "delegate";
-    if (isTopLevel(value) && area === "plan") level = "permissive";
+    // The level read is unchanged; the problem is only a notice, so the person
+    // who wrote it hears that it was read differently
+    if (isTopLevel(value) && area === "questions") {
+      level = "delegate";
+      problems.push(
+        `levels.questions: "idgaf" is not a Questions level, so it is read as Delegate.`,
+      );
+    }
+    if (isTopLevel(value) && area === "plan") {
+      level = "permissive";
+      problems.push(
+        `levels.plan: "idgaf" is not a Plan edits level, so it is read as Permissive.`,
+      );
+    }
     if (level === "delegate" && area !== "questions") {
       problems.push(`${area}: "delegate" is a Questions level only`);
     } else if (level) levels[area] = level;

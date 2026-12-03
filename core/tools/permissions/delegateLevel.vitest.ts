@@ -137,7 +137,9 @@ describe("the top level", () => {
       const { policy, problems } = normalizePolicy({
         levels: { questions: word },
       });
-      expect(problems, word).toEqual([]);
+      expect(problems, word).toEqual([
+        'levels.questions: "idgaf" is not a Questions level, so it is read as Delegate.',
+      ]);
       expect(policy.levels.questions, word).toBe("delegate");
     }
   });
@@ -151,7 +153,10 @@ describe("the top level", () => {
         plan: "idgaf",
       },
     });
-    expect(problems).toEqual([]);
+    // Only Plan edits is read differently; `tools: idgaf` says nothing
+    expect(problems).toEqual([
+      'levels.plan: "idgaf" is not a Plan edits level, so it is read as Permissive.',
+    ]);
     expect(policy.levels).toMatchObject({
       context: "idgaf",
       tools: "idgaf",
@@ -249,8 +254,26 @@ describe("normalizeLevels: levels from saved or typed text", () => {
       expect(levels.edits, word).toBe("idgaf");
       expect(levels.plan, word).toBe("permissive");
       expect(levels.questions, word).toBe("delegate");
-      expect(problems, word).toEqual([]);
+      expect(problems, word).toHaveLength(2);
     }
+  });
+
+  it("says so when Plan edits or Questions is given IDGAF, and only then", () => {
+    const plan = normalizeLevels({ plan: "idgaf" });
+    expect(plan.levels.plan).toBe("permissive");
+    expect(plan.problems).toEqual([
+      'levels.plan: "idgaf" is not a Plan edits level, so it is read as Permissive.',
+    ]);
+    const questions = normalizeLevels({ questions: "idgaf" });
+    expect(questions.levels.questions).toBe("delegate");
+    expect(questions.problems).toEqual([
+      'levels.questions: "idgaf" is not a Questions level, so it is read as Delegate.',
+    ]);
+    // A tool area keeps IDGAF and says nothing; a clean set says nothing
+    expect(normalizeLevels({ tools: "idgaf" }).problems).toEqual([]);
+    expect(
+      normalizeLevels({ plan: "permissive", questions: "delegate" }).problems,
+    ).toEqual([]);
   });
 
   it("refuses Delegate on any area but Questions, and says which", () => {
