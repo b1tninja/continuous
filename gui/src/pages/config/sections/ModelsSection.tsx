@@ -247,7 +247,7 @@ export function ModelsSection() {
               <ModelRoleRow
                 role="embed"
                 displayName="Embed"
-                description="Used to generate and query embeddings for the @codebase and @docs context providers"
+                description="Used to generate and query embeddings for the @codebase and @docs context providers. No vectors are built unless you choose an embed model here. The bundled all-MiniLM-L6-v2 was trained on natural-language pairs and reads only the first 256 word pieces of each chunk, so it is weak on code"
                 models={config.modelsByRole.embed}
                 selectedModel={config.selectedModelByRole.embed ?? undefined}
                 onSelect={(model) => handleRoleUpdate("embed", model)}
