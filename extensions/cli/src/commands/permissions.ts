@@ -179,6 +179,7 @@ function printResult(r: ToolCallTestResult, out: (line: string) => void): void {
   out(`${r.decision.toUpperCase()}${r.source ? ` (${r.source})` : ""}`);
   out(r.reason);
   if (r.area) out(`Area: ${r.area}${r.level ? `, level ${r.level}` : ""}`);
+  if (r.shell) out(`Shell: ${r.shell.label}`);
   for (const m of r.matchedRules) {
     out(
       `Matches: ${m.decision} ${m.raw} [${m.source}]${m.deciding ? " <- decided" : ""}`,
