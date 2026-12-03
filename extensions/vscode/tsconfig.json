@@ -17,6 +17,7 @@
   "exclude": [
     "../../core/dist/**/*",
     "../../core/**/*.test.ts",
+    "../../core/**/*.vitest.ts",
     "../../core/**/test/**/*",
     "../../core/vitest.page.config.ts",
     "../../core/**/*.skip.ts"
