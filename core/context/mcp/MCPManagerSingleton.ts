@@ -82,13 +82,12 @@ export class MCPManagerSingleton {
       await Promise.allSettled(
         Array.from(this.connections.entries()).map(async ([id, connection]) => {
           this.connections.delete(id);
-          connection.abortController.abort();
           // Wait for the close, which is what stops a local server's process,
           // but not for ever: a server that will not go must not block exit.
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             await Promise.race([
-              connection.client.close(),
+              connection.dispose(),
               new Promise<void>((resolve) => {
                 timer = setTimeout(resolve, MCP_SHUTDOWN_CLOSE_MS);
               }),
@@ -121,8 +120,7 @@ export class MCPManagerSingleton {
         )
       ) {
         refresh = true;
-        connection.abortController.abort();
-        void connection.client.close();
+        void connection.dispose().catch(() => {});
         this.connections.delete(id);
       }
     });
