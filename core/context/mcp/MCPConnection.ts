@@ -820,7 +820,9 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
             ]);
             clearTimeout(timer);
           }
-          if (this.options.type === "stdio" && !this.stdioStderr.isEmpty) {
+          // By its command, not its `type`: a config that writes only
+          // `command:` has no type, and is the usual way to write one
+          if ("command" in this.options && !this.stdioStderr.isEmpty) {
             errorMessage += `\n\nProcess output:\nSTDERR:\n${this.stdioStderr.render(this.stdioEnv)}`;
           }
 

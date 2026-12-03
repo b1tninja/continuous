@@ -376,6 +376,24 @@ describe("MCPConnection", () => {
       // on a loaded runner.
     }, 30_000);
 
+    it("includes stderr for a server configured by its command alone, with no type", async () => {
+      vi.restoreAllMocks();
+      const options = {
+        name: "typeless-mcp",
+        id: "typeless-id",
+        command: "node",
+        args: ["-e", "console.error('typeless stderr line'); process.exit(1);"],
+        timeout: 5000,
+      } as unknown as InternalStdioMcpOptions;
+
+      const conn = new MCPConnection(options);
+      await conn.connectClient(false, new AbortController().signal);
+
+      expect(conn.status).toBe("error");
+      expect(conn.errors[0]).toContain("STDERR:");
+      expect(conn.errors[0]).toContain("typeless stderr line");
+    }, 30_000);
+
     it("masks secrets and caps the stderr shown in the connect-failure message", async () => {
       vi.restoreAllMocks();
       // Assembled at run time so the file holds no literal that looks like a key.

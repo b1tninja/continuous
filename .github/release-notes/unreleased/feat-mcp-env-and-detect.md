@@ -17,4 +17,5 @@
 
 - Notices on an MCP server card are shown as text, so a name a server chose is never read as HTML.
 - Changing a server's environment, working folder or certificate settings starts it again.
+- A local server written with only `command:` now shows its error output when it fails to start. It was shown only when the config also said `type: stdio`.
 - watsonx no longer sends `version=undefined` when no API version is set.
