@@ -19,6 +19,7 @@ import {
 import {
   auditEnvLoosening,
   rememberIdgafFlag,
+  rememberLevelsInForce,
 } from "../permissions/idgafNotices.js";
 import { checkToolPermission } from "../permissions/permissionChecker.js";
 import {
@@ -148,6 +149,11 @@ export function processCommandFlags(options: {
 
   // The flag that turned IDGAF on, for the session's one IDGAF line
   rememberIdgafFlag(idgafFlagSource(options, mode));
+  // What `--resume` compares against: the levels and checks in force this run
+  rememberLevelsInForce(() => ({
+    levels: effectiveLevels(mode ?? "normal"),
+    builtin: approvalExtras(mode).builtin,
+  }));
 
   // Remembered for loop workers, which are a separate process.
   setCommandPermissionFlags({

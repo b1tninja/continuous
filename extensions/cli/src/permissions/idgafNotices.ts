@@ -40,16 +40,42 @@ export function rememberIdgafFlag(source: string | undefined): void {
 export const RESUMED_WITHOUT_IDGAF_NOTICE =
   "This session ran at IDGAF or with no safety check on. It resumes at your saved levels and checks: --auto or --policy from the earlier run is not carried over. Pass the flag again to use it.";
 
+/** What is in force for this run: the levels and the safety-check switches. */
+export interface LevelsInForce {
+  levels: Partial<PolicyLevels>;
+  builtin: Parameters<typeof idgafAreasOf>[1];
+}
+
+/**
+ * Where `noteResumedSession` asks what is in force. Set once by the flag
+ * processor, which can read policyLevels.ts; this module and session.ts cannot
+ * import it (it pulls in the services) without a cycle.
+ */
+let inForce: (() => LevelsInForce) | undefined;
+
+/** Tells `noteResumedSession` how to read the levels and switches of this run. */
+export function rememberLevelsInForce(
+  read: (() => LevelsInForce) | undefined,
+): void {
+  inForce = read;
+}
+
 /**
  * Called by session.ts on `--resume`: the IDGAF areas the session was saved
  * with are dropped (the session does not set a level) and the person is told
- * once, unless a flag of this process turned IDGAF on again. The line is also
- * printed when the saved levels are themselves IDGAF.
+ * once that a flag of the earlier run is not carried over. Nothing is said when
+ * a flag of this process turned IDGAF on again, nor when this run is already at
+ * IDGAF or has no safety check on (from the saved file): the sentence would
+ * mislead there. That is the test the start line uses.
  */
-export function noteResumedSession(session: Session): void {
+export function noteResumedSession(
+  session: Session,
+  now: LevelsInForce | undefined = inForce?.(),
+): void {
   if (!session.idgafAreas?.length) return;
   delete session.idgafAreas;
   if (flagSource) return;
+  if (now && idgafStartLine(now)) return;
   userNotice(RESUMED_WITHOUT_IDGAF_NOTICE, "resumed-without-idgaf");
 }
 
@@ -119,4 +145,5 @@ export function auditEnvLoosening(
 export function resetIdgafNotices(): void {
   flagSource = undefined;
   announced = false;
+  inForce = undefined;
 }
