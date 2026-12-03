@@ -30,7 +30,6 @@ import {
 import { addCommonOptions } from "../shared-options.js";
 import { gracefulExit } from "../util/exit.js";
 import { logger } from "../util/logger.js";
-import { question } from "../util/prompt.js";
 
 import { chat, type ChatOptions } from "./chat.js";
 
