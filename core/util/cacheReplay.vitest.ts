@@ -5,6 +5,7 @@ import {
   formatReplayReport,
   messageTokens,
   normalizeHistory,
+  policyDropOldest,
   policyMaskBatched,
   policyMaskEveryRequest,
   policyNone,
@@ -165,5 +166,44 @@ describe("helpers", () => {
     expect(syntheticHistory({ seed: 7 })).not.toEqual(
       syntheticHistory({ seed: 8 }),
     );
+  });
+});
+
+describe("policyDropOldest (today's pruning)", () => {
+  const h = syntheticHistory({ turns: 80, largeShare: 0.3 });
+  const total = replayHistory(h, policyNone()).summary.peakTokens;
+  const windowTokens = Math.floor(total / 2);
+
+  it("sends everything while under the force share", () => {
+    const big = replayHistory(h, policyDropOldest({ windowTokens: total * 4 }));
+    const none = replayHistory(h, policyNone());
+    expect(big.perRequest.map((r) => r.tokens)).toEqual(
+      none.perRequest.map((r) => r.tokens),
+    );
+    expect(big.summary.masked).toBe(0);
+  });
+
+  it("keeps requests inside the window and drops in blocks, not every turn", () => {
+    const { perRequest, summary } = replayHistory(
+      h,
+      policyDropOldest({ windowTokens }),
+    );
+    expect(summary.peakTokens).toBeLessThanOrEqual(windowTokens);
+    expect(summary.masked).toBeGreaterThan(0);
+    expect(summary.masked).toBeLessThan(perRequest.length / 3);
+    // between blocks the prefix is stable: most warm requests rebuild nothing
+    expect(summary.rebuilds).toBe(summary.masked);
+  });
+
+  it("never starts a request with a tool result", () => {
+    const policy = policyDropOldest({ windowTokens });
+    for (const end of requestPoints(h)) {
+      const out = policy.apply(h.slice(0, end), {
+        requestIndex: 0,
+        tokens: 0,
+        cacheAlive: true,
+      });
+      expect(out[0].role).not.toBe("tool");
+    }
   });
 });

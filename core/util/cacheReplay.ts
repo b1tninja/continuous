@@ -325,6 +325,53 @@ export function policyMaskBatched(options: BatchedMaskOptions): ReplayPolicy {
   };
 }
 
+export interface DropOldestOptions {
+  /** The model's context window, in tokens. */
+  windowTokens: number;
+  /** Past this share of the window, a block of the oldest messages goes. Default 0.9 (cloud). */
+  forceShare?: number;
+  /** A block drop brings the request down to this share. Default 0.65 (cloud). */
+  dropToShare?: number;
+}
+
+/**
+ * Today's pruning as a policy, for comparison with masking: nothing is dropped
+ * until the request passes the force share of the window; then the oldest
+ * messages go in one block down to the drop-to share, and the cut never moves
+ * back (core/llm/contextThresholds.ts, countTokens.ts `dropOldestBlocks`). A
+ * tool result is never left without its call. The first message (the task) is
+ * not exempt, matching the real pruning. Masking keeps every call and shrinks
+ * results; this loses whole messages, so the two are compared on cost only,
+ * task success needs a model.
+ */
+export function policyDropOldest(options: DropOldestOptions): ReplayPolicy {
+  const force = (options.forceShare ?? 0.9) * options.windowTokens;
+  const dropTo = (options.dropToShare ?? 0.65) * options.windowTokens;
+  let cut = 0;
+  let drops = 0;
+  return {
+    name: `drop-oldest(window ${options.windowTokens})`,
+    apply(messages) {
+      const tokens = messages.map(messageTokens);
+      let total = 0;
+      for (let i = cut; i < tokens.length; i++) total += tokens[i];
+      if (total > force) {
+        while (cut < messages.length - 1 && total > dropTo) {
+          total -= tokens[cut];
+          cut++;
+        }
+        while (cut < messages.length - 1 && messages[cut].role === "tool") {
+          total -= tokens[cut];
+          cut++;
+        }
+        drops++;
+      }
+      return cut === 0 ? messages : messages.slice(cut);
+    },
+    maskedCount: () => drops,
+  };
+}
+
 export function compareReplayPolicies(
   history: ChatMessage[],
   policies: Array<() => ReplayPolicy>,
