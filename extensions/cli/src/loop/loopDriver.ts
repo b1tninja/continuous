@@ -36,6 +36,7 @@ import { logger } from "../util/logger.js";
 
 import { itemOverBudget } from "./loopBudget.js";
 import { type LoopCheckStep, runLoopCheck } from "./loopChecks.js";
+import { noteCleanState } from "./loopCleanState.js";
 import { prepareItemRun } from "./loopItemRun.js";
 import { stampFiles } from "./loopReminderFiles.js";
 import {
@@ -373,6 +374,9 @@ export class LoopRunner {
     try {
       while (!this.disposed && this.host.isIdle()) {
         const step = nextLoopTurn(this.host.historyLength());
+        // The finished item is done now and the next one has not sent its
+        // first request: note what the finished one left uncommitted
+        await noteCleanState();
         if (!step) break;
         if (step.kind === "check") {
           await runLoopCheck(step);

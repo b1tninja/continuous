@@ -47,6 +47,7 @@ import {
   type LoopDeliveredReminder,
 } from "./loopReminders.js";
 import { TASK_LIST_BLOCK_CLOSE, TASK_LIST_BLOCK_OPEN } from "./taskPlan.js";
+import { dirtyLine } from "./loopCleanState";
 import { describeBreach } from "./itemBudget";
 import { addCost } from "./costOf";
 import { loopCapStop } from "./loopCap";
@@ -829,6 +830,8 @@ export function createLoop(
     strategy?: LoopStrategy;
     /** See LoopState.fallbackCheck */
     fallbackCheck?: string;
+    /** See LoopState.cleanState */
+    cleanState?: boolean;
   },
 ): LoopState {
   const autonomy = options.policy
@@ -842,6 +845,7 @@ export function createLoop(
     ...(strategy ? { strategy } : {}),
     ...(options.strategy ? { strategyPicked: true } : {}),
     ...fallbackCheckField(options.fallbackCheck),
+    ...(options.cleanState ? { cleanState: true } : {}),
     ...(strategy === "check-in" ? { doneSinceReplan: 0 } : {}),
     status: "running",
     round: 1,
@@ -1710,6 +1714,7 @@ export function startItemRun(
       setAside: undefined,
       model: options.model,
       overBudget: undefined,
+      dirty: undefined,
     }),
     status: "running",
     current: {
@@ -3570,6 +3575,8 @@ export function loopPlanBlock(input: {
       line += `: ${clip(state.summary, LOOP_PLAN_BLOCK_LIMITS.summaryLength)}`;
     }
     lines.push(line);
+    const dirty = dirtyLine(state, quote);
+    if (dirty) lines.push(dirty);
     const command = itemCheck(loop, task);
     if (command) {
       const result = state?.check
