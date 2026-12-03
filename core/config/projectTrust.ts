@@ -794,10 +794,12 @@ function describeMcp(name: string, def: Record<string, unknown>): string {
   ].join("");
   if (typeof def.command === "string") {
     const args = Array.isArray(def.args) ? def.args.map(String).join(" ") : "";
-    return clip(`${name}: ${def.command}${args ? ` ${args}` : ""}${envText}`);
+    // Only the command text is clipped: the variable names the server is handed
+    // are what a person is approving, so they must never be cut off.
+    return `${clip(`${name}: ${def.command}${args ? ` ${args}` : ""}`)}${envText}`;
   }
   if (typeof def.url === "string") {
-    return clip(`${name}: ${def.url}${envText}`);
+    return `${clip(`${name}: ${def.url}`)}${envText}`;
   }
   return name;
 }

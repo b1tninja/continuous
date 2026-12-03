@@ -89,11 +89,16 @@ function readEnvFile(
   const full = envFilePath(file, cwd);
   try {
     return dotenv.parse(readFileSync(full));
-  } catch {
-    // The path is said, the content never is
-    throw new Error(
-      `The environment file of this server cannot be read: ${full}`,
-    );
+  } catch (error) {
+    // The path and the reason are said, the content never is
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    const reason =
+      code === "EISDIR"
+        ? "is a folder, not a file"
+        : code === "ENOENT"
+          ? "was not found"
+          : "is not readable";
+    throw new Error(`The environment file of this server ${reason}: ${full}`);
   }
 }
 

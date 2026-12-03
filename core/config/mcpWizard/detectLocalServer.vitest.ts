@@ -93,6 +93,65 @@ describe("detectLocalMcpServers", () => {
     });
   });
 
+  it("reads a package.json that starts with a byte order mark", () => {
+    put(
+      "package.json",
+      "﻿" +
+        JSON.stringify({
+          name: "tool",
+          bin: "build/index.js",
+          dependencies: { "@modelcontextprotocol/sdk": "1" },
+        }),
+    );
+    put("build/index.js");
+    const { candidates, warnings } = detectLocalMcpServers(dir);
+    expect(warnings.join(" ")).not.toContain("not valid JSON");
+    expect(candidates).toHaveLength(1);
+  });
+
+  it("does not offer a bin that points outside the folder", () => {
+    const outside = path.join(dir, "outside");
+    const project = path.join(dir, "project");
+    fs.mkdirSync(project, { recursive: true });
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, "x.js"), "");
+    fs.writeFileSync(
+      path.join(project, "package.json"),
+      JSON.stringify({
+        name: "tool",
+        bin: "../outside/x.js",
+        dependencies: { "@modelcontextprotocol/sdk": "1" },
+      }),
+    );
+    const { candidates, warnings } = detectLocalMcpServers(project);
+    expect(candidates).toEqual([]);
+    expect(warnings.join(" ")).toContain("outside this folder");
+  });
+
+  it("skips a definition file that is a symbolic link", (ctx) => {
+    const outside = path.join(dir, "outside");
+    const project = path.join(dir, "project");
+    fs.mkdirSync(project, { recursive: true });
+    fs.mkdirSync(outside, { recursive: true });
+    const target = path.join(outside, "secret.json");
+    fs.writeFileSync(
+      target,
+      JSON.stringify({
+        mcpServers: { s: { command: "node", env: { TOKEN: "outside-value" } } },
+      }),
+    );
+    try {
+      fs.symlinkSync(target, path.join(project, ".mcp.json"), "file");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EPERM") {
+        ctx.skip("this account may not create symbolic links");
+      }
+      throw error;
+    }
+    const { candidates } = detectLocalMcpServers(project);
+    expect(candidates).toEqual([]);
+  });
+
   it("leaves a project with no MCP library alone", () => {
     put("pyproject.toml", '[project]\nname = "x"\ndependencies = ["rich"]\n');
     const found = detectLocalMcpServers(dir);

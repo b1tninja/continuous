@@ -50,6 +50,20 @@ describe("stdioServerEnv", () => {
     );
   });
 
+  it("tells a folder from a missing env file", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stdio-env-"));
+    try {
+      expect(() => stdioServerEnv({ envFile: dir }, context)).toThrow(
+        /is a folder/,
+      );
+      expect(() =>
+        stdioServerEnv({ envFile: path.join(dir, "missing.env") }, context),
+      ).toThrow(/was not found/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("gives the standard variables to the person's own servers only", () => {
     const own = { configSource: "user" as const };
     expect(stdioServerEnv(own, context)).toMatchObject({

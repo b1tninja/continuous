@@ -213,6 +213,24 @@ describe("probeMcpServer over stdio", () => {
     expect(Date.now() - started).toBeLessThan(8_000);
   });
 
+  it("lets the draft's own timeout beat the 90 s limit of a downloading launcher", async () => {
+    // A copy of node named npx: the launcher default (90 s) would apply
+    const launcher = path.join(
+      dir,
+      process.platform === "win32" ? "npx.exe" : "npx",
+    );
+    fs.copyFileSync(process.execPath, launcher);
+    const started = Date.now();
+    const r = await probeMcpServer({
+      ...mock("hang"),
+      command: launcher,
+      connectionTimeoutMs: 1_000,
+    });
+    expect(r.timeoutMs).toBe(1_000);
+    expect(r.status).toBe("timeout");
+    expect(Date.now() - started).toBeLessThan(8_000);
+  });
+
   it("gives a fix hint for a command that does not exist", async () => {
     const r = await probeMcpServer(
       {

@@ -206,8 +206,16 @@ export async function probeMcpServer(
   draft: McpServerDraft,
   opts: ProbeOptions = {},
 ): Promise<McpProbeResult> {
+  // The person's own limit (the draft's connection timeout) beats the default
+  // chosen from the launcher
+  const draftLimit =
+    typeof draft.connectionTimeoutMs === "number" &&
+    draft.connectionTimeoutMs > 0
+      ? draft.connectionTimeoutMs
+      : undefined;
   const timeoutMs =
     opts.timeoutMs ??
+    draftLimit ??
     (draft.transport === "stdio" &&
     DOWNLOADING_LAUNCHERS.includes(programOf(draft.command))
       ? FIRST_RUN_PROBE_TIMEOUT_MS
