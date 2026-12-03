@@ -88,6 +88,47 @@ describe("resolveSurfaceFacts: layers", () => {
     expect(u).toMatchObject({ layer: "user", value: false });
   });
 
+  it("notes a user override that contradicts a fresh measurement, and keeps the override", () => {
+    const base = { provider: "p", api: "a", rows: [] as SurfaceRow[] };
+    const measured = {
+      parallelCalls: fact({
+        value: true,
+        level: "measured",
+        k: 7,
+        n: 8,
+        readOn: "2026-11-20",
+        expires: "2026-12-20",
+      }),
+    };
+    const input = {
+      ...base,
+      measured,
+      userOverrides: { parallelCalls: false },
+    };
+    const r = resolveFact("parallelCalls", { ...input, now: "2026-12-01" });
+    expect(r).toMatchObject({ layer: "user", value: false });
+    expect(r.overrideNote).toContain("parallelCalls");
+    expect(r.overrideNote).toContain("2026-11-20");
+    expect(r.overrideNote).toContain("7 of 8");
+    // Same value, a stale measurement, or a weak (declared) one: no notice.
+    expect(
+      resolveFact("parallelCalls", {
+        ...input,
+        userOverrides: { parallelCalls: true },
+      }).overrideNote,
+    ).toBeUndefined();
+    expect(
+      resolveFact("parallelCalls", { ...input, now: "2027-01-01" })
+        .overrideNote,
+    ).toBeUndefined();
+    expect(
+      resolveFact("parallelCalls", {
+        ...input,
+        measured: { parallelCalls: fact({ value: true, level: "declared" }) },
+      }).overrideNote,
+    ).toBeUndefined();
+  });
+
   it("marks a measured fact stale after its expiry and keeps it", () => {
     const measured = {
       parallelCalls: fact({

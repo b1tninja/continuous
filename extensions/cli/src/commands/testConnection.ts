@@ -23,6 +23,11 @@ import {
 } from "core/util/openaiCompatTest.js";
 import { recoveryOffer, recoverySnippet } from "core/util/recoveryOffer.js";
 
+import {
+  findConfiguredConnection,
+  readUserConfig,
+} from "./testConnectionConfig.js";
+
 export interface TestConnectionOptions {
   provider?: string;
   apiBase?: string;
@@ -37,6 +42,8 @@ export interface TestConnectionOptions {
   now?: string;
   fetchFn?: TestFetch;
   env?: Record<string, string | undefined>;
+  /** For tests: the parsed config.yaml to read the model from. */
+  config?: unknown;
 }
 
 export function formatTestResult(
@@ -102,16 +109,38 @@ export function formatTestResult(
 export async function testConnectionCommand(
   options: TestConnectionOptions,
 ): Promise<number> {
+  const env = options.env ?? process.env;
+  let configKey: string | undefined;
+  if (!options.provider && options.model) {
+    // No --provider: read the connection from the model's entry in config.yaml.
+    const found = findConfiguredConnection(
+      options.config ?? readUserConfig(),
+      options.model,
+    );
+    if (!found) {
+      process.stderr.write(
+        `No model named ${options.model} in config.yaml: pass --provider, or add the model\n`,
+      );
+      return 2;
+    }
+    options = {
+      ...options,
+      provider: found.provider,
+      model: found.model,
+      apiBase: options.apiBase ?? found.apiBase,
+      apiKeyEnv: options.apiKeyEnv ?? found.apiKeyEnv,
+    };
+    configKey = found.apiKey;
+  }
   if (!options.provider) {
-    process.stderr.write("test-connection needs --provider\n");
+    process.stderr.write("test-connection needs --provider or --model\n");
     return 2;
   }
-  const env = options.env ?? process.env;
   // Anthropic is tested with the user's own key: ANTHROPIC_API_KEY unless --api-key-env names another.
   const keyEnv =
     options.apiKeyEnv ??
     (options.provider === "anthropic" ? "ANTHROPIC_API_KEY" : undefined);
-  const apiKey = keyEnv ? env[keyEnv] : undefined;
+  const apiKey = keyEnv ? env[keyEnv] : configKey;
   if (keyEnv && !apiKey) {
     process.stderr.write(`The environment variable ${keyEnv} is not set\n`);
     return 2;
