@@ -289,6 +289,46 @@ describe("the MCP servers tab", () => {
       (dialog.getByLabelText(/For all my projects/) as HTMLInputElement)
         .checked,
     ).toBe(false);
+    expect(of("mcp/getDraft")[0].data).toEqual({
+      name: "github",
+      scope: "user",
+      folder: undefined,
+    });
+  });
+
+  it("copies a server it cannot write from its names, with empty values and no message to core", async () => {
+    const withNames = status({
+      name: "sentry",
+      configSource: "user",
+      sourceFile: "C:\Users\dev\.continuous\mcpServers\claude.json",
+      envNames: ["API_KEY", "MODE"],
+      // Not sent by core any more; a value that did get here must not be copied
+      env: { API_KEY: "leaked-value-1", MODE: "leaked-value-2" },
+    } as Partial<MCPServerStatus> & { name: string });
+    const { user } = await open([withNames]);
+    await menu(user, "sentry");
+    await user.click(screen.getByRole("option", { name: "Copy to…" }));
+    const dialog = within(await screen.findByTestId("app-dialog"));
+    await dialog.findByRole("dialog", { name: "Add MCP server" });
+    await waitFor(() =>
+      expect((dialog.getByLabelText("Name") as HTMLInputElement).value).toBe(
+        "sentry-2",
+      ),
+    );
+    const names = dialog
+      .getAllByLabelText("Name of variable")
+      .map((e) => (e as HTMLInputElement).value);
+    expect(names).toEqual(["API_KEY", "MODE"]);
+    for (const input of dialog.getAllByTestId("mcp-variable-row")) {
+      for (const field of within(input).queryAllByRole("textbox")) {
+        expect((field as HTMLInputElement).value).not.toContain("leaked-value");
+      }
+    }
+    expect(screen.getByTestId("app-dialog").textContent).not.toContain(
+      "leaked-value",
+    );
+    // Nothing in core holds this server, so there is no draft to ask for
+    expect(of("mcp/getDraft")).toEqual([]);
   });
 });
 
