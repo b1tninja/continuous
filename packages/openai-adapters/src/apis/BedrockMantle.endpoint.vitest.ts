@@ -58,6 +58,36 @@ describe("Mantle quirks are kept per endpoint", () => {
   });
 });
 
+describe("Mantle endpoint key for a base without a scheme", () => {
+  it("shares a cap between scheme-less, https, and shouted spellings", async () => {
+    await learnCap(make({ apiBase: "proxy.example.com/v1" }));
+    for (const apiBase of [
+      "https://proxy.example.com/v1",
+      "HTTPS://Proxy.Example.com:443/v1/",
+      "proxy.example.com/v1/?x=1",
+    ]) {
+      expect(capOf(make({ apiBase }))).toBe(1050000);
+    }
+  });
+
+  it("keeps the path's case, so a different path or host is a different endpoint", async () => {
+    await learnCap(make({ apiBase: "proxy.example.com/v1" }));
+    for (const apiBase of [
+      "proxy.example.com/V1",
+      "https://proxy.example.com/v2",
+      "https://other.example.com/v1",
+    ]) {
+      expect(capOf(make({ apiBase }))).toBe(100_000_000);
+    }
+    expect(capOf(make())).toBe(100_000_000);
+  });
+
+  it("keeps the default endpoint separate", async () => {
+    await learnCap(make());
+    expect(capOf(make({ apiBase: "proxy.example.com/v1" }))).toBe(100_000_000);
+  });
+});
+
 describe("Mantle caps max_output_tokens too", () => {
   async function learned() {
     const api = make();

@@ -37,14 +37,21 @@ interface MantleQuirks {
   toolsNeedReasoningOff: boolean;
 }
 
-/** The same endpoint written two ways gets one key: host case, trailing slashes. */
+/**
+ * The same endpoint written two ways gets one key: host case, default port,
+ * trailing slashes. A base without a scheme is read as https, and the path
+ * keeps its case; query and userinfo are dropped.
+ */
 function normalizeEndpoint(apiBase: string): string {
   const trimmed = apiBase.trim();
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
   try {
-    const url = new URL(trimmed);
+    const url = new URL(withScheme);
     return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
   } catch {
-    return trimmed.replace(/\/+$/, "").toLowerCase();
+    return trimmed.replace(/\/+$/, "");
   }
 }
 
@@ -73,8 +80,8 @@ export function resetLearnedMantleQuirks(): void {
  *  - the most output tokens a model takes, from its own refusal
  *  - that function tools need `reasoning_effort: "none"` (Daybreak Blue)
  * The path and token parameter can also be set explicitly
- * (`mantlePathPrefix`, `maxTokensParam`). What is learned is kept per region
- * and model for the life of the process.
+ * (`mantlePathPrefix`, `maxTokensParam`). What is learned is kept per region,
+ * endpoint and model for the life of the process.
  */
 export class BedrockMantleApi extends OpenAIApi {
   private region: string;
