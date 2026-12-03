@@ -68,8 +68,18 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcpw-probe-"));
   recordFile = path.join(dir, "record.jsonl");
 });
-afterEach(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
+afterEach(async () => {
+  // A probe that timed out does not wait for its child (the SDK gives it up to
+  // four seconds), and Windows will not delete a running executable
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      break;
+    } catch (error) {
+      if (attempt >= 60) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
   delete process.env.MCPW_PROBE_CANARY;
 });
 
