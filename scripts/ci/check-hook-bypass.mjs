@@ -28,6 +28,8 @@ export const IDIOMS = [
 
 /** Files allowed to carry an idiom, with the reason. Keys are repo-relative paths. */
 export const ALLOWED = {
+  "scripts/ci/check-hook-bypass.mjs":
+    "this file spells out the idioms it searches for",
   "scripts/agents/checkpoint.sh":
     "the WIP checkpoint must never fail on a formatter; `wip:` commits are rejected at merge (check-wip-commits.mjs)",
   "bench/runner.mjs":
