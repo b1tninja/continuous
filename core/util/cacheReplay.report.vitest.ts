@@ -4,6 +4,7 @@ import {
   compareReplayPolicies,
   formatReplayReport,
   normalizeHistory,
+  policyDropOldest,
   policyMaskBatched,
   policyMaskEveryRequest,
   policyNone,
@@ -24,6 +25,7 @@ import {
  *   REPLAY_TTL=<seconds>       cache lifetime (default 300)
  *   REPLAY_TRIGGERS=<a,b,c>    batch triggers in tokens (default 20000,40000,80000)
  *   REPLAY_KEEP=<a,b>          newest tool results kept whole (default 3,5,10)
+ *   REPLAY_WINDOW=<tokens>     also run today's pruning at this window (default off)
  *   REPLAY_OUT=<path>          also write the markdown table here
  *
  * No model is called. The numbers come from the cost model in cacheReplay.ts.
@@ -47,8 +49,10 @@ describe.skipIf(!input && !synthetic)("ageing replay report", () => {
     };
     const triggers = list("REPLAY_TRIGGERS", [20000, 40000, 80000]);
     const keeps = list("REPLAY_KEEP", [3, 5, 10]);
+    const windowTokens = Number(process.env.REPLAY_WINDOW) || 0;
     const policies = [
       policyNone,
+      ...(windowTokens ? [() => policyDropOldest({ windowTokens })] : []),
       ...keeps.map((k) => () => policyMaskEveryRequest({ keepRecent: k })),
       ...triggers.flatMap((t) =>
         keeps.map(
