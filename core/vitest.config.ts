@@ -10,6 +10,8 @@ export default defineConfig({
       "**/.{idea,git,cache,output,temp}/**",
       "**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*",
     ],
+    // vitest's default, stated so the timeout rule is visible
+    testTimeout: 5000,
     globalSetup: "./test/vitest.global-setup.ts",
     setupFiles: [
       "./test/liveProviderGuard.setup.ts",
