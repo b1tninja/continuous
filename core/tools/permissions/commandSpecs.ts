@@ -288,6 +288,11 @@ function specOf(word: string): CommandSpec | undefined {
   return COMMAND_SPECS[base] ?? COMMAND_SPECS[canonicalCmdlet(base) ?? ""];
 }
 
+/** Whether the table has a spec for this command word (same lookup as the effects). */
+export function hasCommandSpec(word: string): boolean {
+  return specOf(word) !== undefined;
+}
+
 /**
  * The effects a single command (one entry of `commandCandidates`, words
  * separated by spaces) is known to have. Empty when nothing is known.
