@@ -127,6 +127,27 @@ describe("runTerminalCommand: how it ends, and colour", () => {
       expect(terminalEndOf(result)).toEqual({ exit: 3, error: "boom" });
     });
 
+    it("a failed signature gets the line that says to stop and ask", async () => {
+      const result = await run(() => {
+        child.stderr.emit(
+          "data",
+          Buffer.from("error: gpg failed to sign the data\n"),
+        );
+        child.exitCode = 128;
+        child.emit("close", 128);
+      });
+      expect(result[0].content).toContain("[Signing failed.");
+    });
+
+    it("an ordinary failure gets no signing line", async () => {
+      const result = await run(() => {
+        child.stdout.emit("data", Buffer.from("boom\n"));
+        child.exitCode = 3;
+        child.emit("close", 3);
+      });
+      expect(result[0].content).not.toContain("Signing failed");
+    });
+
     it("a command that hits the time limit records SIGTERM and timedOut, and no exit code", async () => {
       const result = await run(async () => {
         await vi.advanceTimersByTimeAsync(120_000);
