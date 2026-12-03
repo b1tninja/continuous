@@ -49,7 +49,7 @@ export function unparsedArgumentsResult(
 export function markUnparsedArguments(
   toolCalls: ToolCall[],
   finishReason: string | undefined,
-  model: { defaultCompletionOptions?: { maxTokens?: number } },
+  sentMaxTokens: number | null | undefined,
 ): void {
   for (const toolCall of toolCalls) {
     if (!argumentsUnparsed(toolCall.argumentsStr)) continue;
@@ -58,7 +58,7 @@ export function markUnparsedArguments(
       toolCall.name,
       toolCall.argumentsStr,
       finishReason,
-      model.defaultCompletionOptions?.maxTokens,
+      sentMaxTokens ?? undefined,
     );
   }
 }

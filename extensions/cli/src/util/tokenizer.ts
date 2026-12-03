@@ -344,6 +344,11 @@ export interface ValidateContextLengthParams {
   safetyBuffer?: number;
   systemMessage?: string;
   tools?: ChatCompletionFunctionTool[];
+  /**
+   * Tokens to hold back for the reply, in place of the configured `maxTokens`
+   * (or 35% of the window when none is configured). No caller passes it yet.
+   */
+  reservedForOutput?: number;
 }
 
 /**
@@ -372,7 +377,8 @@ export function validateContextLength(params: ValidateContextLengthParams): {
 
   // If maxTokens is not set, use 35% default reservation for output
   const reservedForOutput =
-    maxTokens > 0 ? maxTokens : Math.ceil(contextLimit * 0.35);
+    params.reservedForOutput ??
+    (maxTokens > 0 ? maxTokens : Math.ceil(contextLimit * 0.35));
   const totalRequired = inputTokens + reservedForOutput + safetyBuffer;
 
   if (totalRequired > contextLimit) {

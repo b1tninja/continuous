@@ -217,3 +217,51 @@ describe("buildChatRequestBody normalises the history (core/llm/normalizeTurns.t
     expect(body.messages[pinnedAt].content).toBe("pinned");
   });
 });
+
+describe("buildChatRequestBody and the output cap", () => {
+  const capped = (
+    name: string,
+    options: { maxTokens?: number; contextLength?: number },
+  ) =>
+    ({
+      name,
+      provider: "openai",
+      model: name,
+      defaultCompletionOptions: options,
+    }) as ModelConfig;
+  const send = (m: ModelConfig, promptTokens?: number): any =>
+    buildChatRequestBody({
+      model: m,
+      chatHistory: [user("hi")],
+      systemMessage: "sys",
+      promptTokens,
+    });
+
+  it("sends the room the prompt leaves when that is less than the configured cap", () => {
+    const body = send(
+      capped("some-local-model", { maxTokens: 4096, contextLength: 8192 }),
+      6000,
+    );
+    expect(Number.isInteger(body.max_tokens)).toBe(true);
+    expect(body.max_tokens).toBeLessThan(4096);
+    expect(body.max_tokens).toBeGreaterThan(0);
+  });
+
+  it("sends the model's published limit when the configured cap is above it", () => {
+    const body = send(
+      capped("gpt-4", { maxTokens: 32000, contextLength: 200000 }),
+      1000,
+    );
+    expect(body.max_tokens).toBe(8192);
+  });
+
+  it("sends no max_tokens when none is configured", () => {
+    const body = send(capped("gpt-4", { contextLength: 8192 }), 6000);
+    expect("max_tokens" in body).toBe(false);
+  });
+
+  it("keeps the configured cap when the window is unknown", () => {
+    const body = send(capped("some-local-model", { maxTokens: 4096 }), 190000);
+    expect(body.max_tokens).toBe(4096);
+  });
+});

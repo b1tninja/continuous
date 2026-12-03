@@ -120,6 +120,35 @@ describe("a streamed call whose arguments did not parse", () => {
     expect(call.argumentsStr).toBe('{"filepath":"a.txt","content":"first half');
   });
 
+  it("quotes the cap that was sent, not a configured one the model cannot take", async () => {
+    // gpt-4 publishes 8,192 output tokens; the configured 32,000 is lowered
+    const llmApi = {
+      chatCompletionStream: vi.fn().mockImplementation(async function* () {
+        yield chunk('{"filepath":"a.txt","content":"x', {
+          name: "Write",
+          finish: "length",
+        });
+      }),
+    } as unknown as BaseLlmApi;
+    const result = await processStreamingResponse({
+      chatHistory: [
+        { message: { role: "user", content: "go" }, contextItems: [] },
+      ] as never,
+      model: {
+        model: "gpt-4",
+        provider: "openai",
+        defaultCompletionOptions: { maxTokens: 32000 },
+      } as unknown as ModelConfig,
+      llmApi,
+      abortController: new AbortController(),
+      systemMessage: "sys",
+      isHeadless: true,
+    });
+    expect(result.toolCalls[0].unparsedArguments).toContain(
+      "output limit of 8192 tokens",
+    );
+  });
+
   it("is marked with core's incomplete line when the reply ended normally", async () => {
     const [call] = await streamed([
       chunk('{"filepath":"a.txt","content":"x', {
