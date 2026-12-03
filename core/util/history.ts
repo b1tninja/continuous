@@ -23,6 +23,7 @@ import {
   type ReplayResult,
   type SessionDelta,
   sessionFromReplay,
+  SESSION_LOG_VERSION,
   SessionLogWriter,
   type SessionSaveResult,
 } from "./sessionLog.js";
@@ -127,6 +128,19 @@ export interface SessionLoadResult {
    * where its bytes are now; `reason` never holds file contents.
    */
   damaged?: { keptAt: string; reason: string };
+  /**
+   * Set when the file was written by a newer build than this one reads. It is
+   * left exactly as it is, and this process does not save to it.
+   */
+  newerFormat?: { version: number; file: string };
+}
+
+/** One sentence for the person about a session file from a newer build. */
+export function newerSessionNotice(newer: {
+  version: number;
+  file: string;
+}): string {
+  return `This session was saved by a newer version of Continuous (session format ${newer.version}; this version reads up to format ${SESSION_LOG_VERSION}). It cannot be shown here, it is left as it is at ${newer.file}, and nothing you do in this chat is saved to it. Update Continuous to open it.`;
 }
 
 /** One sentence for the person about a damaged session file. */
@@ -232,6 +246,7 @@ export function readSessionFile(
 ):
   | { session: Session; log?: SessionLogRead }
   | { damaged: SessionLoadResult["damaged"] }
+  | { newerFormat: { version: number; file: string } }
   | undefined {
   let raw: string;
   try {
@@ -256,6 +271,12 @@ export function readSessionFile(
     ? parseSessionLog(raw, file, overlay)
     : parseSessionText(raw);
   if ("session" in parsed) return parsed;
+  const newerVersion = (parsed as { newerFormat?: number }).newerFormat;
+  if (newerVersion !== undefined) {
+    // Not damaged: a later build wrote it. Moving it aside would hide it
+    // from that build, and opening it empty would let a save replace it.
+    return { newerFormat: { version: newerVersion, file } };
+  }
   return {
     damaged: { keptAt: quarantineOrThrow(file), reason: parsed.reason },
   };
@@ -433,6 +454,8 @@ export class HistoryManager {
   });
   private useLog = false;
   private readonly warnedOverBudget = new Set<string>();
+  /** Sessions whose file is from a newer build: never saved to by this process. */
+  private readonly readOnlySessions = new Set<string>();
 
   /** `budgetBytes`: when a save logs that the file is too large. */
   constructor(
@@ -681,6 +704,10 @@ export class HistoryManager {
       return { session: empty };
     }
     if ("damaged" in read) return { session: empty, damaged: read.damaged };
+    if ("newerFormat" in read) {
+      this.readOnlySessions.add(sessionId);
+      return { session: empty, newerFormat: read.newerFormat };
+    }
     read.session.sessionId = sessionId;
     // A cleanup run in another process leaves an open session alone
     markSessionOpen(sessionId);
@@ -726,6 +753,7 @@ export class HistoryManager {
    * `saveDelta` can continue from, or null when deltas cannot be used.
    */
   save(full: Session): SessionSaveResult & { fileBytes?: number } {
+    if (this.readOnlySessions.has(full.sessionId)) return { rev: null };
     // No prompt is written: each repeats the conversation before it, so
     // keeping them made the file grow with the square of its length
     const session = { ...full, history: withoutPrompts(full.history) };
@@ -756,6 +784,7 @@ export class HistoryManager {
    * the webview then sends the whole session with `save`.
    */
   saveDelta(delta: SessionDelta): SessionSaveResult & { fileBytes?: number } {
+    if (this.readOnlySessions.has(delta.sessionId)) return { rev: null };
     if (!this.useLog) return { rev: null, needFull: true };
     const started = Date.now();
     const before = this.log.listEntry(delta.sessionId);
