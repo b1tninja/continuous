@@ -35,7 +35,10 @@ export function ModeCell({
   title,
   draft,
   onChange,
+  label: labelOverride,
 }: {
+  /** Names the column in labels when it stands for more than one mode. */
+  label?: string;
   mode: TableMode;
   title: string;
   draft: ModeDraft;
@@ -43,7 +46,7 @@ export function ModeCell({
 }) {
   const on = draft.offered.includes(title);
   const isDefault = draft.defaultTitle === title;
-  const label = MODE_LABEL[mode];
+  const label = labelOverride ?? MODE_LABEL[mode];
   if (!isListMode(mode)) {
     return (
       <div className="flex items-center justify-center">

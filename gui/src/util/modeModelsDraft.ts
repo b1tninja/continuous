@@ -244,3 +244,44 @@ export function buildUpdate(
 export function hasChanges(update: ModeModelsInput): boolean {
   return Object.keys(update).length > 0;
 }
+
+/** The uses behind the Advanced disclosure: one model each, no list. */
+export const ADVANCED_MODES: readonly TableMode[] = [
+  "loop",
+  "replan",
+  "subagent",
+];
+
+function sameDraft(a: ModeDraft, b: ModeDraft): boolean {
+  return (
+    a.offered.length === b.offered.length &&
+    a.offered.every((t, i) => t === b.offered[i]) &&
+    a.defaultTitle === b.defaultTitle &&
+    a.effort === b.effort &&
+    a.prompt === b.prompt &&
+    a.tail === b.tail
+  );
+}
+
+/**
+ * True when Plan and Agent are set differently. The "use different models for
+ * Plan and Act" switch is read from this, not stored: the config is the only
+ * source of truth, and a person who has set them apart sees them apart.
+ */
+export function planActDiffer(drafts: ModeDrafts): boolean {
+  return !sameDraft(drafts.plan, drafts.agent);
+}
+
+/** True when any use behind Advanced holds a choice, so it must not be hidden. */
+export function advancedInUse(drafts: ModeDrafts): boolean {
+  return ADVANCED_MODES.some((mode) => {
+    const d = drafts[mode];
+    return (
+      d.offered.length > 0 ||
+      d.defaultTitle !== undefined ||
+      d.effort !== undefined ||
+      d.prompt !== undefined ||
+      d.tail !== undefined
+    );
+  });
+}
