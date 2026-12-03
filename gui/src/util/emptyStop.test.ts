@@ -93,6 +93,53 @@ describe("emptyStopDetail", () => {
     );
   });
 
+  it("matches a limit stop in whatever case the provider wrote it", () => {
+    const history = [user, { message: { role: "assistant", content: "" } }];
+    expect(
+      emptyStopDetail({
+        history,
+        stopReason: "MAX_TOKENS",
+        maxTokens: 300,
+        contextLength: 32768,
+      }),
+    ).toBe(
+      emptyStopDetail({
+        history,
+        stopReason: "max_tokens",
+        maxTokens: 300,
+        contextLength: 32768,
+      }),
+    );
+    expect(
+      emptyStopDetail({
+        history,
+        stopReason: "Model_Context_Window_Exceeded",
+        maxTokens: 64000,
+        contextLength: 100000,
+      }),
+    ).toBe(
+      "The model stopped because the reply hit the context window (100000 tokens). The output cap sent with the request was 64000 tokens.",
+    );
+  });
+
+  it("says the reply was filtered for a filter, guardrail or refusal stop", () => {
+    const history = [user, { message: { role: "assistant", content: "" } }];
+    for (const stopReason of [
+      "content_filter",
+      "refusal",
+      "content_filtered",
+      "guardrail_intervened",
+      "GUARDRAIL_INTERVENED",
+    ]) {
+      expect(emptyStopDetail({ history, stopReason })).toBe(
+        "The model stopped without a reply because the reply was filtered: " +
+          "a content filter, a guardrail or the model's own refusal held it back. " +
+          "Sending the same request again will most likely be filtered again. " +
+          `Stop reason: ${stopReason}.`,
+      );
+    }
+  });
+
   it("says nothing when the turn has an answer", () => {
     expect(
       emptyStopDetail({

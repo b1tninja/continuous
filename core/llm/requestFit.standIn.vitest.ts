@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatMessage, CompletionOptions } from "../index.js";
 import { BaseLLM } from "./index.js";
+import Msty from "./llms/Msty.js";
+import Ollama from "./llms/Ollama.js";
 import {
   fitCompiledRequest,
   fitRequestMaxTokens,
+  SENDS_WINDOW_AS_NUM_CTX,
   windowIsStandIn,
 } from "./requestFit.js";
 
@@ -103,6 +106,14 @@ describe("windowIsStandIn", () => {
 
   it("is not Ollama's: its stand-in is the num_ctx it sends", () => {
     expect(windowIsStandIn("unknown", "ollama")).toBe(false);
+  });
+
+  it("is not Msty's either: it is Ollama under another provider name", () => {
+    expect(Object.getPrototypeOf(Msty)).toBe(Ollama);
+    expect(SENDS_WINDOW_AS_NUM_CTX).toContain(Ollama.providerName);
+    expect(SENDS_WINDOW_AS_NUM_CTX).toContain(Msty.providerName);
+    expect(windowIsStandIn("unknown", Msty.providerName)).toBe(false);
+    expect(windowIsStandIn("unknown", undefined)).toBe(true);
   });
 
   it("keeps the chat's record of a request at what core sends", () => {

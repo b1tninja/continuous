@@ -356,6 +356,33 @@ interface Candidate {
   index: number;
 }
 
+/**
+ * Gemini's `finishReason` as OpenAI's `finish_reason`. The names are the
+ * FinishReason enum below and the one in @google/genai's types. The safety,
+ * recitation, blocklist, prohibited-content and SPII stops (and their image
+ * forms) are a filter; the rest, a function call included, stay "stop", as
+ * this adapter always reported them.
+ */
+export function geminiFinishReason(
+  finishReason: string | null | undefined,
+): "stop" | "length" | "content_filter" {
+  switch (finishReason) {
+    case "MAX_TOKENS":
+      return "length";
+    case "SAFETY":
+    case "RECITATION":
+    case "BLOCKLIST":
+    case "PROHIBITED_CONTENT":
+    case "SPII":
+    case "IMAGE_SAFETY":
+    case "IMAGE_PROHIBITED_CONTENT":
+    case "IMAGE_RECITATION":
+      return "content_filter";
+    default:
+      return "stop";
+  }
+}
+
 enum FinishReason {
   FINISH_REASON_UNSPECIFIED = "FINISH_REASON_UNSPECIFIED",
   STOP = "STOP",

@@ -70,6 +70,15 @@ export function fitRequestMaxTokens(input: {
 }
 
 /**
+ * Providers whose stand-in window is the `num_ctx` the request really names,
+ * so it is a limit: Ollama (`_numCtxToSend` in llms/Ollama.ts) and every
+ * class that extends it without changing that. Msty.ts is one. A new class
+ * that extends Ollama under its own provider name belongs here; the list is
+ * names because the webview calls `windowIsStandIn` with strings only.
+ */
+export const SENDS_WINDOW_AS_NUM_CTX: readonly string[] = ["ollama", "msty"];
+
+/**
  * Whether a model's window is a stand-in: nobody configured, published or
  * reported one. Ollama's stand-in is the `num_ctx` it really sends, so it
  * counts as a limit.
@@ -78,7 +87,10 @@ export function windowIsStandIn(
   contextLengthSource: string | undefined,
   provider: string | undefined,
 ): boolean {
-  return contextLengthSource === "unknown" && provider !== "ollama";
+  return (
+    contextLengthSource === "unknown" &&
+    !(provider !== undefined && SENDS_WINDOW_AS_NUM_CTX.includes(provider))
+  );
 }
 
 /**

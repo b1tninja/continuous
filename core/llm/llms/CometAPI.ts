@@ -55,8 +55,9 @@ class CometAPI extends OpenAI {
       const info = cometProvider?.models.find((m) =>
         m.regex ? m.regex.test(this.model) : m.model === this.model,
       );
-      if (info?.contextLength) {
-        // Always prefer cometapi-specific llm-info over generic provider matches
+      // A context length the person configured wins
+      if (info?.contextLength && options.contextLength === undefined) {
+        // Prefer cometapi-specific llm-info over generic provider matches
         // eslint-disable-next-line @typescript-eslint/ban-ts-comment
         // @ts-ignore - accessing protected for targeted fix
         this._contextLength = info.contextLength;

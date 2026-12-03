@@ -3,6 +3,8 @@ import {
   ChatCompletionMessageToolCall,
 } from "openai/resources/index";
 
+import { geminiFinishReason } from "../util/gemini-types.js";
+
 function completion(options: {
   model: string;
   content: string;
@@ -101,10 +103,14 @@ export function geminiResponseToChatCompletion(
     }
   }
   const meta = data?.usageMetadata;
+  // A limit or a filter is reported as such; an ordinary stop keeps
+  // "tool_calls" when the reply called a tool.
+  const finishReason = geminiFinishReason(data?.candidates?.[0]?.finishReason);
   return completion({
     model,
     content: texts.join(""),
     toolCalls,
+    finishReason: finishReason === "stop" ? undefined : finishReason,
     usage: meta
       ? {
           prompt_tokens: meta.promptTokenCount ?? 0,

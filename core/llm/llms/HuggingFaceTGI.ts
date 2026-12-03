@@ -9,8 +9,12 @@ class HuggingFaceTGI extends BaseLLM {
     apiBase: "http://localhost:8080/",
   };
 
+  private _userExplicitContextLength: boolean;
+
   constructor(options: LLMOptions) {
     super(options);
+
+    this._userExplicitContextLength = options.contextLength !== undefined;
 
     this.fetch(new URL("info", this.apiBase), {
       method: "GET",
@@ -25,8 +29,15 @@ class HuggingFaceTGI extends BaseLLM {
         }
         const json = await response.json();
         this.model = json.model_id;
-        this._contextLength = Number.parseInt(json.max_input_length);
-        if (Number.isFinite(this._contextLength)) {
+        // The person's context length wins, and a server that does not
+        // report max_input_length leaves the window as it was
+        const reported = Number.parseInt(json.max_input_length);
+        if (
+          !this._userExplicitContextLength &&
+          Number.isFinite(reported) &&
+          reported > 0
+        ) {
+          this._contextLength = reported;
           this.contextLengthSource = "provider";
         }
       })
