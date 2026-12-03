@@ -329,6 +329,42 @@ describe("hard checks at every level", () => {
     expect(off.policy).toBe("allowedWithoutPermission");
   });
 
+  it("Web at the IDGAF level does not read the person's deny, ask or floor rules", () => {
+    const levels = { ...POLICY_PRESETS.handsOff.levels, web: "idgaf" as const };
+    const rule = "fetchUrl(https://evil.example/*)";
+    for (const approval of [{ levels, floor: [rule] }, { levels }]) {
+      for (const permissions of [{ deny: [rule] }, { ask: [rule] }]) {
+        const r = fetchAt("https://evil.example/", levels, {
+          approval,
+          permissions,
+        });
+        expect(r.policy).toBe("allowedWithoutPermission");
+      }
+    }
+    // the same rules bind one level down
+    const below = { ...levels, web: "permissive" as const };
+    expect(
+      fetchAt("https://evil.example/", below, {
+        approval: { levels: below },
+        permissions: { deny: [rule] },
+      }).policy,
+    ).toBe("disabled");
+  });
+
+  it("Web at the IDGAF level keeps a refusal or an ask that is not a rule", () => {
+    // What reaches this step at IDGAF is a check with its own switch (the
+    // tainted-session ask, a guard), never one of the person's rules
+    expect(
+      decideWebCall({ level: "idgaf", askRule: "A check asks." }).outcome,
+    ).toBe("ask");
+    expect(
+      decideWebCall({ level: "idgaf", denied: "Refused by a check." }).outcome,
+    ).toBe("refused");
+    expect(
+      decideWebCall({ level: "idgaf", hardRefusal: "Refused: x." }).outcome,
+    ).toBe("refused");
+  });
+
   it("a private start URL runs under the IDGAF preset, which turns protect-secrets off", () => {
     const r = fetchAt("http://10.0.0.5/", idgaf, {
       approval: { levels: idgaf, builtin: builtinForPreset("idgaf") },

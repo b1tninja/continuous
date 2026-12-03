@@ -5,7 +5,7 @@ import {
   type PolicyLevels,
   type PolicySettings,
 } from "core/tools/permissions/policy";
-import { noChecksOn } from "core/tools/permissions/safetyDegrees";
+import { idgafAreasOf } from "core/tools/permissions/idgafNotice";
 import { loopPolicyOf } from "core/util/loopMode";
 import type { LoopPolicy } from "core";
 import type { RootState } from "../store";
@@ -100,9 +100,13 @@ export function selectLoopPolicy(state: RootState): LoopPolicy {
 }
 
 /**
- * The areas the IDGAF preset is in force for, for the banner: every area while
- * no safety check is on. IDGAF is not a level, so only the switches say.
+ * The areas where nothing the person wrote stops a tool call, for the chip:
+ * every area while no safety check is on, otherwise the areas at the IDGAF
+ * level (core idgafNotice.ts).
  */
 export function selectIdgafAreas(state: RootState): PolicyArea[] {
-  return noChecksOn(state.ui.policyExtras?.builtin) ? [...POLICY_AREAS] : [];
+  return idgafAreasOf(
+    state.ui.policyLevels ?? {},
+    state.ui.policyExtras?.builtin,
+  );
 }

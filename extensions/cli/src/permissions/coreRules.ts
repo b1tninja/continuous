@@ -2,7 +2,10 @@ import type { AssistantUnrolled, ModelConfig } from "@continuedev/config-yaml";
 import type { ToolPolicy } from "@continuedev/terminal-security";
 import type { ChatHistoryItem } from "core/index.js";
 import { dirsWithAddedFolders } from "core/tools/permissions/additionalFolders.js";
-import { type ApprovalSettings } from "core/tools/permissions/approval.js";
+import {
+  type ApprovalSettings,
+  levelOfCall,
+} from "core/tools/permissions/approval.js";
 import {
   autoReviewToolCall,
   type AutoReviewDeps,
@@ -37,7 +40,7 @@ import { createLlmApi } from "../config.js";
 import { logger } from "../util/logger.js";
 
 import { policyCwd } from "./policyCwd.js";
-import { getPolicyExtras } from "./policyLevels.js";
+import { effectiveLevels, getPolicyExtras } from "./policyLevels.js";
 import type {
   PermissionCheckResult,
   PermissionMode,
@@ -542,19 +545,47 @@ function ownCheckAsked(
 }
 
 /**
+ * The level of the area a call is in (Context use, Tool use, File edits or
+ * Web), as core's engine reads it. Undefined for a call no area covers.
+ */
+export function levelOfCliCall(
+  call: {
+    name: string;
+    arguments: Record<string, unknown>;
+    readonly?: boolean;
+  },
+  mode: PermissionMode | undefined,
+): string | undefined {
+  const core = toCoreCall(call.name, call.arguments);
+  return levelOfCall(
+    { levels: effectiveLevels(mode ?? "normal") },
+    core?.toolName ?? call.name,
+    { readonly: !!call.readonly },
+    {
+      parsedArgs: core?.parsedArgs ?? call.arguments,
+      cwd: process.cwd(),
+      shell: resolveShell().kind,
+    },
+  )?.level;
+}
+
+/**
  * True when the CLI's own `ask` and `exclude` lists (permissions.yaml,
  * `--ask`, `--exclude`, the catch-all `*`, a headless subagent's asks) are
- * not read: the "Apply my deny, ask and floor rules" check is off, as it is
- * under the IDGAF preset and `--auto`. It is the same switch that stops core
- * reading its rules. Plan mode is a mode with its own role and keeps its own
- * policies: what the role does not offer stays refused.
+ * not read. That is so in two cases, the same two in which core does not
+ * read its rules: the "Apply my deny, ask and floor rules" check is off (as
+ * under the IDGAF preset and `--auto`), or the call's area is at the IDGAF
+ * level, which is what that level adds to Permissive. Plan mode is a mode
+ * with its own role and keeps its own policies: what the role does not offer
+ * stays refused.
  */
 export function ownRulesAreOff(
   mode: PermissionMode | undefined,
   builtin: Partial<Record<BuiltinRuleId, boolean>> | undefined,
+  callLevel?: string,
 ): boolean {
   if (mode === "plan") return false;
-  return builtin?.["apply-rules"] === false;
+  return builtin?.["apply-rules"] === false || callLevel === "idgaf";
 }
 
 /**

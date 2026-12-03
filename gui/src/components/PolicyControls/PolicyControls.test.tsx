@@ -159,7 +159,18 @@ describe("PolicyControls", () => {
     expect(screen.getByTestId("idgaf-chip")).toBeDefined();
   });
 
-  it("the levels alone do not show the chip: the switches say whether a check is on", async () => {
+  it("an area at the IDGAF level shows the chip while the checks are on, and says they still apply", async () => {
+    const { store } = await setup();
+    await act(async () => {
+      store.dispatch(setPolicyLevel({ area: "tools", level: "idgaf" }));
+    });
+    const title = screen.getByTestId("idgaf-chip").getAttribute("title")!;
+    expect(title).toContain("IDGAF is on for Tool use");
+    expect(title).toContain("Every safety check that is on still applies");
+    expect(title).not.toContain("stop nothing");
+  });
+
+  it("levels below IDGAF do not show the chip", async () => {
     const { store } = await setup();
     await act(async () => {
       store.dispatch(setPolicyLevel({ area: "tools", level: "permissive" }));

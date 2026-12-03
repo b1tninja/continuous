@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setAutoReviewEnabled } from "../permissions/coreRules.js";
 import {
   applyPolicyPreset,
+  getPolicyLevels,
   resetPolicyLevels,
+  setPolicyLevels,
 } from "../permissions/policyLevels.js";
 
 const tools = vi.hoisted(() => [
@@ -72,6 +74,17 @@ describe("getRequestTools at IDGAF", () => {
       "Bash",
       "Subagent",
     ]);
+  });
+
+  it("the IDGAF level on its own, every safety check still on: the area's lists are not read", async () => {
+    // No preset: the switches stay as they were, only the levels change
+    setPolicyLevels({ ...getPolicyLevels(), context: "idgaf", tools: "idgaf" });
+    expect(names(await getRequestTools(true))).toContain("Bash");
+  });
+
+  it("IDGAF on another area leaves this area's Never rule standing", async () => {
+    setPolicyLevels({ ...getPolicyLevels(), edits: "idgaf" });
+    expect(names(await getRequestTools(true))).not.toContain("Bash");
   });
 
   it("keeps a structural limit (a subagent cannot start a subagent)", async () => {

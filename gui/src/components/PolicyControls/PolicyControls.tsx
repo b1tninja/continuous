@@ -9,6 +9,8 @@ import {
   QuestionMarkCircleIcon,
   WrenchScrewdriverIcon,
 } from "@heroicons/react/24/outline";
+import { idgafStartLine } from "core/tools/permissions/idgafNotice";
+import { noChecksOn } from "core/tools/permissions/safetyDegrees";
 import {
   POLICY_AREA_LABELS,
   POLICY_AREAS,
@@ -278,7 +280,12 @@ export function IdgafChip() {
   const preset = presetOf(levels, builtin);
   // At the IDGAF preset the preset chip already says so, and carries the sentence
   if (areas.length === 0 || preset === "idgaf") return null;
-  const sentence = IDGAF_SENTENCE;
+  // With no check on, that is the thing to say. With one on, the chip is
+  // here for an area at the IDGAF level: rules are not read there, and the
+  // checks still apply (core idgafNotice.ts)
+  const sentence = noChecksOn(builtin)
+    ? IDGAF_SENTENCE
+    : (idgafStartLine({ levels, builtin }) ?? IDGAF_SENTENCE);
   return (
     <>
       <button

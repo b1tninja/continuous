@@ -137,11 +137,17 @@ describe("the loop's policy and the IDGAF banner", () => {
     ).toEqual([]);
   });
 
-  it("the levels alone do not make the banner", () => {
+  it("levels below IDGAF do not make the banner", () => {
     expect(
       selectIdgafAreas(
         state({ levels: { tools: "permissive", edits: "permissive" } }),
       ),
     ).toEqual([]);
+  });
+
+  it("an area at the IDGAF level is named while the checks are on", () => {
+    expect(
+      selectIdgafAreas(state({ levels: { tools: "idgaf", edits: "idgaf" } })),
+    ).toEqual(["tools", "edits"]);
   });
 });

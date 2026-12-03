@@ -302,16 +302,10 @@ function askOrRefuse(
  * before the permission layer.
  */
 export function decideWebCall(given: WebCallFacts): WebDecision {
-  // IDGAF does not read the person's rules; everything else is as Permissive
-  const facts =
-    given.level === "idgaf"
-      ? {
-          ...given,
-          denied: undefined,
-          askRule: undefined,
-          floorRule: undefined,
-        }
-      : given;
+  // Nothing is dropped here for IDGAF: the layer before this one already
+  // left the person's rules unread at that level (evaluate.ts, `rulesOn`), so
+  // a refusal or an ask that arrives is a check with its own switch
+  const facts = given;
   const { level } = facts;
   const host = hostText(facts);
 

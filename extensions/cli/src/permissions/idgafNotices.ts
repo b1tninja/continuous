@@ -4,7 +4,8 @@ import {
   idgafAreasOf,
   idgafStartLine,
 } from "core/tools/permissions/idgafNotice.js";
-import { DEFAULT_POLICY_LEVELS } from "core/tools/permissions/policy.js";
+import type { PolicyLevels } from "core/tools/permissions/policy.js";
+import { noChecksOn } from "core/tools/permissions/safetyDegrees.js";
 
 import { logger } from "../util/logger.js";
 import { userNotice } from "../util/userNotice.js";
@@ -48,31 +49,34 @@ export function noteResumedSession(session: Session): void {
 
 /**
  * At the start of each main turn: the IDGAF line, once per process, while an
- * area is at IDGAF, with a B21 `idgaf-session` audit record; and the session is
- * marked so a later `--resume` can say IDGAF was not restored.
+ * area is at the IDGAF level or no safety check is on, with a B21
+ * `idgaf-session` audit record; and the session is marked so a later
+ * `--resume` can say IDGAF was not restored.
  */
 export function announceIdgaf(
+  levels: Partial<PolicyLevels>,
   builtin: Parameters<typeof idgafAreasOf>[1],
   session: Session | undefined,
 ): void {
-  // IDGAF is the preset with no check on: the switches say so, the levels do not
-  const areas = idgafAreasOf(DEFAULT_POLICY_LEVELS, builtin);
-  if (areas.length === 0) return;
+  // The level says where rules are not read; the switches say which checks apply
+  const line = idgafStartLine({ levels, builtin, source: flagSource });
+  if (!line) return;
+  const areas = idgafAreasOf(levels, builtin);
   if (session) {
     const marked = new Set([...(session.idgafAreas ?? []), ...areas]);
     session.idgafAreas = [...marked];
   }
   if (announced) return;
   announced = true;
-  userNotice(idgafStartLine({ areas, source: flagSource }), "idgaf-start");
+  userNotice(line, "idgaf-start");
   try {
     getAuditTrail((m) => logger.warn(m)).setting({
       ...(session?.sessionId ? { session: session.sessionId } : {}),
       kind: IDGAF_SESSION_KIND,
       op: "set",
       source: flagSource ? "flag" : "cli-command",
-      name: areas.join(", "),
-      to: "no checks on",
+      name: [...areas, ...(levels.web === "idgaf" ? ["web"] : [])].join(", "),
+      to: noChecksOn(builtin) ? "no checks on" : "rules not read",
       loosens: true,
       ...(flagSource ? { confirmed: "flag" as const } : {}),
     });
