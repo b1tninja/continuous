@@ -1263,7 +1263,10 @@ export abstract class BaseLLM implements ILLM {
         this.contextLength,
         completionOptions.model,
       ),
-      contextLengthUnknown: this.contextLengthSource === "unknown",
+      contextLengthUnknown: windowIsStandIn(
+        this.contextLengthSource,
+        this.providerName,
+      ),
       maxTokens: completionOptions.maxTokens ?? DEFAULT_MAX_TOKENS,
       supportsImages: this.supportsImages(),
       tools: options.tools,
@@ -1588,7 +1591,10 @@ export abstract class BaseLLM implements ILLM {
           this.contextLength,
           completionOptions.model,
         ),
-        contextLengthUnknown: this.contextLengthSource === "unknown",
+        contextLengthUnknown: windowIsStandIn(
+          this.contextLengthSource,
+          this.providerName,
+        ),
         maxTokens: completionOptions.maxTokens ?? DEFAULT_MAX_TOKENS,
         supportsImages: this.supportsImages(),
         tools: optionsWithOverrides.tools,
