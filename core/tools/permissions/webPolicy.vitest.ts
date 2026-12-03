@@ -329,6 +329,26 @@ describe("hard checks at every level", () => {
     expect(off.policy).toBe("allowedWithoutPermission");
   });
 
+  it("the rules are read at the Web level that decides the call, alias included", () => {
+    const rule = "fetchUrl(https://evil.example/*)";
+    const url = "https://evil.example/";
+    // Tool use at IDGAF, Web following it through web.policy: cautious
+    const toolsIdgaf = { ...careful, tools: "idgaf" as const };
+    const a = fetchAt(url, toolsIdgaf, {
+      approval: { levels: toolsIdgaf },
+      web: { policyAlias: "cautious" },
+      permissions: { deny: [rule] },
+    });
+    expect(a.policy).toBe("disabled");
+    // the reverse: Web at IDGAF by the alias, Tool use Cautious
+    const b = fetchAt(url, careful, {
+      approval: { levels: careful },
+      web: { policyAlias: "idgaf" },
+      permissions: { deny: [rule] },
+    });
+    expect(b.policy).toBe("allowedWithoutPermission");
+  });
+
   it("Web at the IDGAF level does not read the person's deny, ask or floor rules", () => {
     const levels = { ...POLICY_PRESETS.handsOff.levels, web: "idgaf" as const };
     const rule = "fetchUrl(https://evil.example/*)";
@@ -952,6 +972,21 @@ describe("levels.web in permissions.yaml", () => {
     });
     expect(parsePolicyFile(idgaf).settings.levels.web).toBe("idgaf");
     expect(idgaf).not.toContain("yolo");
+  });
+
+  it("webFollowsTools removes the file's Web level, as a preset does, and a given one wins", () => {
+    const file = "levels:\n  web: idgaf\n";
+    const cleared = applyPolicyUpdate(file, {
+      levels: { ...careful },
+      webFollowsTools: true,
+    });
+    expect(cleared).not.toContain("web: idgaf");
+    expect(parsePolicyFile(cleared).settings.levels.web).toBeUndefined();
+    const given = applyPolicyUpdate(file, {
+      levels: withWeb("listed"),
+      webFollowsTools: true,
+    });
+    expect(parsePolicyFile(given).settings.levels.web).toBe("listed");
   });
 
   it("the five areas keep their own levels whatever Web is", () => {
