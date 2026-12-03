@@ -37,8 +37,19 @@ interface MantleQuirks {
   toolsNeedReasoningOff: boolean;
 }
 
+/** The same endpoint written two ways gets one key: host case, trailing slashes. */
+function normalizeEndpoint(apiBase: string): string {
+  const trimmed = apiBase.trim();
+  try {
+    const url = new URL(trimmed);
+    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return trimmed.replace(/\/+$/, "").toLowerCase();
+  }
+}
+
 /**
- * Per region and model, for the life of the process. The adapter is created
+ * Per region, endpoint and model, for the life of the process. The adapter is created
  * again for each request in some paths, and relearning cost one refused
  * request per quirk every time.
  */
@@ -71,6 +82,8 @@ export class BedrockMantleApi extends OpenAIApi {
   private prefixIsFixed: boolean;
   private prefixSwaps = 0;
   private hasCustomApiBase: boolean;
+  /** Which endpoint learned quirks belong to; fixed, so a prefix swap keeps it. */
+  private endpointId: string;
   private maxTokensParam: MaxTokensParam | undefined;
 
   constructor(config: BedrockMantleConfig) {
@@ -89,6 +102,9 @@ export class BedrockMantleApi extends OpenAIApi {
     this.prefix = prefix;
     // A custom apiBase or an explicit prefix means the user decided; don't second-guess.
     this.hasCustomApiBase = !!config.apiBase;
+    this.endpointId = config.apiBase
+      ? normalizeEndpoint(config.apiBase)
+      : "default";
     this.prefixIsFixed = this.hasCustomApiBase || !!explicitPrefix;
     this.maxTokensParam =
       env.maxTokensParam === "max_tokens" ||
@@ -107,10 +123,15 @@ export class BedrockMantleApi extends OpenAIApi {
     // Never above what this model said it takes (learned from a refusal)
     const ceiling = quirks?.maxOutputTokens;
     if (ceiling !== undefined) {
-      for (const field of ["max_tokens", "max_completion_tokens"] as const) {
-        const value = modified[field];
+      const limits = modified as unknown as Record<string, unknown>;
+      for (const field of [
+        "max_tokens",
+        "max_completion_tokens",
+        "max_output_tokens",
+      ]) {
+        const value = limits[field];
         if (typeof value === "number" && value > ceiling) {
-          modified[field] = ceiling;
+          limits[field] = ceiling;
         }
       }
     }
@@ -136,7 +157,7 @@ export class BedrockMantleApi extends OpenAIApi {
   }
 
   private quirksKey(model: string): string {
-    return `${this.region}|${model}`;
+    return `${this.region}|${this.endpointId}|${model}`;
   }
 
   private quirksFor(model: string): MantleQuirks | undefined {
