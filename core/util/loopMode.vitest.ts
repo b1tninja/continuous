@@ -48,6 +48,7 @@ import {
   approvalHeldResult,
   endRunAtQuestionCap,
   finishItemReport,
+  finishItemResult,
   finishItemRun,
   formatLoopStatus,
   holdQuestionResult,
@@ -2263,6 +2264,34 @@ describe("a held call at the question cap ends the run", () => {
       })),
     };
     expect(one(full)).toMatchObject({ ok: false, cap: "loop" });
+  });
+
+  test("guidance #8, #9, #11: the held, capped and stuck wordings tell the model what to do", () => {
+    const first = holdQuestion(
+      withHeld(0),
+      { itemId: "1", question: "Allow it?", kind: "approval" },
+      T0,
+    );
+    if (!first.ok) throw new Error(first.error);
+    // #8: a call held as a question was not run, and the way on is "waiting"
+    const heldText = approvalHeldResult(first.question);
+    expect(heldText).toContain("so it was not run");
+    expect(heldText).toContain(`held as question ${first.question.id}`);
+    expect(heldText).toContain(
+      "Do not try to reach the same result another way",
+    );
+    expect(heldText).toContain('outcome "waiting"');
+    // #9 (per-item cap), #11 (stuck)
+    const itemCap = one(withHeld(LOOP_LIMITS.maxOpenQuestionsPerItem));
+    expect(itemCap).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(
+        `This item already holds ${LOOP_LIMITS.maxOpenQuestionsPerItem} open questions. Continue on your stated assumptions`,
+      ),
+    });
+    expect(finishItemResult("stuck")).toBe(
+      "Recorded as stuck. End your turn now.",
+    );
   });
 
   test("the run ends as waiting, and the item waits on the questions it holds", () => {
