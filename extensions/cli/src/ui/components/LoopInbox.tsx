@@ -4,7 +4,6 @@ import type {
   TaskItem,
   TaskPlan,
 } from "core/index.js";
-import { answeredForYouSummary } from "core/util/autoAnswer.js";
 import {
   formatLoopStatus,
   taskPlanWithLoop,
@@ -35,6 +34,7 @@ import {
 } from "../../session.js";
 import { defaultBoxStyles } from "../styles.js";
 
+import { AutoAnswerTally } from "./AutoAnswerTally.js";
 import { ChecklistDisplay } from "./ChecklistDisplay.js";
 import {
   applyLimitsText,
@@ -450,11 +450,7 @@ export const LoopInbox: React.FC<{
           {d.text} ({d.source})
         </Text>
       ))}
-      {answeredForYouSummary(loop.autoDecisions ?? []) && (
-        <Text color="dim">
-          {answeredForYouSummary(loop.autoDecisions ?? [])}
-        </Text>
-      )}
+      <AutoAnswerTally decisions={loop.autoDecisions} />
 
       {plan && (
         <Box flexDirection="column" marginTop={1}>
