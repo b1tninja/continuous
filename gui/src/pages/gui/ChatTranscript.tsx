@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { KeptOpenScope } from "../../hooks/useKeptOpenState";
-import { CHAT_WINDOW_ESTIMATE_PX, chatWindowRange } from "./chatWindow";
+import { chatWindowRange, windowEstimate } from "./chatWindow";
 
 /**
  * The scroll node's ref is attached after its children's layout effects.
@@ -86,6 +86,10 @@ export function ChatTranscript<T>({
     };
   }, [scrollElement]);
 
+  // heights is a ref: version is what says it changed.
+  const estimate = useMemo(() => windowEstimate(heights.current), [version]);
+  const estimateRef = useRef(estimate);
+
   const range = useMemo(
     () =>
       chatWindowRange({
@@ -95,9 +99,10 @@ export function ChatTranscript<T>({
         // while find is searching the rendered conversation.
         viewport: suspend ? 0 : viewport,
         heights: heights.current,
+        estimate,
         stickToEnd: stickToEnd && !suspend,
       }),
-    [items.length, scrollTop, viewport, stickToEnd, suspend, version],
+    [items.length, scrollTop, viewport, stickToEnd, suspend, version, estimate],
   );
 
   // The browser keeps the view in place too when something above it changes
@@ -114,19 +119,37 @@ export function ChatTranscript<T>({
     };
   }, [scrollElement, stickToEnd, suspend]);
 
+  // A new estimate resizes every unmeasured row above the view; keep the
+  // person's place by the same amount.
+  useLayoutEffect(() => {
+    const before = estimateRef.current;
+    estimateRef.current = estimate;
+    const el = scrollElement;
+    if (!el || before === estimate || stickToEnd || suspend) return;
+    let top = 0;
+    let unmeasured = 0;
+    for (let i = 0; i < items.length; i++) {
+      const h = heights.current[i];
+      if (top >= el.scrollTop) break;
+      top += h === undefined ? before : h;
+      if (h === undefined && top <= el.scrollTop) unmeasured++;
+    }
+    el.scrollTop += (estimate - before) * unmeasured;
+  }, [estimate, scrollElement, stickToEnd, suspend, items.length]);
+
   const onHeight = useCallback(
     (index: number, height: number) => {
       const prevMeasured = heights.current[index];
       if (prevMeasured === height) return;
       const prev =
-        prevMeasured === undefined ? CHAT_WINDOW_ESTIMATE_PX : prevMeasured;
+        prevMeasured === undefined ? estimateRef.current : prevMeasured;
       heights.current[index] = height;
       const el = scrollElement;
       if (el && !stickToEnd && !suspend) {
         let top = 0;
         for (let i = 0; i < index; i++) {
           const measured = heights.current[i];
-          top += measured === undefined ? CHAT_WINDOW_ESTIMATE_PX : measured;
+          top += measured === undefined ? estimateRef.current : measured;
         }
         if (top < el.scrollTop) el.scrollTop += height - prev;
       }
@@ -158,7 +181,7 @@ export function ChatTranscript<T>({
       <div
         aria-hidden
         data-testid="chat-window-spacer"
-        style={{ height: items.length * CHAT_WINDOW_ESTIMATE_PX }}
+        style={{ height: items.length * estimate }}
       />
     );
   }
