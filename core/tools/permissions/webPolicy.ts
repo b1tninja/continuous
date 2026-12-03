@@ -141,7 +141,7 @@ export function effectiveWebLevel(
 
 /**
  * WB27's placeholder `web.policy`, read as `levels.web` when it holds a level
- * (`idgaf` is one; `yolo` reads as `idgaf`), with the notice that names
+ * (`idgaf` is one, and so is its old alias), with the notice that names
  * the new home. Anything else is ignored.
  */
 export function webPolicyAlias(raw: unknown): {
