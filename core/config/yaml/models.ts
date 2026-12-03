@@ -90,9 +90,9 @@ async function modelConfigToBaseLLM({
     completionOptions: {
       ...(model.defaultCompletionOptions ?? {}),
       model: model.model,
-      maxTokens:
-        model.defaultCompletionOptions?.maxTokens ??
-        cls.defaultOptions?.completionOptions?.maxTokens,
+      // Only a cap the person set: copying the provider class's own default
+      // here made it look person-set and hid the provider's reported cap
+      maxTokens: model.defaultCompletionOptions?.maxTokens,
     },
     logger: llmLogger,
     uniqueId,
