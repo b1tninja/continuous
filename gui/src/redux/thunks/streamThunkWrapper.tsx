@@ -16,11 +16,6 @@ function isCompileChatError(error: unknown): boolean {
   );
 }
 
-function isOverloadedErrorMessage(message?: string): boolean {
-  if (!message) return false;
-  const lower = message.toLowerCase();
-  return lower.includes("overloaded") || lower.includes("529");
-}
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   recordRequestFailure,
@@ -75,8 +70,10 @@ export const streamThunkWrapper = createAsyncThunk<
         );
       }
 
-      const shouldRetry =
-        isOverloadedErrorMessage(message) && attempt < OVERLOADED_RETRIES;
+      // The same reading of the error as the failure record above: the
+      // status, the word "overloaded", or 529 standing alone. Digits that
+      // only contain 529 (a token count, say) are not an overload.
+      const shouldRetry = kind === "overloaded" && attempt < OVERLOADED_RETRIES;
 
       if (shouldRetry) {
         // cancelStream pauses the message queue as if the user stopped; a
