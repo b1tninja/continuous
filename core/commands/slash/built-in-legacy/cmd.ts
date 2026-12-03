@@ -5,7 +5,7 @@ import { runTerminalCommandTool } from "../../../tools/definitions/runTerminalCo
 import { evaluateToolPolicyWithRules } from "../../../tools/permissions/evaluate.js";
 import { uriToPath } from "../../../tools/permissions/names.js";
 import { removeQuotesAndEscapes } from "../../../util/index.js";
-import { resolveShell } from "../../../util/shell.js";
+import { executionShell, remoteNameOf } from "../../../util/shell.js";
 
 /** The same policy the terminal tool uses, so /cmd cannot skip it. */
 async function policyForCommand(sdk: ContinueSDK, command: string) {
@@ -20,6 +20,7 @@ async function policyForCommand(sdk: ContinueSDK, command: string) {
   } catch {
     cwd = undefined;
   }
+  const remoteName = await remoteNameOf(sdk.ide);
   return evaluateToolPolicyWithRules({
     tool,
     toolName: BuiltInToolNames.RunTerminalCommand,
@@ -27,7 +28,7 @@ async function policyForCommand(sdk: ContinueSDK, command: string) {
     parsedArgs: { command },
     permissions: sdk.config.toolPermissions,
     cwd,
-    shell: resolveShell().kind,
+    shell: executionShell(remoteName).kind,
   });
 }
 

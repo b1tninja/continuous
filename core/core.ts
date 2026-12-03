@@ -1184,8 +1184,10 @@ export class Core {
     on("policy/test", async ({ data }) => {
       const { config } = await this.configHandler.loadConfig();
       const dirs = await this.ide.getWorkspaceDirs();
+      const { remoteName } = await this.ide.getIdeInfo();
       return testToolCall({
         ...data,
+        remoteName,
         envNames: readUserEnvNames(),
         sources: readRuleSources({
           merged: config?.toolPermissions,

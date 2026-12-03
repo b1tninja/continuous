@@ -4,7 +4,7 @@ import type { ContinueConfig, Tool } from "../../../";
 import { evaluateToolPolicyWithRules } from "../../../tools/permissions/evaluate";
 import { readPolicyFile } from "../../../tools/permissions/settingsFile";
 import { getContinueGlobalPath } from "../../../util/paths";
-import { resolveShell } from "../../../util/shell";
+import { executionShell } from "../../../util/shell";
 
 /**
  * Experimental retrieval may run a built-in tool only when the same rules
@@ -16,6 +16,7 @@ export function retrievalToolAllowed(
   args: Record<string, unknown>,
   permissions: ContinueConfig["toolPermissions"],
   policyFile?: string,
+  remoteName?: string,
 ): boolean {
   const { settings } = readPolicyFile(
     policyFile ?? path.join(getContinueGlobalPath(), "permissions.yaml"),
@@ -31,7 +32,7 @@ export function retrievalToolAllowed(
       ...(settings.builtin ? { builtin: settings.builtin } : {}),
       ...(settings.floor?.length ? { floor: settings.floor } : {}),
     },
-    shell: resolveShell().kind,
+    shell: executionShell(remoteName).kind,
   });
   return result.policy === "allowedWithoutPermission";
 }
