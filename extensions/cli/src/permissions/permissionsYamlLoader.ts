@@ -145,8 +145,61 @@ export function parseToolPattern(
   return policy;
 }
 
+export interface PermissionsYamlEntryProblem {
+  list: "allow" | "ask" | "exclude";
+  entry: unknown;
+  reason: string;
+}
+
+const PERMISSION_LISTS = ["exclude", "ask", "allow"] as const;
+
+function entryProblem(entry: unknown): string | undefined {
+  if (typeof entry !== "string") return "is not a string";
+  if (!entry.trim()) return "is empty";
+  try {
+    parseToolPattern(entry, "allow");
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 /**
- * Converts permissions YAML config to ToolPermissionPolicy array
+ * The entries of allow, ask and exclude that cannot be used, one by one, so a
+ * single bad pattern does not discard the rest of the file.
+ */
+export function permissionsYamlEntryProblems(
+  config: PermissionsYamlConfig,
+): PermissionsYamlEntryProblem[] {
+  const problems: PermissionsYamlEntryProblem[] = [];
+  for (const list of PERMISSION_LISTS) {
+    for (const entry of (config[list] ?? []) as unknown[]) {
+      const reason = entryProblem(entry);
+      if (reason) problems.push({ list, entry, reason });
+    }
+  }
+  return problems;
+}
+
+/** The text of one problem, naming the list and the entry. */
+export function describeEntryProblem(p: PermissionsYamlEntryProblem): string {
+  return `${p.list} entry ${JSON.stringify(p.entry)} ${p.reason}`;
+}
+
+/**
+ * Whether a bad entry must stop a headless start: a lost exclude or ask entry
+ * is a guard the person wrote that would silently not apply. A lost allow
+ * entry only asks more, so it is skipped with a warning.
+ */
+export function entryProblemsRefuseStart(
+  problems: PermissionsYamlEntryProblem[],
+): boolean {
+  return problems.some((p) => p.list !== "allow");
+}
+
+/**
+ * Converts permissions YAML config to ToolPermissionPolicy array. An entry
+ * that cannot be parsed is skipped with a warning naming it; the rest load.
  */
 export function yamlConfigToPolicies(
   config: PermissionsYamlConfig,
@@ -154,21 +207,16 @@ export function yamlConfigToPolicies(
   const policies: ToolPermissionPolicy[] = [];
 
   // Order matters: more restrictive policies first
-  if (config.exclude) {
-    for (const pattern of config.exclude) {
-      policies.push(parseToolPattern(pattern, "exclude"));
-    }
-  }
-
-  if (config.ask) {
-    for (const pattern of config.ask) {
-      policies.push(parseToolPattern(pattern, "ask"));
-    }
-  }
-
-  if (config.allow) {
-    for (const pattern of config.allow) {
-      policies.push(parseToolPattern(pattern, "allow"));
+  for (const list of PERMISSION_LISTS) {
+    for (const entry of (config[list] ?? []) as unknown[]) {
+      const reason = entryProblem(entry);
+      if (reason) {
+        logger.warn(
+          `permissions.yaml: skipped ${describeEntryProblem({ list, entry, reason })}`,
+        );
+        continue;
+      }
+      policies.push(parseToolPattern(entry as string, list));
     }
   }
 

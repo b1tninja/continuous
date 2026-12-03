@@ -7,7 +7,13 @@
 
 import { findBrokenHookFiles } from "../hooks/hookConfig.js";
 import { safeStderr } from "../init.js";
-import { readPermissionsYaml } from "../permissions/permissionsYamlLoader.js";
+import {
+  describeEntryProblem,
+  entryProblemsRefuseStart,
+  PERMISSIONS_YAML_PATH,
+  permissionsYamlEntryProblems,
+  readPermissionsYaml,
+} from "../permissions/permissionsYamlLoader.js";
 import { isSafeMode } from "../safeMode.js";
 
 import { gracefulExit } from "./exit.js";
@@ -37,6 +43,18 @@ export function findBrokenConfigFiles(
   const permissions = readPermissionsYaml(where.permissionsFile);
   if (permissions.status === "broken") {
     broken.push({ path: permissions.path, error: permissions.error });
+  } else if (permissions.status === "ok") {
+    // A bad ask or exclude entry is a guard that would silently not apply
+    const problems = permissionsYamlEntryProblems(permissions.value);
+    if (entryProblemsRefuseStart(problems)) {
+      broken.push({
+        path: where.permissionsFile ?? PERMISSIONS_YAML_PATH,
+        error: problems
+          .filter((p) => p.list !== "allow")
+          .map(describeEntryProblem)
+          .join("; "),
+      });
+    }
   }
   return broken;
 }

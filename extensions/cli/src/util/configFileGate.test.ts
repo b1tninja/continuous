@@ -100,6 +100,18 @@ describe("headless start check for broken policy files", () => {
     );
   });
 
+  it("refuses on a bad exclude entry, naming it, and not on a bad allow entry", () => {
+    fs.writeFileSync(
+      permissionsFile,
+      "exclude: ['Bash(rm']\nallow: ['Read(x']\n",
+    );
+    const refusal = checkConfigFiles(cwd, false, where())!;
+    expect(refusal).toContain('exclude entry "Bash(rm"');
+    expect(refusal).not.toContain("Read(x");
+    fs.writeFileSync(permissionsFile, "allow: ['Read(x']\n");
+    expect(checkConfigFiles(cwd, false, where())).toBeUndefined();
+  });
+
   it("lists every broken file", () => {
     fs.writeFileSync(path.join(home, ".claude", "settings.json"), "{");
     fs.writeFileSync(permissionsFile, "allow: [Read\n");

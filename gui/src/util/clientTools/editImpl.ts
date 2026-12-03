@@ -1,3 +1,4 @@
+import { refuseUnanchoredShrink } from "core/edit/unanchoredShrink";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 import {
   resolveRelativePathInDir,
@@ -45,6 +46,19 @@ export const editToolImpl: ClientToolImpl = async (
       ContinueErrorReason.FileNotFound,
       `${filepath} does not exist`,
     );
+  }
+  // A snippet with no placeholder would replace the whole file: refuse a long one
+  let existing: string | undefined;
+  try {
+    existing = await extras.ideMessenger.ide.readFile(firstUriMatch);
+  } catch {
+    existing = undefined; // unreadable here: leave the check to the apply step
+  }
+  if (existing !== undefined) {
+    const refusal = refuseUnanchoredShrink(filepath, existing, args.changes);
+    if (refusal) {
+      throw new Error(refusal);
+    }
   }
   // One edit at a time per file, so two diffs never open on it together
   await withFileLockUntilClosed(firstUriMatch, toolCallId, extras, async () => {
