@@ -37,6 +37,7 @@ import { logger } from "../util/logger.js";
 import { itemOverBudget } from "./loopBudget.js";
 import { type LoopCheckStep, runLoopCheck } from "./loopChecks.js";
 import { prepareItemRun } from "./loopItemRun.js";
+import { recordLoopProgress } from "./loopProgressFile.js";
 import { stampFiles } from "./loopReminderFiles.js";
 import {
   acceptLoopPlan,
@@ -372,6 +373,8 @@ export class LoopRunner {
     try {
       while (!this.disposed && this.host.isIdle()) {
         const step = nextLoopTurn(this.host.historyLength());
+        // An item that ended since the last pass gets its block
+        await recordLoopProgress();
         if (!step) break;
         if (step.kind === "check") {
           await runLoopCheck(step);
