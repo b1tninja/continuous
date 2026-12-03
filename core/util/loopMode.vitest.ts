@@ -760,6 +760,18 @@ describe("persistence", () => {
     expect(status(restored, "1")).toBe("pending");
   });
 
+  test("a saved plan or questions level of idgaf (or the old alias) restores as Permissive and Delegate", () => {
+    for (const spelling of ["idgaf", "yolo"] as const) {
+      const loop = {
+        ...loopOn(),
+        policy: { plan: spelling, questions: spelling } as never,
+      };
+      const restored = restoreLoop(JSON.parse(JSON.stringify(loop)))!;
+      expect(restored.policy?.plan).toBe("permissive");
+      expect(restored.policy?.questions).toBe("delegate");
+    }
+  });
+
   test("anything else is not a loop", () => {
     expect(restoreLoop(undefined)).toBeUndefined();
     expect(restoreLoop({ status: "running" })).toBeUndefined();
