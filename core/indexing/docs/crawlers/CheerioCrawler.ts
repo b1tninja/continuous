@@ -8,6 +8,7 @@ import { networkFetchWith } from "../../../util/networkFetch";
 import { webRequestHeaders } from "../../../web/webHeaders";
 
 import { PageData } from "./DocsCrawler";
+import { crawlerRobotsGate } from "./robotsGate";
 
 export default class CheerioCrawler {
   private readonly IGNORE_PATHS_ENDING_IN = [
@@ -29,6 +30,10 @@ export default class CheerioCrawler {
     private readonly maxDepth: number,
     /** The user's top-level `requestOptions`: proxy, CA, system store, verifySsl. */
     private readonly requestOptions?: RequestOptions,
+    /** Whether a URL may be crawled by its site's robots.txt; default: read it. */
+    private readonly robotsAllows: (
+      url: URL,
+    ) => Promise<boolean> = crawlerRobotsGate(requestOptions),
   ) {}
 
   async *crawl(): AsyncGenerator<PageData> {
@@ -96,6 +101,18 @@ export default class CheerioCrawler {
     const baseUrl = new URL(url);
     const location = new URL(path, url);
     let response;
+
+    // A page the site's robots.txt closes to this crawler is not read, and
+    // its links are not followed
+    try {
+      if (!(await this.robotsAllows(location))) {
+        console.debug(`[CheerioCrawler] robots.txt disallows ${location}`);
+        return { html: "", links: [] };
+      }
+    } catch (error) {
+      console.error(error);
+      return { html: "", links: [] };
+    }
 
     try {
       // Through the shared client (proxy, system CA), one redirect at a time:
