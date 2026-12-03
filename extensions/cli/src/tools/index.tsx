@@ -1,3 +1,4 @@
+import { limitMcpTool } from "core/tools/mcpDescriptionLimits.js";
 import { assignMcpToolNames } from "core/tools/mcpToolName.js";
 import { effectiveWebLevel } from "core/tools/permissions/webPolicy.js";
 import {
@@ -291,14 +292,20 @@ export function convertMcpToolToContinueTool(
   trustedServers: ReadonlySet<string> = new Set(),
 ): Tool {
   const serverName = mcpTool.serverName;
+  // TR14: cleaned and capped, the same function as the IDE
+  const limited = limitMcpTool(
+    mcpTool.name,
+    mcpTool.description,
+    mcpTool.inputSchema,
+  );
   return {
     name,
     ...(serverName ? { mcpServer: serverName, mcpToolName: mcpTool.name } : {}),
     displayName: serverName ? `${serverName}: ${mcpTool.name}` : mcpTool.name,
-    description: mcpTool.description ?? "",
+    description: limited.description,
     parameters: {
       type: "object",
-      properties: (mcpTool.inputSchema.properties ?? {}) as Record<
+      properties: (limited.parameters?.properties ?? {}) as Record<
         string,
         ParameterSchema
       >,
