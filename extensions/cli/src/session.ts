@@ -951,7 +951,10 @@ export async function listSessions(
 ): Promise<ExtendedSessionMetadata[]> {
   try {
     // Get local sessions
-    const localSessions = historyManager.list({ limit });
+    const localSessions = historyManager.list({
+      limit,
+      excludeArchived: true,
+    });
 
     // Add first user message preview to each local session
     const localSessionsWithPreview: ExtendedSessionMetadata[] = [];

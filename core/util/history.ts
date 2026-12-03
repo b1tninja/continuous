@@ -466,6 +466,10 @@ export class HistoryManager {
       );
     }
 
+    if (options.excludeArchived) {
+      sessions = sessions.filter((session) => session.archived === undefined);
+    }
+
     // Apply limit and offset
     if (options.limit) {
       const offset = options.offset || 0;
@@ -605,6 +609,28 @@ export class HistoryManager {
       return rest;
     });
     return entry;
+  }
+
+  /**
+   * Archives or unarchives a session: only the list entry changes, the
+   * session file is kept. Throws when no session has that id.
+   */
+  setArchived(
+    sessionId: string,
+    archived: boolean,
+    now: number = Date.now(),
+  ): BaseSessionMetadata {
+    let result: BaseSessionMetadata | undefined;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (!entry) return list;
+      if (archived) entry.archived = entry.archived ?? now;
+      else delete entry.archived;
+      result = { ...entry };
+      return list;
+    });
+    if (!result) throw new Error(`Session ${sessionId} is not in the list`);
+    return result;
   }
 
   /** What is in the trash, newest deletion first (expired ones are removed). */

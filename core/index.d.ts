@@ -1138,6 +1138,12 @@ export interface BaseSessionMetadata {
   fileBytes?: number;
   /** How the session is stored; absent for entries saved before 2.22.0. */
   storage?: SessionStorage;
+  /**
+   * When the person archived the session (epoch ms); absent when it is not
+   * archived. Only a flag: the session file is kept, and the history list and
+   * the terminal agent's picker hide it.
+   */
+  archived?: number;
 }
 
 /** `json`: one `<id>.json` rewritten whole; `log`: an append-only `<id>.jsonl` with blobs. */

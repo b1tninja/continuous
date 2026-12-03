@@ -559,3 +559,54 @@ describe("session file size (STOR8)", () => {
     }
   });
 });
+
+describe("Archiving a session (SES3)", () => {
+  const archivedId = uuidv4();
+  const archivedSession: Session = {
+    history: [],
+    title: `${archivedId} title`,
+    workspaceDirectory: "workspaceDir",
+    sessionId: archivedId,
+  };
+
+  afterAll(() => {
+    historyManager.delete(archivedId);
+  });
+
+  test("an archived session is flagged, kept, and hidden on request", () => {
+    historyManager.save(archivedSession);
+    const entry = historyManager.setArchived(archivedId, true, 1234);
+    expect(entry.archived).toBe(1234);
+    expect(fs.existsSync(getSessionFilePath(archivedId))).toBe(true);
+
+    const all = historyManager.list({});
+    expect(all.find((s) => s.sessionId === archivedId)?.archived).toBe(1234);
+    const visible = historyManager.list({ excludeArchived: true });
+    expect(visible.some((s) => s.sessionId === archivedId)).toBe(false);
+  });
+
+  test("a later save keeps the flag, and the first archive time wins", () => {
+    historyManager.save({ ...archivedSession, title: "renamed" });
+    expect(historyManager.setArchived(archivedId, true, 9999).archived).toBe(
+      1234,
+    );
+    const listed = historyManager
+      .list({})
+      .find((s) => s.sessionId === archivedId);
+    expect(listed?.title).toBe("renamed");
+    expect(listed?.archived).toBe(1234);
+  });
+
+  test("unarchiving shows it again; an unknown id throws", () => {
+    const entry = historyManager.setArchived(archivedId, false);
+    expect(entry.archived).toBeUndefined();
+    expect(
+      historyManager
+        .list({ excludeArchived: true })
+        .some((s) => s.sessionId === archivedId),
+    ).toBe(true);
+    expect(() => historyManager.setArchived("no-such-session", true)).toThrow(
+      "is not in the list",
+    );
+  });
+});

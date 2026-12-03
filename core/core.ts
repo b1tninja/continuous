@@ -589,6 +589,9 @@ export class Core {
       return historyManager.trash(msg.data.id, { force: msg.data.force });
     });
     on("history/restore", (msg) => historyManager.restore(msg.data.id));
+    on("history/archive", (msg) =>
+      historyManager.setArchived(msg.data.id, msg.data.archived),
+    );
     on("history/listTrash", () => historyManager.listTrash());
     on("history/deleteFromTrash", (msg) => {
       historyManager.deleteFromTrash(msg.data.id);
