@@ -59,6 +59,7 @@ import {
 import { localPathToUri } from "../util/pathToUri";
 
 import { loadJsonMcpConfigs } from "../context/mcp/json/loadJsonMcpConfigs";
+import { mcpStatusForWebview } from "../context/mcp/mcpStatusForWebview";
 import {
   gateWorkspaceMcpServers,
   mcpTrustByDir,
@@ -670,7 +671,7 @@ async function finalToBrowserConfig(
     rules: final.rules,
     docs: final.docs,
     tools: final.tools.map(serializeTool),
-    mcpServerStatuses: final.mcpServerStatuses,
+    mcpServerStatuses: final.mcpServerStatuses.map(mcpStatusForWebview),
     tabAutocompleteOptions: final.tabAutocompleteOptions,
     modelsByRole: Object.fromEntries(
       Object.entries(final.modelsByRole).map(([k, v]) => [

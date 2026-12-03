@@ -27,7 +27,7 @@ import {
 } from "./mcpClientLists";
 import { connectModernIfSupported } from "./mcpModernConnect";
 import { StdioOutputBuffer } from "./stdioOutput";
-import { stdioServerEnv } from "./stdioEnv";
+import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
   StreamableHTTPClientTransport,
@@ -131,6 +131,37 @@ export type MCPExtras = {
   ide: IDE;
 };
 
+/** The error line of a server that went away, at connect or after it. */
+const SERVER_STOPPED = "The server stopped.";
+/** How much of a stopped server's stderr goes with that line. */
+const STOPPED_STDERR_TAIL = 1500;
+
+/**
+ * One call of `connectClient`. A Refresh, a sign-in or a config reload can
+ * start the next one while this one is still waiting on the server, and the
+ * timeout can pass while its requests are still out. Either way the work it
+ * has left must change nothing, which it knows by checking itself against the
+ * connection's current attempt.
+ */
+interface ConnectAttempt {
+  id: number;
+  /** Aborted by the next attempt, a disconnect, or removal from the config. */
+  signal: AbortSignal;
+  /** Aborted when the connection timeout passes. */
+  timeout: AbortController;
+  /** Every transport this attempt started, to close if it fails or is stale. */
+  opened: Transport[];
+  /** The transport closed under it. */
+  lost: boolean;
+}
+
+/** Thrown inside an attempt that is over, to unwind it without a message. */
+class StaleAttemptError extends Error {
+  constructor() {
+    super("This connection attempt was replaced or timed out.");
+  }
+}
+
 class MCPConnection {
   public client: Client;
   /** The SDK client; `client` points at it except while a stateless server is connected. */
@@ -161,7 +192,7 @@ class MCPConnection {
   public pendingTools: Map<string, McpPendingApproval> = new Map();
   /**
    * Told when the tool list or its pin state, or the prompt or resource list,
-   * changed after connect.
+   * changed after connect, and when a connected server stopped.
    */
   public onToolsChanged?: () => void;
   /** Per kind of list: how many refetches started, to drop a stale answer. */
@@ -172,6 +203,12 @@ class MCPConnection {
   public resourceTemplates: MCPResourceTemplate[] = [];
   private transport: Transport;
   private connectionPromise: Promise<unknown> | null = null;
+  /** The id of the latest attempt; see ConnectAttempt. */
+  private attemptId = 0;
+  /** Transports of failed attempts that have not finished closing. */
+  private closing = new Set<Promise<void>>();
+  /** The `envFile` the running process was started with, and its state then. */
+  private envFileAtStart: { path: string; stamp: string } | undefined;
   private stdioStderr = new StdioOutputBuffer();
   // The stream the child's stderr is read from, so the failure message can
   // check that it was read to the end.
@@ -353,10 +390,18 @@ class MCPConnection {
   }
 
   async disconnect(disable = false) {
+    // Whatever attempt is running is stale from here, and the close below is
+    // not a server that stopped
+    this.attemptId++;
+    this.connectionPromise = null;
     this.abortController.abort();
-    await this.client.close();
-    await this.transport.close();
-    this.status = disable ? "disabled" : "not-connected";
+    try {
+      await this.client.close();
+      // Before the first successful connect there is no transport yet
+      await this.transport.close?.();
+    } finally {
+      this.status = disable ? "disabled" : "not-connected";
+    }
   }
 
   /** Compare the current tools with the pins and set `changedTools`. */
@@ -494,6 +539,34 @@ class MCPConnection {
     };
   }
 
+  /** Superseded by a later attempt, a disconnect or removal: it changes nothing. */
+  private isStale(attempt: ConnectAttempt): boolean {
+    return attempt.id !== this.attemptId || attempt.signal.aborted;
+  }
+
+  /** Still the attempt that decides this connection's state, and in time. */
+  private assertLive(attempt: ConnectAttempt): void {
+    if (this.isStale(attempt) || attempt.timeout.signal.aborted) {
+      throw new StaleAttemptError();
+    }
+  }
+
+  /**
+   * Close what an attempt opened, which for a local server stops the process.
+   * Not awaited by the caller: the SDK gives a child up to four seconds. The
+   * next attempt waits for it, because the client stays attached to a
+   * transport until that transport has closed.
+   */
+  private closeOpened(attempt: ConnectAttempt): void {
+    for (const transport of attempt.opened.splice(0)) {
+      const closing: Promise<void> = Promise.resolve()
+        .then(() => transport.close())
+        .catch(() => {})
+        .finally(() => this.closing.delete(closing));
+      this.closing.add(closing);
+    }
+  }
+
   async connectClient(forceRefresh: boolean, externalSignal: AbortSignal) {
     if (this.options.projectTrust === "required") {
       this.status = "disabled";
@@ -530,21 +603,49 @@ class MCPConnection {
     this.abortController.abort();
     this.abortController = new AbortController();
 
-    // Reconnecting (Refresh, or after signing in) must not leave the previous
-    // transport attached: the SDK refuses a second connect() otherwise.
-    try {
-      await this.client.close();
-    } catch {
-      // nothing to close, or it was already closed
-    }
-    // A previous stateless connection is replaced by the SDK client; the
-    // negotiation below decides again.
-    this.client = this.legacyClient;
+    // From here on an earlier attempt is stale: whatever it still has running
+    // finds a different id and leaves this one's state alone.
+    const attempt: ConnectAttempt = {
+      id: ++this.attemptId,
+      signal: this.abortController.signal,
+      timeout: new AbortController(),
+      opened: [],
+      lost: false,
+    };
+    const run = this.runAttempt(attempt, externalSignal);
+    this.connectionPromise = run;
+    await run;
+  }
 
-    this.sawUnauthorized = false;
-    // OAuth for SSE and streamable-http: if the user has signed in, hand the
-    // SDK a provider so it sends the token and refreshes it when it expires.
-    const authProvider = await this.getAuthProvider();
+  private async runAttempt(
+    attempt: ConnectAttempt,
+    externalSignal: AbortSignal,
+  ): Promise<void> {
+    let authProvider: MCPConnectionOauthProvider | undefined;
+    try {
+      // A transport a failed attempt is still closing holds the client
+      await Promise.allSettled([...this.closing]);
+      // Reconnecting (Refresh, or after signing in) must not leave the previous
+      // transport attached: the SDK refuses a second connect() otherwise.
+      try {
+        await this.client.close();
+      } catch {
+        // nothing to close, or it was already closed
+      }
+      if (this.isStale(attempt)) return;
+      // A previous stateless connection is replaced by the SDK client; the
+      // negotiation below decides again.
+      this.client = this.legacyClient;
+
+      this.sawUnauthorized = false;
+      // OAuth for SSE and streamable-http: if the user has signed in, hand the
+      // SDK a provider so it sends the token and refreshes it when it expires.
+      authProvider = await this.getAuthProvider();
+      if (this.isStale(attempt)) return;
+    } catch (e) {
+      if (attempt.id === this.attemptId) this.connectionPromise = null;
+      throw e;
+    }
 
     const vars = getTemplateVariables(JSON.stringify(this.options));
     const unrendered = vars.map((v) => {
@@ -563,281 +664,360 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       );
     }
 
-    this.connectionPromise = Promise.race([
-      // If aborted by a refresh or other, cancel and don't do anything
+    await Promise.race([
+      // If aborted by a refresh or other, stop waiting. The attempt goes on
+      // unless a later one replaced it.
       new Promise((resolve) => {
         externalSignal.addEventListener("abort", () => {
           resolve(undefined);
         });
       }),
       new Promise((resolve) => {
-        this.abortController.signal.addEventListener("abort", () => {
+        attempt.signal.addEventListener("abort", () => {
           resolve(undefined);
         });
       }),
-      (async () => {
-        const timeoutController = new AbortController();
-        const connectionTimeout = setTimeout(
-          () => timeoutController.abort(),
-          this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
-        );
-
-        try {
-          await Promise.race([
-            new Promise((_, reject) => {
-              timeoutController.signal.addEventListener("abort", () => {
-                reject(new Error("Connection timed out"));
-              });
-            }),
-            (async () => {
-              if ("command" in this.options) {
-                // STDIO: no need to check type, just if command is present
-                const transport = await this.constructStdioTransport(
-                  this.options,
-                );
-                try {
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
-                } catch (error) {
-                  // Allow the case where for whatever reason is already connected
-                  if (
-                    error instanceof Error &&
-                    error.message.startsWith(
-                      "StdioClientTransport already started",
-                    )
-                  ) {
-                    await this.client.close();
-                    await this.client.connect(transport);
-                    this.transport = transport;
-                  } else {
-                    throw error;
-                  }
-                }
-              } else if (await this.connectStateless(authProvider)) {
-                // Revision 2026-07-28: no handshake and no transport to open.
-              } else {
-                // SSE/HTTP: if type isn't explicit: try http and fall back to sse
-                if (this.options.type === "sse") {
-                  const transport = this.constructSseTransport(
-                    this.options,
-                    authProvider,
-                  );
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
-                } else if (this.options.type === "streamable-http") {
-                  const transport = this.constructHttpTransport(
-                    this.options,
-                    authProvider,
-                  );
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
-                } else if (this.options.type === "websocket") {
-                  const transport = this.constructWebsocketTransport(
-                    this.options,
-                  );
-                  await this.client.connect(transport, {});
-                  this.transport = transport;
-                } else if (this.options.type) {
-                  throw new Error(
-                    `Unsupported transport type: ${this.options.type}`,
-                  );
-                } else {
-                  try {
-                    const transport = this.constructHttpTransport(
-                      {
-                        ...this.options,
-                        type: "streamable-http",
-                      },
-                      authProvider,
-                    );
-                    await this.client.connect(transport, {});
-                    this.transport = transport;
-                  } catch (httpError) {
-                    // Remember a 401 from the first attempt: the final error
-                    // below is a plain Error that no longer carries the status.
-                    if (isUnauthorizedError(httpError)) {
-                      this.sawUnauthorized = true;
-                    }
-                    try {
-                      const transport = this.constructSseTransport(
-                        {
-                          ...this.options,
-                          type: "sse",
-                        },
-                        authProvider,
-                      );
-                      await this.client.connect(transport, {});
-                      this.transport = transport;
-                    } catch (e) {
-                      if (isUnauthorizedError(e)) {
-                        this.sawUnauthorized = true;
-                      }
-                      throw new Error(
-                        `MCP config with URL and no type specified failed both SSE and HTTP connection: ${e instanceof Error ? e.message : String(e)}`,
-                      );
-                    }
-                  }
-                }
-              }
-
-              // TODO register server notification handlers
-              // this.client.transport?.onmessage(msg => console.log())
-              // this.client.setNotificationHandler(, notification => {
-              //   console.log(notification)
-              // })
-              const capabilities = this.client.getServerCapabilities();
-
-              // Resources <—> Context Provider
-              if (capabilities?.resources) {
-                try {
-                  const { items, warning } = await listResourcesPaged(
-                    this.client,
-                    { signal: timeoutController.signal },
-                  );
-                  this.resources = items;
-                  if (warning) this.infos.push(warning);
-                } catch (e) {
-                  let errorMessage = `Error loading resources for MCP Server ${this.options.name}`;
-                  if (e instanceof Error) {
-                    errorMessage += `: ${e.message}`;
-                  }
-                  this.errors.push(errorMessage);
-                }
-
-                // Resource templates
-                try {
-                  const { items, warning } = await listResourceTemplatesPaged(
-                    this.client,
-                    { signal: timeoutController.signal },
-                  );
-                  this.resourceTemplates = items;
-                  if (warning) this.infos.push(warning);
-                } catch (e) {
-                  let errorMessage = `Error loading resource templates for MCP Server ${this.options.name}`;
-                  if (e instanceof Error) {
-                    errorMessage += `: ${e.message}`;
-                  }
-                  this.errors.push(errorMessage);
-                }
-              }
-
-              // Tools <—> Tools
-              if (capabilities?.tools) {
-                try {
-                  const { items, warning } = await listToolsPaged(this.client, {
-                    signal: timeoutController.signal,
-                  });
-                  this.tools = items;
-                  if (warning) this.infos.push(warning);
-                  await this.refreshPins();
-                } catch (e) {
-                  let errorMessage = `Error loading tools for MCP Server ${this.options.name}`;
-                  if (e instanceof Error) {
-                    errorMessage += `: ${e.message}`;
-                  }
-                  this.errors.push(errorMessage);
-                }
-              }
-
-              // Prompts <—> Slash commands
-              if (capabilities?.prompts) {
-                try {
-                  const { items, warning } = await listPromptsPaged(
-                    this.client,
-                    {
-                      signal: timeoutController.signal,
-                    },
-                  );
-                  this.prompts = items;
-                  if (warning) this.infos.push(warning);
-                } catch (e) {
-                  let errorMessage = `Error loading prompts for MCP Server ${this.options.name}`;
-                  if (e instanceof Error) {
-                    errorMessage += `: ${e.message}`;
-                  }
-                  this.errors.push(errorMessage);
-                }
-              }
-
-              this.status = "connected";
-            })(),
-          ]);
-        } catch (error) {
-          // Otherwise it's a connection error
-          let errorMessage = `Failed to connect to "${this.options.name}"\n`;
-          if (error instanceof Error) {
-            const msg = error.message.toLowerCase();
-            if (msg.includes("spawn") && msg.includes("enoent")) {
-              const command = msg.split(" ")[1];
-              errorMessage += `Error: command "${command}" not found. To use this MCP server, install the ${command} CLI.`;
-              if (["uv", "uvx"].includes(command)) {
-                this.infos.push(
-                  "Please install uv by following the installation guide: https://docs.astral.sh/uv/getting-started/installation/",
-                );
-              }
-              if (["node", "npx"].includes(command)) {
-                this.infos.push(
-                  "Please install npx by following the installation guide: https://docs.npmjs.com/downloading-and-installing-node-js-and-npm",
-                );
-              }
-            } else {
-              errorMessage += "Error: " + error.message;
-            }
-          }
-
-          const tlsHint = getTlsErrorHint(error);
-          if (tlsHint) {
-            errorMessage += `\n\n${tlsHint}`;
-          }
-
-          if (this.sawUnauthorized || isUnauthorizedError(error)) {
-            this.isProtectedResource = true;
-            this.infos.push(this.signInGuidance(!!authProvider));
-          }
-
-          // Include stderr if the stdio server wrote any. Capped, and masked
-          // with the shared secret scanner. stdout is the protocol channel
-          // and is not captured.
-          const stderrStream = this.stdioStderrStream;
-          if (
-            stderrStream &&
-            !stderrStream.readableEnded &&
-            !stderrStream.destroyed
-          ) {
-            // The transport closes on the child's "close" event, which Node
-            // emits after the child's stdio has reached end of file, so a
-            // child that exited has normally been read to the end already.
-            // This covers the hop through the transport's own stream. A child
-            // that is still running (a timeout) never ends its stderr, hence
-            // the cap.
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            await Promise.race([
-              new Promise<void>((resolve) => {
-                stderrStream.once("end", resolve);
-                stderrStream.once("close", resolve);
-              }),
-              new Promise<void>((resolve) => {
-                timer = setTimeout(resolve, 250);
-              }),
-            ]);
-            clearTimeout(timer);
-          }
-          // By its command, not its `type`: a config that writes only
-          // `command:` has no type, and is the usual way to write one
-          if ("command" in this.options && !this.stdioStderr.isEmpty) {
-            errorMessage += `\n\nProcess output:\nSTDERR:\n${this.stdioStderr.render(this.stdioEnv)}`;
-          }
-
-          this.status = "error";
-          this.errors.push(errorMessage);
-        } finally {
-          this.connectionPromise = null;
-          clearTimeout(connectionTimeout);
-        }
-      })(),
+      this.connectWithTimeout(attempt, authProvider),
     ]);
+  }
 
-    await this.connectionPromise;
+  /** Connect and load the lists within the timeout, or record why not. */
+  private async connectWithTimeout(
+    attempt: ConnectAttempt,
+    authProvider: MCPConnectionOauthProvider | undefined,
+  ): Promise<void> {
+    const connectionTimeout = setTimeout(
+      () => attempt.timeout.abort(),
+      this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
+    );
+
+    try {
+      await Promise.race([
+        new Promise((_, reject) => {
+          attempt.timeout.signal.addEventListener("abort", () => {
+            reject(new Error("Connection timed out"));
+          });
+        }),
+        this.openAndLoad(attempt, authProvider),
+      ]);
+    } catch (error) {
+      await this.failAttempt(attempt, error, !!authProvider);
+    } finally {
+      clearTimeout(connectionTimeout);
+      if (attempt.id === this.attemptId) {
+        this.connectionPromise = null;
+      }
+    }
+  }
+
+  /**
+   * The attempt failed or ran out of time. Whatever it opened is closed, so a
+   * local server that never answered does not stay running. A stale attempt
+   * stops there: the status and the messages belong to the attempt after it.
+   */
+  private async failAttempt(
+    attempt: ConnectAttempt,
+    error: unknown,
+    hadSignIn: boolean,
+  ): Promise<void> {
+    this.closeOpened(attempt);
+    if (this.isStale(attempt)) return;
+
+    let errorMessage = this.connectFailureMessage(error, hadSignIn);
+
+    // Include stderr if the stdio server wrote any. Capped, and masked
+    // with the shared secret scanner. stdout is the protocol channel
+    // and is not captured.
+    const stderrStream = this.stdioStderrStream;
+    if (
+      stderrStream &&
+      !stderrStream.readableEnded &&
+      !stderrStream.destroyed
+    ) {
+      // The transport closes on the child's "close" event, which Node
+      // emits after the child's stdio has reached end of file, so a
+      // child that exited has normally been read to the end already.
+      // This covers the hop through the transport's own stream. A child
+      // that is still running (a timeout) never ends its stderr, hence
+      // the cap.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          stderrStream.once("end", resolve);
+          stderrStream.once("close", resolve);
+        }),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 250);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (this.isStale(attempt)) return;
+    }
+    // By its command, not its `type`: a config that writes only
+    // `command:` has no type, and is the usual way to write one
+    if ("command" in this.options && !this.stdioStderr.isEmpty) {
+      errorMessage += `\n\nProcess output:\nSTDERR:\n${this.stdioStderr.render(this.stdioEnv)}`;
+    }
+
+    this.status = "error";
+    this.errors.push(errorMessage);
+  }
+
+  /** The first lines of the connect-failure message, and the hints that go with them. */
+  private connectFailureMessage(error: unknown, hadSignIn: boolean): string {
+    let errorMessage = `Failed to connect to "${this.options.name}"\n`;
+    if (error instanceof Error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes("spawn") && msg.includes("enoent")) {
+        const command = msg.split(" ")[1];
+        errorMessage += `Error: command "${command}" not found. To use this MCP server, install the ${command} CLI.`;
+        if (["uv", "uvx"].includes(command)) {
+          this.infos.push(
+            "Please install uv by following the installation guide: https://docs.astral.sh/uv/getting-started/installation/",
+          );
+        }
+        if (["node", "npx"].includes(command)) {
+          this.infos.push(
+            "Please install npx by following the installation guide: https://docs.npmjs.com/downloading-and-installing-node-js-and-npm",
+          );
+        }
+      } else {
+        errorMessage += "Error: " + error.message;
+      }
+    }
+
+    const tlsHint = getTlsErrorHint(error);
+    if (tlsHint) {
+      errorMessage += `\n\n${tlsHint}`;
+    }
+
+    if (this.sawUnauthorized || isUnauthorizedError(error)) {
+      this.isProtectedResource = true;
+      this.infos.push(this.signInGuidance(hadSignIn));
+    }
+    return errorMessage;
+  }
+
+  /** Start `transport` for this attempt, unless the attempt is over. */
+  private async attach(
+    attempt: ConnectAttempt,
+    transport: Transport,
+  ): Promise<void> {
+    this.assertLive(attempt);
+    attempt.opened.push(transport);
+    await this.client.connect(transport, {});
+    this.assertLive(attempt);
+    this.transport = transport;
+  }
+
+  private async openTransport(
+    attempt: ConnectAttempt,
+    authProvider: MCPConnectionOauthProvider | undefined,
+  ): Promise<void> {
+    if ("command" in this.options) {
+      // STDIO: no need to check type, just if command is present
+      const transport = await this.constructStdioTransport(
+        this.options,
+        attempt,
+      );
+      try {
+        await this.attach(attempt, transport);
+      } catch (error) {
+        // Allow the case where for whatever reason is already connected
+        if (
+          error instanceof Error &&
+          error.message.startsWith("StdioClientTransport already started")
+        ) {
+          await this.client.close();
+          this.assertLive(attempt);
+          await this.client.connect(transport);
+          this.assertLive(attempt);
+          this.transport = transport;
+        } else {
+          throw error;
+        }
+      }
+      return;
+    }
+    const modern = await this.connectStateless(authProvider);
+    if (modern) {
+      // Revision 2026-07-28: no handshake and no transport to open.
+      this.assertLive(attempt);
+      this.client = modern;
+      this.transport = { close: async () => {} } as Transport;
+      return;
+    }
+    // SSE/HTTP: if type isn't explicit: try http and fall back to sse
+    if (this.options.type === "sse") {
+      await this.attach(
+        attempt,
+        this.constructSseTransport(this.options, authProvider),
+      );
+    } else if (this.options.type === "streamable-http") {
+      await this.attach(
+        attempt,
+        this.constructHttpTransport(this.options, authProvider),
+      );
+    } else if (this.options.type === "websocket") {
+      await this.attach(
+        attempt,
+        this.constructWebsocketTransport(this.options),
+      );
+    } else if (this.options.type) {
+      throw new Error(`Unsupported transport type: ${this.options.type}`);
+    } else {
+      try {
+        await this.attach(
+          attempt,
+          this.constructHttpTransport(
+            { ...this.options, type: "streamable-http" },
+            authProvider,
+          ),
+        );
+      } catch (httpError) {
+        if (httpError instanceof StaleAttemptError) throw httpError;
+        // Remember a 401 from the first attempt: the final error
+        // below is a plain Error that no longer carries the status.
+        if (isUnauthorizedError(httpError)) {
+          this.sawUnauthorized = true;
+        }
+        try {
+          await this.attach(
+            attempt,
+            this.constructSseTransport(
+              { ...this.options, type: "sse" },
+              authProvider,
+            ),
+          );
+        } catch (e) {
+          if (e instanceof StaleAttemptError) throw e;
+          if (isUnauthorizedError(e)) {
+            this.sawUnauthorized = true;
+          }
+          throw new Error(
+            `MCP config with URL and no type specified failed both SSE and HTTP connection: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * One list of the server. A failure is a message and the connection goes
+   * on, unless the attempt is over: then nothing is kept.
+   */
+  private async loadList<T>(
+    attempt: ConnectAttempt,
+    what: string,
+    fetch: () => Promise<{ items: T[]; warning?: string }>,
+    keep: (items: T[]) => void | Promise<void>,
+  ): Promise<void> {
+    try {
+      const { items, warning } = await fetch();
+      this.assertLive(attempt);
+      if (warning) this.infos.push(warning);
+      await keep(items);
+    } catch (e) {
+      this.assertLive(attempt);
+      let errorMessage = `Error loading ${what} for MCP Server ${this.options.name}`;
+      if (e instanceof Error) {
+        errorMessage += `: ${e.message}`;
+      }
+      this.errors.push(errorMessage);
+    }
+  }
+
+  private async openAndLoad(
+    attempt: ConnectAttempt,
+    authProvider: MCPConnectionOauthProvider | undefined,
+  ): Promise<void> {
+    await this.openTransport(attempt, authProvider);
+    this.watchForClose(attempt);
+
+    const capabilities = this.client.getServerCapabilities();
+    const signal = attempt.timeout.signal;
+
+    // Resources <—> Context Provider
+    if (capabilities?.resources) {
+      await this.loadList(
+        attempt,
+        "resources",
+        () => listResourcesPaged(this.client, { signal }),
+        (items) => {
+          this.resources = items;
+        },
+      );
+      await this.loadList(
+        attempt,
+        "resource templates",
+        () => listResourceTemplatesPaged(this.client, { signal }),
+        (items) => {
+          this.resourceTemplates = items;
+        },
+      );
+    }
+
+    // Tools <—> Tools
+    if (capabilities?.tools) {
+      await this.loadList(
+        attempt,
+        "tools",
+        () => listToolsPaged(this.client, { signal }),
+        async (items) => {
+          this.tools = items;
+          await this.refreshPins();
+        },
+      );
+    }
+
+    // Prompts <—> Slash commands
+    if (capabilities?.prompts) {
+      await this.loadList(
+        attempt,
+        "prompts",
+        () => listPromptsPaged(this.client, { signal }),
+        (items) => {
+          this.prompts = items;
+        },
+      );
+    }
+
+    this.assertLive(attempt);
+    if (attempt.lost) {
+      // It went away while the lists were loading
+      throw new Error(SERVER_STOPPED);
+    }
+    this.status = "connected";
+  }
+
+  /**
+   * The SDK calls `onclose` when the transport closes for any reason: the
+   * process exited, the socket dropped, or this class closed it. Only the
+   * first two are news, and only for the attempt that is still current.
+   * `onerror` is not watched: the SDK also raises it for things a connection
+   * survives, such as a reply to a request it no longer waits for.
+   */
+  private watchForClose(attempt: ConnectAttempt): void {
+    if (this.client !== this.legacyClient) return;
+    this.client.onclose = () => {
+      if (this.isStale(attempt)) return;
+      attempt.lost = true;
+      if (this.status === "connected") this.reportServerStopped();
+    };
+  }
+
+  /** A connected server went away. No reconnect: Refresh starts it again. */
+  private reportServerStopped(): void {
+    this.status = "error";
+    let message = `MCP server ${this.options.name}: ${SERVER_STOPPED}`;
+    const output = this.getCapturedStderr().trimEnd();
+    if (output) {
+      // Masked before it is cut, so no part of a secret is left by the cut
+      const tail = output.slice(-STOPPED_STDERR_TAIL).replace(/^[^\n]*\n/, "");
+      message += `\n\nThe last it wrote:\n${output.length > STOPPED_STDERR_TAIL ? tail : output}`;
+    }
+    this.errors.push(message);
+    this.onToolsChanged?.();
   }
 
   /** Where OAuth settings for this server live, if it is a remote one. */
@@ -868,7 +1048,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     }
     const decision = oauthScopeForMcpServer(this.options, workspaceDirs);
     if (!decision.sendStoredToken) {
-      this.infos.push("A saved sign-in is not sent to this folder's server.");
+      this.addInfoOnce("A saved sign-in is not sent to this folder's server.");
       return undefined;
     }
     const provider = await createSignedInOauthProvider(
@@ -987,19 +1167,19 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
   }
 
   /**
-   * Ask an HTTP server for `server/discover`. True when it speaks revision
-   * 2026-07-28 and `client` now is the stateless client; false leaves
-   * everything to the classic handshake.
+   * Ask an HTTP server for `server/discover`. The stateless client when it
+   * speaks revision 2026-07-28; undefined leaves everything to the classic
+   * handshake.
    */
   private async connectStateless(
     authProvider?: MCPConnectionOauthProvider,
-  ): Promise<boolean> {
+  ): Promise<Client | undefined> {
     const o = this.options;
     if (
       !("url" in o) ||
       !(o.type === undefined || o.type === "streamable-http")
     ) {
-      return false;
+      return undefined;
     }
     const modern = await connectModernIfSupported({
       url: o.url,
@@ -1011,10 +1191,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       accessToken: async () => (await authProvider?.tokens())?.access_token,
       fetch: this.getFetch(),
     });
-    if (!modern) return false;
-    this.client = modern as unknown as Client;
-    this.transport = { close: async () => {} } as Transport;
-    return true;
+    return modern ? (modern as unknown as Client) : undefined;
   }
 
   private constructHttpTransport(
@@ -1040,10 +1217,17 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
   private async constructStdioTransport(
     options: InternalStdioMcpOptions,
+    attempt?: ConnectAttempt,
   ): Promise<StdioClientTransport> {
     // First: a relative `envFile` is looked up from the working directory
     const cwd = await this.resolveCwd(options.cwd);
     let env = stdioServerEnv(options, { cwd, commonNames: COMMONS_ENV_VARS });
+    const envFile = options.envFile
+      ? envFilePath(options.envFile, cwd)
+      : undefined;
+    const envFileAtStart = envFile
+      ? { path: envFile, stamp: envFileStamp(envFile) }
+      : undefined;
 
     if (process.env.PATH !== undefined) {
       // Set the initial PATH from process.env
@@ -1088,6 +1272,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     const command = options.command;
     const args = options.args || [];
 
+    // The steps above wait on the IDE and the shell. An attempt that was
+    // replaced or timed out meanwhile must not take over the newer one's
+    // stderr buffer, nor start a process.
+    if (attempt) this.assertLive(attempt);
+
     const transport = new StdioClientTransport({
       command,
       args,
@@ -1098,13 +1287,25 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
     // Capture stdio output for better error reporting
     this.stdioEnv = env;
+    this.envFileAtStart = envFileAtStart;
     const stderrStream = transport.stderr as Readable | null;
     this.stdioStderrStream = stderrStream;
+    // This attempt's buffer: the next attempt makes its own
+    const buffer = this.stdioStderr;
     stderrStream?.on("data", (data: Buffer) => {
-      this.stdioStderr.append(data.toString());
+      buffer.append(data.toString());
     });
 
     return transport;
+  }
+
+  /**
+   * The `envFile` was edited, replaced or removed since this server was
+   * started with it. False before a start and for a server without one.
+   */
+  envFileChanged(): boolean {
+    const seen = this.envFileAtStart;
+    return !!seen && envFileStamp(seen.path) !== seen.stamp;
   }
 
   /** The PATH a local server was started with; undefined before a start. */

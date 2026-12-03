@@ -7,6 +7,14 @@ import {
 } from "../..";
 import MCPConnection, { MCPExtras } from "./MCPConnection";
 
+/**
+ * How long shutdown waits for one server to close. The SDK gives a local
+ * server two seconds to exit after its input closes and two more after
+ * SIGTERM before it kills it; this is just past that, so the wait normally
+ * ends with the process gone and never holds the editor's exit for longer.
+ */
+export const MCP_SHUTDOWN_CLOSE_MS = 5_000;
+
 export class MCPManagerSingleton {
   private static instance: MCPManagerSingleton;
 
@@ -24,7 +32,10 @@ export class MCPManagerSingleton {
     return MCPManagerSingleton.instance;
   }
 
-  /** A server changed its tool list or a pin was updated: reload the tools. */
+  /**
+   * A server changed its tool list, a pin was updated, or a connected server
+   * stopped: reload the config, which is what sends the statuses to the GUI.
+   */
   private watchTools(connection: MCPConnection) {
     connection.onToolsChanged = () => this.onConnectionsRefreshed?.();
   }
@@ -69,12 +80,21 @@ export class MCPManagerSingleton {
   async shutdown() {
     if (this.connections.size > 0) {
       await Promise.allSettled(
-        Array.from(this.connections.entries()).map(([id, connection]) => {
+        Array.from(this.connections.entries()).map(async ([id, connection]) => {
+          this.connections.delete(id);
+          connection.abortController.abort();
+          // Wait for the close, which is what stops a local server's process,
+          // but not for ever: a server that will not go must not block exit.
+          let timer: ReturnType<typeof setTimeout> | undefined;
           try {
-            connection.abortController.abort();
-            void connection.client.close();
+            await Promise.race([
+              connection.client.close(),
+              new Promise<void>((resolve) => {
+                timer = setTimeout(resolve, MCP_SHUTDOWN_CLOSE_MS);
+              }),
+            ]);
           } finally {
-            this.connections.delete(id);
+            clearTimeout(timer);
           }
         }),
       );
@@ -94,7 +114,10 @@ export class MCPManagerSingleton {
         !servers.find(
           // Refresh the connection if TransportOptions changed
           (s) =>
-            s.id === id && this.compareTransportOptions(connection.options, s),
+            s.id === id &&
+            this.compareTransportOptions(connection.options, s) &&
+            // Same path, but the process was started with what the file held
+            !connection.envFileChanged(),
         )
       ) {
         refresh = true;

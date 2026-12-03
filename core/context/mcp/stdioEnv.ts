@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
 import dotenv from "dotenv";
@@ -34,11 +34,29 @@ function lookup(
   return key === undefined ? undefined : source[key];
 }
 
+/** Where an `envFile` is read from: a relative one is under the working directory. */
+export function envFilePath(file: string, cwd: string | undefined): string {
+  return isAbsolute(file) ? file : resolve(cwd ?? process.cwd(), file);
+}
+
+/**
+ * Changes when the file at `full` is written, replaced or removed. Time and
+ * size, not the content: this is asked on every config reload.
+ */
+export function envFileStamp(full: string): string {
+  try {
+    const { mtimeMs, size } = statSync(full);
+    return `${mtimeMs}:${size}`;
+  } catch {
+    return "missing";
+  }
+}
+
 function readEnvFile(
   file: string,
   cwd: string | undefined,
 ): Record<string, string> {
-  const full = isAbsolute(file) ? file : resolve(cwd ?? process.cwd(), file);
+  const full = envFilePath(file, cwd);
   try {
     return dotenv.parse(readFileSync(full));
   } catch {
