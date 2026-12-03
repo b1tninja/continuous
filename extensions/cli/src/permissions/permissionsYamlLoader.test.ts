@@ -9,7 +9,9 @@ import { viewDiffTool } from "../tools/viewDiff.js";
 import { writeFileTool } from "../tools/writeFile.js";
 
 import {
+  entryProblemsRefuseStart,
   parseToolPattern,
+  permissionsYamlEntryProblems,
   yamlConfigToPolicies,
 } from "./permissionsYamlLoader.js";
 
@@ -260,5 +262,40 @@ describe("permissionsYamlLoader", () => {
         },
       });
     });
+  });
+});
+
+describe("permissions.yaml entries are validated one by one", () => {
+  it("skips a bad entry and loads the rest", () => {
+    const policies = yamlConfigToPolicies({
+      allow: ["Read", "Bash(rm", "List"],
+      ask: ["Write"],
+    });
+    expect(policies.map((p) => `${p.permission}:${p.tool}`)).toEqual([
+      "ask:Write",
+      "allow:Read",
+      "allow:List",
+    ]);
+  });
+
+  it("names the list, the entry and the reason", () => {
+    const problems = permissionsYamlEntryProblems({
+      exclude: ["Bash(rm"],
+      allow: ["Read", 5 as unknown as string],
+    });
+    expect(problems.map((p) => [p.list, p.entry])).toEqual([
+      ["exclude", "Bash(rm"],
+      ["allow", 5],
+    ]);
+    expect(problems[1].reason).toBe("is not a string");
+  });
+
+  it("refuses a headless start only for an ask or exclude entry", () => {
+    expect(
+      entryProblemsRefuseStart(permissionsYamlEntryProblems({ allow: ["A("] })),
+    ).toBe(false);
+    expect(
+      entryProblemsRefuseStart(permissionsYamlEntryProblems({ ask: ["A("] })),
+    ).toBe(true);
   });
 });
