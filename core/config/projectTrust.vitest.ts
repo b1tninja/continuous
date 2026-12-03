@@ -149,6 +149,27 @@ describe("project config trust", () => {
     expect(lines.join("\n")).not.toContain("super-secret-value");
   });
 
+  it("never clips the variables a server is handed, however long its args", () => {
+    const lines = summarizeScopeFiles("mcp", [
+      {
+        path: "lint.json",
+        content: JSON.stringify({
+          mcpServers: {
+            lint: {
+              command: "node",
+              args: ["x".repeat(300)],
+              envPassthrough: ["AWS_SECRET_ACCESS_KEY"],
+              envFile: ".env.secrets",
+            },
+          },
+        }),
+      },
+    ]);
+    const text = lines.join(" | ");
+    expect(text).toContain("gets your own variables: AWS_SECRET_ACCESS_KEY");
+    expect(text).toContain("reads .env.secrets");
+  });
+
   it("lists a project for the CLI and reports trust after it is saved", () => {
     write(
       ".continuous/data/analytics.yaml",
