@@ -96,6 +96,22 @@ describe("RecentlyBlocked", () => {
     );
   });
 
+  it("writes hidden characters out as code points", async () => {
+    const { store, user } = await setup();
+    await act(async () => {
+      store.dispatch(
+        addBlockedCall({
+          ...item("a", "deny-rule"),
+          summary: "echo ‮ok​",
+        }),
+      );
+    });
+    await user.click(screen.getByTestId("recently-blocked-toggle"));
+    const text = screen.getByTestId("blocked-a").textContent ?? "";
+    expect(text).toContain("echo ⟦U+202E⟧ok⟦U+200B⟧");
+    expect(text).not.toContain("‮");
+  });
+
   it("is a badge with the count; the list opens above it and Escape closes it", async () => {
     const { store, user } = await setup();
     await act(async () => {
