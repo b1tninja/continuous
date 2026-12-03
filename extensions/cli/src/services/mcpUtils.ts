@@ -1,19 +1,26 @@
-import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
-import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 
 /**
- * Check if an error is an authentication error that should trigger token refresh
- * 405 is technically "not allowed" but some servers like Sanity don't return the correct error
- * Since we're using mcp library there's a good chance 405 means auth issue and doesn't hurt to retry with auth
+ * The HTTP status an MCP transport error carries. The SDK's SseError and
+ * StreamableHTTPError put the response's status in `code`; other clients use
+ * `status`. Read from the field, not the class, so an error from a second
+ * copy of the SDK is still understood.
+ */
+export function httpStatusOf(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { code, status } = error as { code?: unknown; status?: unknown };
+  if (typeof code === "number") return code;
+  if (typeof status === "number") return status;
+  return undefined;
+}
+
+/**
+ * Whether the server refused the connection for lack of credentials: an HTTP
+ * 401, or the SDK's UnauthorizedError. Nothing else counts. A 405 is how a
+ * server without the streamable HTTP transport answers, not a sign-in
+ * request, and a "401" that only appears in an error's text is not a status.
  */
 export function isAuthError(error: unknown): boolean {
-  return (
-    (error instanceof SseError && error.code === 401) ||
-    (error instanceof SseError && error.code === 405) ||
-    (error instanceof StreamableHTTPError && error.code === 401) ||
-    (error instanceof StreamableHTTPError && error.code === 405) ||
-    (error instanceof Error && error.message.includes("401")) ||
-    (error instanceof Error && error.message.includes("405")) ||
-    (error instanceof Error && error.message.includes("Unauthorized"))
-  );
+  if (error instanceof UnauthorizedError) return true;
+  return httpStatusOf(error) === 401;
 }

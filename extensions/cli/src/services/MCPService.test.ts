@@ -1,6 +1,7 @@
 import type { AssistantUnrolled as AssistantConfig } from "@continuedev/config-yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MCP_REMOTE_FALLBACK_ENV } from "./mcpRemoteFallback.js";
 import { MCPService } from "./MCPService.js";
 
 // Mock the MCP SDK
@@ -413,6 +414,95 @@ describe("MCPService", () => {
         }),
       );
       expect(HttpsAgent).not.toHaveBeenCalled();
+    });
+  });
+
+  // A remote server that answers 401: `npx -y mcp-remote` is a program from
+  // the network, so it runs only when the person turned the fallback on.
+  describe("mcp-remote fallback", () => {
+    const url = "https://example.com/mcp";
+    const remoteAssistant = {
+      name: "remote-assistant",
+      version: "1.0.0",
+      mcpServers: [{ name: "remote", type: "streamable-http", url }],
+    } as AssistantConfig;
+    /** What the SDK's transport throws for a response with this status. */
+    const httpError = (status: number) =>
+      Object.assign(new Error(`Error POSTing to endpoint (HTTP ${status})`), {
+        code: status,
+      });
+    /** Not headless; the agent-file argument makes initialize wait for the connection. */
+    const connect = () => mcpService.initialize(remoteAssistant, true, false);
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("starts nothing without the opt-in, and says how to allow it", async () => {
+      const { StdioClientTransport } =
+        await import("@modelcontextprotocol/sdk/client/stdio.js");
+      vi.stubEnv(MCP_REMOTE_FALLBACK_ENV, "");
+      mockClient.connect.mockRejectedValueOnce(httpError(401));
+
+      await connect();
+
+      expect(StdioClientTransport).not.toHaveBeenCalled();
+      expect(mockClient.connect).toHaveBeenCalledTimes(1);
+      const [connection] = mcpService.getState().connections;
+      expect(connection.status).toBe("error");
+      expect(connection.error).toContain("authentication error (HTTP 401)");
+      expect(connection.warnings).toHaveLength(1);
+      expect(connection.warnings[0]).toContain(`npx -y mcp-remote ${url}`);
+      expect(connection.warnings[0]).toContain(`${MCP_REMOTE_FALLBACK_ENV}=1`);
+    });
+
+    it("runs mcp-remote with the opt-in, and says so on the connection", async () => {
+      const { StdioClientTransport } =
+        await import("@modelcontextprotocol/sdk/client/stdio.js");
+      vi.stubEnv(MCP_REMOTE_FALLBACK_ENV, "1");
+      mockClient.connect.mockRejectedValueOnce(httpError(401));
+
+      await connect();
+
+      expect(StdioClientTransport).toHaveBeenCalledTimes(1);
+      expect(StdioClientTransport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          command: "npx",
+          args: ["-y", "mcp-remote", url],
+        }),
+      );
+      const [connection] = mcpService.getState().connections;
+      expect(connection.status).toBe("connected");
+      expect(connection.warnings[0]).toContain(
+        `Running \`npx -y mcp-remote ${url}\``,
+      );
+    });
+
+    it("does not treat a 405 as a sign-in request, even with the opt-in", async () => {
+      const { StdioClientTransport } =
+        await import("@modelcontextprotocol/sdk/client/stdio.js");
+      vi.stubEnv(MCP_REMOTE_FALLBACK_ENV, "1");
+      mockClient.connect.mockRejectedValueOnce(httpError(405));
+
+      await connect();
+
+      expect(StdioClientTransport).not.toHaveBeenCalled();
+      const [connection] = mcpService.getState().connections;
+      expect(connection.status).toBe("error");
+      expect(connection.warnings).toEqual([]);
+    });
+
+    it("never runs mcp-remote in a headless run", async () => {
+      const { StdioClientTransport } =
+        await import("@modelcontextprotocol/sdk/client/stdio.js");
+      vi.stubEnv(MCP_REMOTE_FALLBACK_ENV, "1");
+      mockClient.connect.mockRejectedValueOnce(httpError(401));
+
+      await expect(
+        mcpService.initialize(remoteAssistant, false, true),
+      ).rejects.toThrow("MCP server(s) failed to load");
+
+      expect(StdioClientTransport).not.toHaveBeenCalled();
     });
   });
 });
