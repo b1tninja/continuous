@@ -55,6 +55,12 @@ import {
   leakedCallNudgeAllowed,
   noteLeakedCallNudge,
 } from "./leakedCallNudge.js";
+import { throwIfLocalServerUnreachable } from "./localServerFailure.js";
+import {
+  newMidReplyDropState,
+  recoverMidReplyDrop,
+  type MidReplyDropState,
+} from "./midReplyDrop.js";
 import {
   promptProgressOf,
   promptProgressSinkFor,
@@ -232,6 +238,11 @@ interface ProcessStreamingResponseOptions {
    * unchanged and each request extends the one before it.
    */
   turnTail?: string;
+  /**
+   * The turn's one recovery from a connection that closed mid-reply
+   * (midReplyDrop.ts). Without it such a failure is thrown.
+   */
+  midReplyDrop?: MidReplyDropState;
 }
 
 /** Bedrock's request ID or the provider's response ID, from the first chunk that has one. */
@@ -660,7 +671,22 @@ export async function processStreamingResponse(
       throw new Error(`Context length exceeded: ${error}`);
     }
 
-    throw error;
+    // A refused connection to a local server names its host and port
+    throwIfLocalServerUnreachable(error, model);
+
+    // A connection that closed mid-reply keeps its tool calls, answered as
+    // interrupted and not run; any other failure is thrown (midReplyDrop.ts)
+    return recoverMidReplyDrop(
+      error,
+      {
+        content: aiResponse,
+        toolCalls: toolCallsMap.values(),
+        usage: fullUsage,
+        reasoning: reasoning.result(Date.now()),
+      },
+      options.midReplyDrop,
+      callbacks,
+    );
   } finally {
     progressSink?.clear();
   }
@@ -810,6 +836,7 @@ async function runTurn(
   let autoContinuedLastIteration = false; // Whether the previous iteration only sent our own "continue"
   // End-of-turn nudges (core/util/turnEnd.ts): one between tool calls, a few per turn
   const nudges: TurnNudges = { sinceToolUse: 0, thisTurn: 0, leaked: 0 };
+  const midReplyDrop = newMidReplyDropState();
   const emptyReply: EmptyReplyState = { retried: false };
   resetTurnGuards(isCompacting);
   if (!isCompacting && !fixedUse && persistSession) announceIdgafAtTurnStart();
@@ -912,6 +939,7 @@ async function runTurn(
       systemMessage,
       isCompacting,
       turnTail,
+      midReplyDrop,
     }).finally(() => callbacks?.onModelStreaming?.(false));
 
     options.onRequest?.();
