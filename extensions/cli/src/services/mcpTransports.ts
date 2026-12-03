@@ -2,6 +2,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { stdioServerEnv } from "core/context/mcp/stdioEnv.js";
+import { StdioOutputBuffer } from "core/context/mcp/stdioOutput.js";
 import {
   HttpMcpServer,
   SseMcpServer,
@@ -89,13 +90,27 @@ export function constructStdioTransport(
     stderr: "pipe",
   });
 
+  // What the server writes to stderr is one warning, kept to its first and
+  // last few thousand characters and masked with the environment the server
+  // was started with, as the extension does. A server can log for as long as
+  // it runs, and can echo a credential it was given.
   const stderrStream = transport.stderr;
   if (stderrStream) {
+    const output = new StdioOutputBuffer();
+    let shown: string | undefined;
     stderrStream.on("data", (data: Buffer) => {
-      const stderrOutput = data.toString().trim();
-      if (stderrOutput) {
-        connection.warnings.push(stderrOutput);
+      output.append(data.toString());
+      const text = output.render(env).trim();
+      if (!text) return;
+      // Replace the last version of it; the service empties the list at times
+      const at =
+        shown === undefined ? -1 : connection.warnings.lastIndexOf(shown);
+      if (at >= 0) {
+        connection.warnings[at] = text;
+      } else {
+        connection.warnings.push(text);
       }
+      shown = text;
     });
   }
 
