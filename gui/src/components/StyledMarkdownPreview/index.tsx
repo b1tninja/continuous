@@ -1,5 +1,12 @@
 import { ctxItemToRifWithContents } from "core/commands/util";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 // useRemarkSync calls no hook: it is the same pipeline, run at once
 import { useRemark, useRemarkSync as renderRemarkSync } from "react-remark";
 import rehypeKatex from "rehype-katex";
@@ -34,6 +41,7 @@ import { fixDoubleDollarNewLineLatex } from "./utils/fixDoubleDollarLatex";
 import { convertParenMath, protectProseDollars } from "./utils/mathSource";
 import { normalizeDisplayMathBlocks } from "./utils/normalizeDisplayMathBlocks";
 import { patchNestedMarkdown } from "./utils/patchNestedMarkdown";
+import { copyTextWithFormulaSource } from "./utils/copyFormulaSource";
 import { rehypeCreateElement } from "./utils/rehypeCreateElement";
 import { rehypeElementStyleObjects } from "./utils/rehypeElementStyleObjects";
 import { rehypeTableCellAlign } from "./utils/rehypeTableCellAlign";
@@ -463,6 +471,14 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
     setMarkdownSource(source);
   }, [props.source, allSymbols, inlineMath]);
 
+  // A copy that touches a rendered formula carries its source, not its glyphs
+  const handleCopy = (event: ClipboardEvent) => {
+    const selection = window.getSelection();
+    const text = selection ? copyTextWithFormulaSource(selection) : null;
+    if (text === null) return;
+    event.clipboardData.setData("text/plain", text);
+    event.preventDefault();
+  };
   const codeWrapState = uiConfig?.codeWrap ? "pre-wrap" : "pre";
 
   return (
@@ -470,6 +486,7 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
       fontSize={getFontSize()}
       whiteSpace={codeWrapState}
       bgColor={props.useParentBackgroundColor ? "" : vscBackground}
+      onCopy={handleCopy}
     >
       {reactContent}
     </StyledMarkdown>
