@@ -122,6 +122,11 @@ export interface ResolvedFact<N extends FactName = FactName> {
   stale?: boolean;
   /** A measured value that contradicts the preset it beat. */
   drift?: string;
+  /**
+   * Set on a user override that contradicts a fresh measured result for this
+   * endpoint. The override still wins: this is the one-line notice, nothing more.
+   */
+  overrideNote?: string;
 }
 
 export interface ResolveInput extends SurfaceQuery {
@@ -225,7 +230,22 @@ export function resolveFact<N extends FactName>(
 ): ResolvedFact<N> {
   const user = input.userOverrides?.[name];
   if (user !== undefined) {
-    return { name, value: user, layer: "user" } as ResolvedFact<N>;
+    const m = input.measured?.[name] as Fact | undefined;
+    const fresh =
+      !!m &&
+      m.level === "measured" &&
+      !isStale(m, input.now) &&
+      !sameValue(m.value, user);
+    return {
+      name,
+      value: user,
+      layer: "user",
+      ...(fresh
+        ? {
+            overrideNote: `Your setting for ${name} is ${JSON.stringify(user)}; a test of this endpoint${m.readOn ? ` on ${m.readOn}` : ""} found ${JSON.stringify(m.value)}${m.k !== undefined && m.n !== undefined ? ` (${m.k} of ${m.n})` : ""}. Your setting is used.`,
+          }
+        : {}),
+    } as ResolvedFact<N>;
   }
   const best = bestSurfaceFact(name, input, input.rows ?? SURFACE_FACTS.rows);
   const measured = input.measured?.[name] as Fact | undefined;
