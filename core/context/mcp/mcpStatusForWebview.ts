@@ -6,14 +6,16 @@ import type { MCPServerStatus } from "../..";
  * never reads is left out, so a rendered credential is not in the webview
  * for no reason.
  *
- * Left out: `apiKey`, the OAuth client secret, and everything of
- * `requestOptions` but the headers (proxy URLs with a password, client
- * certificate passphrases).
+ * Left out: `apiKey`, the OAuth client secret, every environment variable
+ * value (`env`) and `requestOptions` as a whole (header values, proxy URLs
+ * with a password, client certificate passphrases). An environment value or
+ * a header value can be a secret whatever it is called.
  *
- * Still sent, with their values: `env` and the request headers. "Copy to..."
- * for a server this page cannot write (one from another tool's JSON file, or
- * from the selected assistant) builds its draft from them
- * (`draftFromStatus` in gui McpServerCard.tsx), and has no other source.
+ * Sent instead: `envNames` and `headerNames`, the names alone. "Copy to..."
+ * for a server this page cannot write starts its draft from them, with the
+ * values left empty for the person to fill in (`draftFromStatus` in gui
+ * McpServerCard.tsx). A server this page can write is copied through
+ * `mcp/getDraft`, which holds its credentials in core.
  */
 export function mcpStatusForWebview(status: MCPServerStatus): MCPServerStatus {
   const out = { ...status } as MCPServerStatus & {
@@ -27,13 +29,11 @@ export function mcpStatusForWebview(status: MCPServerStatus): MCPServerStatus {
     const { clientSecret: _clientSecret, ...oauth } = out.oauth;
     out.oauth = oauth;
   }
-  if (out.requestOptions) {
-    const { headers } = out.requestOptions;
-    if (headers) {
-      out.requestOptions = { headers };
-    } else {
-      delete out.requestOptions;
-    }
-  }
+  const env = "env" in out ? out.env : undefined;
+  if (env) out.envNames = Object.keys(env);
+  if ("env" in out) delete out.env;
+  const headers = out.requestOptions?.headers;
+  if (headers) out.headerNames = Object.keys(headers);
+  delete out.requestOptions;
   return out;
 }
