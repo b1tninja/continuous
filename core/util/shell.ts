@@ -193,7 +193,7 @@ export function wslArgs(command: string, distro?: string): string[] {
   return [
     ...(distro ? ["-d", distro] : []),
     "--",
-    ...sourceEncodedArgs(command),
+    ...sourceEncodedArgs(command, "win32"),
   ];
 }
 
