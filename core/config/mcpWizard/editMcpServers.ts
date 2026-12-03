@@ -4,7 +4,6 @@ import path from "node:path";
 import type { ConfigYaml } from "@continuedev/config-yaml";
 import * as YAML from "yaml";
 
-import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
 import { editConfigYamlFile } from "../../util/paths";
 import { envFileHasValue } from "../../util/secretsFile";
 import { storeSecret } from "../secretStorage";
@@ -27,7 +26,13 @@ import {
   stdioExtras,
 } from "./manageMcpServers";
 import type { McpDraftValue, McpServerDraft } from "./types";
-import { looksLikeSecretValue, referenceIn } from "./valueHints";
+import {
+  looksLikeSecretValue,
+  referenceIn,
+  secretLookingArgs,
+} from "./valueHints";
+
+export { secretLookingArgs };
 
 /*
   Edit, move and copy servers that are already saved, for the MCP servers tab.
@@ -67,26 +72,12 @@ const STDIO_KEYS = [
 const STDIO_TLS = ["useSystemCa", "caBundlePath"];
 const REMOTE_KEYS = ["url", "type", "apiKey", "oauth", "requestOptions"];
 
-const SECRET_FLAG =
-  /^--?(?:[a-z-]*(?:token|key|secret|password|auth)[a-z-]*)$/i;
 const SCHEME = /^(Bearer|Basic|Token)\s+(\S.*)$/i;
 
 const isOwnSecret = (text: string) => referenceIn(text)?.kind === "secret";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-/** Indexes of arguments that are literal credentials. */
-export function secretLookingArgs(args: string[]): number[] {
-  const out: number[] = [];
-  args.forEach((a, i) => {
-    if (referenceIn(a)) return;
-    const flagged = SECRET_FLAG.test(args[i - 1] ?? "");
-    const shaped = maskCommandForDisplay(a) !== a;
-    if (shaped || (flagged && looksLikeSecretValue("token", a))) out.push(i);
-  });
-  return out;
 }
 
 export interface McpEditDraft {

@@ -99,6 +99,12 @@ export interface McpDraftValue {
   name: string;
   value: string;
   secret: boolean;
+  /**
+   * The value must be filled in before the server is tested or saved: it
+   * was copied from a server whose values the page never held, so an empty
+   * one is not a choice.
+   */
+  required?: boolean;
 }
 
 export interface McpServerDraft {

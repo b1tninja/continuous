@@ -109,3 +109,40 @@ export function isCredentialHeader(name: string): boolean {
     ) || SECRET_KEY.test(name)
   );
 }
+
+/** A query parameter named like a credential: `?api_key=...`, `&token=...`. */
+export const QUERY_CREDENTIAL =
+  /([?&])([^=&#]*(?:key|token|secret|auth|passw)[^=&#]*)=([^&#]+)/gi;
+
+/** Flags whose next argument is a credential: `--token`, `--api-key`. */
+export const SECRET_FLAG =
+  /^--?(?:[a-z-]*(?:token|key|secret|password|auth)[a-z-]*)$/i;
+
+/** Shown in place of a value the page must not see. */
+export const HIDDEN_VALUE = "«masked:value»";
+
+/**
+ * Indexes of the arguments that are literal credentials: one with the shape
+ * of a credential, or one that follows a flag such as `--token`. The one rule
+ * a paste, an edit and a status all use.
+ */
+export function secretLookingArgs(args: string[]): number[] {
+  const out: number[] = [];
+  args.forEach((a, i) => {
+    if (referenceIn(a)) return;
+    const flagged = SECRET_FLAG.test(args[i - 1] ?? "");
+    const shaped = maskCommandForDisplay(a) !== a;
+    if (shaped || (flagged && looksLikeSecretValue("token", a))) out.push(i);
+  });
+  return out;
+}
+
+/** `url` with the value of each credential-named query parameter, and any password, hidden. */
+export function maskUrlForDisplay(url: string): string {
+  const query = url.replace(
+    QUERY_CREDENTIAL,
+    (m, sep: string, key: string, value: string) =>
+      referenceIn(value) ? m : `${sep}${key}=${HIDDEN_VALUE}`,
+  );
+  return maskCommandForDisplay(query);
+}

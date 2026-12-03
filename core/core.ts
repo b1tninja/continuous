@@ -2106,10 +2106,15 @@ export class Core {
           ).scope
         : undefined;
       manager.setStatus(msg.data.serverId, "authenticating");
+      // The page's copy of the address has any key in it hidden: the
+      // connection's own address is the one to sign in to.
+      const connectionUrl = (
+        connection?.options as { url?: string } | undefined
+      )?.url;
       try {
         const status = await performAuth(
           msg.data.serverId,
-          msg.data.serverUrl,
+          connectionUrl ?? msg.data.serverUrl,
           this.ide,
           // same proxy / CA settings as the connection itself
           {
@@ -2143,7 +2148,14 @@ export class Core {
             await this.ide.getWorkspaceDirs().catch(() => []),
           ).scope
         : undefined;
-      await removeMCPAuth(msg.data.serverUrl, this.ide, oauthScope);
+      const connectionUrl = (
+        connection?.options as { url?: string } | undefined
+      )?.url;
+      await removeMCPAuth(
+        connectionUrl ?? msg.data.serverUrl,
+        this.ide,
+        oauthScope,
+      );
       await MCPManagerSingleton.getInstance().refreshConnection(
         msg.data.serverId,
       );

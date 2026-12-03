@@ -2886,6 +2886,12 @@ export type MCPServerStatus = InternalMcpOptions & {
    */
   envNames?: string[];
   headerNames?: string[];
+  /**
+   * In the settings page's copy of the status: the indexes of `args` whose
+   * value is a credential and was hidden (`«masked:value»` or its masked
+   * form). A copy of the server starts those arguments empty.
+   */
+  maskedArgs?: number[];
 };
 
 export interface ContinueUIConfig {
