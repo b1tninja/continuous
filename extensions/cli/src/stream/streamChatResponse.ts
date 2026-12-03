@@ -60,6 +60,7 @@ import {
   promptProgressSinkFor,
   requestsPromptProgress,
 } from "./promptProgress.js";
+import { cannotFitMessage, prunedNotice, pruneToFit } from "./pruneToFit.js";
 import { ReasoningAccumulator, type StreamedReasoning } from "./reasoning.js";
 import { resetRefusalCount } from "./refusalCap.js";
 import { resetRepeatGuard } from "./repeatGuard.js";
@@ -426,35 +427,32 @@ export async function processStreamingResponse(
   ]
     .filter(Boolean)
     .join("\n");
-  let validation = validateContextLength({
+  // Leave out the newest items until the request fits (pruneToFit.ts): never
+  // the person's latest message, and never without saying so
+  const fit = pruneToFit(
     chatHistory,
-    model,
-    safetyBuffer: SAFETY_BUFFER,
-    systemMessage: fixedText,
-    tools,
-  });
-
-  // Prune last messages until valid (excluding system message)
-  while (chatHistory.length > 1 && !validation.isValid) {
-    const prunedChatHistory = pruneLastMessage(chatHistory);
-    if (prunedChatHistory.length === chatHistory.length) {
-      break;
-    }
-    chatHistory = prunedChatHistory;
-
-    // Re-validate with system message and tools
-    validation = validateContextLength({
-      chatHistory,
-      model,
-      safetyBuffer: SAFETY_BUFFER,
-      systemMessage: fixedText,
-      tools,
+    (history) =>
+      validateContextLength({
+        chatHistory: history,
+        model,
+        safetyBuffer: SAFETY_BUFFER,
+        systemMessage: fixedText,
+        tools,
+      }),
+    pruneLastMessage,
+  );
+  if (!fit.validation.isValid) {
+    throw new Error(cannotFitMessage(fit));
+  }
+  if (fit.removed > 0) {
+    logger.warn("Left the newest items out of the request to fit the window", {
+      removed: fit.removed,
+      inputTokens: fit.validation.inputTokens,
+      contextLimit: fit.validation.contextLimit,
     });
+    callbacks?.onStatusMessage?.(prunedNotice(fit.removed));
   }
-
-  if (!validation.isValid) {
-    throw new Error(`Context length validation failed: ${validation.error}`);
-  }
+  chatHistory = fit.history;
 
   // The request: system message, validated history with the environment
   // block and the use's tail on the user messages, task list block last (see
