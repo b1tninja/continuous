@@ -13,6 +13,7 @@ import {
   levelRank,
   presetOf,
   type PolicyLevel,
+  type WebLevel,
   type PolicyLevels,
 } from "./policy";
 import type { PolicyFileSettings } from "./settingsFile";
@@ -42,8 +43,8 @@ const rank = levelRank;
 
 export interface RaisedLevel {
   area: string;
-  from: PolicyLevel;
-  to: PolicyLevel;
+  from: PolicyLevel | WebLevel;
+  to: PolicyLevel | WebLevel;
 }
 
 /**
