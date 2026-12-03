@@ -34,7 +34,10 @@ function getCommonFields(): {
   transcript_path: string;
   cwd: string;
   permission_mode?: string;
+  timestamp: string;
+  model?: string;
 } {
+  const timestamp = new Date().toISOString();
   try {
     const session = getCurrentSession();
     const permissionMode = services.toolPermissions?.isReady()
@@ -46,13 +49,25 @@ function getCommonFields(): {
       transcript_path: "", // We don't have a transcript file like Claude Code
       cwd: process.cwd(),
       permission_mode: permissionMode,
+      timestamp,
+      model: activeModelId(),
     };
   } catch {
     return {
       session_id: "",
       transcript_path: "",
       cwd: process.cwd(),
+      timestamp,
     };
+  }
+}
+
+/** The active model's API id, or undefined before one is chosen. */
+function activeModelId(): string | undefined {
+  try {
+    return services.model?.getModelId()?.model;
+  } catch {
+    return undefined;
   }
 }
 
@@ -161,7 +176,7 @@ export async function fireSessionStart(
     ...getCommonFields(),
     hook_event_name: "SessionStart",
     source,
-    model,
+    ...(model ? { model } : {}),
   };
 
   return services.hooks.fireEvent(input);

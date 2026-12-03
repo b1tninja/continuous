@@ -154,6 +154,10 @@ export interface HookInputBase {
   transcript_path: string;
   cwd: string;
   permission_mode?: string;
+  /** When the event was raised, ISO 8601 in UTC. */
+  timestamp?: string;
+  /** The API id of the model the session is using, when one is chosen. */
+  model?: string;
 }
 
 export interface PreToolUseInput extends HookInputBase {

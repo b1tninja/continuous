@@ -7,8 +7,8 @@
  * A `Stop` hook that blocks continues the turn, at most
  * MAX_STOP_CONTINUATIONS times in a row (runTurnWithStopHooks). What is not
  * done yet, and said so rather than silently ignored: a `PreCompact` hook that
- * asks to block is logged, not obeyed, and `SessionStart` context is not added
- * to the conversation.
+ * asks to block is logged, not obeyed. `SessionStart` context is added to the
+ * first prompt that is sent (sessionStartContext.ts).
  */
 
 import { notifyPerson } from "../notify/attention.js";
@@ -21,6 +21,7 @@ import {
   fireSessionStart,
   fireStop,
 } from "./fireHook.js";
+import { setSessionStartContext } from "./sessionStartContext.js";
 import type { HookEventResult, SessionEndReason } from "./types.js";
 import type { SessionStartSource } from "./types.js";
 
@@ -47,7 +48,12 @@ export async function runSessionStartHooks(
   model?: string,
 ): Promise<void> {
   sessionEnded = false;
-  await safely("SessionStart", () => fireSessionStart(source, model));
+  const result = await safely("SessionStart", () =>
+    fireSessionStart(source, model),
+  );
+  // Waits for the first prompt (promptHook.ts); a blocking answer from a
+  // SessionStart hook has no turn to stop, so only the context is kept.
+  setSessionStartContext(result?.additionalContext);
 }
 
 /**
