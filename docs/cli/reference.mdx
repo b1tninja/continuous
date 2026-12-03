@@ -74,7 +74,7 @@ continuous --policy web=listed
 continuous -p --policy careful "List the TODO comments in src/"
 ```
 
-The value is one of three things:
+The value is one of four things:
 
 - **A preset**: `careful`, `acceptEdits`, `handsOff`, `reviewer` or `idgaf`. It sets all five levels and the safety switches, and Web follows Tool use again, which is the preset's Web level. `idgaf` sets Context use, Tool use, File edits and Web to IDGAF, Plan edits to Permissive and Questions to its default, and turns the safety switches off.
 - **`area=level` pairs**, separated by commas or spaces, applied on top of the levels already in force. Areas: `context`, `tools`, `edits`, `plan`, `questions`, `web`. Levels: `manual`, `cautious`, `automatic`, `permissive`, and `idgaf` on `context`, `tools`, `edits` and `web` only; `questions` also takes `delegate`, and `web` also takes `off` and `listed` ([The Web level](/customize/web#the-web-level)). `plan=idgaf` and `questions=idgaf` stop the run with an error. Pairs do not change the safety switches.

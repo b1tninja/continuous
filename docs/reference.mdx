@@ -36,6 +36,7 @@ The top-level properties in the `config.yaml` configuration file are:
 - [`prompts`](#prompts)
 - [`docs`](#docs)
 - [`mcpServers`](#mcpservers)
+- [`mcpEnvPassthrough`](#mcpenvpassthrough)
 - [`data`](#data)
 - [`modelCatalog`](#modelcatalog)
 
@@ -625,6 +626,10 @@ The [Model Context Protocol](https://modelcontextprotocol.io/introduction) is a 
 - `args`: An optional array of arguments for the command.
 - `env`: An optional map of environment variables for the server process.
 - `cwd`: An optional working directory to run the command in. Can be absolute or relative path.
+- `envFile`: A `.env` file read each time a local server starts. A relative path is looked up from `cwd`. A variable in `env` wins. Not set: no file is read.
+- `envPassthrough`: Names of more of your own environment variables to give a local server. Not set: none beyond the standard variables every server of your own gets.
+- `envDefaults`: `false` keeps the standard proxy, certificate, locale and cache variables from this server. Not set: a server of your own gets them.
+- `requestOptions.useSystemCa`: For a local server, `true` or `false` sets whether Node-based servers trust the operating system's certificate store. Not set: on for Windows and macOS, off on Linux. `requestOptions.caBundlePath` also applies to a local server.
 - `requestOptions`: Optional request options for `sse` and `streamable-http` servers. Same format as [model requestOptions](#models).
 - `oauth`: Optional OAuth settings for `sse` and `streamable-http` servers.
   - `callbackPort`: Port of the local server that receives the browser redirect while signing in (default `3000`).
@@ -650,6 +655,14 @@ mcpServers:
     cwd: /Users/NAME/project
     env:
       NODE_ENV: production
+```
+
+### `mcpEnvPassthrough`
+
+The standard variables a local MCP server of your own gets from your environment: proxy, certificate, locale and cache variables. A list of variable names. It replaces the built-in list, and `[]` passes none. Not set: the built-in list. A server that came with a workspace never gets these.
+
+```yaml title="config.yaml"
+mcpEnvPassthrough: [HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE]
 ```
 
 ### `data`

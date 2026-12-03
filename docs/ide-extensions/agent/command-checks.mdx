@@ -192,8 +192,8 @@ Notes on the edges:
 The file tools read and write with the editor's own authority, so text from a repository, a web page or a tool result can steer them to a file you never meant. A file tool call asks, at every level (IDGAF included) and whatever an allow rule says, while the built-in rule that covers the path is on, when it reaches:
 
 - a real path outside the workspace folders: an absolute path elsewhere, a `..` climb, or a symlink or junction that leaves (the path is judged where it lands, not as written), and another account's home (`~root/x`). The built-in rule `ask-outside-paths` controls this (**Settings, Permissions, Protections**, or `permissions.yaml`)
-- a network or device path (`\\host\share`, `\\?\C:\x`, `/dev`, `/proc`, `/sys`), a Windows device name (`NUL`, `COM1`), an alternate data stream (`notes.txt:hidden`), a name with a trailing dot or space, or an 8.3 short name. Network paths follow `protect-network-paths`; the rest has no switch
-- your global configuration folder (`~/.continuous`, `~/.continue`), even to read, because it holds keys
+- a network or device path (`\\host\share`, `\\?\C:\x`, `/dev`, `/proc`, `/sys`), a Windows device name (`NUL`, `COM1`), an alternate data stream (`notes.txt:hidden`), a name with a trailing dot or space, or an 8.3 short name. Network paths follow `protect-network-paths`, and the device names, streams, trailing dots and short names follow `ask-odd-paths`
+- your global configuration folder (`~/.continuous`, `~/.continue`), even to read, because it holds keys. This one follows `protect-policy-files`
 
 It covers read, list, write and search tools (a search `path`, or the literal start of a glob such as `../../**`), in the editor and in the CLI, and the path-named arguments of MCP tools (`path`, `file_path`, `directory`, `uri`, `destination`...). An MCP tool whose path hides under another argument name is not read.
 

@@ -215,6 +215,8 @@ Default HTTP request options that apply to all models and context providers, unl
 
 - `caBundlePath`: Path to a custom CA bundle for HTTP requests - path to `.pem` file (or array of paths)
 
+- `useSystemCa`: Also trust the operating system's certificate store, for example the root certificate of a TLS-inspecting corporate proxy. Defaults to `true` on Windows and macOS and `false` on Linux.
+
 - `proxy`: Proxy URL to use for HTTP requests.
 
 - `headers`: Custom headers for HTTP requests.
