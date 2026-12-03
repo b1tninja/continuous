@@ -631,6 +631,7 @@ class Anthropic extends BaseLLM {
       options.promptCaching,
       this.cacheBehavior,
       !!systemMessage,
+      options.promptCacheSystemOnly,
     );
     const ttl = resolvePromptCacheTtl(
       options.promptCacheTtl,

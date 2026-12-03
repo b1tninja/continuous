@@ -510,10 +510,11 @@ export function bedrockCachePartsForModel(
   behavior:
     { cacheSystemMessage?: boolean; cacheConversation?: boolean } | undefined,
   hasSystem: boolean,
+  systemOnly?: boolean,
 ): BedrockCacheParts {
   const fields = bedrockCachePointFields(modelId);
   if (!fields) return { tools: false, system: false, conversation: false };
-  const parts = resolveCacheParts(requested, behavior, hasSystem);
+  const parts = resolveCacheParts(requested, behavior, hasSystem, systemOnly);
   return {
     tools: parts.tools && fields.tools,
     system: parts.system && fields.system,

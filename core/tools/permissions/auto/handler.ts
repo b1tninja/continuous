@@ -33,6 +33,7 @@ import {
   ReviewerReasoning,
   unavailable,
 } from "./review";
+import { reviewerCacheHint } from "./reviewerCache";
 import { AutoReviewSessions, reviewContextKey } from "./state";
 import { reasonOf, TAINTED_SESSION_SOURCE } from "../taint/taintRule";
 import { taintInput } from "../taint/taintWiring";
@@ -347,6 +348,7 @@ export async function autoReviewToolCall(
       headless: req.headless,
       reasoning: deps.reviewerReasoning,
       promptVariant: variant,
+      cacheHint: reviewerCacheHint(deps.reviewer, promptText(variant)),
     },
   );
   state.remember(req.toolName, req.parsedArgs, raw, context);

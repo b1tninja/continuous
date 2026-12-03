@@ -2,6 +2,7 @@ import type { ILLM } from "../../..";
 import { parseReviewerReply, ReviewResult } from "./parse";
 import { buildReviewMessages, newNonce, ReviewPromptInput } from "./prompt";
 import { promptText, type ReviewerPromptVariant } from "./promptV3";
+import { REVIEWER_CACHE_OPTIONS } from "./reviewerCache";
 import { tightenAllow } from "./tighten";
 
 export const DEFAULT_REVIEW_TIMEOUT_MS = 15_000;
@@ -17,6 +18,11 @@ export interface ReviewOptions {
   reasoning?: ReviewerReasoning;
   /** `v3` selects the tightened prompt; absent or `default` is the shipped one. */
   promptVariant?: ReviewerPromptVariant;
+  /**
+   * Mark the system prompt for the provider's cache (Track U, U1). The caller
+   * decides with `reviewerCacheHint`, which knows the model.
+   */
+  cacheHint?: boolean;
 }
 
 /** How much the reviewer may think before it answers. */
@@ -29,13 +35,22 @@ export interface ReviewerReasoning {
 export const REVIEW_MAX_TOKENS = 300;
 
 /** Completion options for one review: temperature 0, plus the reasoning setting. */
-export function reviewCompletionOptions(reasoning?: ReviewerReasoning): {
+export function reviewCompletionOptions(
+  reasoning?: ReviewerReasoning,
+  cacheHint?: boolean,
+): {
   temperature: number;
   maxTokens: number;
   reasoning?: boolean;
   reasoningBudgetTokens?: number;
+  promptCaching?: boolean;
+  promptCacheSystemOnly?: boolean;
 } {
-  const base = { temperature: 0, maxTokens: REVIEW_MAX_TOKENS };
+  const base = {
+    temperature: 0,
+    maxTokens: REVIEW_MAX_TOKENS,
+    ...(cacheHint ? REVIEWER_CACHE_OPTIONS : {}),
+  };
   if (!reasoning) return base;
   if (!reasoning.reasoning) return { ...base, reasoning: false };
   const budget = reasoning.reasoningBudgetTokens ?? 0;
@@ -98,7 +113,7 @@ export async function reviewToolCall(
     const reply = await llm.chat(
       messages,
       controller.signal,
-      reviewCompletionOptions(opts.reasoning),
+      reviewCompletionOptions(opts.reasoning, opts.cacheHint),
     );
     const text = messageText(reply?.content);
     if (!text.trim()) {

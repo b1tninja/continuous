@@ -2592,6 +2592,13 @@ export interface BaseCompletionOptions {
   reasoningBudgetTokens?: number;
   promptCaching?: boolean;
   /**
+   * With `promptCaching: true`, mark only the system prompt: no tools and no
+   * conversation cache points. Set by the reviewer, whose system prompt is the
+   * only part of a request that repeats. Honoured by Anthropic and Claude and
+   * Nova on Bedrock; unset caches every part the model accepts.
+   */
+  promptCacheSystemOnly?: boolean;
+  /**
    * Advanced. `true` leaves temperature, topP and topK out of the request;
    * `false` sends them even to a Claude model that refuses them (4.7 and
    * later); unset follows the model.
