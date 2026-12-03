@@ -84,9 +84,7 @@ export const handleTextDocumentChange = async (
 ) => {
   const changes = event.contentChanges;
   const editor = vscode.window.activeTextEditor;
-  const { config } = await configHandler.loadConfig();
-
-  // if (!config?.experimental?.logEditingData) return;
+  // Nothing here reads the loaded config, so the hot path does not load it.
   if (!editor) return;
   if (event.contentChanges.length === 0) return;
 
@@ -98,13 +96,15 @@ export const handleTextDocumentChange = async (
   const fileContentsBefore = getPreEditContent(event.document);
 
   const activeCursorPos = editor.selection.active;
+  // One read of the document text per event, not one per change (PERF15).
+  const fileContents = event.document.getText();
   const editActions: RangeInFileWithNextEditInfo[] = changes.map((change) => ({
     filepath: event.document.uri.toString(),
     range: {
       start: change.range.start as Position,
       end: change.range.end as Position,
     },
-    fileContents: event.document.getText(),
+    fileContents,
     fileContentsBefore,
     editText: change.text,
     beforeCursorPos: getBeforeCursorPos(change.range, activeCursorPos),
@@ -113,7 +113,7 @@ export const handleTextDocumentChange = async (
   }));
 
   // Update the cache with the new content AFTER capturing the edit
-  updateDocumentContentCache(event.document);
+  documentContentCache.set(event.document.uri.toString(), fileContents);
 
   let recentlyEditedRanges: RecentlyEditedRange[] = [];
   let recentlyVisitedRanges: AutocompleteCodeSnippet[] = [];
