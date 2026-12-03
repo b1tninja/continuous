@@ -24,6 +24,7 @@ import { readFileTool } from "../../../tools/definitions/readFile";
 import { viewRepoMapTool } from "../../../tools/definitions/viewRepoMap";
 import { viewSubdirectoryTool } from "../../../tools/definitions/viewSubdirectory";
 
+import { remoteNameOf } from "../../../util/shell";
 import { retrievalToolAllowed } from "./retrievalPolicy";
 
 const DEFAULT_CHUNK_SIZE = 384;
@@ -266,6 +267,7 @@ Determine which tools should be used to answer this query. You should feel free 
       config: this.options.config,
     };
 
+    const remoteName = await remoteNameOf(this.options.ide);
     for (const toolCall of toolCalls) {
       const tool = AVAILABLE_TOOLS.find(
         (t) => t.function.name === toolCall.name,
@@ -274,7 +276,13 @@ Determine which tools should be used to answer this query. You should feel free 
 
       const args = toolCall.args ?? {};
       if (
-        !retrievalToolAllowed(tool, args, this.options.config.toolPermissions)
+        !retrievalToolAllowed(
+          tool,
+          args,
+          this.options.config.toolPermissions,
+          undefined,
+          remoteName,
+        )
       ) {
         continue;
       }

@@ -334,6 +334,21 @@ export function executionShell(
   return { kind: shell.kind, source: "spawned", label: shellLabel(shell) };
 }
 
+/**
+ * The editor's remote name, or undefined when the editor cannot say. An editor
+ * that cannot say is read as local, which is what every caller assumed before
+ * the window was asked at all.
+ */
+export async function remoteNameOf(ide: {
+  getIdeInfo(): Promise<{ remoteName?: string }>;
+}): Promise<string | undefined> {
+  try {
+    return (await ide.getIdeInfo()).remoteName;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A `terminal.shell` choice that cannot hold in the window it was made for. */
 export interface RemoteShellConflict {
   remoteName: string;

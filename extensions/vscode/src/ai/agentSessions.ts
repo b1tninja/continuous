@@ -137,6 +137,7 @@ export function registerAgentSessions(
                 permissions: fresh?.toolPermissions,
                 approval: agentSessionApproval(),
                 cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+                remoteName: vscode.env.remoteName,
               });
               if (verdict.policy === "disabled") {
                 return `Refused by Continuous permissions: ${verdict.reason ?? "a rule blocked this call."}`;

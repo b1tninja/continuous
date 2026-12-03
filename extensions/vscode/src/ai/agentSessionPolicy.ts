@@ -3,7 +3,7 @@ import path from "path";
 import { evaluateToolPolicyWithRules } from "core/tools/permissions/evaluate";
 import { readPolicyFile } from "core/tools/permissions/settingsFile";
 import { getContinueGlobalPath } from "core/util/paths";
-import { resolveShell } from "core/util/shell";
+import { executionShell } from "core/util/shell";
 
 import type { ApprovalSettings } from "core/tools/permissions/approval";
 import type { ToolPermissions } from "core/tools/permissions/rules";
@@ -86,6 +86,8 @@ export function decideAgentSessionTool(
     permissions?: ToolPermissions;
     approval?: ApprovalSettings;
     cwd?: string;
+    /** `vscode.env.remoteName`: in a remote window the terminal's shell is not known */
+    remoteName?: string;
   } = {},
 ): AgentToolVerdict {
   const call = vscodeToolToCoreCall(name, args);
@@ -101,7 +103,7 @@ export function decideAgentSessionTool(
     permissions: options.permissions,
     approval: options.approval,
     cwd: options.cwd,
-    shell: resolveShell().kind,
+    shell: executionShell(options.remoteName).kind,
   });
   return {
     policy: result.policy,

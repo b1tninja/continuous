@@ -1,6 +1,6 @@
 import type { Tool, ToolExtras } from "..";
 import { folderHasTrustRecord } from "../config/projectTrust";
-import { resolveShell } from "../util/shell";
+import { executionShell, remoteNameOf } from "../util/shell";
 import { uriToPath } from "./permissions/names";
 import { noteToolResult } from "./permissions/taint/taintWiring";
 import { isFileReadTool } from "./permissions/taint/taintSources";
@@ -33,6 +33,7 @@ export async function noteCoreToolResult(
       (isFileReadTool(tool.function.name)
         ? await extras.ide.getWorkspaceDirs()
         : []);
+    const remoteName = await remoteNameOf(extras.ide);
     noteToolResult({
       callId: toolCallId,
       call: {
@@ -44,7 +45,7 @@ export async function noteCoreToolResult(
           .map((d) => (d.startsWith("file:") ? uriToPath(d) : d))
           .filter((d): d is string => !!d),
         folderTrusted: (dir) => folderHasTrustRecord(dir),
-        shell: resolveShell().kind,
+        shell: executionShell(remoteName).kind,
       },
     });
   } catch {

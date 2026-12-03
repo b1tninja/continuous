@@ -2,7 +2,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ToolPolicy } from "@continuedev/terminal-security";
 import type { MessageModes, Tool } from "../..";
-import { resolveShell, type ShellKind } from "../../util/shell";
+import { executionShell, type ShellKind } from "../../util/shell";
 import { BuiltInToolNames } from "../builtIn";
 import {
   fetchUrlContentTool,
@@ -80,6 +80,11 @@ export interface TestToolCallInput {
   /** The workspace folder; relative paths are resolved against it */
   cwd?: string;
   shell?: ShellKind;
+  /**
+   * The editor's remote name ("local" or absent for none). When `shell` is not
+   * given, a remote window means the shell is not known, not this machine's.
+   */
+  remoteName?: string;
   /** Text a tool returned, to see whether the injection notice would be put in front of it */
   outputText?: string;
   /** The tainted-session fact, to see what the rule would do (taint/taintRule.ts) */
@@ -619,7 +624,7 @@ export function testToolCall(input: TestToolCallInput): ToolCallTestResult {
   const report = listEffectiveRules({ ...input.sources, levels });
   const usable = usableRules(report.rules);
   const cwd = input.cwd ?? process.cwd();
-  const shell = input.shell ?? resolveShell().kind;
+  const shell = input.shell ?? executionShell(input.remoteName).kind;
   const call = prepareCall(input, cwd);
   const { tool, toolName, parsedArgs } = call;
   const notes: string[] = [];
