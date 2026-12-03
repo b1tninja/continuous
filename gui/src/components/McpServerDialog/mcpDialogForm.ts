@@ -33,12 +33,16 @@ export interface ValueRow {
   secretTouched?: boolean;
   /** Set while `value` is a marker the person has not replaced. */
   stored?: StoredAs;
+  /** Copied from a server whose value the page never held: it must be filled in. */
+  required?: boolean;
 }
 
 export interface ArgRow {
   id: number;
   value: string;
   stored?: StoredAs;
+  /** A credential that was hidden in a copy: it must be filled in, and is stored as a secret. */
+  required?: boolean;
 }
 
 export interface McpForm {
@@ -133,6 +137,7 @@ function rows(values: McpDraftValue[] | undefined): ValueRow[] {
     value: v.value,
     secret: v.secret || looksLikeCredentialName(v.name),
     ...(storedAs(v.value) ? { stored: storedAs(v.value) } : {}),
+    ...(v.required ? { required: true } : {}),
   }));
 }
 
@@ -147,10 +152,13 @@ export function formFromDraft(
     name: draft.name ?? "",
     kind: remote ? "url" : "command",
     command: draft.command ?? "",
-    args: (draft.args ?? []).map((value) => ({
+    args: (draft.args ?? []).map((value, i) => ({
       id: rowId(),
       value,
       ...(storedAs(value) ? { stored: storedAs(value) } : {}),
+      ...(value === "" && draft.secretArgs?.includes(i)
+        ? { required: true }
+        : {}),
     })),
     env: rows(draft.env),
     url: draft.url ?? "",
@@ -206,6 +214,7 @@ function rowProblem(list: ValueRow[], noun: string): string | undefined {
     const name = r.name.trim();
     if (!name && r.value.trim()) return `Give each ${noun} a name.`;
     if (!name) continue;
+    if (r.required && !r.value.trim()) return `Fill in a value for ${name}.`;
     if (seen.has(name.toLowerCase())) return `${name} is listed twice.`;
     seen.add(name.toLowerCase());
   }
@@ -219,8 +228,12 @@ export function formProblems(form: McpForm): FormProblems {
   if (form.kind === "command") {
     if (!form.command.trim()) p.command = "Enter the command to run.";
     const last = form.args.length - 1;
-    if (form.args.some((a, i) => a.value === "" && i !== last)) {
-      p.args = "An argument is empty. Fill it in or remove it.";
+    if (
+      form.args.some((a, i) => a.value === "" && (i !== last || a.required))
+    ) {
+      p.args = form.args.some((a) => a.required && a.value === "")
+        ? "An argument was hidden because it holds a credential. Enter it again."
+        : "An argument is empty. Fill it in or remove it.";
     }
     const env = rowProblem(form.env, "variable");
     if (env) p.env = env;
@@ -254,6 +267,7 @@ function values(list: ValueRow[]): McpDraftValue[] {
       name: r.name.trim(),
       value: r.value,
       secret: r.secret || r.stored !== undefined,
+      ...(r.required ? { required: true } : {}),
     }));
 }
 
@@ -262,6 +276,12 @@ export function argsOf(form: McpForm): string[] {
   const list = form.args.map((a) => a.value);
   while (list.length && list[list.length - 1] === "") list.pop();
   return list;
+}
+
+/** Indexes (in `argsOf`) of the arguments that were hidden credentials in a copy. */
+function secretArgsOf(form: McpForm): number[] {
+  const n = argsOf(form).length;
+  return form.args.flatMap((a, i) => (a.required && i < n ? [i] : []));
 }
 
 /**
@@ -286,6 +306,7 @@ export function draftFromForm(form: McpForm): McpServerDraft {
       transport: "stdio",
       command: form.command.trim(),
       args: argsOf(form),
+      ...(secretArgsOf(form).length ? { secretArgs: secretArgsOf(form) } : {}),
       env: values(form.env),
       ...(form.cwd.trim() ? { cwd: form.cwd.trim() } : {}),
       ...(form.envFile.trim() ? { envFile: form.envFile.trim() } : {}),

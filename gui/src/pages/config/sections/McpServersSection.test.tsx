@@ -11,6 +11,12 @@ import { updateConfig } from "../../../redux/slices/configSlice";
 import { CONFIG_ROUTES } from "../../../util/navigation";
 import { renderWithProviders } from "../../../util/test/render";
 import { topTabSections } from "../configTabs";
+import { draftFromStatus } from "../components/McpServerCard";
+import {
+  draftFromForm,
+  formFromDraft,
+  formProblems,
+} from "../../../components/McpServerDialog/mcpDialogForm";
 import { McpServersSection, savedFor } from "./McpServersSection";
 
 const USER_FILE = "C:\\Users\\dev\\.continuous\\config.yaml";
@@ -329,6 +335,72 @@ describe("the MCP servers tab", () => {
     );
     // Nothing in core holds this server, so there is no draft to ask for
     expect(of("mcp/getDraft")).toEqual([]);
+  });
+
+  it("copies a hidden argument and key as empty values the person must enter, never as the hidden text", async () => {
+    const hidden = status({
+      name: "sentry",
+      configSource: "user",
+      sourceFile: "C:\\Users\\dev\\.continuous\\mcpServers\\claude.json",
+      args: ["-y", "sentry-mcp", "--token", "«masked:value»"],
+      maskedArgs: [3],
+      envNames: ["DATABASE_URL", "PORT"],
+    } as Partial<MCPServerStatus> & { name: string });
+    const { user } = await open([hidden]);
+    await menu(user, "sentry");
+    await user.click(screen.getByRole("option", { name: "Copy to…" }));
+    const dialog = within(await screen.findByTestId("app-dialog"));
+    await dialog.findByRole("dialog", { name: "Add MCP server" });
+    expect(
+      (dialog.getByLabelText("Argument 4") as HTMLInputElement).value,
+    ).toBe("");
+    expect(screen.getByTestId("app-dialog").textContent).not.toContain(
+      "«masked",
+    );
+  });
+});
+
+describe("a copy of a server this page cannot write", () => {
+  const hidden = status({
+    name: "sentry",
+    args: ["-y", "sentry-mcp", "--token", "«masked:value»"],
+    maskedArgs: [3],
+    envNames: ["DATABASE_URL", "PORT"],
+  } as Partial<MCPServerStatus> & { name: string });
+
+  it("holds no secret, and the hidden argument starts empty and is a secret when entered", () => {
+    const draft = draftFromStatus(hidden);
+    expect(draft.args).toEqual(["-y", "sentry-mcp", "--token", ""]);
+    expect(draft.secretArgs).toEqual([3]);
+    expect(JSON.stringify(draft)).not.toContain("«masked");
+    const form = formFromDraft(draft);
+    expect(formProblems(form).args).toMatch(/hidden/);
+    form.args[3].value = "entered-token-1";
+    expect(formProblems(form).args).toBeUndefined();
+    expect(draftFromForm(form).secretArgs).toEqual([3]);
+  });
+
+  it("refuses an empty variable, and a header, until a value is entered", () => {
+    const form = formFromDraft(draftFromStatus(hidden));
+    expect(form.env.map((r) => r.value)).toEqual(["", ""]);
+    expect(formProblems(form).env).toBe("Fill in a value for DATABASE_URL.");
+    form.env[0].value = "postgres://db";
+    expect(formProblems(form).env).toBe("Fill in a value for PORT.");
+    form.env[1].value = "5432";
+    expect(formProblems(form).env).toBeUndefined();
+
+    const remote = formFromDraft(
+      draftFromStatus({
+        ...(({ command: _c, args: _a, ...rest }) => rest)(
+          status({ name: "api" }) as any,
+        ),
+        type: "streamable-http",
+        url: "https://x.example.test/mcp?api_key=«masked:value»",
+        headerNames: ["X-Team"],
+      } as unknown as MCPServerStatus),
+    );
+    expect(remote.url).toBe("https://x.example.test/mcp?api_key=");
+    expect(formProblems(remote).headers).toBe("Fill in a value for X-Team.");
   });
 });
 

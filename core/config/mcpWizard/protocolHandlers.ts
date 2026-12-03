@@ -64,7 +64,12 @@ import type {
   McpPasteFormat,
   McpServerDraft,
 } from "./types";
-import { looksLikeSecretValue, referenceIn } from "./valueHints";
+import {
+  looksLikeSecretValue,
+  QUERY_CREDENTIAL,
+  referenceIn,
+  secretLookingArgs,
+} from "./valueHints";
 
 /*
   MCPW4a: the messages the add dialog uses (plans/research/mcp-server-wizard.md
@@ -384,11 +389,6 @@ export class HeldValues {
   }
 }
 
-const QUERY_CREDENTIAL =
-  /([?&])([^=&#]*(?:key|token|secret|auth|passw)[^=&#]*)=([^&#]+)/gi;
-const SECRET_FLAG =
-  /^--?(?:[a-z-]*(?:token|key|secret|password|auth)[a-z-]*)$/i;
-
 /** How a pasted value reaches the webview: never with a credential in it. */
 function webviewValue(v: McpNamedValue, held: HeldValues): McpDraftValue {
   if (v.reference?.kind === "secret") {
@@ -409,14 +409,8 @@ function webviewValue(v: McpNamedValue, held: HeldValues): McpDraftValue {
 }
 
 function webviewArgs(args: string[], held: HeldValues): string[] {
-  return args.map((a, i) => {
-    if (referenceIn(a)) return a;
-    const flagged = SECRET_FLAG.test(args[i - 1] ?? "");
-    const shaped = maskCommandForDisplay(a) !== a;
-    return shaped || (flagged && looksLikeSecretValue("token", a))
-      ? held.hold(a)
-      : a;
-  });
+  const secret = new Set(secretLookingArgs(args));
+  return args.map((a, i) => (secret.has(i) ? held.hold(a) : a));
 }
 
 function webviewUrl(url: string, held: HeldValues): string {
@@ -546,7 +540,12 @@ export function resolveHeld(draft: McpServerDraft, held: HeldValues): Resolved {
       const value = swap(String(v.value ?? "")) ?? "";
       if (secret && value)
         secrets.push(value.replace(/^(?:Bearer|Basic|Token)\s+/i, ""));
-      return { name: String(v.name), value, secret };
+      return {
+        name: String(v.name),
+        value,
+        secret,
+        ...(v.required ? { required: true } : {}),
+      };
     });
   const secretArgs = new Set(
     (Array.isArray(draft.secretArgs) ? draft.secretArgs : []).filter(

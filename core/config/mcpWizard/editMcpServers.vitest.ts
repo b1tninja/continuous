@@ -297,6 +297,28 @@ describe("updateMcpServer", () => {
     expect(JSON.stringify(r)).not.toContain(TOKEN);
   });
 
+  it("refuses a copied value left empty, and changes nothing", async () => {
+    const before = fs.readFileSync(configPath, "utf8");
+    const r = await updateMcpServer(
+      find("github"),
+      {
+        name: "github",
+        transport: "stdio",
+        command: "npx",
+        env: [
+          { name: "DATABASE_URL", value: "", secret: false, required: true },
+        ],
+      },
+      { otherNames: ["docs", "inline"], secrets: secrets() },
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      reason: "invalid",
+      error: "Fill in a value for DATABASE_URL.",
+    });
+    expect(fs.readFileSync(configPath, "utf8")).toBe(before);
+  });
+
   it("refuses a name another server has, and changes nothing", async () => {
     const before = fs.readFileSync(configPath, "utf8");
     const r = await updateMcpServer(

@@ -92,6 +92,55 @@ describe("mcpStatusForWebview", () => {
     );
   });
 
+  it("hides a credential in the command line, the address and the messages", () => {
+    const local = {
+      ...lists,
+      id: "local",
+      name: "local",
+      type: "stdio",
+      command: "node",
+      args: ["server.js", "--token", "abc123secretvalue", "--port", "8080"],
+      env: { MODE: "fast" },
+    } as unknown as MCPServerStatus;
+    const remote = {
+      ...lists,
+      id: "remote",
+      name: "remote",
+      type: "streamable-http",
+      url: "https://mcp.example.test/mcp?api_key=urlkey987654321&v=1",
+      requestOptions: {
+        headers: { Authorization: "Bearer headertoken-55555" },
+      },
+      errors: [
+        'Failed to connect to "remote"\nError: 401 for https://mcp.example.test/mcp?api_key=urlkey987654321 with Bearer headertoken-55555',
+      ],
+      infos: ["sent headertoken-55555"],
+    } as unknown as MCPServerStatus;
+
+    const localOut = mcpStatusForWebview(local) as any;
+    const remoteOut = mcpStatusForWebview(remote) as any;
+    const sent = JSON.stringify([localOut, remoteOut]);
+    for (const value of [
+      "abc123secretvalue",
+      "urlkey987654321",
+      "headertoken-55555",
+    ]) {
+      expect(sent).not.toContain(value);
+    }
+    // What the card shows still reads: the rest of the line and the address
+    expect(localOut.args.slice(0, 2)).toEqual(["server.js", "--token"]);
+    expect(localOut.args.slice(3)).toEqual(["--port", "8080"]);
+    expect(localOut.maskedArgs).toEqual([2]);
+    expect(remoteOut.url).toMatch(
+      /^https:\/\/mcp\.example\.test\/mcp\?api_key=/,
+    );
+    expect(remoteOut.url).toContain("&v=1");
+    expect(remoteOut.errors[0]).toContain("Failed to connect");
+    // The connection keeps what it was given
+    expect((local as any).args).toContain("abc123secretvalue");
+    expect((remote as any).url).toContain("urlkey987654321");
+  });
+
   it("keeps what the server card shows for a local server", () => {
     const status = {
       ...lists,

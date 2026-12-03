@@ -379,4 +379,52 @@ describe("planMcpServerEntry and renderEntryYaml", () => {
         .entry,
     ).toEqual({ name: "a", command: "npx" });
   });
+
+  it("refuses an empty value copied from a server the page never held", () => {
+    const plan = planMcpServerEntry({
+      ...memory,
+      env: [
+        { name: "DATABASE_URL", value: "", secret: false, required: true },
+        { name: "API_KEY", value: "", secret: true, required: true },
+        { name: "KEEP_EMPTY", value: "", secret: false },
+      ],
+    });
+    expect(plan.errors).toEqual([
+      "Fill in a value for DATABASE_URL.",
+      "Fill in a value for API_KEY.",
+    ]);
+    const filled = planMcpServerEntry({
+      ...memory,
+      env: [
+        { name: "DATABASE_URL", value: "x", secret: false, required: true },
+      ],
+    });
+    expect(filled.errors).toEqual([]);
+    expect(filled.entry.env).toEqual({ DATABASE_URL: "x" });
+  });
+
+  it("refuses a hidden or empty key in an address or an argument", () => {
+    expect(
+      planMcpServerEntry({
+        name: "r",
+        transport: "http",
+        url: "https://x.example/mcp?api_key=&v=1",
+      }).errors,
+    ).toEqual(["Fill in the value of api_key in the address."]);
+    expect(
+      planMcpServerEntry({
+        name: "r",
+        transport: "http",
+        url: "https://x.example/mcp?api_key=«masked:value»",
+      }).errors,
+    ).toEqual(["The address still has a hidden value. Enter it."]);
+    expect(
+      planMcpServerEntry({
+        name: "s",
+        transport: "stdio",
+        command: "npx",
+        args: ["--token", "«masked:value»"],
+      }).errors,
+    ).toEqual(["An argument still has a hidden value. Enter it."]);
+  });
 });
