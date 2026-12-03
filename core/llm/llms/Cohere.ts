@@ -30,20 +30,33 @@ export function cohereStopReason(
   }
 }
 
-/** The usage of a `message-end` event's `delta`: token counts plus why it ended. */
+/**
+ * The usage of a `message-end` event's `delta`: token counts, the cached part of
+ * the input (`cached_tokens`, read as a cache read like the other providers'
+ * `promptTokensDetails.cachedTokens`), and why it ended.
+ *
+ * Without both counts there is no usage object, and a stop reason that came
+ * alone is dropped: `Usage` has no way to say "reason without counts", and
+ * zeros would report an unknown usage as zero (Ollama's `ollamaUsage` drops it
+ * the same way).
+ */
 export function cohereMessageEndUsage(delta: any): Usage | undefined {
-  const stopReason = cohereStopReason(delta?.finish_reason);
   const input = delta?.usage?.tokens?.input_tokens;
   const output = delta?.usage?.tokens?.output_tokens;
-  const hasCounts = typeof input === "number" || typeof output === "number";
-  if (!stopReason && !hasCounts) return undefined;
-  return withResponseInfo(
-    {
-      promptTokens: typeof input === "number" ? input : 0,
-      completionTokens: typeof output === "number" ? output : 0,
-    },
-    { stopReason },
-  );
+  if (typeof input !== "number" || typeof output !== "number") {
+    return undefined;
+  }
+  const cached = delta?.usage?.cached_tokens;
+  const usage: Usage = {
+    promptTokens: input,
+    completionTokens: output,
+    ...(typeof cached === "number" && cached > 0
+      ? { promptTokensDetails: { cachedTokens: cached } }
+      : {}),
+  };
+  return withResponseInfo(usage, {
+    stopReason: cohereStopReason(delta?.finish_reason),
+  });
 }
 
 class Cohere extends BaseLLM {

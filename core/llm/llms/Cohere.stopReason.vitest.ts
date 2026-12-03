@@ -10,7 +10,7 @@ vi.mock("@continuedev/fetch", async (importOriginal) => ({
 }));
 
 import { ChatMessage } from "../../index.js";
-import Cohere, { cohereStopReason } from "./Cohere.js";
+import Cohere, { cohereMessageEndUsage, cohereStopReason } from "./Cohere.js";
 
 // The message-end events are the ones recorded in Cohere.vitest.ts.
 const COMPLETE_END =
@@ -48,8 +48,35 @@ describe("Cohere stop reason", () => {
     expect(last.usage).toEqual({
       promptTokens: 496,
       completionTokens: 11,
+      promptTokensDetails: { cachedTokens: 448 },
       response: { stopReason: "stop" },
     });
+  });
+
+  test("zero cached tokens set no cache field", async () => {
+    const out = await run([TOOL_CALL_END]);
+    expect((out.at(-1) as any).usage).toEqual({
+      promptTokens: 1174,
+      completionTokens: 36,
+      response: { stopReason: "tool_calls" },
+    });
+  });
+
+  test("a finish_reason without token counts gives no usage", async () => {
+    const out = await run([
+      ...textEvents,
+      '{"type":"message-end","delta":{"finish_reason":"COMPLETE"}}',
+    ]);
+    expect(out.some((m) => (m as any).usage)).toBe(false);
+    expect(
+      cohereMessageEndUsage({ finish_reason: "COMPLETE" }),
+    ).toBeUndefined();
+    expect(
+      cohereMessageEndUsage({
+        finish_reason: "COMPLETE",
+        usage: { cached_tokens: 5, tokens: { input_tokens: 10 } },
+      }),
+    ).toBeUndefined();
   });
 
   test("TOOL_CALL becomes tool_calls on the usage", async () => {
