@@ -142,11 +142,13 @@ mcpServers:
     });
   });
 
-  it("a saved idgaf is kept (Delegate on Questions), with no notice", () => {
+  it("a saved idgaf is kept (Delegate on Questions, which says so)", () => {
     const r = parsePolicyFile("levels:\n  tools: idgaf\n  questions: idgaf\n");
     expect(r.settings.levels.tools).toBe("idgaf");
     expect(r.settings.levels.questions).toBe("delegate");
-    expect(r.notices).toEqual([]);
+    expect(r.notices).toEqual([
+      'permissions.yaml: levels.questions: "idgaf" is not a Questions level, so it is read as Delegate.',
+    ]);
   });
 
   it("Delegate on a tool area is reported and the default applies", () => {

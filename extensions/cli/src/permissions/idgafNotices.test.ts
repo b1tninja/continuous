@@ -29,6 +29,7 @@ import {
   auditEnvLoosening,
   noteResumedSession,
   rememberIdgafFlag,
+  rememberLevelsInForce,
   resetIdgafNotices,
   RESUMED_WITHOUT_IDGAF_NOTICE,
 } from "./idgafNotices.js";
@@ -176,6 +177,45 @@ describe("--resume of a session that ran at IDGAF (ID 5)", () => {
     noteResumedSession(s);
     expect(notices).toEqual([]);
     expect(s.idgafAreas).toBeUndefined();
+  });
+
+  it("says nothing when this run's saved levels are themselves IDGAF", () => {
+    const s = session({ idgafAreas: ["tools"] });
+    noteResumedSession(s, {
+      levels: { ...DEFAULT_POLICY_LEVELS, tools: "idgaf" },
+      builtin: { ...IDGAF, "protect-secrets": true },
+    });
+    expect(notices).toEqual([]);
+    expect(s.idgafAreas).toBeUndefined();
+  });
+
+  it("says nothing when this run has no safety check on", () => {
+    const s = session({ idgafAreas: ["tools"] });
+    noteResumedSession(s, { levels: DEFAULT_POLICY_LEVELS, builtin: IDGAF });
+    expect(notices).toEqual([]);
+    expect(s.idgafAreas).toBeUndefined();
+  });
+
+  it("says the line at the default levels with the checks on", () => {
+    const s = session({ idgafAreas: ["tools"] });
+    noteResumedSession(s, {
+      levels: DEFAULT_POLICY_LEVELS,
+      builtin: undefined,
+    });
+    expect(notices).toEqual([RESUMED_WITHOUT_IDGAF_NOTICE]);
+    expect(s.idgafAreas).toBeUndefined();
+  });
+
+  it("reads the levels in force from what the flag processor registered", () => {
+    rememberLevelsInForce(() => ({ levels: LEVELS, builtin: IDGAF }));
+    noteResumedSession(session({ idgafAreas: ["tools"] }));
+    expect(notices).toEqual([]);
+    rememberLevelsInForce(() => ({
+      levels: DEFAULT_POLICY_LEVELS,
+      builtin: undefined,
+    }));
+    noteResumedSession(session({ idgafAreas: ["tools"] }));
+    expect(notices).toEqual([RESUMED_WITHOUT_IDGAF_NOTICE]);
   });
 
   describe("through session.ts", () => {
