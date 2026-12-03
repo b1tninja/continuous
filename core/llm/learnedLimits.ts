@@ -58,22 +58,31 @@ export function usableLearnedFacts(
 }
 
 /**
- * Keeps what a server said. Listeners hear of it only when it differs from
- * what was known: a model rebuilt with the learned window asks its server
- * again and gets the same answer, which must not start another reload.
+ * Keeps what a server said, merged into what was known: a later value for a
+ * field wins, and a field the new report leaves out keeps its stored value.
+ * Listeners hear of it only when the merged facts differ from what was known:
+ * a model rebuilt with the learned window asks its server again and gets the
+ * same answer, which must not start another reload.
  */
 export function rememberLearned(key: string, facts: LearnedFacts): void {
   const before = learned.get(key);
-  learned.set(key, facts);
+  const merged: LearnedFacts = { ...before };
+  if (facts.contextLength !== undefined) {
+    merged.contextLength = facts.contextLength;
+  }
+  if (facts.maxOutputTokens !== undefined) {
+    merged.maxOutputTokens = facts.maxOutputTokens;
+  }
+  learned.set(key, merged);
   if (
-    before?.contextLength === facts.contextLength &&
-    before?.maxOutputTokens === facts.maxOutputTokens
+    before?.contextLength === merged.contextLength &&
+    before?.maxOutputTokens === merged.maxOutputTokens
   ) {
     return;
   }
   for (const listener of [...listeners]) {
     try {
-      listener(key, facts);
+      listener(key, merged);
     } catch {
       // advisory: the request that learned the window goes on
     }
