@@ -13,18 +13,26 @@ export function CopyButton({ text }: CopyButtonProps) {
   return (
     <ToolTip place="top" content="Copy Code">
       <HoverItem className="!p-0">
-        <div
-          className="flex cursor-pointer items-center border-none bg-transparent text-xs text-lightgray hover:brightness-125"
-          onClick={copyText}
+        <button
+          type="button"
+          aria-label={copied ? "Copied" : "Copy code"}
+          className="flex min-h-6 min-w-6 cursor-pointer items-center justify-center border-none bg-transparent p-0 text-xs text-lightgray hover:brightness-125 focus-visible:outline focus-visible:outline-1 focus-visible:outline-border-focus"
+          onClick={() => void copyText()}
         >
-          <div className="flex items-center gap-1 transition-colors duration-200 hover:brightness-125">
+          <span className="flex items-center gap-1 transition-colors duration-200 hover:brightness-125">
             {copied ? (
-              <CheckIcon className="h-3.5 w-3.5 text-green-500 hover:brightness-125" />
+              <CheckIcon
+                className="h-3.5 w-3.5 text-green-500 hover:brightness-125"
+                aria-hidden="true"
+              />
             ) : (
-              <ClipboardIcon className="h-3.5 w-3.5 hover:brightness-125" />
+              <ClipboardIcon
+                className="h-3.5 w-3.5 hover:brightness-125"
+                aria-hidden="true"
+              />
             )}
-          </div>
-        </div>
+          </span>
+        </button>
       </HoverItem>
     </ToolTip>
   );

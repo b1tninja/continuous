@@ -31,11 +31,18 @@ import { setDialogMessage, setShowDialog } from "../../../redux/slices/uiSlice";
 import { fontSize } from "../../../util";
 import FileIcon from "../../FileIcon";
 import SafeImg from "../../SafeImg";
+import { announce } from "../../a11y/announcer";
 import AddDocsDialog from "../../dialogs/AddDocsDialog";
 import HeaderButtonWithToolTip from "../../gui/HeaderButtonWithToolTip";
 import { Button } from "../../ui";
 import { NAMED_ICONS } from "../icons";
 import type { ComboBoxItem, ComboBoxItemType } from "../types";
+import {
+  AT_MENTION_LISTBOX_ID,
+  atMentionCountMessage,
+  atMentionOptionId,
+  atMentionSelectionMessage,
+} from "./atMentionAria";
 
 export function getIconFromDropdownItem(
   id: string | undefined,
@@ -415,6 +422,21 @@ const AtMentionDropdown = forwardRef((props: AtMentionDropdownProps, ref) => {
 
   useEffect(() => setSelectedIndex(0), [allItems]);
 
+  // The editor keeps focus, so the list says what it holds and what is
+  // highlighted through the announcer.
+  useEffect(() => {
+    announce(atMentionCountMessage(allItems.length));
+  }, [allItems.length]);
+
+  useEffect(() => {
+    const item = allItems[selectedIndex];
+    if (item && selectedIndex > 0) {
+      announce(
+        atMentionSelectionMessage(item.title, selectedIndex, allItems.length),
+      );
+    }
+  }, [selectedIndex]);
+
   useImperativeHandle(ref, () => ({
     onKeyDown: ({ event }: { event: KeyboardEvent }) => {
       if (event.key === "ArrowUp") {
@@ -535,87 +557,96 @@ const AtMentionDropdown = forwardRef((props: AtMentionDropdownProps, ref) => {
             </ItemDiv>
           )}
           {allItems.length ? (
-            allItems.map((item, index) => {
-              const isSelected = index === selectedIndex;
-              return (
-                <ItemDiv
-                  as="button"
-                  ref={(el) => {
-                    itemRefs.current[index] = el;
-                  }}
-                  className={`item cursor-pointer ${isSelected ? "is-selected" : ""}`}
-                  key={index}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    selectItem(index);
-                  }}
-                  onMouseEnter={() => setSelectedIndex(index)}
-                  data-testid="context-provider-dropdown-item"
-                >
-                  <span className="flex w-full items-center justify-between">
-                    <div className="flex items-center justify-center">
-                      {showFileIconForItem(item) ? (
-                        <FileIcon
-                          height="20px"
-                          width="20px"
-                          filename={item.description}
-                        />
-                      ) : (
-                        <DropdownIcon item={item} className="mr-2" />
-                      )}
-                      <span title={item.id} className="whitespace-nowrap">
-                        {item.title}
-                      </span>
-                      {"  "}
-                    </div>
-                    <span
-                      style={{
-                        color: lightGray,
-                        float: "right",
-                        textAlign: "right",
-                        opacity:
-                          subMenuTitle || item.type !== "contextProvider"
-                            ? 1
-                            : isSelected
-                              ? 1
-                              : 0,
-                        minWidth: "30px",
-                      }}
-                      className="ml-2 flex items-center overflow-hidden text-ellipsis whitespace-nowrap"
-                    >
-                      {item.description}
-                      {item.type === "contextProvider" &&
-                        item.contextProvider?.type === "submenu" && (
-                          <ArrowRightIcon
-                            className="ml-2 shrink-0"
-                            width="1.2em"
-                            height="1.2em"
+            <div
+              role="listbox"
+              id={AT_MENTION_LISTBOX_ID}
+              aria-label="Context to add"
+            >
+              {allItems.map((item, index) => {
+                const isSelected = index === selectedIndex;
+                return (
+                  <ItemDiv
+                    as="button"
+                    ref={(el) => {
+                      itemRefs.current[index] = el;
+                    }}
+                    className={`item cursor-pointer ${isSelected ? "is-selected" : ""}`}
+                    key={index}
+                    id={atMentionOptionId(index)}
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectItem(index);
+                    }}
+                    onMouseEnter={() => setSelectedIndex(index)}
+                    data-testid="context-provider-dropdown-item"
+                  >
+                    <span className="flex w-full items-center justify-between">
+                      <div className="flex items-center justify-center">
+                        {showFileIconForItem(item) ? (
+                          <FileIcon
+                            height="20px"
+                            width="20px"
+                            filename={item.description}
                           />
+                        ) : (
+                          <DropdownIcon item={item} className="mr-2" />
                         )}
-                      {item.subActions?.map((subAction) => {
-                        const Icon = getIconFromDropdownItem(
-                          subAction.icon,
-                          "action",
-                        );
-                        return (
-                          <HeaderButtonWithToolTip
-                            onClick={(e) => {
-                              subAction.action(item);
-                              e.stopPropagation();
-                              e.preventDefault();
-                              props.onClose();
-                            }}
-                            text={undefined}
-                          >
-                            <Icon width="1.2em" height="1.2em" />
-                          </HeaderButtonWithToolTip>
-                        );
-                      })}
+                        <span title={item.id} className="whitespace-nowrap">
+                          {item.title}
+                        </span>
+                        {"  "}
+                      </div>
+                      <span
+                        style={{
+                          color: lightGray,
+                          float: "right",
+                          textAlign: "right",
+                          opacity:
+                            subMenuTitle || item.type !== "contextProvider"
+                              ? 1
+                              : isSelected
+                                ? 1
+                                : 0,
+                          minWidth: "30px",
+                        }}
+                        className="ml-2 flex items-center overflow-hidden text-ellipsis whitespace-nowrap"
+                      >
+                        {item.description}
+                        {item.type === "contextProvider" &&
+                          item.contextProvider?.type === "submenu" && (
+                            <ArrowRightIcon
+                              className="ml-2 shrink-0"
+                              width="1.2em"
+                              height="1.2em"
+                            />
+                          )}
+                        {item.subActions?.map((subAction) => {
+                          const Icon = getIconFromDropdownItem(
+                            subAction.icon,
+                            "action",
+                          );
+                          return (
+                            <HeaderButtonWithToolTip
+                              onClick={(e) => {
+                                subAction.action(item);
+                                e.stopPropagation();
+                                e.preventDefault();
+                                props.onClose();
+                              }}
+                              text={undefined}
+                            >
+                              <Icon width="1.2em" height="1.2em" />
+                            </HeaderButtonWithToolTip>
+                          );
+                        })}
+                      </span>
                     </span>
-                  </span>
-                </ItemDiv>
-              );
-            })
+                  </ItemDiv>
+                );
+              })}
+            </div>
           ) : (
             <ItemDiv className="item whitespace-nowrap">No results</ItemDiv>
           )}
