@@ -575,6 +575,14 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "mcp/setServerEnabled": [{ id: string; enabled: boolean }, void];
   /** Approve MCP tools waiting for approval (TR4); returns the names pinned */
   "mcp/approveTools": [{ id: string; tools: string[] | "all" }, string[]];
+  /**
+   * The masked stderr a running local (stdio) server has written, for the
+   * Logs panel. Empty for a remote or unknown server.
+   */
+  "mcp/getLog": [
+    { id: string },
+    { text: string; truncated: boolean; lines: number },
+  ];
   "mcp/getPrompt": [
     {
       serverName: string;
