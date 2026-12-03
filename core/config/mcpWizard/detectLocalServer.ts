@@ -26,13 +26,39 @@ const DEFINITION_DIRS = [
 ];
 const MAX_BYTES = 256 * 1024;
 
+/** Whether `target` is the folder itself or something inside it. */
+function isInside(folder: string, target: string): boolean {
+  const rel = path.relative(folder, target);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/**
+ * A regular file of the picked folder. A symbolic link is skipped, whatever it
+ * points at: its content (a server's env values among it) would otherwise
+ * reach the dialog from outside the folder. A leading byte order mark (a
+ * Windows PowerShell 5.1 file has one) is dropped so that JSON.parse accepts
+ * the text.
+ */
 function read(file: string): string | undefined {
   try {
-    const stat = fs.statSync(file);
-    if (!stat.isFile() || stat.size > MAX_BYTES) return undefined;
-    return fs.readFileSync(file, "utf8");
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_BYTES) {
+      return undefined;
+    }
+    const text = fs.readFileSync(file, "utf8");
+    return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   } catch {
     return undefined;
+  }
+}
+
+/** A real folder, not a link to one elsewhere. */
+function isRealDir(dir: string): boolean {
+  try {
+    const stat = fs.lstatSync(dir);
+    return stat.isDirectory() && !stat.isSymbolicLink();
+  } catch {
+    return false;
   }
 }
 
@@ -77,6 +103,7 @@ function definitions(folder: string): McpCandidate[] {
     if (text) found.push(...fromText(text, name));
   }
   for (const dir of DEFINITION_DIRS) {
+    if (!isRealDir(path.join(folder, dir))) continue;
     for (const name of list(path.join(folder, dir))) {
       const text = read(path.join(folder, dir, name));
       if (!text) continue;
@@ -194,6 +221,15 @@ function pythonServers(
   return { candidates, warnings };
 }
 
+/** Whether the file, with any links followed, is still in the folder. */
+function insideReal(folder: string, target: string): boolean {
+  try {
+    return isInside(fs.realpathSync(folder), fs.realpathSync(target));
+  } catch {
+    return true; // not there: reported as missing
+  }
+}
+
 function nodeServers(folder: string): McpPasteResult {
   const text = read(path.join(folder, "package.json"));
   if (!text) return { candidates: [], warnings: [] };
@@ -221,6 +257,12 @@ function nodeServers(folder: string): McpPasteResult {
   for (const [name, file] of entries) {
     if (typeof file !== "string") continue;
     const script = path.resolve(folder, file);
+    if (!isInside(folder, script) || !insideReal(folder, script)) {
+      warnings.push(
+        `package.json names ${file}, which is outside this folder. It is not offered.`,
+      );
+      continue;
+    }
     if (!fs.existsSync(script)) {
       warnings.push(
         `package.json names ${file}, which is not there. Build the project and look again.`,
