@@ -65,6 +65,28 @@ describe("remembering", () => {
     expect(learnedFactsFor(k)).toEqual({ contextLength: 5 });
     expect(learnedFactsFor(learnedKey("p", "http://h", "x"))).toBeUndefined();
   });
+  it("merges later facts into earlier ones, in either order", () => {
+    rememberLearned("a", { contextLength: 5 });
+    rememberLearned("a", { maxOutputTokens: 7 });
+    expect(learnedFactsFor("a")).toEqual({
+      contextLength: 5,
+      maxOutputTokens: 7,
+    });
+    rememberLearned("b", { maxOutputTokens: 7 });
+    rememberLearned("b", { contextLength: 5 });
+    expect(learnedFactsFor("b")).toEqual({
+      contextLength: 5,
+      maxOutputTokens: 7,
+    });
+  });
+  it("lets a later value win and an undefined field erase nothing", () => {
+    rememberLearned("k", { contextLength: 5, maxOutputTokens: 7 });
+    rememberLearned("k", { contextLength: 9, maxOutputTokens: undefined });
+    expect(learnedFactsFor("k")).toEqual({
+      contextLength: 9,
+      maxOutputTokens: 7,
+    });
+  });
   it("lets a server be asked once", () => {
     expect(firstAttempt("a")).toBe(true);
     expect(firstAttempt("a")).toBe(false);
@@ -84,6 +106,23 @@ describe("onLearned", () => {
     rememberLearned("k", { contextLength: 8192 });
     rememberLearned("other", { contextLength: 4096 });
     expect(heard).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it("hears the merged facts, and nothing when a merge changes nothing", () => {
+    const heard = vi.fn();
+    const stop = onLearned(heard);
+    rememberLearned("k", { contextLength: 4096 });
+    rememberLearned("k", { maxOutputTokens: 512 });
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(heard).toHaveBeenLastCalledWith("k", {
+      contextLength: 4096,
+      maxOutputTokens: 512,
+    });
+    rememberLearned("k", { maxOutputTokens: 512 });
+    rememberLearned("k", { contextLength: 4096, maxOutputTokens: undefined });
+    rememberLearned("k", {});
+    expect(heard).toHaveBeenCalledTimes(2);
     stop();
   });
 
