@@ -131,6 +131,8 @@ export interface ListHistoryOptions {
   offset?: number;
   limit?: number;
   workspaceDirectory?: string;
+  /** Leave out sessions the person archived (the terminal agent's picker). */
+  excludeArchived?: boolean;
 }
 
 /** Connection settings the add-model form sends to try out Bedrock before saving. */
@@ -241,6 +243,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   /** Delete now: to the trash, restorable for 7 days (NI10). */
   "history/trash": [{ id: string; force?: boolean }, TrashSessionResult];
   "history/restore": [{ id: string }, BaseSessionMetadata];
+  /** Archive or unarchive: hides the session from lists; the file is kept. */
+  "history/archive": [{ id: string; archived: boolean }, BaseSessionMetadata];
   "history/listTrash": [undefined, TrashedSession[]];
   /** "Delete permanently" in the trash. */
   "history/deleteFromTrash": [{ id: string }, void];
