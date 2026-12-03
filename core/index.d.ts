@@ -2894,6 +2894,8 @@ export interface ContinueUIConfig {
   permissionsIntroDismissed?: boolean;
   /** Leave the model's thinking open after the answer starts, instead of folding it to "Thought for Ns". Default false. */
   keepThinkingExpanded?: boolean;
+  /** Read `$…$` in a reply as a formula. `\(…\)` and `$$…$$` are formulas either way. Default true. */
+  inlineMath?: boolean;
 }
 
 export interface ContextMenuConfig {

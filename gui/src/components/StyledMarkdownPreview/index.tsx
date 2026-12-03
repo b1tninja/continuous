@@ -31,6 +31,7 @@ import { SyntaxHighlightedPre } from "./SyntaxHighlightedPre";
 import { isSymbolNotRif, matchCodeToSymbolOrFile } from "./utils";
 import { safeMarkdownHref } from "./utils/safeMarkdownHref";
 import { fixDoubleDollarNewLineLatex } from "./utils/fixDoubleDollarLatex";
+import { convertParenMath, protectProseDollars } from "./utils/mathSource";
 import { normalizeDisplayMathBlocks } from "./utils/normalizeDisplayMathBlocks";
 import { patchNestedMarkdown } from "./utils/patchNestedMarkdown";
 import { rehypeCreateElement } from "./utils/rehypeCreateElement";
@@ -192,10 +193,13 @@ function getLanguageFromClassName(className: any): string | null {
 }
 
 /** The patches applied to the markdown source before it is parsed. */
-function patchSource(source: string | undefined): string {
-  return normalizeDisplayMathBlocks(
-    fixDoubleDollarNewLineLatex(patchNestedMarkdown(source ?? "")),
+function patchSource(source: string | undefined, inlineMath: boolean): string {
+  const patched = convertParenMath(
+    normalizeDisplayMathBlocks(
+      fixDoubleDollarNewLineLatex(patchNestedMarkdown(source ?? "")),
+    ),
   );
+  return inlineMath ? protectProseDollars(patched) : patched;
 }
 
 function getCodeChildrenContent(children: any) {
@@ -247,6 +251,11 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
   }, [props.itemIndex, history, allSymbols]);
   const pastFileInfoRef = useUpdatingRef(pastFileInfo);
   const itemIndexRef = useUpdatingRef(props.itemIndex);
+  // `ui.inlineMath`: read through a ref, as the parser's options are kept from
+  // the first render
+  const uiConfig = useAppSelector(selectUIConfig);
+  const inlineMath = uiConfig?.inlineMath ?? true;
+  const inlineMathRef = useUpdatingRef(inlineMath);
 
   const codeblockStreamIds = useRef<string[]>([]);
 
@@ -256,9 +265,11 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
       [
         remarkMath,
         {
-          // Inline $…$ (e.g. $x^2$). Currency like "$5 today" is left alone when
-          // there is no closing pair on the same token run.
-          singleDollarTextMath: true,
+          // Inline $…$ (e.g. $x^2$), unless `ui.inlineMath` is off. Prose such
+          // as "$5 and $120" is escaped by protectProseDollars before parsing.
+          get singleDollarTextMath() {
+            return inlineMathRef.current;
+          },
         },
       ],
       () => (tree: any) => {
@@ -432,7 +443,7 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
   // are, a row scrolled into the transcript was measured empty first, and
   // the transcript mounted about three times the rows the viewport needed.
   const [firstParse] = useState(() => {
-    const source = patchSource(props.source);
+    const source = patchSource(props.source, inlineMath);
     try {
       return { source, content: renderRemarkSync(source, remarkOptions) };
     } catch {
@@ -444,15 +455,14 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
   const reactContent = parsedContent ?? firstParse?.content ?? null;
 
   useEffect(() => {
-    const source = patchSource(props.source);
+    const source = patchSource(props.source, inlineMath);
     if (!firstParseUsed.current) {
       firstParseUsed.current = true;
       if (firstParse?.source === source) return;
     }
     setMarkdownSource(source);
-  }, [props.source, allSymbols]);
+  }, [props.source, allSymbols, inlineMath]);
 
-  const uiConfig = useAppSelector(selectUIConfig);
   const codeWrapState = uiConfig?.codeWrap ? "pre-wrap" : "pre";
 
   return (
