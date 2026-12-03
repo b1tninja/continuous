@@ -153,6 +153,8 @@ interface ConnectAttempt {
   opened: Transport[];
   /** The transport closed under it. */
   lost: boolean;
+  /** The sign-in this attempt sends, once it has been looked up. */
+  authProvider?: MCPConnectionOauthProvider;
 }
 
 /** Thrown inside an attempt that is over, to unwind it without a message. */
@@ -208,6 +210,14 @@ class MCPConnection {
   private closingTransport: Transport | undefined;
   /** Transports of failed attempts that have not finished closing. */
   private closing = new Set<Promise<void>>();
+  /**
+   * Transports that were closed. The SDK's HTTP and SSE transports run
+   * `onclose` on every `close()`, and that clears whatever transport the shared
+   * client has now, so a second close of an old one would detach a newer one.
+   */
+  private closedTransports = new WeakSet<object>();
+  /** The latest attempt, so `dispose` can close what it opened. */
+  private currentAttempt: ConnectAttempt | undefined;
   /** The `envFile` the running process was started with, and its state then. */
   private envFileAtStart: { path: string; stamp: string } | undefined;
   private stdioStderr = new StdioOutputBuffer();
@@ -243,15 +253,22 @@ class MCPConnection {
       ToolListChangedNotificationSchema,
       async () => {
         if (this.status !== "connected") return;
+        // A reconnect, a disconnect or a server that stopped while the list
+        // loaded owns the state now
+        const superseded = this.watchLive();
+        const over = () => superseded() || this.status !== "connected";
         try {
           const { items, warning } = await listToolsPaged(this.client, {
             signal: this.abortController.signal,
           });
+          if (over()) return;
           this.tools = items;
           if (warning) this.infos.push(warning);
           await this.refreshPins();
+          if (over()) return;
           this.onToolsChanged?.();
         } catch (e) {
+          if (over()) return;
           this.errors.push(
             `Error reloading tools for MCP Server ${this.options.name}: ${e instanceof Error ? e.message : String(e)}`,
           );
@@ -390,36 +407,105 @@ class MCPConnection {
     for (const n of next) console.warn(n);
   }
 
+  /**
+   * A check that turns true once the attempt (or the connection) that is
+   * current now has been replaced, aborted or disconnected. Capture it before
+   * an await and ask it after.
+   */
+  private watchLive(): () => boolean {
+    const id = this.attemptId;
+    const { signal } = this.abortController;
+    return () => id !== this.attemptId || signal.aborted;
+  }
+
   async disconnect(disable = false) {
     // Whatever attempt is running is stale from here, and the close below is
     // not a server that stopped
     this.attemptId++;
     this.connectionPromise = null;
     this.abortController.abort();
+    // Said now, not when the close ends (it can take seconds): a disabled
+    // server does not connect in the meantime, and a connect that starts
+    // meanwhile keeps its own status.
+    this.status = disable ? "disabled" : "not-connected";
+    const transport = this.transport;
+    try {
+      await this.closeClient();
+    } finally {
+      // Even if the client failed to close. Before the first successful
+      // connect there is no transport yet.
+      await this.closeTransport(transport);
+    }
+  }
+
+  /**
+   * Close the client, and remember which transport that closed. A
+   * transport the client was attached to is closed by it.
+   */
+  private async closeClient(): Promise<void> {
+    const attached = this.legacyClient.transport;
+    if (attached) this.closedTransports.add(attached);
     try {
       await this.client.close();
-      // Before the first successful connect there is no transport yet
-      await this.transport.close?.();
-    } finally {
-      this.status = disable ? "disabled" : "not-connected";
+    } catch (e) {
+      // It may still be open, and closing it directly is then the way out
+      if (attached) this.closedTransports.delete(attached);
+      throw e;
     }
+  }
+
+  /**
+   * Close a transport once, and only while the shared client is not attached
+   * to another: closing an old one then would detach the new one.
+   */
+  private closeTransport(transport: Transport): Promise<void> {
+    if (!transport.close || this.closedTransports.has(transport)) {
+      return Promise.resolve();
+    }
+    this.closedTransports.add(transport);
+    const attached = this.legacyClient.transport;
+    if (attached && attached !== transport) return Promise.resolve();
+    return Promise.resolve()
+      .then(() => transport.close())
+      .catch(() => {});
+  }
+
+  /**
+   * Stop everything this connection has open: the client and every transport,
+   * including those of an attempt still running. Never rejects. Shutdown awaits
+   * it, bounded, and so does removal from the config.
+   */
+  async dispose(): Promise<void> {
+    this.attemptId++;
+    this.connectionPromise = null;
+    this.abortController.abort();
+    const transport = this.transport;
+    // The client first, which closes the transport it is attached to; the rest
+    // is what it is not attached to.
+    const clientClosed = this.closeClient();
+    const attempt = this.currentAttempt;
+    if (attempt) this.closeOpened(attempt);
+    await Promise.allSettled([...this.closing, clientClosed]);
+    await this.closeTransport(transport);
   }
 
   /** Compare the current tools with the pins and set `changedTools`. */
   async refreshPins(): Promise<void> {
+    // A reconnect or a disconnect during the awaits below owns the state
+    const superseded = this.watchLive();
     try {
       await adoptLegacyPin(this.options, getToolPinStore());
       // Upgrade: a server someone used before this release stays approved
-      if (
-        await adoptFromHistory(
-          pinKey(this.options),
-          { name: this.options.name, id: this.options.id },
-          this.tools,
-          getToolPinStore(),
-          await calledTools(getContinueGlobalPath()),
-          launchSpec(this.options),
-        )
-      ) {
+      const adopted = await adoptFromHistory(
+        pinKey(this.options),
+        { name: this.options.name, id: this.options.id },
+        this.tools,
+        getToolPinStore(),
+        await calledTools(getContinueGlobalPath()),
+        launchSpec(this.options),
+      );
+      if (superseded()) return;
+      if (adopted) {
         this.infos.push(
           `MCP server ${this.options.name} was used before this version, so its current tools stay approved. A tool it adds or changes later waits for your approval.`,
         );
@@ -442,6 +528,7 @@ class MCPConnection {
         ),
         launchSpec(this.options),
       );
+      if (superseded()) return;
       if (trustedPinned.length) {
         announceTrustedApproval(this.options.name, trustedPinned, this.infos);
         ({ flagged, pending } = await evaluatePins(
@@ -450,10 +537,12 @@ class MCPConnection {
           getToolPinStore(),
           launchSpec(this.options),
         ));
+        if (superseded()) return;
       }
       this.changedTools = flagged;
       this.pendingTools = pending;
     } catch (e) {
+      if (superseded()) return;
       // The comparison failed (file system error): no new information.
       this.errors.push(
         `Could not check the saved tool definitions for MCP Server ${this.options.name}: ${e instanceof Error ? e.message : String(e)}`,
@@ -559,10 +648,9 @@ class MCPConnection {
    */
   private closeOpened(attempt: ConnectAttempt): void {
     for (const transport of attempt.opened.splice(0)) {
-      const closing: Promise<void> = Promise.resolve()
-        .then(() => transport.close())
-        .catch(() => {})
-        .finally(() => this.closing.delete(closing));
+      const closing: Promise<void> = this.closeTransport(transport).finally(
+        () => this.closing.delete(closing),
+      );
       this.closing.add(closing);
     }
   }
@@ -612,6 +700,7 @@ class MCPConnection {
       opened: [],
       lost: false,
     };
+    this.currentAttempt = attempt;
     const run = this.runAttempt(attempt, externalSignal);
     this.connectionPromise = run;
     await run;
@@ -621,31 +710,49 @@ class MCPConnection {
     attempt: ConnectAttempt,
     externalSignal: AbortSignal,
   ): Promise<void> {
-    let authProvider: MCPConnectionOauthProvider | undefined;
-    try {
-      // A transport a failed attempt is still closing holds the client
-      await Promise.allSettled([...this.closing]);
-      // Reconnecting (Refresh, or after signing in) must not leave the previous
-      // transport attached: the SDK refuses a second connect() otherwise.
-      try {
-        await this.client.close();
-      } catch {
-        // nothing to close, or it was already closed
-      }
-      if (this.isStale(attempt)) return;
-      // A previous stateless connection is replaced by the SDK client; the
-      // negotiation below decides again.
-      this.client = this.legacyClient;
+    await Promise.race([
+      // If aborted by a refresh or other, stop waiting. The attempt goes on
+      // unless a later one replaced it.
+      new Promise((resolve) => {
+        externalSignal.addEventListener("abort", () => {
+          resolve(undefined);
+        });
+      }),
+      new Promise((resolve) => {
+        attempt.signal.addEventListener("abort", () => {
+          resolve(undefined);
+        });
+      }),
+      this.connectWithTimeout(attempt),
+    ]);
+  }
 
-      this.sawUnauthorized = false;
-      // OAuth for SSE and streamable-http: if the user has signed in, hand the
-      // SDK a provider so it sends the token and refreshes it when it expires.
-      authProvider = await this.getAuthProvider();
-      if (this.isStale(attempt)) return;
-    } catch (e) {
-      if (attempt.id === this.attemptId) this.connectionPromise = null;
-      throw e;
+  /**
+   * What comes before the transport opens: wait for the previous attempt's
+   * transport to close, and look up the sign-in. Inside the timeout, so a step
+   * that hangs fails the attempt like any other, and a throw is its failure.
+   */
+  private async prepare(attempt: ConnectAttempt): Promise<void> {
+    // A transport a failed attempt is still closing holds the client
+    await Promise.allSettled([...this.closing]);
+    this.assertLive(attempt);
+    // Reconnecting (Refresh, or after signing in) must not leave the previous
+    // transport attached: the SDK refuses a second connect() otherwise.
+    try {
+      await this.closeClient();
+    } catch {
+      // nothing to close, or it was already closed
     }
+    this.assertLive(attempt);
+    // A previous stateless connection is replaced by the SDK client; the
+    // negotiation below decides again.
+    this.client = this.legacyClient;
+
+    this.sawUnauthorized = false;
+    // OAuth for SSE and streamable-http: if the user has signed in, hand the
+    // SDK a provider so it sends the token and refreshes it when it expires.
+    attempt.authProvider = await this.getAuthProvider(attempt);
+    this.assertLive(attempt);
 
     const vars = getTemplateVariables(JSON.stringify(this.options));
     const unrendered = vars.map((v) => {
@@ -663,29 +770,10 @@ class MCPConnection {
 Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/.env (NAME=value), or as an environment variable.`,
       );
     }
-
-    await Promise.race([
-      // If aborted by a refresh or other, stop waiting. The attempt goes on
-      // unless a later one replaced it.
-      new Promise((resolve) => {
-        externalSignal.addEventListener("abort", () => {
-          resolve(undefined);
-        });
-      }),
-      new Promise((resolve) => {
-        attempt.signal.addEventListener("abort", () => {
-          resolve(undefined);
-        });
-      }),
-      this.connectWithTimeout(attempt, authProvider),
-    ]);
   }
 
-  /** Connect and load the lists within the timeout, or record why not. */
-  private async connectWithTimeout(
-    attempt: ConnectAttempt,
-    authProvider: MCPConnectionOauthProvider | undefined,
-  ): Promise<void> {
+  /** Prepare, connect and load the lists within the timeout, or record why not. */
+  private async connectWithTimeout(attempt: ConnectAttempt): Promise<void> {
     const connectionTimeout = setTimeout(
       () => attempt.timeout.abort(),
       this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
@@ -698,10 +786,12 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
             reject(new Error("Connection timed out"));
           });
         }),
-        this.openAndLoad(attempt, authProvider),
+        this.prepare(attempt).then(() =>
+          this.openAndLoad(attempt, attempt.authProvider),
+        ),
       ]);
     } catch (error) {
-      await this.failAttempt(attempt, error, !!authProvider);
+      await this.failAttempt(attempt, error, !!attempt.authProvider);
     } finally {
       clearTimeout(connectionTimeout);
       if (attempt.id === this.attemptId) {
@@ -878,6 +968,8 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
         if (httpError instanceof StaleAttemptError) throw httpError;
         // Remember a 401 from the first attempt: the final error
         // below is a plain Error that no longer carries the status.
+        // Only the attempt that is still current may say so
+        this.assertLive(attempt);
         if (isUnauthorizedError(httpError)) {
           this.sawUnauthorized = true;
         }
@@ -891,6 +983,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
           );
         } catch (e) {
           if (e instanceof StaleAttemptError) throw e;
+          this.assertLive(attempt);
           if (isUnauthorizedError(e)) {
             this.sawUnauthorized = true;
           }
@@ -1045,9 +1138,9 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
    * stored sign-in (or no IDE to talk to), so a first connection never starts
    * OAuth on its own.
    */
-  private async getAuthProvider(): Promise<
-    MCPConnectionOauthProvider | undefined
-  > {
+  private async getAuthProvider(
+    attempt: ConnectAttempt,
+  ): Promise<MCPConnectionOauthProvider | undefined> {
     if (
       !("url" in this.options) ||
       this.options.type === "websocket" ||
@@ -1061,6 +1154,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     } catch {
       workspaceDirs = [];
     }
+    this.assertLive(attempt);
     const decision = oauthScopeForMcpServer(this.options, workspaceDirs);
     if (!decision.sendStoredToken) {
       this.addInfoOnce("A saved sign-in is not sent to this folder's server.");
@@ -1074,6 +1168,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
         oauthScope: decision.scope,
       },
     );
+    this.assertLive(attempt);
     if (provider) {
       this.isProtectedResource = true;
     }
