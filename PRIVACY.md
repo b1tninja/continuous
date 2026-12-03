@@ -4,7 +4,7 @@
 
 Continuous runs on your machine. It has no account, no server of ours and no analytics. This page says what it keeps, what it sends and how to check.
 
-Some statements below describe the product **after** the egress fix ([#627](https://github.com/b1tninja/continuous/pull/627)). Builds 2.12.0 and 2.12.1 do not match them: see [Older builds](#older-builds).
+Builds 2.12.0 and 2.12.1 do not match this page: see [Older builds](#older-builds).
 
 ## Stored on your machine
 
@@ -72,7 +72,7 @@ The embeddings model is bundled; nothing is downloaded from Hugging Face at run 
 ## Check it yourself
 
 - `core/egress/egressAllowlist.vitest.ts` fails when source code names a host that is not in `core/egress/egress-allowlist.json` with a reason, and denies `*.run.app` and `*.continuedev.com`. It is a static check of the source, not a capture of live traffic.
-- `continuous doctor network`, if present in your build, reports the outbound paths. It depends on [#638](https://github.com/b1tninja/continuous/pull/638).
+- `continuous doctor network <url...>` reports the proxy and certificate settings and runs a TLS test for each URL you give it.
 - The code is open. A firewall or proxy log is the final word.
 
 The code names no Continue-operated host. The generated hub/API SDK client (`packages/continue-sdk`) and every consumer of it in the terminal agent were removed, and `core/egress/egress-allowlist.json` has no entry for `api.continue.dev`, so the egress test fails if one is added back. A `--config` value that is a hub assistant slug (`owner/slug`) is rejected with "hub assistants are not supported; pass a config.yaml path". This is a reading of the source, not a capture of traffic. Nothing in the default local path makes a connection to a Continue-operated host, including a first run with no `config.yaml`.
