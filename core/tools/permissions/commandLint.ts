@@ -1,5 +1,6 @@
 import type { ShellKind } from "../../util/shell";
 import { isPosixShell } from "../../util/shell";
+import { lintShellcheckClass } from "./commandLintShellcheck";
 import { detectCommandShell, familyOf, mismatchedShell } from "./detectShell";
 import { codeOnly, detectShellHints, shellHintTarget } from "./shellHints";
 import { bashSyntaxProblem } from "./treeSitterBash";
@@ -104,6 +105,16 @@ function insideQuotes(text: string, index: number): boolean {
   return single || double;
 }
 
+/** The 0-based lines that are heredoc bodies and end lines: data, not statements. */
+function heredocBodyLines(command: string): Set<number> {
+  const skip = new Set<number>();
+  const total = command.split(/\r?\n/).length;
+  for (const h of findHeredocs(command)) {
+    for (let i = h.line + 1; i <= (h.endLine ?? total - 1); i++) skip.add(i);
+  }
+  return skip;
+}
+
 /** `> file` or `>> file` on a line, and not a discard or a descriptor copy. */
 function fileRedirectTarget(line: string): string | undefined {
   const re = /(?:^|[^<>&\d])(?:\d?>>?|&>>?)\s*(?!&)([^\s;|&<>]+)/g;
@@ -125,6 +136,35 @@ function teeTarget(line: string): string | undefined {
 
 const WRITE_ADVICE =
   "Write files with the edit or create-file tool: the content then arrives exactly as written. If this has to go through the shell, quote the delimiter (<<'EOF'), keep the body free of the delimiter line, and check the file afterwards.";
+
+/** The longest body written out in a filled-in call; a longer one is named, not copied. */
+const FILLED_CALL_MAX_CHARS = 2000;
+
+/**
+ * The create-file call that does what `cat > path <<'EOF'` or `tee path` does,
+ * filled in from the heredoc, or undefined when the text would not arrive the
+ * same (an unquoted delimiter with expansions, a path the shell builds).
+ */
+export function equivalentEditCall(h: Heredoc): string | undefined {
+  if (!/^\s*(cat|tee)\b/.test(h.header)) return undefined;
+  const raw = fileRedirectTarget(h.header) ?? teeTarget(h.header);
+  if (!raw) return undefined;
+  const path = raw.replace(/^(["'])(.*)\1$/, "$2");
+  if (/[$`*?[\]{}~\s]|^-/.test(path)) return undefined;
+  if (!h.quoted && h.body.some((b) => /[$`\\]/.test(b))) return undefined;
+  const append = />>/.test(h.header) || /\btee\s+-\w*a\w*\s/.test(h.header);
+  const lines = h.stripTabs ? h.body.map((b) => b.replace(/^\t+/, "")) : h.body;
+  const contents = lines.length ? `${lines.join("\n")}\n` : "";
+  const args: Record<string, unknown> = {
+    filepath: path,
+    contents:
+      contents.length <= FILLED_CALL_MAX_CHARS
+        ? contents
+        : "<the heredoc body, written in parts>",
+  };
+  if (append) args.append = true;
+  return `create_new_file ${JSON.stringify(args)}`;
+}
 
 function lintHeredocs(command: string, findings: LintFinding[]): void {
   for (const h of findHeredocs(command)) {
@@ -164,12 +204,15 @@ function lintHeredocs(command: string, findings: LintFinding[]): void {
       });
     }
     if (target) {
+      const filled = equivalentEditCall(h);
       findings.push({
         code: "CL010",
         severity: "warn",
         line,
         message: `A heredoc writes ${target}: file contents sent through the shell are where quotes, backslashes and $ get changed.`,
-        advice: WRITE_ADVICE,
+        advice: filled
+          ? `${WRITE_ADVICE} The same write as one call: ${filled}`
+          : WRITE_ADVICE,
       });
     }
   }
@@ -409,6 +452,12 @@ export function lintCommand(command: string, shell: ShellKind): LintFinding[] {
       lintHeredocs(command, findings);
       lintInlineWrites(command, findings);
       lintInlineScripts(command, findings);
+      lintShellcheckClass(
+        command,
+        heredocBodyLines(command),
+        findings,
+        insideQuotes,
+      );
       // A heredoc already reported as unterminated is a syntax error too
       if (!findings.some((f) => f.code === "CL020")) {
         const problem = bashSyntaxProblem(command);
