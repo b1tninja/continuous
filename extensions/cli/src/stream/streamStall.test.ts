@@ -14,6 +14,7 @@ import {
   stallMessage,
   stallFailure,
   stallSecondsSetting,
+  throwIfStalled,
   STREAM_STALL_ENV,
   streamStallLimitMs,
   withStallDeadline,
@@ -326,6 +327,16 @@ describe("withStallDeadline", () => {
     }
     expect(closed).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("throwIfStalled", () => {
+  it("throws the failure for a stall and nothing for any other error", () => {
+    expect(() => throwIfStalled(new StreamStalledError(120_000, true))).toThrow(
+      "silent for 2 minutes",
+    );
+    expect(() => throwIfStalled(new Error("Request aborted"))).not.toThrow();
+    expect(() => throwIfStalled(undefined)).not.toThrow();
   });
 });
 

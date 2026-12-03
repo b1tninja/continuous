@@ -129,6 +129,12 @@ export async function* withStallDeadline<T>(
   }
 }
 
+/** Throws the failure of a stalled stream; does nothing for any other error. */
+export function throwIfStalled(error: unknown): void {
+  const failure = stallFailure(error);
+  if (failure) throw failure;
+}
+
 /**
  * The error a stalled stream becomes, or undefined for any other error. It is
  * thrown, not turned into a clean finish: the request was ended by `cn`, so

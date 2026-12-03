@@ -83,7 +83,7 @@ import {
 import { StreamCallbacks } from "./streamChatResponse.types.js";
 import {
   modelIsLocal,
-  stallFailure,
+  throwIfStalled,
   withStallDeadline,
 } from "./streamStall.js";
 import { taskListBlockForRequest } from "./taskListBlock.js";
@@ -641,8 +641,7 @@ export async function processStreamingResponse(
     // A stall ended the request itself. It is a failure, not a stop: thrown, so
     // that the terminal, headless runs, `cn serve`, Loop workers and a
     // compaction all see it (streamStall.ts)
-    const stalled = stallFailure(error);
-    if (stalled) throw stalled;
+    throwIfStalled(error);
     if (error.name === "AbortError" || abortController?.signal.aborted) {
       logger.debug("Stream aborted");
       return {
