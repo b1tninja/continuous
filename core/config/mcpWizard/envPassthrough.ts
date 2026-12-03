@@ -90,6 +90,11 @@ function readOwnList(file: string): { names?: string[]; problem?: string } {
   return { names: value.map(String) };
 }
 
+/** The person's own list in that file, or undefined when none is set. */
+export function readOwnEnvNames(file: string): string[] | undefined {
+  return readOwnList(file).names;
+}
+
 /** The names in effect: the person's list, else the built-in one. */
 export function standardEnvNames(file: string): readonly string[] {
   return readOwnList(file).names ?? DEFAULT_ENV_PASSTHROUGH;

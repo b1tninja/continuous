@@ -54,6 +54,8 @@ import {
   stripUntrustedLoosening,
   untrustedLooseningNotice,
 } from "../../tools/permissions/trust";
+import { getConfigYamlPath, getEditableConfigYamlPath } from "../../util/paths";
+import { readOwnEnvNames } from "../mcpWizard/envPassthrough";
 import { beginTrustCheck, fileIsInsideDir } from "../projectTrust";
 import {
   preferUserOwnedBlocks,
@@ -256,11 +258,16 @@ function bedrockInferenceProfileWarnings(
   return warnings;
 }
 
-/** The person's own list of standard variables, where they gave one. */
-function setStandardVariableNames(
-  servers: InternalMcpOptions[],
-  names: string[] | undefined,
-) {
+/**
+ * The person's own list of standard variables, where they gave one. Only their
+ * own config file may name them: the assistant being loaded can be a folder's
+ * file, so its own `mcpEnvPassthrough` is ignored (it would otherwise hand
+ * variables to every server of the person).
+ */
+function setStandardVariableNames(servers: InternalMcpOptions[]) {
+  const names = readOwnEnvNames(
+    getEditableConfigYamlPath() ?? getConfigYamlPath(),
+  );
   if (!names) return;
   for (const server of servers) {
     if ("command" in server) server.envDefaultNames = [...names];
@@ -632,7 +639,7 @@ export async function configYamlToContinueConfig(options: {
   }
   const workspaceDirs = await ide.getWorkspaceDirs();
   const isTrusted = await mcpTrustByDir(ide, workspaceDirs, mcpOptions);
-  setStandardVariableNames(mcpOptions, config.mcpEnvPassthrough);
+  setStandardVariableNames(mcpOptions);
   const gated = gateWorkspaceMcpServers(mcpOptions, workspaceDirs, isTrusted);
   localErrors.push(...gated.notices);
   mcpManager.setConnections(gated.servers, false, { ide });
