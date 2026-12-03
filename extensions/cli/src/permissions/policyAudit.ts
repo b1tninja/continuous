@@ -11,7 +11,10 @@ import {
   rememberSettings,
   trustChange,
 } from "core/tools/permissions/settingChanges.js";
-import { readPolicyFile } from "core/tools/permissions/settingsFile.js";
+import {
+  readPolicyFile,
+  type PolicyFileSettings,
+} from "core/tools/permissions/settingsFile.js";
 
 import { cliAuditSession } from "../audit/cliAudit.js";
 import { logger } from "../util/logger.js";
@@ -31,11 +34,17 @@ export function auditLevelChange(
   after: PolicyLevels,
   source: SettingChangeSource,
   confirmed?: SettingInput["confirmed"],
+  /** The safety switches before the change, when it also changed them (a preset); absent: unchanged */
+  switchesBefore?: { builtin: PolicyFileSettings["builtin"] },
 ): void {
   try {
     const extras = getPolicyExtras();
     const changes = diffPolicySettings(
-      { ...extras, levels: before },
+      {
+        ...extras,
+        ...(switchesBefore ? { builtin: switchesBefore.builtin } : {}),
+        levels: before,
+      },
       { ...extras, levels: after },
     );
     recordSettingChanges(

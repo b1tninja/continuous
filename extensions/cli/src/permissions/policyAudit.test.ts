@@ -5,6 +5,7 @@ import path from "path";
 import { setAuditTrailForTests } from "core/tools/permissions/audit/global.js";
 import { listChanges } from "core/tools/permissions/audit/reader.js";
 import { AuditTrail } from "core/tools/permissions/audit/trail.js";
+import { POLICY_PRESETS } from "core/tools/permissions/policy.js";
 import { noChecksOn } from "core/tools/permissions/safetyDegrees.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -17,6 +18,7 @@ import {
   approvalExtras,
   getPolicyLevels,
   resetPolicyLevels,
+  setPolicyLevels,
 } from "./policyLevels.js";
 
 let dir: string;
@@ -79,6 +81,21 @@ describe("/policy raises ask once, and every change is audited", () => {
     await handleSlashCommands("/policy idgaf --yes", {} as never);
     expect(getPolicyLevels().tools).toBe("idgaf");
     expect(noChecksOn(approvalExtras("normal").builtin)).toBe(true);
+  });
+
+  it("the IDGAF preset asks when the levels are IDGAF already but the checks are on", async () => {
+    setPolicyLevels({ ...POLICY_PRESETS.idgaf.levels });
+    const r = await handleSlashCommands("/policy idgaf", {} as never);
+    expect(r?.output).toContain("Nothing was changed");
+    expect(r?.output).toContain("safety checks switched off");
+    expect(noChecksOn(approvalExtras("normal").builtin)).toBe(false);
+  });
+
+  it("raising Web asks, with nothing changed", async () => {
+    const r = await handleSlashCommands("/policy web=idgaf", {} as never);
+    expect(r?.output).toContain("web cautious to idgaf");
+    expect(r?.output).toContain("Nothing was changed");
+    expect(getPolicyLevels().web).toBeUndefined();
   });
 
   it("lowering never asks, and is audited", async () => {
