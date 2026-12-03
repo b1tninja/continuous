@@ -29,6 +29,7 @@ import {
   getLastNUriRelativePathParts,
   getUriPathBasename,
 } from "../util/uri";
+import { sqliteLikeClauses, sqliteLikePrefixPattern } from "./sqliteLike";
 import { tagToString } from "./utils";
 
 type SnippetChunk = ChunkWithoutID & { title: string; signature: string };
@@ -409,14 +410,12 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
     const endIndex = uriOffset + uriBatchSize;
     const uriBatch = workspaceDirs.slice(uriOffset, endIndex);
 
-    const likePatterns = uriBatch.map((dir) => `${dir}%`);
-
-    const placeholders = likePatterns.map(() => "?").join(" OR path LIKE ");
+    const likePatterns = uriBatch.map(sqliteLikePrefixPattern);
 
     const query = `
     SELECT DISTINCT path, signature
     FROM code_snippets
-    WHERE path LIKE ${placeholders}
+    WHERE ${sqliteLikeClauses("path", likePatterns.length)}
     ORDER BY path, signature
     LIMIT ? OFFSET ?
   `;

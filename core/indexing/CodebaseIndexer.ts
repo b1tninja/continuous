@@ -20,6 +20,7 @@ import { ContinueServerClient } from "../continueServer/stubs/client";
 import { LLMError } from "../llm/index.js";
 import { getRootCause } from "../util/errors.js";
 import { ChunkCodebaseIndex } from "./chunk/ChunkCodebaseIndex.js";
+import { shouldClearIndexesOn } from "./clearIndexErrors.js";
 import { CodeSnippetsCodebaseIndex } from "./CodeSnippetsIndex.js";
 import { embedModelsAreEqual } from "./docs/DocsService.js";
 import { FullTextSearchCodebaseIndex } from "./FullTextSearchCodebaseIndex.js";
@@ -72,17 +73,6 @@ export class CodebaseIndexer {
     if (artifactId.startsWith("vectordb")) return "Embedding";
     return artifactId; // fallback to original
   }
-
-  // Note that we exclude certain Sqlite errors that we do not want to clear the indexes on,
-  // e.g. a `SQLITE_BUSY` error.
-  errorsRegexesToClearIndexesOn = [
-    /Invalid argument error: Values length (d+) is less than the length ((d+)) multiplied by the value size (d+)/,
-    /SQLITE_CONSTRAINT/,
-    /SQLITE_ERROR/,
-    /SQLITE_CORRUPT/,
-    /SQLITE_IOERR/,
-    /SQLITE_FULL/,
-  ];
 
   constructor(
     private readonly configHandler: ConfigHandler,
@@ -481,18 +471,7 @@ export class CodebaseIndexer {
   private errorToProgressUpdate(err: Error): IndexingProgressUpdate {
     const cause = getRootCause(err);
     let errMsg: string = `${cause}`;
-    let shouldClearIndexes = false;
-
-    // Check if any of the error regexes match
-    for (const regexStr of this.errorsRegexesToClearIndexesOn) {
-      const regex = new RegExp(regexStr);
-      const match = err.message.match(regex);
-
-      if (match !== null) {
-        shouldClearIndexes = true;
-        break;
-      }
-    }
+    const shouldClearIndexes = shouldClearIndexesOn(err.message);
 
     return {
       progress: 0,
