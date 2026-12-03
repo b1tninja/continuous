@@ -143,3 +143,16 @@ To correct in the change that merges #1083, or right after it (FU9). "Before" is
 10. Are learned limits written to disk (FU28)?
 11. What does Gemini's `MALFORMED_FUNCTION_CALL` map to (FU34)?
 12. Is a fractional `maxTokens` an error in the schema, or rounded down (FU35)?
+
+## 11. Review findings of 2026-12-02
+
+Three independent reviews of the pull requests found the defects below. Each was read again on the branch named, with `git show origin/<branch>:<path>`, before it was written down. "Confirmed by reading" means the code says it; nothing was run. Other defects of the same reviews are being fixed on separate branches and have no row here.
+
+- FU52, #1108 (`fix/cn-prune-keeps-your-message`), `extensions/cli/src/stream/streamChatResponse.ts` and `pruneToFit.ts`: the notice for items left out is sent inside `processStreamingResponse`, once per request; `pruneToFit` stops when the next prune step would reach the person's message, whether or not a cut of one item would fit. Confirmed by reading.
+- FU53, #1099 (`fix/stop-reasons-and-windows`), `packages/openai-adapters/src/apis/Gemini.ts` and `util/gemini-types.ts`: `MAX_TOKENS` maps to "length" with no regard for a function call, and nothing reads `promptFeedback.blockReason`. Confirmed by reading. That the empty turn after a tool result is retried once was taken from the review and not traced: suspected.
+- FU54, #1099 and #1116, `core/llm/index.ts` (`this.providerName`) and `gui/src/redux/thunks/streamNormalInput.ts` (`underlyingProviderName`): two different names for the same call. Confirmed by reading.
+- FU55, #1084 (`feat/mcp-env-and-detect`), `core/context/mcp/stdioEnv.ts` and `envDefaults.ts`: first bundle only, relative path unchanged, `SSL_CERT_DIR` in the default names, no `~` in `readEnvFile`. Confirmed by reading.
+- FU56, #1100 and #1117 (`fix/mcp-env-case-and-late-close`), `core/context/mcp/MCPConnection.ts` (`env.PATH`) and `stdioSystemCa.ts` (`env.NODE_OPTIONS`): both case-sensitive, confirmed by reading; the branch name suggests it may cover part of this, so compare before starting. That a node child behind an `npx.cmd` shim survives the close is suspected: the SDK's close was not read.
+- FU57, #1100, `core/context/mcp/MCPConnection.ts`: after a SIGKILL the transport clears on the process "close" event, and an immediate retry can meet "Already connected to a transport". Suspected: not run, and the SDK's close was not read.
+- FU58, #1098 (`fix/empty-reply-parity`), `extensions/cli/src/stream/emptyReply.ts`: `retryEmptyReply` sends `emptyReplyMessage` for any empty reply that is not skipped and not an output-limit stop, so also for a first reply and a reasoning-only reply. Confirmed by reading; whether it is intended is the owner's question.
+- FU59, #1101 (`fix/cn-stall-and-mcp-remote`), `extensions/cli/src/loop/loopWorker.ts`, `loopWave.ts` and `commands/serve.messages.ts`: a thrown `StreamStalledError` is handled as any error: the Loop item fails and its patch is dropped; `cn serve` stops a running loop and writes "Error: ..." into the history. Confirmed by reading; whether a failed item is tried again was not traced.
