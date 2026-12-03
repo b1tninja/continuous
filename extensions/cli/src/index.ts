@@ -30,6 +30,7 @@ import {
   handleValidationErrors,
   validateFlags,
 } from "./flags/flagValidator.js";
+import { HOOK_SHELL_HELP } from "./hooks/hookShell.js";
 import { configureConsoleForHeadless, safeStderr } from "./init.js";
 import { applySafeMode, SAFE_FLAG_HELP } from "./safeMode.js";
 import { addRootOptions, mergeParentOptions } from "./shared-options.js";
@@ -394,6 +395,7 @@ program
   .description(
     "Show, trust or revoke hooks (list, trust, revoke), or try the hooks for a sample event without running a tool (test <event>)",
   )
+  .addHelpText("after", `\n${HOOK_SHELL_HELP}`)
   .option("-y, --yes", "Trust without asking, for scripts")
   .option(
     "--tool <name>",

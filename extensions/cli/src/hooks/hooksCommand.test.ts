@@ -68,6 +68,14 @@ describe("cn hooks", () => {
     expect(runs()).toBe(0);
   });
 
+  it("says which shell runs a hook command, in list and in trust", async () => {
+    await hooksCommand("list", {}, project);
+    expect(out).toContain("not by the terminal tool's shell");
+    out = "";
+    await hooksCommand("trust", { yes: true }, project);
+    expect(out).toContain("not by the terminal tool's shell");
+  });
+
   it("says so when a project defines no hooks", async () => {
     fs.rmSync(path.join(project, ".continue"), { recursive: true });
     expect(await hooksCommand(undefined, {}, project)).toBe(0);

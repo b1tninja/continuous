@@ -9,6 +9,7 @@ import * as readline from "node:readline/promises";
 
 import { getProjectHookFiles, loadHooksConfig } from "../hooks/hookConfig.js";
 import { getUserHookFiles } from "../hooks/hookListing.js";
+import { hookShellNote } from "../hooks/hookShell.js";
 import { hooksTestCommand } from "../hooks/hooksTest.js";
 import {
   fingerprintProjectHooks,
@@ -111,6 +112,8 @@ export async function hooksCommand(
         return 0;
       }
       describe(cwd, files);
+      out(hookShellNote());
+      out();
       if (loadHooksConfig(cwd).managedOnly) {
         out(
           "Your settings say managedHooksOnly: these hooks do not run, trusted or not.",
@@ -132,6 +135,7 @@ export async function hooksCommand(
       }
       describe(cwd, files);
       out("Each of these is a command that runs on your machine.");
+      out(hookShellNote());
       if (!options.yes) {
         if (!(await confirm("Trust them? [y/N] "))) {
           out(
