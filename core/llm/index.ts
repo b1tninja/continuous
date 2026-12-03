@@ -1880,6 +1880,14 @@ export abstract class BaseLLM implements ILLM {
     return {
       modelTitle: this.title ?? completionOptions.model,
       modelProvider: this.underlyingProviderName,
+      ...(completionOptions.reasoning !== undefined && {
+        reasoning: {
+          enabled: completionOptions.reasoning,
+          ...(completionOptions.reasoningBudgetTokens !== undefined && {
+            budgetTokens: completionOptions.reasoningBudgetTokens,
+          }),
+        },
+      }),
       prompt,
       completion: completion.join(""),
       ...(serverCache && {
