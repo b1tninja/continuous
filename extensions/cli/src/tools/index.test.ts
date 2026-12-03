@@ -302,6 +302,17 @@ describe("getAllAvailableTools and the task list", () => {
     expect(await names()).not.toContain("TaskList");
   });
 
+  it("offers TaskList from the first agent request with CONTINUE_TASK_LIST_FROM_START", async () => {
+    process.env.CONTINUE_TASK_LIST_FROM_START = "1";
+    try {
+      expect(await names()).toContain("TaskList");
+      toolState.mode = "plan";
+      expect(await names()).not.toContain("TaskList");
+    } finally {
+      delete process.env.CONTINUE_TASK_LIST_FROM_START;
+    }
+  });
+
   it("offers TaskList in agent mode to keep a list a plan left", async () => {
     toolState.plan = { items: [{}] };
     expect(await names()).toContain("TaskList");

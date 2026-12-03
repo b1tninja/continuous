@@ -45,6 +45,7 @@ import { applyCliToolSearch } from "./searchTools.js";
 import { skillsTool } from "./skills.js";
 import { subagentTool } from "./subagent.js";
 import { taskListTool } from "./taskList.js";
+import { offersTaskList, taskListFromStartEnabled } from "./taskListOffer.js";
 import { isBetaSubagentToolEnabled } from "./toolsConfig.js";
 import {
   type Tool,
@@ -107,7 +108,15 @@ export async function getAllAvailableTools(
   // (research-bedrock-families.md item 3). Outside plan mode the model acts
   // and gets the tool only to keep a list a plan left.
   const mode = services.toolPermissions.getCurrentMode();
-  if (mode === "plan" || (!loopItem && !getSessionTaskPlan()?.items.length)) {
+  const offerTaskList = offersTaskList({
+    mode,
+    loopItem,
+    hasItems: !!getSessionTaskPlan()?.items.length,
+    fromStart: taskListFromStartEnabled(
+      process.env.CONTINUE_TASK_LIST_FROM_START,
+    ),
+  });
+  if (mode === "plan" || (!loopItem && !offerTaskList)) {
     const at = tools.indexOf(taskListTool);
     if (at !== -1) tools.splice(at, 1);
   }
