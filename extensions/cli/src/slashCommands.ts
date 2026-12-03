@@ -23,6 +23,7 @@ import {
   getPolicyExtras,
   getPolicyLevels,
   parsePolicySpec,
+  persistPolicyChange,
   savePolicyFile,
   setPolicyBuiltin,
   setPolicyLevels,
@@ -179,6 +180,9 @@ function handlePolicy(args: string[]): SlashCommandResult {
     setPolicyLevels(parsed.levels);
     // A preset sets the safety checks with the levels, and they are saved with them
     if (parsed.builtin) setPolicyBuiltin(parsed.builtin);
+    // A flag's levels and switches (--policy idgaf) are for this run: the
+    // file gets the file's own state with this change, not the flag's
+    persistPolicyChange(spec);
     auditLevelChange(
       before,
       parsed.levels,

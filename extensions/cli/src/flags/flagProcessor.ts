@@ -28,7 +28,9 @@ import {
 } from "../permissions/policyAudit.js";
 import {
   effectiveLevels,
+  getPolicyExtras,
   getPolicyLevels,
+  keepFileStateApart,
   loadPolicyFile,
   parsePolicySpec,
   setCommandPermissionFlags,
@@ -114,7 +116,10 @@ export function processCommandFlags(options: {
   auditFileEditsAtLoad();
 
   // The level of each policy area (--policy): a preset, levels, or a file
-  // in the permissions.yaml format that stands in for the person's own
+  // in the permissions.yaml format that stands in for the person's own.
+  // For this run only: what the file holds is kept apart, so a later
+  // `/policy` does not save the flag's levels or switches.
+  if (options.policy !== undefined) keepFileStateApart();
   if (options.policy !== undefined && isPolicyFileSpec(options.policy)) {
     const file = resolvePolicyFile(options.policy);
     const missing = checkPolicyFile(file);
@@ -128,11 +133,14 @@ export function processCommandFlags(options: {
     // stderr, so a JSON run's stdout stays what it was
     if (parsed.deprecated) process.stderr.write(`${parsed.deprecated}\n`);
     const before = getPolicyLevels();
+    const builtinBefore = getPolicyExtras().builtin;
     setPolicyLevels(parsed.levels);
     // A preset also sets the safety checks, for this run (the flag is not saved)
     if (parsed.builtin) setPolicyBuiltin(parsed.builtin);
     // Typed on the command line, so already explicit: audited, not asked
-    auditLevelChange(before, parsed.levels, "flag", "flag");
+    auditLevelChange(before, parsed.levels, "flag", "flag", {
+      builtin: builtinBefore,
+    });
   }
 
   // Convert legacy flags to mode
