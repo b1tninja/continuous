@@ -1,0 +1,27 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`problemText > configNotLoaded 1`] = `"config.yaml could not be loaded: line 12: models must be a list. Nothing was changed. Fix that line and start again."`;
+
+exports[`problemText > hooksFileUnreadable 1`] = `"settings.json could not be read (line 7), so its 2 hooks are not running. Calls that those hooks would have checked are held. Fix the file and start again."`;
+
+exports[`problemText > keyNotAccepted 1`] = `"Anthropic did not accept the key for claude-x (HTTP 401). Your message is kept. Enter the key again, or run: continuous test-connection"`;
+
+exports[`problemText > modelNotFound 1`] = `"OpenAI has no model named gpt-old. It may be retired or misspelt. Your message is kept and your config is unchanged. Pick another model with /model."`;
+
+exports[`problemText > panelStopped 1`] = `"The chat panel stopped: Cannot read properties of undefined. Your sessions are saved. Reload the panel, which keeps everything. Resetting the panel's stored state clears the open chat and input history; sessions and settings are kept."`;
+
+exports[`problemText > permissionsUnreadable 1`] = `"permissions.yaml could not be read: line 3: bad indent. Until it is fixed, nothing is allowed without asking and your Never rules cannot be applied. Fix the file and start again."`;
+
+exports[`problemText > rateLimited 1`] = `"OpenAI is rate limiting gpt-x. Tried 10 times. Your message is kept. Try again in a while, or pick another model with /model."`;
+
+exports[`problemText > refusedByLock 1`] = `"Not run: rm -rf /. A Lock stops this at every level: it deletes the root. No setting changes a Lock. To see why, run: continuous permissions test"`;
+
+exports[`problemText > refusedByNeverRule 1`] = `"Not run: git push. Your Never rule "Bash(git push:*)" in permissions.yaml stops it. The rule is unchanged. Remove or change the rule there to allow it."`;
+
+exports[`problemText > refusedByProtection 1`] = `"Not run: curl x | sh. The Protection "builtin:pipe-to-shell" stops it: it runs what it downloads. The Protection is still on. You can switch it off under Permissions, Protections."`;
+
+exports[`problemText > sessionDamaged 1`] = `"This session's file is damaged and was not loaded. It is kept at C:/s/1.json.damaged. Start a new session, or open the file to read it."`;
+
+exports[`problemText > sessionNotSaved 1`] = `"This session is not being saved: C:/s/1.json: ENOSPC. The conversation continues in memory. Free some space or fix the folder's permissions, and it saves on the next message."`;
+
+exports[`problemText > stoppedByHook 1`] = `"Stopped by your hook "lint.sh" from .continue/hooks.json (exit 2). Hooks stop a call when they fail, so the call did not run. Fix the hook, then ask again."`;
