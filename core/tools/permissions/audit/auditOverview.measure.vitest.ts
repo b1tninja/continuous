@@ -165,7 +165,9 @@ describe("asks per 100 calls, before and after the most-asked rules", () => {
     expect(asksAfter).toBeLessThan(before);
     expect(o.mostAsked.length).toBeLessThanOrEqual(10);
     void RULE_NAME;
-  });
+    // The replay evaluates about 1,100 calls three times; the figure is a count, not a
+    // time, but under load that work can pass the 5 s default, so the limit is stated.
+  }, 60_000);
 });
 
 describe("the page's data call with 500 rules and a 100 MB audit directory", () => {
