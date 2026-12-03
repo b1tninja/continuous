@@ -270,6 +270,37 @@ describe("a server that stops after it connected", () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it("ignores a late close of an older attempt's transport", async () => {
+    // As the SDK does: the transport's close runs the client's `onclose`
+    const connect = vi
+      .spyOn(Client.prototype, "connect")
+      .mockImplementation(async function (this: Client, transport: any) {
+        transport.onclose = () => this.onclose?.();
+      });
+    vi.spyOn(Client.prototype, "getServerCapabilities").mockReturnValue({});
+    const conn = new MCPConnection(options);
+    const changed = vi.fn();
+    conn.onToolsChanged = changed;
+    const signal = new AbortController().signal;
+
+    await conn.connectClient(true, signal);
+    const firstTransport = connect.mock.calls[0][0] as any;
+    await conn.connectClient(true, signal);
+    const secondTransport = connect.mock.calls[1][0] as any;
+    expect(conn.status).toBe("connected");
+
+    // The first transport finishes closing after the second connected
+    firstTransport.onclose();
+    expect(conn.status).toBe("connected");
+    expect(conn.errors).toEqual([]);
+    expect(changed).not.toHaveBeenCalled();
+
+    // The second one closing is still news
+    secondTransport.onclose();
+    expect(conn.status).toBe("error");
+    expect(conn.errors.at(-1)).toContain("The server stopped.");
+  });
+
   it("fails the attempt when the server goes away while its lists load", async () => {
     vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
     vi.spyOn(Client.prototype, "getServerCapabilities").mockReturnValue({

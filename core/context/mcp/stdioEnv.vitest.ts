@@ -93,4 +93,46 @@ describe("stdioServerEnv", () => {
       expect(env[name]).toBe("corp.pem");
     }
   });
+
+  describe("names that differ only in case", () => {
+    const proxySource = { HTTPS_PROXY: "http://proxy:1" };
+    const options = {
+      configSource: "user" as const,
+      envPassthrough: ["https_proxy"],
+    };
+
+    it("keeps one proxy variable on Windows, the person's own", () => {
+      const env = stdioServerEnv(options, {
+        source: proxySource,
+        commonNames: [],
+        platform: "win32",
+      });
+      expect(env).toEqual({ https_proxy: "http://proxy:1" });
+    });
+
+    it("keeps both on other platforms", () => {
+      const env = stdioServerEnv(options, {
+        source: { HTTPS_PROXY: "http://proxy:1", https_proxy: "http://mine:2" },
+        commonNames: [],
+        platform: "linux",
+      });
+      expect(env.HTTPS_PROXY).toBe("http://proxy:1");
+      expect(env.https_proxy).toBe("http://mine:2");
+    });
+
+    it("does not add a CA bundle variable twice on Windows", () => {
+      const env = stdioServerEnv(
+        {
+          env: { ssl_cert_file: "mine.pem" },
+          requestOptions: { caBundlePath: "corp.pem" },
+        },
+        { source: {}, commonNames: [], platform: "win32" },
+      );
+      const keys = Object.keys(env).filter(
+        (k) => k.toLowerCase() === "ssl_cert_file",
+      );
+      expect(keys).toEqual(["ssl_cert_file"]);
+      expect(env.ssl_cert_file).toBe("mine.pem");
+    });
+  });
 });

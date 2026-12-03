@@ -34,6 +34,36 @@ function lookup(
   return key === undefined ? undefined : source[key];
 }
 
+/** Whether `target` has `name`; on Windows a name of another case counts. */
+function hasNamed(
+  target: Record<string, string>,
+  name: string,
+  platform: NodeJS.Platform,
+): boolean {
+  if (platform !== "win32") return target[name] !== undefined;
+  const wanted = name.toLowerCase();
+  return Object.keys(target).some((k) => k.toLowerCase() === wanted);
+}
+
+/**
+ * Sets `name`, keeping this spelling. On Windows a name of another case is the
+ * same variable, so it goes: the child never gets both.
+ */
+function setNamed(
+  target: Record<string, string>,
+  name: string,
+  value: string,
+  platform: NodeJS.Platform,
+): void {
+  if (platform === "win32") {
+    const wanted = name.toLowerCase();
+    for (const k of Object.keys(target)) {
+      if (k !== name && k.toLowerCase() === wanted) delete target[k];
+    }
+  }
+  target[name] = value;
+}
+
 /** Where an `envFile` is read from: a relative one is under the working directory. */
 export function envFilePath(file: string, cwd: string | undefined): string {
   return isAbsolute(file) ? file : resolve(cwd ?? process.cwd(), file);
@@ -125,12 +155,16 @@ export function stdioServerEnv(
     Object.assign(chosen, readEnvFile(options.envFile, context.cwd));
   }
   Object.assign(chosen, options.env ?? {});
-  Object.assign(out, chosen);
+  for (const [name, value] of Object.entries(chosen)) {
+    setNamed(out, name, value, platform);
+  }
 
   const bundle = [options.requestOptions?.caBundlePath ?? []].flat()[0];
   if (bundle) {
     for (const name of CA_BUNDLE_VARS) {
-      if (chosen[name] === undefined) out[name] = bundle;
+      if (!hasNamed(chosen, name, platform)) {
+        setNamed(out, name, bundle, platform);
+      }
     }
   }
   return out;

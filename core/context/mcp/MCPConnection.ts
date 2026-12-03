@@ -205,6 +205,8 @@ class MCPConnection {
   private connectionPromise: Promise<unknown> | null = null;
   /** The id of the latest attempt; see ConnectAttempt. */
   private attemptId = 0;
+  /** The transport whose close is running now; see watchForClose. */
+  private closingTransport: Transport | undefined;
   /** Transports of failed attempts that have not finished closing. */
   private closing = new Set<Promise<void>>();
   /** The `envFile` the running process was started with, and its state then. */
@@ -999,7 +1001,22 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
    */
   private watchForClose(attempt: ConnectAttempt): void {
     if (this.client !== this.legacyClient) return;
+    // The SDK's `onclose` says that a transport closed, not which. The client
+    // is shared, so an older attempt's transport can finish closing after this
+    // handler replaced the one it was set for. Noting the transport whose
+    // close is running tells the two apart.
+    const transport = this.transport;
+    const sdkClose = transport.onclose;
+    transport.onclose = () => {
+      this.closingTransport = transport;
+      try {
+        sdkClose?.();
+      } finally {
+        this.closingTransport = undefined;
+      }
+    };
     this.client.onclose = () => {
+      if (this.closingTransport && this.closingTransport !== transport) return;
       if (this.isStale(attempt)) return;
       attempt.lost = true;
       if (this.status === "connected") this.reportServerStopped();
