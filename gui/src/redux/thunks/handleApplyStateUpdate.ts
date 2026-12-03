@@ -64,7 +64,12 @@ export const handleApplyStateUpdate = createAsyncThunk<
           applyState.toolCallId!,
         );
         if (toolCallState) {
-          logToolUsage(toolCallState, true, true, extra.ideMessenger);
+          logToolUsage(
+            toolCallState,
+            true,
+            toolCallState.status !== "errored",
+            extra.ideMessenger,
+          );
         }
         void dispatch(exitEdit({}));
       }
@@ -106,7 +111,14 @@ export const handleApplyStateUpdate = createAsyncThunk<
             const accepted =
               toolCallState.status !== "canceled" && !applyState.rejected;
 
-            logToolUsage(toolCallState, accepted, true, extra.ideMessenger);
+            // `succeeded` is the tool's result: an edit that errored is a
+            // failure in the usage log, whatever the person did with the diff
+            logToolUsage(
+              toolCallState,
+              accepted,
+              toolCallState.status !== "errored",
+              extra.ideMessenger,
+            );
 
             // Log edit outcome for Agent Mode
             const newApplyState =
