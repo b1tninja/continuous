@@ -39,7 +39,7 @@ xlrd==2.0.2
 openpyxl==3.1.5
 
 # Utilities
-pyyaml==6.0.3
+pyyaml==6.0.4
 python-dotenv==1.2.4
 
 # Testing
