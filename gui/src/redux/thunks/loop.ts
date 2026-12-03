@@ -971,6 +971,7 @@ export const advanceLoop = createAsyncThunk<void, undefined, ThunkApiType>(
     const action = decideNext(loop, plan, {
       now,
       sessionTokens: sessionTokens(state),
+      costMark: sessionCostMark(state),
     });
     // A wave runs: its workers finish by themselves (settleWorker), and no
     // item starts meanwhile; a finished worker's check may run (in the

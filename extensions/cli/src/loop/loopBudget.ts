@@ -67,7 +67,11 @@ export function stopLoopItemOverBudget(now = new Date()): boolean {
   if (!loop || loop.status === "stopped" || loop.current?.kind !== "item") {
     return false;
   }
-  const stop = loopBudgetStop(loop, { now, sessionTokens: sessionTokens() });
+  const stop = loopBudgetStop(loop, {
+    now,
+    sessionTokens: sessionTokens(),
+    costMark: sessionCostMark(),
+  });
   if (!stop) return false;
   commitLoop(stopLoop(loop, stop.reason, stop.detail, stop.budget));
   return true;

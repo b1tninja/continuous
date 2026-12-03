@@ -705,6 +705,10 @@ export type LoopStopReason =
   | "rounds"
   | "tokens"
   | "time"
+  /** The loop's dollar cap (LoopBudget.maxCostUsd) */
+  | "cost"
+  /** The loop's cap on model requests (LoopBudget.maxTurns) */
+  | "turns"
   | "no_progress"
   | "failures"
   | "error"
@@ -736,6 +740,14 @@ export interface LoopBudget {
   maxConsecutiveFailures: number;
   /** Model requests one run of an item may make before it must report */
   maxItemTurns: number;
+  /**
+   * USD the loop may cost, at list price (0 or missing: no limit). Needs
+   * priced models: a loop that cannot be priced stops instead of running
+   * past it (core/util/loopCap.ts).
+   */
+  maxCostUsd?: number;
+  /** Model requests the whole loop may make (0 or missing: no limit) */
+  maxTurns?: number;
 }
 
 /**
@@ -1031,9 +1043,12 @@ export interface LoopState {
   stopBudget?: LoopStopBudget;
 }
 
-/** Which loop budget stopped it. Tokens are counted, time is milliseconds. */
+/**
+ * Which loop budget stopped it. Tokens and requests are counted, time is
+ * milliseconds, cost is USD.
+ */
 export interface LoopStopBudget {
-  kind: "tokens" | "time";
+  kind: "tokens" | "time" | "cost" | "turns";
   used: number;
   max: number;
 }
