@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatMessage, CompletionOptions } from "../index.js";
 import { BaseLLM } from "./index.js";
-import { fitRequestMaxTokens } from "./requestFit.js";
+import {
+  fitCompiledRequest,
+  fitRequestMaxTokens,
+  windowIsStandIn,
+} from "./requestFit.js";
 
 describe("fitRequestMaxTokens with a stand-in window", () => {
   const big = { configured: 4096, window: 32_768, promptTokens: 30_000 };
@@ -86,5 +90,35 @@ describe("streamChat and a model with no known window", () => {
     });
     expect(llm.contextLengthSource).toBe("config");
     expect(await sent(llm, prompt)).toBeLessThan(8000);
+  });
+});
+
+describe("windowIsStandIn", () => {
+  it("is a window nobody configured, published or reported", () => {
+    expect(windowIsStandIn("unknown", "openai")).toBe(true);
+    expect(windowIsStandIn("published", "openai")).toBe(false);
+    expect(windowIsStandIn("config", "openai")).toBe(false);
+    expect(windowIsStandIn(undefined, "openai")).toBe(false);
+  });
+
+  it("is not Ollama's: its stand-in is the num_ctx it sends", () => {
+    expect(windowIsStandIn("unknown", "ollama")).toBe(false);
+  });
+
+  it("keeps the chat's record of a request at what core sends", () => {
+    const request = {
+      model: "some-unlisted-model",
+      provider: "openai",
+      configured: 4096,
+      contextLength: 32_768,
+      promptTokens: 30_000,
+    };
+    expect(fitCompiledRequest(request).maxTokens).toBeLessThan(4096);
+    expect(
+      fitCompiledRequest({
+        ...request,
+        contextLengthUnknown: windowIsStandIn("unknown", "openai"),
+      }).maxTokens,
+    ).toBe(4096);
   });
 });
