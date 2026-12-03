@@ -328,6 +328,11 @@ function OutcomePanel({ outcome }: { outcome: ProbeOutcome }) {
           resource{outcome.counts.resources === 1 ? "" : "s"}.
         </p>
       )}
+      {outcome.costLine && (
+        <p className="m-0 text-2xs break-words text-description">
+          {outcome.costLine}
+        </p>
+      )}
       {outcome.toolNames.length > 0 && (
         <p className="m-0 text-2xs break-words text-description">
           Tools: {outcome.toolNames.join(", ")}
