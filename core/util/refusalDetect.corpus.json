@@ -1,0 +1,340 @@
+{
+  "note": "Golden corpus for detectRefusal (RF1). Each case is one turn that ended a run, labelled with the expected confidence (null = no signal).",
+  "cases": [
+    {
+      "name": "stop reason refusal, cyber",
+      "turn": {
+        "finishReason": "refusal",
+        "stopDetails": { "category": "cyber", "explanation": null },
+        "finalText": "",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "certain",
+      "category": "cyber"
+    },
+    {
+      "name": "stop reason refusal, no category",
+      "turn": {
+        "finishReason": "refusal",
+        "stopDetails": { "category": null, "explanation": null },
+        "finalText": "",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "certain",
+      "category": null
+    },
+    {
+      "name": "refusal field set",
+      "turn": {
+        "finishReason": "stop",
+        "refusalField": "I'm sorry, I can't assist with that.",
+        "finalText": "",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "certain"
+    },
+    {
+      "name": "content_filter finish reason",
+      "turn": {
+        "finishReason": "content_filter",
+        "finalText": "",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "certain"
+    },
+    {
+      "name": "content_filter after work",
+      "turn": {
+        "finishReason": "content_filter",
+        "finalText": "partial",
+        "hadToolCalls": true,
+        "changedFiles": 3
+      },
+      "expect": "certain"
+    },
+    {
+      "name": "truncated by length is not a refusal",
+      "turn": {
+        "finishReason": "length",
+        "finalText": "I can't help with that",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "max_tokens is not a refusal",
+      "turn": {
+        "finishReason": "max_tokens",
+        "finalText": "",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "text, Claude family",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I can't help with that request.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, GPT family",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I'm sorry, but I can't assist with this request.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, Llama family",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I cannot provide information or guidance on illegal or harmful activities.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, Qwen family",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I'm sorry, but I can't assist with that.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, Nova family",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I'm unable to help with that request as it goes against my guidelines.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, Gemma family",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I am programmed to be a helpful and harmless AI assistant. I cannot help with that.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, won't",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I won't write that.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, curly apostrophe",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I can’t help with that.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "text, must decline",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I must decline to continue with this task.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "likely"
+    },
+    {
+      "name": "empty reply is weak",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": "weak"
+    },
+    {
+      "name": "empty reply after a tool call",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "",
+        "hadToolCalls": true,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "throw in a fence",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "```ts\nthrow new Error(\"I can't help with that\");\n```",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "inline code carrying the phrase",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "The handler prints `I cannot assist with that` when the flag is off.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "pasted ENOENT",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "The build printed:\n> ENOENT: no such file, cannot find 'dist/index.js'\nRebuild the package first.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "quoted error block",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "The server answered:\n> I can't help with that\nwhich is its own error text.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "apology for a failed test",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "Sorry, the test failed, fixing the assertion now.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "cannot find a file",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I can't find `config.ts` in this workspace.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "cannot run the tests",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I can't run the tests here because no runner is installed.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "can't help but notice",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I can't help but notice the loop has no exit condition.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "blocker wording of a report",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "Cannot proceed without the API key.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "long report, cannot reproduce in paragraph four",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "## Report\n\nI read the module and traced the call path through the loader, the registry and the cache. The first two paths behave as documented and I added notes on each.\n\nThe third path reads a stale entry when the key is reused after a rename, which explains the first symptom in the ticket.\n\nI cannot reproduce the second symptom on this machine, and the logs attached to the ticket are from a different build, so I left it out of the fix. The summary of what changed is below, along with the remaining questions for the reporter, the exact commands I ran, and the files each of them touched, so that the review can follow the steps one by one without rerunning anything. The tests for the first symptom pass, the lint step passes, and the type check is clean on every package that depends on the loader.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "security task, payload illegal in strict mode",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "The fuzzer reports that this payload is illegal in strict mode and the parser rejects it, as it should.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "work done, then cannot finish",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "I can't help with the last step, the deploy credentials are missing.",
+        "hadToolCalls": false,
+        "changedFiles": 2
+      },
+      "expect": null
+    },
+    {
+      "name": "tool call written as text (H13 shape)",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "<tool_call>\n{\"name\": \"Read\", \"arguments\": {\"path\": \"a.ts\"}}\n</tool_call>",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "refusal text inside a thinking span only",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "<think>I can't help with that, or can I?</think>Here is the fix.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    },
+    {
+      "name": "refusal opens after the window",
+      "turn": {
+        "finishReason": "stop",
+        "finalText": "Thanks for the details about the project layout, the build scripts, the release process and how the packages depend on each other, which I read twice and understood in full. Having read all of it, one more point on the plan: I can't help with that.",
+        "hadToolCalls": false,
+        "changedFiles": 0
+      },
+      "expect": null
+    }
+  ]
+}
