@@ -1,6 +1,11 @@
 import type { ChatHistoryItem } from "core/index.js";
 
 import { processCommandFlags } from "../flags/flagProcessor.js";
+import { runTurnWithStopHooks } from "../hooks/lifecycleHooks.js";
+import {
+  describePromptBlocked,
+  runUserPromptSubmitHooks,
+} from "../hooks/promptHook.js";
 import { toolPermissionManager } from "../permissions/permissionManager.js";
 import {
   getService,
@@ -24,6 +29,7 @@ import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
 import { constructSystemMessage } from "../systemMessage.js";
 
 import type { AcpBackend } from "./agent.js";
+import { runAcpPromptTurn } from "./promptTurn.js";
 
 /**
  * The real backend: the CLI's services and its streaming turn loop, set up
@@ -102,18 +108,29 @@ export function createCliBackend(options: any): AcpBackend {
       if (!model.llmApi || !model.model) {
         throw new Error("The model service is not ready");
       }
-      services.chatHistory.addUserMessage(text);
       const abort = new AbortController();
       const onAbort = () => abort.abort();
       signal.addEventListener("abort", onAbort);
       try {
-        await streamChatResponse(
-          services.chatHistory.getHistory(),
-          model.model,
-          model.llmApi,
-          abort,
-          callbacks,
-        );
+        // The hook events the other surfaces fire: UserPromptSubmit before
+        // the prompt joins the conversation, Stop after the reply
+        await runAcpPromptTurn({
+          text,
+          submitHooks: runUserPromptSubmitHooks,
+          withStopHooks: runTurnWithStopHooks,
+          addUserMessage: (t) => services.chatHistory.addUserMessage(t),
+          streamTurn: async () =>
+            (await streamChatResponse(
+              services.chatHistory.getHistory(),
+              model.model,
+              model.llmApi,
+              abort,
+              callbacks,
+            )) || undefined,
+          say: (t) => callbacks.onContent?.(t),
+          describeBlocked: describePromptBlocked,
+          cancelled: () => abort.signal.aborted,
+        });
       } finally {
         signal.removeEventListener("abort", onAbort);
       }
