@@ -17,6 +17,9 @@ import type { ReviewState } from "./review/ReviewProgress.js";
 import type { WorkerConfig, WorkerResult } from "./review/reviewWorker.js";
 import { createWorktree, cleanupWorktree } from "./review/worktree.js";
 
+export const AGENTS_FLAG_HELP =
+  "Read the review instruction files from the working tree; by default they come from the base ref, so a change cannot alter the policy that reviews it";
+
 export interface ReviewOptions extends ExtendedCommandOptions {
   base?: string;
   format?: string;
@@ -24,6 +27,8 @@ export interface ReviewOptions extends ExtendedCommandOptions {
   patch?: boolean;
   failFast?: boolean;
   reviewAgents?: string[];
+  /** Read the review instruction files from the working tree instead of the base ref. */
+  agentsFromWorkingTree?: boolean;
 }
 
 /**
@@ -294,7 +299,9 @@ export async function review(options: ReviewOptions = {}): Promise<void> {
   rerender();
 
   // Step 2: Resolve reviews
-  const reviews = await resolveReviews(options.reviewAgents);
+  const reviews = await resolveReviews(options.reviewAgents, {
+    baseRef: options.agentsFromWorkingTree ? undefined : diffContext.baseBranch,
+  });
 
   if (reviews.length === 0) {
     unmountUI();

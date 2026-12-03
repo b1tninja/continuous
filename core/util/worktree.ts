@@ -12,6 +12,7 @@ import {
 
 import { getContinueGlobalPath } from "./paths.js";
 import { terminalEnvironment } from "./terminalEnvironment.js";
+import { copyIncludedFiles } from "./worktreeInclude.js";
 
 /**
  * Git worktrees for Loop mode's parallel items (plans/loop-mode.md, "Next:
@@ -380,6 +381,7 @@ export async function createItemWorktree(
       await fs.mkdir(path.dirname(dest));
       await fs.copyFile(path.join(repo, rel), dest);
     }
+    await copyIncludedFiles(repo, dir, git, fs);
 
     await git(["add", "-A"], dir);
     await git(

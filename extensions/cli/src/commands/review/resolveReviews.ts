@@ -1,6 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { makeBaseRefDir, resolveReviewsFromRef } from "./baseRefReviews.js";
+
 export interface ResolvedReview {
   /** Display name for the review */
   name: string;
@@ -18,6 +20,7 @@ export interface ResolvedReview {
  */
 export async function resolveReviews(
   agentFlags?: string[],
+  options: { baseRef?: string } = {},
 ): Promise<ResolvedReview[]> {
   // Source 1: CLI --agent flags
   if (agentFlags && agentFlags.length > 0) {
@@ -34,8 +37,12 @@ export async function resolveReviews(
     return hubReviews;
   }
 
-  // Source 3: Local .continue/agents/*.md and .continue/checks/*.md
-  const localReviews = resolveFromLocal();
+  // Source 3: the instruction files, read from the base ref when one is given
+  // (a pull request cannot change the policy that reviews it) or else from the
+  // working tree.
+  const localReviews = options.baseRef
+    ? resolveReviewsFromRef(options.baseRef, makeBaseRefDir())
+    : resolveFromLocal();
   if (localReviews.length > 0) {
     return localReviews;
   }

@@ -20,7 +20,7 @@ import { registerExportCommand } from "./commands/registerExportCommand.js";
 import { registerLocalCommands } from "./commands/registerLocalCommands.js";
 import { registerRecoveryCommands } from "./commands/registerRecoveryCommands.js";
 import { prepareResume, RESUME_FLAG_HELP } from "./commands/resumePicker.js";
-import { review } from "./commands/review.js";
+import { review, AGENTS_FLAG_HELP } from "./commands/review.js";
 import { registerReviewerCommand } from "./commands/reviewEval.js";
 import { sandboxCommand } from "./commands/sandbox.js";
 import { serve } from "./commands/serve.js";
@@ -371,6 +371,7 @@ program
   .option("--patch", "Show patches")
   .option("--fail-fast", "Stop on first failure")
   .option("--review-agents <agents...>", "Specific review agents to run")
+  .option("--agents-from-working-tree", AGENTS_FLAG_HELP)
   .option("--verbose", "Enable verbose logging")
   .action(async (options) => {
     await review(options);

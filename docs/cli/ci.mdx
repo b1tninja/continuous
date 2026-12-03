@@ -1,0 +1,127 @@
+---
+title: "Review pull requests in CI"
+description: "A two-job GitHub Actions recipe: a read-only job runs the headless CLI with your own key and a budget, a second job posts the result."
+---
+
+This page is a recipe, not a hosted service. The workflow runs on your runners, calls the model host you choose with your own key, and costs what your key is billed. Nothing is sent to us.
+
+The recipe splits the work in two so that the job that sees your model key cannot write to the pull request, and the job that can write to the pull request never sees the key.
+
+| Job      | Permissions                                | Secrets           | Does                                                      |
+| -------- | ------------------------------------------ | ----------------- | --------------------------------------------------------- |
+| `review` | `contents: read`                           | the model API key | Runs `continuous -p` with a budget, uploads the answer    |
+| `post`   | `pull-requests: write`, nothing else        | none              | Downloads the answer and posts it as one comment          |
+
+## The workflow
+
+Save this as `.github/workflows/continuous-review.yml`.
+
+```yaml
+name: continuous-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  review:
+    # A pull request from a fork does not get your secrets, and its diff is
+    # untrusted input; skip it rather than run a model on it.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Pin each action to a full commit SHA, as the comment says; a tag can be moved.
+      - uses: actions/checkout@<full commit SHA> # v-tag you looked up
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@<full commit SHA> # v-tag you looked up
+        with:
+          node-version: 22
+
+      - name: Install the CLI
+        # The package is a release tarball, not an npm registry package; see Install.
+        run: |
+          npm install --global             "https://github.com/b1tninja/continuous/releases/download/v<version>-vscode/continuous-cli-<version>.tgz"
+
+      - name: Review
+        env:
+          # Your key, your model host. The key is in this job only.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          git diff "$BASE_REF"...HEAD > "$RUNNER_TEMP/change.diff"
+          continuous -p \
+            --max-budget-usd 2 \
+            --max-turns 20 \
+            --max-duration 10 \
+            --output-schema .github/review.schema.json \
+            "Review the change in $RUNNER_TEMP/change.diff. Read the files it touches if you need more context. Answer only with the JSON the schema describes." \
+            > "$RUNNER_TEMP/review.json"
+
+      - uses: actions/upload-artifact@<full commit SHA> # v-tag you looked up
+        with:
+          name: review
+          path: ${{ runner.temp }}/review.json
+          retention-days: 7
+
+  post:
+    needs: review
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@<full commit SHA> # v-tag you looked up
+        with:
+          name: review
+
+      - name: Post the answer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "Automated review (a model's opinion, not a gate):"
+            echo
+            echo '```json'
+            cat review.json
+            echo '```'
+          } > comment.md
+          gh pr comment "$PR" --repo "$REPO" --body-file comment.md
+```
+
+And an `.github/review.schema.json` for the answer, for example:
+
+```json
+{
+  "type": "object",
+  "required": ["verdict", "notes"],
+  "properties": {
+    "verdict": { "enum": ["approve", "changes"] },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  }
+}
+```
+
+## Why it is built this way
+
+- **A budget is required.** `--max-budget-usd`, `--max-turns` and `--max-duration` are checked before each model request and end the run with exit code 20, 21 or 22 (see [Run limits](/cli/run-limits) and [Exit codes](/cli/exit-codes)). A workflow with none of them has no stop except the runner timeout. Use a model that has a known price, or the budget flag refuses the run with exit code 2.
+- **The answer is checked.** With `--output-schema` a final message that does not match the schema ends the run with exit code 6, and the job fails instead of posting free text.
+- **Two jobs.** A prompt-injected diff can make the model say anything, but the `review` job has no write permission and the `post` job has no key. The comment is data the second job pastes into a code block; it is never run.
+- **Forks are skipped.** The `if:` on the first job keeps a fork's code away from your key. If you need fork reviews, run them from a maintainer's machine.
+- **Pin actions by SHA.** Replace each `<full commit SHA>` with the commit a release tag points to, and keep the tag in a comment so a dependency updater can move both.
+- **Pin the CLI version.** Name the release you tested in the tarball URL (see [Install](/cli/install)) so an update cannot change the job unseen.
+- **The comment says it is an opinion.** Do not make this job a required check: a model can be wrong in both directions.
+
+## What this does not do
+
+- It does not read `.continue/agents/*.md` review agents; for those, run `continuous review` locally (it reads the agent files from the base branch, so a pull request cannot change its own review policy; `--agents-from-working-tree` turns that off).
+- It does not take a hosted app, a bot account or an OAuth grant. The `github.token` of the run posts the comment.
+- It does not retry. A failed run leaves no comment; the run log has the reason and the exit code.
