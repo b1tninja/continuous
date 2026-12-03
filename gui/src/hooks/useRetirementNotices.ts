@@ -9,7 +9,7 @@ export interface ListedModel {
 }
 
 /** Only these providers have notices (core/util/modelRetirement.ts). */
-const NOTICE_PROVIDERS = new Set(["anthropic", "openai"]);
+const NOTICE_PROVIDERS = new Set(["anthropic", "openai", "openrouter"]);
 
 export function retirementKey(provider?: string, model?: string): string {
   return `${provider ?? ""}\u0000${model ?? ""}`;

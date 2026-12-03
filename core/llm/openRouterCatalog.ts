@@ -43,6 +43,8 @@ export interface CatalogModel {
   contextLength?: number;
   maxCompletionTokens?: number;
   supportsTools: boolean;
+  /** YYYY-MM-DD, from the entry's `expiration_date` when it has one. */
+  expirationDate?: string;
   /** Absent when the endpoint gave no usable prompt and completion price. */
   pricing?: CatalogPricing;
 }
@@ -104,6 +106,13 @@ function positiveInt(v: unknown): number | undefined {
     : undefined;
 }
 
+/** A `YYYY-MM-DD` day from a date string; undefined for null or anything else. */
+function dayOf(v: unknown): string | undefined {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(v)) return undefined;
+  const day = v.slice(0, 10);
+  return Number.isNaN(Date.parse(day)) ? undefined : day;
+}
+
 /** Prices from an endpoint entry; undefined without a prompt and completion price. */
 function parsePricing(raw: unknown): CatalogPricing | undefined {
   if (!isRecord(raw)) return undefined;
@@ -144,6 +153,7 @@ export function parseOpenRouterModels(body: unknown): CatalogModel[] {
       ? m.supported_parameters
       : [];
     const pricing = parsePricing(m.pricing);
+    const expirationDate = dayOf(m.expiration_date);
     models.push({
       id: m.id,
       name: m.name,
@@ -154,6 +164,7 @@ export function parseOpenRouterModels(body: unknown): CatalogModel[] {
         ? { maxCompletionTokens: positiveInt(top.max_completion_tokens) }
         : {}),
       supportsTools: params.includes("tools"),
+      ...(expirationDate ? { expirationDate } : {}),
       ...(pricing ? { pricing } : {}),
     });
   }
@@ -187,6 +198,8 @@ function validModel(raw: unknown): CatalogModel | undefined {
   if (positiveInt(raw.maxCompletionTokens)) {
     model.maxCompletionTokens = positiveInt(raw.maxCompletionTokens);
   }
+  const expirationDate = dayOf(raw.expirationDate);
+  if (expirationDate) model.expirationDate = expirationDate;
   if (raw.pricing !== undefined) {
     const rates = validRates(raw.pricing);
     if (
@@ -259,5 +272,9 @@ export function catalogToFetchedModels(catalog: ModelCatalog) {
     contextLength: m.contextLength,
     maxTokens: m.maxCompletionTokens,
     supportsTools: m.supportsTools,
+    // OpenRouter's `expiration_date` is an announced end of service
+    ...(m.expirationDate
+      ? { deprecated: true, retiresAt: m.expirationDate }
+      : {}),
   }));
 }

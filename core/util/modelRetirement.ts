@@ -7,9 +7,10 @@
  *     `GET /v1/models` (core/util/anthropicSurfaceTest.ts), kept locally.
  * The dates apply to Anthropic-operated platforms only: Bedrock and
  * Google-managed Vertex set their own schedules, so only provider
- * "anthropic" is matched against the table. Provider "openai" gets a notice
- * only from its own live answer (`shutdown_date` from OpenAI's models API,
- * read by the selected model's background refresh). Pure and GUI-safe: no
+ * "anthropic" is matched against the table. Providers "openai" and "openrouter"
+ * get a notice only from their own live answer (`shutdown_date` from OpenAI's
+ * models API, read by the selected model's background refresh; `expiration_date`
+ * from OpenRouter's list). Pure and GUI-safe: no
  * I/O, the caller passes `now`.
  * A notice is information; nothing is blocked.
  */
@@ -191,6 +192,12 @@ function sentence(
   }
 }
 
+/**
+ * Providers whose notices come only from their own live answer: OpenAI's
+ * `shutdown_date` and OpenRouter's `expiration_date`.
+ */
+const LIVE_ONLY_PROVIDERS = new Set(["openai", "openrouter"]);
+
 /** The notice for one configured model, or undefined when there is nothing to say. */
 export function retirementNotice(
   input: RetirementInput,
@@ -198,7 +205,9 @@ export function retirementNotice(
   const { model } = input;
   if (!model) return undefined;
   if (input.provider !== "anthropic") {
-    if (input.provider !== "openai" || !input.live) return undefined;
+    if (!LIVE_ONLY_PROVIDERS.has(input.provider ?? "") || !input.live) {
+      return undefined;
+    }
   }
   const row = findRetirementRow(input.provider, model, input.rows);
   if (!row && !input.live) return undefined;
@@ -243,7 +252,9 @@ export function liveFromFetched(
     retiresAt?: string;
   }[],
 ): { model: string; live: LiveLifecycle }[] {
-  if (provider !== "anthropic" && provider !== "openai") return [];
+  if (provider !== "anthropic" && !LIVE_ONLY_PROVIDERS.has(provider)) {
+    return [];
+  }
   const out: { model: string; live: LiveLifecycle }[] = [];
   for (const m of fetched) {
     const model = m.modelId ?? m.name;

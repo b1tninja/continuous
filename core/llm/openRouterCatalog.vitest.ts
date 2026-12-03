@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CATALOG_SCHEMA_VERSION,
   catalogAgeDays,
+  catalogToFetchedModels,
   parseOpenRouterModels,
   validateCatalog,
 } from "./openRouterCatalog";
@@ -122,5 +123,51 @@ describe("catalogAgeDays", () => {
     expect(catalogAgeDays("2026-11-02T12:00:00Z", now)).toBe(10);
     expect(catalogAgeDays("2026-11-12T11:00:00Z", now)).toBe(0);
     expect(catalogAgeDays("nonsense", now)).toBe(Infinity);
+  });
+});
+
+describe("expiration_date", () => {
+  const entry = (expiration_date: unknown) => ({
+    ...sonnetEntry,
+    expiration_date,
+  });
+
+  it("is read as a day, and null or junk is left out", () => {
+    const [dated, nulled, junk] = parseOpenRouterModels({
+      data: [
+        entry("2027-03-01"),
+        entry(null),
+        { ...entry("soon"), id: "a/b", name: "AB" },
+      ],
+    });
+    expect(dated.expirationDate).toBe("2027-03-01");
+    expect(nulled).not.toHaveProperty("expirationDate");
+    expect(junk).not.toHaveProperty("expirationDate");
+  });
+
+  it("survives validation of a stored catalogue", () => {
+    const models = parseOpenRouterModels({ data: [entry("2027-03-01")] });
+    const catalog = validateCatalog({
+      schemaVersion: CATALOG_SCHEMA_VERSION,
+      source: "x",
+      fetchedAt: "2026-11-12T00:00:00Z",
+      models,
+    });
+    expect(catalog?.models[0].expirationDate).toBe("2027-03-01");
+  });
+
+  it("reaches the setup list as deprecated with a date", () => {
+    const models = parseOpenRouterModels({
+      data: [entry("2027-03-01"), { ...entry(null), id: "a/b", name: "AB" }],
+    });
+    const [dated, plain] = catalogToFetchedModels({
+      schemaVersion: CATALOG_SCHEMA_VERSION,
+      source: "x",
+      fetchedAt: "2026-11-12T00:00:00Z",
+      models,
+    });
+    expect(dated).toMatchObject({ deprecated: true, retiresAt: "2027-03-01" });
+    expect(plain).not.toHaveProperty("retiresAt");
+    expect(plain).not.toHaveProperty("deprecated");
   });
 });

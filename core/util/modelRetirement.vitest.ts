@@ -294,3 +294,46 @@ describe("llm-info recommendations", () => {
     expect(ids).toContain("claude-sonnet-5-5");
   });
 });
+
+describe("retirementNotice for OpenRouter", () => {
+  it("speaks only from OpenRouter's own expiration_date", () => {
+    expect(
+      retirementNotice({
+        provider: "openrouter",
+        model: "vendor/model",
+        now: "2026-11-13",
+      }),
+    ).toBeUndefined();
+    expect(
+      retirementNotice({
+        provider: "openrouter",
+        model: "vendor/model",
+        now: "2026-11-13",
+        live: { lifecycle: "deprecated", retiresAt: "2027-03-01" },
+      }),
+    ).toMatchObject({
+      from: "live",
+      severity: "retiring",
+      retiresAt: "2027-03-01",
+    });
+  });
+
+  it("keeps dated entries of a fetched OpenRouter list", () => {
+    expect(
+      liveFromFetched("openrouter", [
+        {
+          name: "A",
+          modelId: "v/a",
+          deprecated: true,
+          retiresAt: "2027-03-01",
+        },
+        { name: "B", modelId: "v/b" },
+      ]),
+    ).toEqual([
+      {
+        model: "v/a",
+        live: { lifecycle: "deprecated", retiresAt: "2027-03-01" },
+      },
+    ]);
+  });
+});
