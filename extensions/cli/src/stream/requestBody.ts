@@ -21,6 +21,7 @@ import type {
 import { getRequestBodyHints } from "../contextManagement.js";
 import { withEnvironmentBlock } from "../environmentContext.js";
 
+import { withFittedMaxTokens } from "./fitMaxTokens.js";
 import { getDefaultCompletionOptions } from "./streamChatResponse.types.js";
 import { argumentsUnparsed } from "./unparsedArguments.js";
 
@@ -225,6 +226,8 @@ export function buildChatRequestBody(args: {
   isCompacting?: boolean;
   /** The use's tail (`modeModels.<use>.tail`), appended to every user message. */
   turnTail?: string;
+  /** The prompt's token count from `validateContextLength`, to fit `max_tokens`. */
+  promptTokens?: number;
 }): ChatCompletionCreateParamsStreaming {
   const { model, chatHistory, systemMessage, tools, taskListBlock } = args;
   // The history as a conversation every provider accepts: an aborted or
@@ -260,7 +263,7 @@ export function buildChatRequestBody(args: {
       Record<string, unknown> | undefined;
     if (pinned) pinned[CACHE_PIN_FIELD] = true;
   }
-  return {
+  const body = {
     model: model.model,
     messages,
     stream: true,
@@ -278,4 +281,5 @@ export function buildChatRequestBody(args: {
       ? withToolDialect({}, model.toolDialect)
       : {}),
   } as ChatCompletionCreateParamsStreaming;
+  return withFittedMaxTokens(body, model, args.promptTokens);
 }

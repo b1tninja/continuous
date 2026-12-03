@@ -461,6 +461,7 @@ export async function processStreamingResponse(
     taskListBlock,
     isCompacting,
     turnTail,
+    promptTokens: validation.inputTokens,
   });
   // llama.cpp and Strata say how far they are in a long prompt when asked;
   // asked only when someone will see it, and only of a server whose /props
@@ -665,7 +666,7 @@ export async function processStreamingResponse(
     }
     return true;
   });
-  markUnparsedArguments(validToolCalls, finishReason, model);
+  markUnparsedArguments(validToolCalls, finishReason, requestBody.max_tokens);
 
   // Always preserve the content - it should be displayed regardless of tool calls
   finalContent = aiResponse;
