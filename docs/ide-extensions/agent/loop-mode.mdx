@@ -141,7 +141,7 @@ Inside the loop's limits, each to-do can have its own budget in turns, tokens, m
 
 **Resume** on a stopped loop starts it again. The limits restart from that moment: the time and token counts begin at the resume, not at the original start, and the no-progress and failure counts are cleared. A loop that stopped at its rounds limit will stop there again unless you raise the limit first.
 
-A loop is saved with its session. If the window reloads, or the terminal agent is killed, while a to-do is running, that to-do goes back to pending and the loop comes back stopped with `The window reloaded while the loop was running. Resume to go on.`
+A loop is saved with its session. If the window reloads, or the terminal agent is killed, while the loop is running, any to-do in flight goes back to pending and the loop comes back stopped with `The session ended while the loop was running. Resume to go on.` A loop is never restored as running, so it does not start work by itself.
 
 ## What "Done" means
 
