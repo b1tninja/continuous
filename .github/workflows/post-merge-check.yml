@@ -120,6 +120,12 @@ jobs:
         run: |
           cd binary
           npx tsc --noEmit
+      - name: Offline unit tests
+        # Loads utils/ripgrep.js (and so `tar`), which `tsc` alone never executes. Only the
+        # offline tests: binary.test.ts needs the packaged binary.
+        run: |
+          cd binary
+          npx vitest run test/ripgrep.test.ts test/ipcFraming.test.ts
 
   report:
     # No checkout and no third-party action: only the preinstalled gh and the built-in token.

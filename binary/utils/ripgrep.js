@@ -149,5 +149,6 @@ async function downloadRipgrep(target, targetDir) {
 
 module.exports = {
   downloadRipgrep,
+  extractArchive,
   RIPGREP_VERSION,
 };
