@@ -81,6 +81,13 @@ export const ADDITIONAL_INDEXING_IGNORE_FILETYPES = [
   "*.pag",
   "*.swp",
   "*.jsonl",
+  // Generated files: minified bundles, source maps and test snapshots
+  "*.min.js",
+  "*.min.mjs",
+  "*.min.css",
+  "*.js.map",
+  "*.css.map",
+  "*.snap",
   // "*.prompt", // can be incredibly confusing for the LLM to have another set of instructions injected into the prompt
   // Application specific
   ".continuous/",
