@@ -10,6 +10,7 @@ import { addCommonOptions } from "../shared-options.js";
 
 import { chat } from "./chat.js";
 import {
+  confirmPlanChecks,
   planListCommand,
   preparePlanBuild,
   registerPlanCommand,
@@ -88,6 +89,42 @@ describe("plan build preparation", () => {
     fs.writeFileSync(path.join(dir, "a.md"), "# A\n\n## To-dos\n\n- [ ] one\n");
     const r = preparePlanBuild("a", {}, cwd);
     expect(r.ok && r.prompt).toContain("Start at step 1.");
+  });
+});
+
+describe("plan build checks", () => {
+  const file = () => path.join(dir, "c.md");
+  const withCheck = () =>
+    fs.writeFileSync(
+      file(),
+      "# C\n\n## To-dos\n\n- [ ] one <!-- id: 1 -->\n  check: npm test\n- [ ] two <!-- id: 2 -->\n",
+    );
+
+  it("goes on silently when the plan has no checks", async () => {
+    fs.writeFileSync(file(), "# C\n\n## To-dos\n\n- [ ] one\n");
+    const text = io();
+    expect(await confirmPlanChecks(file(), {}, cwd, text)).toBeUndefined();
+    expect(text.lines).toEqual([]);
+  });
+
+  it("lists each check and refuses an untrusted folder with nobody to ask", async () => {
+    withCheck();
+    const text = io();
+    expect(await confirmPlanChecks(file(), {}, cwd, text)).toBe(2);
+    const shown = text.lines.join("\n");
+    expect(shown).toContain("step 1: npm test");
+    expect(shown).toContain("--yes");
+  });
+
+  it("goes on with --yes, and with the typed word, not with another answer", async () => {
+    withCheck();
+    expect(await confirmPlanChecks(file(), { yes: true }, cwd, io())).toBe(
+      undefined,
+    );
+    const asked = { ...io(), ask: async () => "run" };
+    expect(await confirmPlanChecks(file(), {}, cwd, asked)).toBeUndefined();
+    const no = { ...io(), ask: async () => "y" };
+    expect(await confirmPlanChecks(file(), {}, cwd, no)).toBe(2);
   });
 });
 
