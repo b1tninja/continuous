@@ -100,6 +100,17 @@ jobs:
         run: |
           node scripts/ci/check-bench-boundary.mjs
           node --test scripts/ci/check-bench-boundary.test.mjs bench/lab/test/contract.test.mjs
+      - name: Release-note fragments (headings and bullets as the unreleased README says)
+        run: |
+          node --test scripts/ci/check-release-fragments.test.mjs
+          node scripts/ci/check-release-fragments.mjs
+      # Not blocking yet: 21 jobs in the release workflows (main, preview, jetbrains-release,
+      # vscode-prerelease) set no timeout-minutes. Remove continue-on-error once they do.
+      - name: Workflow hygiene (timeout-minutes on every job, third-party actions pinned by SHA; not blocking)
+        continue-on-error: true
+        run: |
+          node --test scripts/ci/check-workflows.test.mjs
+          node scripts/ci/check-workflows.mjs
       # Not blocking yet: plans/ROADMAP.md had 130 stale claims on 2026-11-21. Remove
       # continue-on-error once the sweep brings the count to 0. No other job runs
       # roadmap-ids.js, so this step is the first roadmap check in CI.
