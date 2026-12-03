@@ -62,7 +62,7 @@ The status line shows the model the next request goes to and its reasoning effor
 /policy idgaf
 ```
 
-`/policy <spec>` applies at once, updates a running loop, and is saved to `permissions.yaml` for the next session and for the VS Code extension. A spec that raises an area to Permissive, Automatic, IDGAF or Delegate prints what would change and changes nothing until you repeat it with `--yes` (`/policy idgaf --yes`). `idgaf` is saved like any other level. The `idgaf` preset sets Context use, Tool use, File edits and Web to IDGAF, Plan edits to Permissive and Questions to its default, and turns the safety switches off; a switch you turn back on applies again, at IDGAF as at any other level. With no argument the command prints one line per area, for example:
+`/policy <spec>` applies at once, updates a running loop, and is saved to `permissions.yaml` for the next session and for the VS Code extension. A spec that raises an area to Permissive, Automatic, IDGAF or Delegate prints what would change and changes nothing until you repeat it with `--yes` (`/policy idgaf --yes`). `idgaf` is saved like any other level. The `idgaf` preset sets Context use, Tool use, File edits and Web to IDGAF, Plan edits to Permissive and Questions to its default, and turns the safety switches off; a switch you turn back on applies again, at IDGAF as at any other level. With no argument the command prints the preset, one line per area with Web as a sixth line, and a closing note, for example:
 
 ```text
 Preset: Careful
@@ -71,8 +71,11 @@ Level of each area:
   Context use  Permissive Reads anything no rule stops.
   Tool use     Cautious   Runs what your Always rules and tool settings cover, asks otherwise.
   File edits   Manual     You review each diff.
-  Plan edits   Cautious   In Loop, re-plans that add no to-do go on. A first plan waits.
+  Plan edits   Cautious   In Loop, the first plan waits. A re-plan goes on unless the re-plan switch holds it.
   Questions    Cautious   You decide, except types a rule gives the agent.
+  Web          Cautious   Asks before a new domain; runs domains you allowed. (follows Tool use)
+
+A preset sets all five levels and the safety checks at once. Rules (Never, Ask, Always) are listed with `continuous permissions list`; they and the safety checks apply before the level. In an area at IDGAF your Never and Ask rules are not read.
 ```
 
 `/untaint` answers `Nothing to acknowledge` when the session has not been marked. The rule it lifts is `toolPermissions.auto.environment.taintedSessionRule` in your own `config.yaml`, which is `off` unless you set it to `ask`.
