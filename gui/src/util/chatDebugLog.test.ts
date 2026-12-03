@@ -107,6 +107,23 @@ describe("chatDebugLog", () => {
     expect(summary).toContain("room=89000");
   });
 
+  it.each(["LENGTH", "MAX_TOKENS", " Length "])(
+    "reads the stop reason %j in any case as the output limit",
+    (stopReason) => {
+      noteTurnEnded({
+        history: [
+          { message: { role: "user", content: "hi" } },
+          { message: { role: "assistant", content: "" } },
+        ],
+        stopReason,
+        why: "no-tool-call",
+      });
+      expect(getChatDebugEvents()[0].summary).toContain(
+        "Stopped because the output limit was reached before a reply.",
+      );
+    },
+  );
+
   it("shows the cap that will be sent when the config asked for more", () => {
     noteRequestSent({
       model: "claude-haiku-4-5",

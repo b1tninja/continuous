@@ -1,4 +1,5 @@
 import { parseContextOverflow } from "core/llm/contextOverflow";
+import { normalizeStopReason, stopWasOutputLimit } from "core/util/turnEnd";
 import { measureModelTurn, type TurnItem } from "./emptyStop";
 
 /**
@@ -232,12 +233,11 @@ export function noteTurnEnded(input: {
   let lead: string;
   if (input.why === "approval") {
     lead = "Paused for approval. The agent has not stopped.";
-  } else if (input.stopReason === "model_context_window_exceeded") {
-    lead = "Stopped because the reply hit the context window.";
   } else if (
-    input.stopReason === "length" ||
-    input.stopReason === "max_tokens"
+    normalizeStopReason(input.stopReason) === "model_context_window_exceeded"
   ) {
+    lead = "Stopped because the reply hit the context window.";
+  } else if (stopWasOutputLimit(input.stopReason)) {
     lead = shape.lacksReply
       ? "Stopped because the output limit was reached before a reply."
       : "Stopped because the output limit was reached.";
