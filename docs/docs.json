@@ -228,6 +228,7 @@
               "cli/checkpoints",
               "cli/headless-output",
               "cli/exit-codes",
+              "cli/ci",
               "cli/export",
               "cli/notifications",
               "guides/acp",
