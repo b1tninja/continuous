@@ -10,13 +10,14 @@ import type {
 
 import { environmentContextBlock } from "../environmentContext.js";
 import { describeCliRequest } from "../promptSegments.js";
+import { noteRequestSegments } from "../util/cacheMiss.js";
 
 /**
  * CONTINUE_PROMPT_SEGMENTS=1 prints one line per prompt segment of every
  * request to stderr: id, region, stability, tokens, hash8 and, on the last
  * line, which prefix segment changed since the previous request. Never the
- * contents. Read once at load: with the variable unset, `dumpPromptSegments`
- * returns at its first line and builds nothing.
+ * contents. Read once at load. The manifest is also handed to the cache miss
+ * tracker on every request, dump or not.
  */
 const dump = promptSegmentsEnabled(process.env.CONTINUE_PROMPT_SEGMENTS)
   ? createSegmentDump((line) => process.stderr.write(`${line}\n`))
@@ -30,9 +31,8 @@ export function dumpPromptSegments(args: {
   turnTail?: string;
   isCompacting?: boolean;
 }): void {
-  if (!dump) return;
   const { body, taskListBlock } = args;
-  dump(`model=${body.model} compaction=${!!args.isCompacting}`, () =>
+  const describe = () =>
     describeCliRequest({
       systemMessage: args.systemMessage,
       tools: args.tools ?? [],
@@ -43,6 +43,17 @@ export function dumpPromptSegments(args: {
       history: taskListBlock
         ? body.messages.slice(1, -1)
         : body.messages.slice(1),
-    }),
-  );
+    });
+  // The cache miss cause (util/cacheMiss.ts) compares each request's manifest
+  // with the previous one's, so it is built whether or not the dump is on.
+  try {
+    const segments = describe();
+    noteRequestSegments(segments);
+    dump?.(
+      `model=${body.model} compaction=${!!args.isCompacting}`,
+      () => segments,
+    );
+  } catch {
+    // Diagnostics only: never let describing a request stop the request.
+  }
 }

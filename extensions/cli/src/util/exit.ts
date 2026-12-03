@@ -2,6 +2,7 @@ import { backgroundJobService } from "../services/BackgroundJobService.js";
 import { getSessionUsage } from "../session.js";
 import { telemetryService } from "../telemetry/telemetryService.js";
 
+import { formatCacheMiss } from "./cacheMiss.js";
 import { formatCacheTally, splitInputTokens } from "./cacheTally.js";
 import { hadUnhandledError } from "./errorState.js";
 import { fieldFallbackLines } from "./fieldFallbackLines.js";
@@ -50,9 +51,11 @@ export function displaySessionUsage(): void {
     // Counted per request this run, so they can differ from the cumulative
     // totals above when the session was resumed.
     const cacheLine = formatCacheTally();
+    const missLine = formatCacheMiss();
     const cutOff = formatReplyTally();
     if (cacheLine || cutOff) logger.info("");
     if (cacheLine) logger.info(cacheLine);
+    if (cacheLine && missLine) logger.info(missLine);
     if (cutOff) logger.info(cutOff);
     // Request fields a model refused and the run went on without.
     const fallbackLines = fieldFallbackLines();

@@ -2,6 +2,8 @@ import type { Usage } from "core/index.js";
 import { minCacheableTokens } from "core/llm/utils/cacheMinimums.js";
 import { totalInputTokens } from "core/llm/utils/cacheStats.js";
 
+import { cacheMissSnapshot } from "./cacheMiss.js";
+
 /**
  * What the session's prompt cache did, counted per request as it happens.
  * Kept apart from the session's token totals on purpose: those add up the
@@ -92,11 +94,15 @@ export function splitInputTokens(usage: {
 export interface CacheTallySnapshot extends CacheTally {
   /** The line the TUI prints at exit, or undefined when there is nothing to say. */
   summary?: string;
+  /** Requests that read under half of the previous prompt from a cache that was in use. */
+  misses: number;
+  /** The latest miss, with the cause when the request's segments name one. */
+  lastMiss?: { secondsAgo: number; rewrittenTokens: number; cause?: string };
 }
 
 export function cacheTallySnapshot(): CacheTallySnapshot {
   const t = getCacheTally();
-  return { ...t, summary: formatCacheTally(t) };
+  return { ...t, summary: formatCacheTally(t), ...cacheMissSnapshot() };
 }
 
 /**

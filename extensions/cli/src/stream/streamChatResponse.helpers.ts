@@ -108,6 +108,7 @@ import {
 import { cliRoleRefusal, cliToolRole } from "../tools/roleGate.js";
 import { cliWithheldRefusal } from "../tools/toolListHold.js";
 import { PreprocessedToolCall, ToolCall } from "../tools/types.js";
+import { recordCacheOutcome } from "../util/cacheMiss.js";
 import { recordCacheTally } from "../util/cacheTally.js";
 import { logger } from "../util/logger.js";
 
@@ -1332,6 +1333,11 @@ export function recordStreamTelemetry(options: {
     pricedAs: costBreakdown,
   });
   recordCacheTally(provider, model.model, usage);
+  recordCacheOutcome({
+    inputTokens: totalInputTokens(provider, model.model, usage),
+    readTokens: usage.promptTokensDetails?.cachedTokens ?? 0,
+    writeTokens: usage.promptTokensDetails?.cacheWriteTokens ?? 0,
+  });
 
   telemetryService.recordResponseTime(
     totalDuration,
