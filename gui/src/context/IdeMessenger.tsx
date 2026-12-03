@@ -15,6 +15,7 @@ import {
 import { createContext } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { isJetBrains } from "../util";
+import { awaitReply, defaultRequestDeadlineMs } from "./requestDeadline";
 import { webviewIde } from "./webviewIde";
 
 interface vscode {
@@ -142,17 +143,22 @@ export class IdeMessenger implements IIdeMessenger {
   ): Promise<WebviewSingleMessage<T>> {
     const messageId = uuidv4();
 
-    return new Promise((resolve) => {
-      const handler = (event: any) => {
-        if (event.data.messageId === messageId) {
-          window.removeEventListener("message", handler);
-          resolve(event.data.data as WebviewSingleMessage<T>);
-        }
-      };
-      window.addEventListener("message", handler);
-
-      this.post(messageType, data, messageId);
-    });
+    const reply = awaitReply<WebviewSingleMessage<T>>(
+      (resolve) => {
+        const handler = (event: any) => {
+          if (event.data.messageId === messageId) {
+            window.removeEventListener("message", handler);
+            resolve(event.data.data as WebviewSingleMessage<T>);
+          }
+        };
+        window.addEventListener("message", handler);
+        return () => window.removeEventListener("message", handler);
+      },
+      messageType,
+      defaultRequestDeadlineMs(messageType),
+    );
+    this.post(messageType, data, messageId);
+    return reply as Promise<WebviewSingleMessage<T>>;
   }
 
   /**

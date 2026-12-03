@@ -84,6 +84,16 @@ describe("streamThunkWrapper records failed requests", () => {
     ]);
   });
 
+  it("does not retry an error that only contains the digits 529", async () => {
+    const store = makeStore();
+    const runStream = vi.fn(async () => {
+      throw new Error("Request has 4529 tokens, over the limit");
+    });
+    await run(store, runStream);
+    expect(runStream).toHaveBeenCalledTimes(1);
+    expect(failures(store)?.map((f) => f.kind)).toEqual(["other"]);
+  });
+
   it("records an ordinary error as other", async () => {
     const store = makeStore();
     await run(store, async () => {
