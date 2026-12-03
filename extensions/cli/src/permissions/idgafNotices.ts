@@ -2,6 +2,7 @@ import type { Session } from "core/index.js";
 import { getAuditTrail } from "core/tools/permissions/audit/global.js";
 import {
   idgafAreasOf,
+  idgafMarkOf,
   idgafStartLine,
 } from "core/tools/permissions/idgafNotice.js";
 import type { PolicyLevels } from "core/tools/permissions/policy.js";
@@ -93,7 +94,8 @@ export function announceIdgaf(
   // The level says where rules are not read; the switches say which checks apply
   const line = idgafStartLine({ levels, builtin, source: flagSource });
   if (!line) return;
-  const areas = idgafAreasOf(levels, builtin);
+  // Web counts: it can be the only area at IDGAF
+  const areas = idgafMarkOf(levels, builtin);
   if (session) {
     const marked = new Set([...(session.idgafAreas ?? []), ...areas]);
     session.idgafAreas = [...marked];
@@ -107,7 +109,7 @@ export function announceIdgaf(
       kind: IDGAF_SESSION_KIND,
       op: "set",
       source: flagSource ? "flag" : "cli-command",
-      name: [...areas, ...(levels.web === "idgaf" ? ["web"] : [])].join(", "),
+      name: areas.join(", "),
       to: noChecksOn(builtin) ? "no checks on" : "rules not read",
       loosens: true,
       ...(flagSource ? { confirmed: "flag" as const } : {}),

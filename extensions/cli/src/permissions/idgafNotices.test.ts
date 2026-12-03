@@ -101,6 +101,20 @@ describe("the IDGAF start line (D-001, D-002)", () => {
     ]);
   });
 
+  it("Web alone at the IDGAF level, with the checks on, still marks the session", () => {
+    const s = session();
+    announceIdgaf(
+      { ...DEFAULT_POLICY_LEVELS, web: "idgaf" },
+      { ...IDGAF, "protect-secrets": true },
+      s,
+    );
+    expect(notices[0]).toMatch(/^IDGAF is on for Web: /);
+    expect(s.idgafAreas).toEqual(["web"]);
+    expect(audit.settings).toEqual([
+      expect.objectContaining({ name: "web", to: "rules not read" }),
+    ]);
+  });
+
   it("no check on below the IDGAF level is said as that, not as IDGAF", () => {
     announceIdgaf(DEFAULT_POLICY_LEVELS, IDGAF, session());
     expect(notices[0]).toMatch(/^No safety check is on: /);
