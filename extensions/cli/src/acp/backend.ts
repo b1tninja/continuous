@@ -104,8 +104,8 @@ export function createCliBackend(options: any): AcpBackend {
     },
 
     async runTurn(_id, text, callbacks: StreamCallbacks, signal) {
-      const model = services.model.getState();
-      if (!model.llmApi || !model.model) {
+      const { llmApi, model } = services.model.getState();
+      if (!llmApi || !model) {
         throw new Error("The model service is not ready");
       }
       const abort = new AbortController();
@@ -122,8 +122,8 @@ export function createCliBackend(options: any): AcpBackend {
           streamTurn: async () =>
             (await streamChatResponse(
               services.chatHistory.getHistory(),
-              model.model,
-              model.llmApi,
+              model,
+              llmApi,
               abort,
               callbacks,
             )) || undefined,
