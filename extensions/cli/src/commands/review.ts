@@ -1,4 +1,4 @@
-import { execSync, fork } from "child_process";
+import { execFileSync, execSync, fork } from "child_process";
 
 import chalk from "chalk";
 import React from "react";
@@ -7,6 +7,10 @@ import { configureConsoleForHeadless } from "../init.js";
 import { logger } from "../util/logger.js";
 
 import { ExtendedCommandOptions } from "./BaseCommandOptions.js";
+import {
+  parseMinSeverity,
+  readInstructionFromBase,
+} from "./review/baseInstructions.js";
 import type { DiffContext } from "./review/diffContext.js";
 import { computeDiffContext } from "./review/diffContext.js";
 import type { ReviewResult } from "./review/renderReport.js";
@@ -24,6 +28,44 @@ export interface ReviewOptions extends ExtendedCommandOptions {
   patch?: boolean;
   failFast?: boolean;
   reviewAgents?: string[];
+  minSeverity?: string;
+  workingTreeInstructions?: boolean;
+}
+
+function gitOrNull(args: string[]): string | null {
+  try {
+    return execFileSync("git", args, {
+      encoding: "utf-8",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The instruction text for one review, read from the base ref so a pull
+ * request cannot rewrite its own policy (GAP29). `undefined` means the worker
+ * reads the file itself; `null` means the base ref does not hold the file.
+ */
+function instructionsFromBase(
+  source: string,
+  diffContext: DiffContext,
+  options: ReviewOptions,
+): string | null | undefined {
+  if (options.workingTreeInstructions || !source.endsWith(".md")) {
+    return undefined;
+  }
+  const found = readInstructionFromBase(
+    source,
+    diffContext.baseBranch,
+    process.cwd(),
+    gitOrNull,
+  );
+  if (found.kind === "disk") {
+    return undefined;
+  }
+  return found.kind === "base" ? found.text : null;
 }
 
 /**
@@ -34,6 +76,7 @@ async function runReviewInWorker(
   worktreePath: string,
   diffContext: DiffContext,
   options: ReviewOptions,
+  agentInstructions?: string,
 ): Promise<WorkerResult> {
   return new Promise<WorkerResult>((resolve, _reject) => {
     // Fork the current CLI entry point with the internal worker flag
@@ -72,6 +115,8 @@ async function runReviewInWorker(
           agentSource,
           worktreePath,
           diffContext,
+          agentInstructions,
+          minSeverity: parseMinSeverity(options.minSeverity),
           options: {
             config: options.config,
             org: options.org,
@@ -260,6 +305,7 @@ function outputResultsAndExit(
  */
 export async function review(options: ReviewOptions = {}): Promise<void> {
   configureConsoleForHeadless(false);
+  parseMinSeverity(options.minSeverity);
 
   if (options.verbose) {
     logger.setLevel("debug");
@@ -294,7 +340,23 @@ export async function review(options: ReviewOptions = {}): Promise<void> {
   rerender();
 
   // Step 2: Resolve reviews
-  const reviews = await resolveReviews(options.reviewAgents);
+  const resolved = await resolveReviews(options.reviewAgents);
+  const baseInstructions = new Map<string, string>();
+  const reviews = resolved.filter((r) => {
+    const text = instructionsFromBase(r.source, diffContext, options);
+    if (text === null) {
+      console.error(
+        chalk.yellow(
+          `Skipped ${r.source}: not in ${diffContext.baseBranch}, so this change cannot set its own review policy (--working-tree-instructions reads it from the working tree).`,
+        ),
+      );
+      return false;
+    }
+    if (text !== undefined) {
+      baseInstructions.set(r.source, text);
+    }
+    return true;
+  });
 
   if (reviews.length === 0) {
     unmountUI();
@@ -344,6 +406,7 @@ export async function review(options: ReviewOptions = {}): Promise<void> {
         worktreePath,
         diffContext,
         options,
+        baseInstructions.get(resolvedReview.source),
       );
 
       const status = workerResult.error

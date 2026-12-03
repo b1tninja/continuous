@@ -17,6 +17,8 @@ import {
 import type { ModelServiceState } from "../../services/types.js";
 import { streamChatResponse } from "../../stream/streamChatResponse.js";
 
+import { severityInstruction } from "./baseInstructions.js";
+import type { MinSeverity } from "./baseInstructions.js";
 import type { DiffContext } from "./diffContext.js";
 import { captureWorktreeDiff } from "./worktree.js";
 
@@ -27,6 +29,13 @@ export interface WorkerConfig {
   worktreePath: string;
   /** Diff context for the prompt */
   diffContext: DiffContext;
+  /**
+   * The instruction text, already read from the base ref (GAP29). When set,
+   * the worker does not read `agentSource` from the worktree.
+   */
+  agentInstructions?: string;
+  /** Report only findings at this severity or above. */
+  minSeverity?: MinSeverity;
   /** CLI options passed through */
   options: {
     config?: string;
@@ -46,7 +55,10 @@ export interface WorkerResult {
 /**
  * Build the review prompt that gets prepended to the agent's own instructions.
  */
-function buildReviewPrompt(diffContext: DiffContext): string {
+function buildReviewPrompt(
+  diffContext: DiffContext,
+  minSeverity?: MinSeverity,
+): string {
   const fileList = diffContext.changedFiles.map((f) => `- ${f}`).join("\n");
 
   let prompt = `You are a code review agent. Your job is to review ONLY the changed lines in the diff below and check them against your review rules.
@@ -80,7 +92,7 @@ ${diffContext.diff || "(no diff available)"}
 - If there are no violations in the changed code, do NOT edit any files. State that no issues were found and exit.
 `;
 
-  return prompt;
+  return prompt + severityInstruction(minSeverity);
 }
 
 /**
@@ -153,11 +165,15 @@ export async function runReview(config: WorkerConfig): Promise<WorkerResult> {
     }
 
     // Build the review prompt
-    const reviewPrompt = buildReviewPrompt(config.diffContext);
+    const reviewPrompt = buildReviewPrompt(
+      config.diffContext,
+      config.minSeverity,
+    );
 
     // Load agent-specific instructions if it's a local file
-    let agentInstructions = "";
+    let agentInstructions = config.agentInstructions ?? "";
     if (
+      config.agentInstructions === undefined &&
       config.agentSource.endsWith(".md") &&
       fs.existsSync(config.agentSource)
     ) {

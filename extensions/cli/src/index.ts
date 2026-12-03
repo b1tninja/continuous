@@ -371,6 +371,14 @@ program
   .option("--patch", "Show patches")
   .option("--fail-fast", "Stop on first failure")
   .option("--review-agents <agents...>", "Specific review agents to run")
+  .option(
+    "--min-severity <level>",
+    'Report only findings at this severity ("high")',
+  )
+  .option(
+    "--working-tree-instructions",
+    "Read review instruction files from the working tree, not the base ref",
+  )
   .option("--verbose", "Enable verbose logging")
   .action(async (options) => {
     await review(options);
