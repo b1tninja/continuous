@@ -1,10 +1,6 @@
 import { decodeFQSN, getTemplateVariables } from "@continuedev/config-yaml";
 import type { AssistantUnrolled as AssistantConfig } from "@continuedev/config-yaml";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  listPromptsPaged,
-  listToolsPaged,
-} from "core/context/mcp/mcpClientLists.js";
 import { connectModernIfSupported } from "core/context/mcp/mcpModernConnect.js";
 import type { McpPendingApproval } from "core/tools/roleTools.js";
 
@@ -20,6 +16,17 @@ import {
   refreshConnectionPins,
   type PendingMcpTool,
 } from "./mcpApproval.js";
+import {
+  connectTimeoutMs,
+  McpConnectTimeoutError,
+  toolCallOptions,
+  withTimeout,
+} from "./mcpDeadlines.js";
+import {
+  attachListChangeHandlers,
+  loadList,
+  type ListRunner,
+} from "./mcpListRefresh.js";
 import {
   mcpRemoteArgs,
   mcpRemoteDecision,
@@ -219,6 +226,41 @@ export class MCPService
     return await operation();
   }
 
+  /** Runs an operation on a server's current client (see mcpListRefresh.ts). */
+  private listRunner(serverName: string): ListRunner {
+    return (operation) =>
+      this.withTokenRefresh(serverName, async () => {
+        const client = this.connections.get(serverName)?.client;
+        if (!client) throw new Error(`Client for ${serverName} not available`);
+        return operation(client as never);
+      });
+  }
+
+  /**
+   * The server says its tools or prompts changed: read them again, so the next
+   * request offers the new set (through the warm-cache hold).
+   */
+  private watchListChanges(client: Client, connection: ServerConnection) {
+    const name = connection.config?.name ?? "";
+    const reload = (kind: "tools" | "prompts") => async () => {
+      // Not while connecting (the first read follows), and not for a connection
+      // that has been replaced or stopped
+      if (
+        connection.status !== "connected" ||
+        this.connections.get(name) !== connection
+      ) {
+        return;
+      }
+      await loadList(kind, connection, this.listRunner(name), "reload");
+      if (kind === "tools") await this.refreshPins(connection);
+      this.updateState();
+    };
+    attachListChangeHandlers(client as never, {
+      onTools: reload("tools"),
+      onPrompts: reload("prompts"),
+    });
+  }
+
   /** The pin options of a connection: its config as the core pin code reads it. */
   private pinOptions(connection: ServerConnection) {
     return connection.config as never;
@@ -324,10 +366,11 @@ export class MCPService
         if (!conn?.client) {
           throw new Error(`Client for ${ownerName} not available`);
         }
-        const result = await conn.client.callTool({
-          name,
-          arguments: args,
-        });
+        const result = await conn.client.callTool(
+          { name, arguments: args },
+          undefined,
+          toolCallOptions(conn.config ?? {}),
+        );
         await this.recordPins(conn, name);
         return result;
       });
@@ -399,7 +442,15 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
         }
       }
 
-      const client = await this.getConnectedClient(serverConfig, connection);
+      // A server that never answers must not hold start-up: its time is
+      // `connectionTimeout`, and a client that connects after that is closed.
+      const waitMs = connectTimeoutMs(serverConfig);
+      const client = await withTimeout(
+        this.getConnectedClient(serverConfig, connection),
+        waitMs,
+        () => new McpConnectTimeoutError(serverName, waitMs),
+        (late) => void late.close().catch(() => undefined),
+      );
 
       connection.client = client;
       connection.status = "connected";
@@ -407,57 +458,17 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
 
       const capabilities = client.getServerCapabilities();
 
-      if (capabilities?.prompts) {
-        try {
-          connection.prompts = await this.withTokenRefresh(
-            serverName,
-            async () => {
-              const conn = this.connections.get(serverName);
-              if (!conn?.client) {
-                throw new Error(`Client for ${serverName} not available`);
-              }
-              const { items, warning } = await listPromptsPaged(conn.client);
-              if (warning) connection.warnings.push(warning);
-              return items;
-            },
-          );
-        } catch (error) {
-          const errorMessage = getErrorString(error);
-          connection.warnings.push(`Failed to load prompts: ${errorMessage}`);
-          logger.warn("Failed to load MCP prompts", {
-            name: serverName,
-            error: errorMessage,
-          });
-        }
-      }
-
-      if (capabilities?.tools) {
-        try {
-          connection.tools = await this.withTokenRefresh(
-            serverName,
-            async () => {
-              const conn = this.connections.get(serverName);
-              if (!conn?.client) {
-                throw new Error(`Client for ${serverName} not available`);
-              }
-              const { items, warning } = await listToolsPaged(conn.client);
-              if (warning) connection.warnings.push(warning);
-              return items;
-            },
-          );
-        } catch (error) {
-          const errorMessage = getErrorString(error);
-          connection.warnings.push(`Failed to load tools: ${errorMessage}`);
-          logger.warn("Failed to load MCP tools", {
-            name: serverName,
-            error: errorMessage,
-          });
-        }
-      }
+      const run = this.listRunner(serverName);
+      if (capabilities?.prompts) await loadList("prompts", connection, run);
+      if (capabilities?.tools) await loadList("tools", connection, run);
       await this.refreshPins(connection);
     } catch (error) {
       const errorMessage = getErrorString(error);
       connection.status = "error";
+      // A client still starting (a timeout) is stopped, not left running
+      const unfinished = connection.client;
+      connection.client = null;
+      void Promise.resolve(unfinished?.close?.()).catch(() => undefined);
 
       // Convert any warnings to error at time of connection failure
       if (connection.warnings.length > 0) {
@@ -545,6 +556,9 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
       { name: "continuous-cli-client", version: "1.0.0" },
       { capabilities: {} },
     );
+    // Held from the start so a connect that times out can be stopped
+    connection.client = client;
+    this.watchListChanges(client, connection);
 
     // Revision 2026-07-28 servers answer `server/discover` and need no handshake;
     // everything else (and any failure of the probe) takes the classic path.
