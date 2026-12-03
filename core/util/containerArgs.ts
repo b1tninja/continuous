@@ -40,20 +40,29 @@ function mountField(field: string): string {
 }
 
 /**
- * The arguments for the read-only mounts. `--mount` and not `-v`: with `-v`
- * a host path that has gone since it was listed is created by the runtime (a
- * root-owned folder on the host), and with `--mount` the run fails instead.
+ * One bind mount as `--mount` and not `-v`: with `-v` a host path that holds a
+ * colon breaks the spec, and one that has gone since it was listed is created
+ * by the runtime (a root-owned folder on the host); with `--mount` the run
+ * fails instead.
  */
-function readOnlyMountArgs(mounts: readonly ReadOnlyMount[]): string[] {
-  return mounts.flatMap((m) => [
+function bindMountArgs(
+  host: string,
+  container: string,
+  readonly: boolean,
+): string[] {
+  return [
     "--mount",
     [
       "type=bind",
-      mountField(`src=${m.host}`),
-      mountField(`dst=${m.container}`),
-      "readonly",
+      mountField(`src=${host}`),
+      mountField(`dst=${container}`),
+      ...(readonly ? ["readonly"] : []),
     ].join(","),
-  ]);
+  ];
+}
+
+function readOnlyMountArgs(mounts: readonly ReadOnlyMount[]): string[] {
+  return mounts.flatMap((m) => bindMountArgs(m.host, m.container, true));
 }
 
 /**
@@ -112,12 +121,11 @@ export function containerArgs(
     // A user with no home in the image still has somewhere to write
     "-e",
     "HOME=/tmp",
-    "-v",
-    `${opts.cwd}:${workdir}:rw`,
+    ...bindMountArgs(opts.cwd, workdir, false),
     ...readOnlyMountArgs(opts.readOnly ?? []),
     "-w",
     workdir,
     opts.image ?? DEFAULT_CONTAINER_IMAGE,
-    ...sourceEncodedArgs(command),
+    ...sourceEncodedArgs(command, platform),
   ];
 }

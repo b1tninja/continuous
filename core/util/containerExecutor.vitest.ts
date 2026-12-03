@@ -25,7 +25,11 @@ import {
 } from "./containerStatus";
 import { getCommandExecutor } from "./commandExecutor";
 import { parseTerminalShell, resolveShell, wslArgs } from "./shell";
-import { sourceEncodedArgs } from "./sourceEncoded";
+import {
+  commandTooLongMessage,
+  MAX_ENCODED_COMMAND_BYTES,
+  sourceEncodedArgs,
+} from "./sourceEncoded";
 
 const ready: ContainerStatus = { state: "ready", runtime: "docker" };
 
@@ -64,8 +68,13 @@ describe("containerArgs", () => {
   });
 
   it("mounts the workspace at the same path, and nothing else", () => {
-    const mounts = args.flatMap((a, i) => (args[i - 1] === "-v" ? [a] : []));
-    expect(mounts).toEqual(["/home/me/project:/home/me/project:rw"]);
+    const mounts = args.flatMap((a, i) =>
+      args[i - 1] === "--mount" ? [a] : [],
+    );
+    expect(mounts).toEqual([
+      "type=bind,src=/home/me/project,dst=/home/me/project",
+    ]);
+    expect(args).not.toContain("-v");
     expect(value("-w")).toBe("/home/me/project");
     expect(args.join(" ")).not.toContain("docker.sock");
     expect(args).not.toContain("--privileged");
@@ -102,7 +111,7 @@ describe("containerArgs", () => {
       platform: "win32",
       user: { uid: 1, gid: 1 },
     });
-    expect(win).toContain("C:\\code\\p:/workspace:rw");
+    expect(win).toContain("type=bind,src=C:\\code\\p,dst=/workspace");
     expect(win[win.indexOf("-w") + 1]).toBe("/workspace");
     expect(win).not.toContain("--user");
   });
@@ -145,8 +154,11 @@ describe("the read-only mounts over the workspace (PS7)", () => {
           : [rel];
       })
       .sort();
-  const mountsOf = (args: string[]) =>
+  const allMountsOf = (args: string[]) =>
     args.flatMap((a, i) => (args[i - 1] === "--mount" ? [a] : []));
+  /** The read-only mounts: every one but the workspace's own */
+  const mountsOf = (args: string[]) =>
+    allMountsOf(args).filter((m) => m.endsWith(",readonly"));
 
   const ws = workspace("project", (w) => {
     mkdirSync(join(w, ".git", "hooks"), { recursive: true });
@@ -203,10 +215,11 @@ describe("the read-only mounts over the workspace (PS7)", () => {
       `type=bind,"src=${ws}/.git/hooks","dst=${ws}/.git/hooks",readonly`,
     );
     expect(mounts.every((m) => m.endsWith(",readonly"))).toBe(true);
-    expect(args.indexOf("--mount")).toBeGreaterThan(args.indexOf("-v"));
-    // The workspace itself is still the one read-write mount
-    expect(args[args.indexOf("-v") + 1]).toBe(`${ws}:${ws}:rw`);
-    expect(args.filter((a) => a === "-v")).toHaveLength(1);
+    // The workspace itself is still the one read-write mount, and comes first
+    const all = allMountsOf(args);
+    expect(all[0]).toBe(`type=bind,"src=${ws}","dst=${ws}"`);
+    expect(all.filter((m) => !m.endsWith(",readonly"))).toHaveLength(1);
+    expect(args).not.toContain("-v");
   });
 
   it("leaves a path without a comma or a quote as it is", () => {
@@ -282,7 +295,8 @@ describe("the read-only mounts over the workspace (PS7)", () => {
       platform: "linux",
       readOnly: protectedMounts(cwd, { platform: "linux" }),
     });
-    expect(args[args.indexOf("-v") + 1]).toBe(`${cwd}:${cwd}:rw`);
+    // The fixture folder holds a comma, so both fields are quoted
+    expect(allMountsOf(args)[0]).toBe(`type=bind,"src=${cwd}","dst=${cwd}"`);
     expect(mountsOf(args)).toHaveLength(1);
     expect(mountsOf(args)[0]).toContain(`${cwd}/.vscode`);
   });
@@ -556,3 +570,52 @@ describe.runIf(liveDocker)(
     });
   },
 );
+
+describe("a workspace path the mount spec must not misread (W21)", () => {
+  it("keeps a colon in the path inside one field, not a second field", () => {
+    const args = containerArgs("x", {
+      runtime: "docker",
+      cwd: "/home/me/a:b",
+      platform: "linux",
+    });
+    expect(args).toContain("type=bind,src=/home/me/a:b,dst=/home/me/a:b");
+    expect(args).not.toContain("-v");
+  });
+});
+
+describe("a command too long for a Windows command line (W22)", () => {
+  const atLimit = "x".repeat(MAX_ENCODED_COMMAND_BYTES);
+  const over = `${atLimit}x`;
+
+  it("starts a command at the limit and refuses one byte over, with what to do", () => {
+    expect(commandTooLongMessage(atLimit, "win32")).toBeUndefined();
+    expect(sourceEncodedArgs(atLimit, "win32")).toHaveLength(3);
+    const message = commandTooLongMessage(over, "win32");
+    expect(message).toContain(String(MAX_ENCODED_COMMAND_BYTES));
+    expect(message).toContain("Write the script to a file");
+    expect(() => sourceEncodedArgs(over, "win32")).toThrow(/limit/);
+  });
+
+  it("counts bytes, not characters", () => {
+    const wide = "\u00e9".repeat(MAX_ENCODED_COMMAND_BYTES / 2 + 1);
+    expect(commandTooLongMessage(wide, "win32")).toBeDefined();
+  });
+
+  it("does not apply off Windows", () => {
+    expect(commandTooLongMessage(over, "linux")).toBeUndefined();
+    expect(
+      containerArgs(over, { runtime: "docker", cwd: "/w", platform: "linux" }),
+    ).toBeDefined();
+  });
+
+  it("refuses in the WSL arguments and the container arguments on Windows", () => {
+    expect(() => wslArgs(over, "Ubuntu")).toThrow(/Write the script/);
+    expect(() =>
+      containerArgs(over, {
+        runtime: "docker",
+        cwd: "C:\\code\\p",
+        platform: "win32",
+      }),
+    ).toThrow(/Write the script/);
+  });
+});
