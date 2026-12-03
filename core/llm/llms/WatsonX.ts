@@ -87,8 +87,15 @@ class WatsonX extends BaseLLM {
     }
   }
 
+  /** The query string for the API version: empty when none is set, never "version=undefined". */
+  private versionQuery(): string {
+    return this.apiVersion
+      ? `?version=${encodeURIComponent(this.apiVersion)}`
+      : "";
+  }
+
   _getEndpoint(endpoint: string): string {
-    return `${this.apiBase}/ml/v1/${this.deploymentId ? `deployments/${this.deploymentId}/` : ""}text/${endpoint}_stream?version=${this.apiVersion}`;
+    return `${this.apiBase}/ml/v1/${this.deploymentId ? `deployments/${this.deploymentId}/` : ""}text/${endpoint}_stream${this.versionQuery()}`;
   }
 
   static providerName = "watsonx";
@@ -401,9 +408,7 @@ class WatsonX extends BaseLLM {
       } ${watsonxToken.token}`,
     };
     const resp = await this.fetch(
-      new URL(
-        `${this.apiBase}/ml/v1/text/embeddings?version=${this.apiVersion}`,
-      ),
+      new URL(`${this.apiBase}/ml/v1/text/embeddings${this.versionQuery()}`),
       {
         method: "POST",
         body: JSON.stringify(payload),
@@ -451,7 +456,7 @@ class WatsonX extends BaseLLM {
       };
 
       const resp = await this.fetch(
-        new URL(`${this.apiBase}/ml/v1/text/rerank?version=${this.apiVersion}`),
+        new URL(`${this.apiBase}/ml/v1/text/rerank${this.versionQuery()}`),
         {
           method: "POST",
           headers: headers,
