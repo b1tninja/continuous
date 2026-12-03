@@ -476,6 +476,26 @@ describe("empty and error states", () => {
     await waitFor(() => expect(of("projectTrust/ask")).toHaveLength(1));
   });
 
+  it("offers the log of a local server and not of a remote one", async () => {
+    await open([
+      status({ name: "github", configSource: "user" }),
+      status({
+        name: "remote",
+        configSource: "user",
+        type: "streamable-http",
+        url: "https://example.com/mcp",
+        command: undefined,
+        args: undefined,
+      } as never),
+    ]);
+    expect(
+      card("github").getByRole("button", { name: "Show log" }),
+    ).toBeTruthy();
+    expect(
+      card("remote").queryByRole("button", { name: "Show log" }),
+    ).toBeNull();
+  });
+
   it("names a saved server the config in use does not load", async () => {
     await open([status({ name: "github", configSource: "user" })]);
     const list = await screen.findByTestId("mcp-not-loaded");

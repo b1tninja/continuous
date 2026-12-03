@@ -43,6 +43,7 @@ import { updateConfig } from "../../../redux/slices/configSlice";
 import { setDialogMessage, setShowDialog } from "../../../redux/slices/uiSlice";
 import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
 import { McpServerInfo } from "./McpServerInfo";
+import { McpServerLog } from "./McpServerLog";
 
 /*
   One MCP server in the MCP servers tab: where it is saved, its state, its
@@ -329,6 +330,8 @@ export function McpServerCard({
   // OAuth applies to the HTTP-based transports. Sign in is always offered for
   // them (in the menu); it is also shown inline when the server needs it.
   const isRemote = "url" in server && server.type !== "websocket";
+  // Only a local process has stderr to show
+  const isLocalProcess = "command" in server && !!server.command;
   const needsSignIn =
     server.status === "authenticating" ||
     (server.status !== "connected" &&
@@ -800,6 +803,7 @@ export function McpServerCard({
           </Button>
         </div>
       )}
+      {isLocalProcess && <McpServerLog serverId={server.id} />}
       {server.errors && server.errors.length > 0 && (
         <div className="mt-3 space-y-2">
           {server.errors.map((error, errorIndex) => (
