@@ -43,6 +43,7 @@ async function run(stream = true): Promise<ChatMessage[]> {
 }
 
 const expected = {
+  response: { stopReason: "stop" },
   promptTokens: 20_000,
   completionTokens: 300,
   promptTokensDetails: { cachedTokens: 19_000 },

@@ -1,4 +1,5 @@
 import type { ServerTimings, Usage } from "../index.js";
+import { withResponseInfo } from "./utils/cacheStats.js";
 
 /**
  * The server's own clock for one request, read into `Usage.serverTimings`
@@ -102,6 +103,8 @@ export interface OllamaDoneMetrics {
   prompt_eval_duration?: number;
   eval_count?: number;
   eval_duration?: number;
+  /** Why generation stopped, as Ollama names it ("stop" in the fixtures). */
+  done_reason?: string;
 }
 
 const nsToMs = (ns: number | undefined) =>
@@ -138,15 +141,18 @@ export function ollamaUsage(done: OllamaDoneMetrics): Usage | undefined {
     loadMs: nsToMs(num(done.load_duration)),
     totalMs: nsToMs(num(done.total_duration)),
   });
-  return {
-    promptTokens: promptTokens ?? 0,
-    completionTokens: completionTokens ?? 0,
-    ...(cacheN !== undefined && {
-      promptTokensDetails: { cachedTokens: cacheN },
-    }),
-    ...(server?.promptPerSecond && {
-      promptTokensPerSecond: server.promptPerSecond,
-    }),
-    ...(server && { serverTimings: server }),
-  };
+  return withResponseInfo(
+    {
+      promptTokens: promptTokens ?? 0,
+      completionTokens: completionTokens ?? 0,
+      ...(cacheN !== undefined && {
+        promptTokensDetails: { cachedTokens: cacheN },
+      }),
+      ...(server?.promptPerSecond && {
+        promptTokensPerSecond: server.promptPerSecond,
+      }),
+      ...(server && { serverTimings: server }),
+    },
+    { stopReason: done.done_reason },
+  );
 }

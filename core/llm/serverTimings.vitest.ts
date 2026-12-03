@@ -209,6 +209,16 @@ describe("ollamaUsage (native /api/chat done line)", () => {
     expect(usage.serverTimings?.predictedPerSecond).toBe(50);
   });
 
+  it("puts done_reason on the usage as the stop reason", () => {
+    expect(
+      ollamaUsage({ eval_count: 3, done_reason: "stop" })?.response,
+    ).toEqual({ stopReason: "stop" });
+    expect(
+      ollamaUsage({ eval_count: 3, done_reason: "length" })?.response,
+    ).toEqual({ stopReason: "length" });
+    expect(ollamaUsage({ eval_count: 3 })?.response).toBeUndefined();
+  });
+
   it("is undefined on a line without counts", () => {
     expect(ollamaUsage({ total_duration: 5 })).toBeUndefined();
   });
