@@ -38,6 +38,24 @@ const stdioMcpServerSchema = baseMcpServerSchema.extend({
 });
 export type StdioMcpServer = z.infer<typeof stdioMcpServerSchema>;
 
+/**
+ * Authorization request parameters that make up the flow itself. They are derived
+ * per request, so a configured value would only produce a failure the server
+ * reports as an opaque error. Keep in step with RESERVED_AUTHORIZE_PARAMS in
+ * core/context/mcp/mcpOauthSettings.ts.
+ */
+const RESERVED_AUTHORIZE_PARAMS = new Set([
+  "client_id",
+  "redirect_uri",
+  "response_type",
+  "state",
+  "code_challenge",
+  "code_challenge_method",
+  "code_verifier",
+  "scope",
+  "resource",
+]);
+
 const sseOrHttpMcpServerSchema = baseMcpServerSchema.extend({
   url: z.string(), // .url() fails with e.g. IP addresses
   type: z.union([z.literal("sse"), z.literal("streamable-http")]).optional(),
@@ -64,6 +82,35 @@ const sseOrHttpMcpServerSchema = baseMcpServerSchema.extend({
        * either way (default "localhost"; RFC 8252 prefers the IP literal).
        */
       redirectHost: z.enum(["localhost", "127.0.0.1"]).optional(),
+      /**
+       * Path that follows the host and port in the redirect URI (default none, so
+       * the redirect is `http://localhost:<port>`). For a client registered with a
+       * path, such as `http://localhost:8765/oauth/callback`.
+       */
+      callbackPath: z
+        .string()
+        .regex(
+          /^\/[^?#\s]*$/,
+          "Start with / and leave out any query or fragment",
+        )
+        .optional(),
+      /**
+       * Extra query parameters on the authorization request, for a server that
+       * needs them (an `audience`, for example).
+       * Those that make up the flow itself cannot be set.
+       */
+      authorizeParams: z
+        .record(z.string().min(1), z.string())
+        .refine(
+          (params) =>
+            !Object.keys(params).some((key) =>
+              RESERVED_AUTHORIZE_PARAMS.has(key.trim().toLowerCase()),
+            ),
+          {
+            message: `authorizeParams cannot set ${[...RESERVED_AUTHORIZE_PARAMS].join(", ")}: the sign-in sets them itself`,
+          },
+        )
+        .optional(),
     })
     .optional(),
 });

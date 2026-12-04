@@ -18,6 +18,7 @@ import { McpOauthStore } from "./mcpOauthStore";
 import { getTlsErrorHint } from "@continuedev/fetch";
 import { probeResourceMetadataUrl } from "./mcpAuthProbe";
 import { checkAuthorizationIssuer } from "./mcpOauthIssuer";
+import { isReservedAuthorizeParam } from "./mcpOauthSettings";
 import {
   DEFAULT_OAUTH_CALLBACK_PORT,
   DEFAULT_OAUTH_REDIRECT_HOST,
@@ -51,6 +52,14 @@ export interface McpOauthOptions {
   clientSecret?: string;
   /** Host written into the redirect URI (default "localhost"). */
   redirectHost?: OauthRedirectHost;
+  /** Path after the host and port in the redirect URI (default none). */
+  callbackPath?: string;
+  /**
+   * Extra query parameters for the authorization request, for a provider that
+   * needs them (an `audience`, for example). The parameters that make
+   * up the flow itself are ignored.
+   */
+  authorizeParams?: Record<string, string>;
   /** Fetch used for discovery, registration and token requests. */
   fetchFn?: FetchLike;
   /**
@@ -238,6 +247,7 @@ export class MCPConnectionOauthProvider implements OAuthClientProvider {
   private _redirectUrlInitialized: Promise<void>;
   private port: number;
   private redirectHost: OauthRedirectHost;
+  private callbackPath: string;
 
   /**
    * @param interactive false for connect-time use: stored tokens are used and
@@ -256,8 +266,13 @@ export class MCPConnectionOauthProvider implements OAuthClientProvider {
     );
     this.port = options.callbackPort ?? DEFAULT_OAUTH_CALLBACK_PORT;
     this.redirectHost = options.redirectHost ?? DEFAULT_OAUTH_REDIRECT_HOST;
+    this.callbackPath = options.callbackPath ?? "";
     // Set default redirect URL immediately for synchronous access
-    this._redirectUrl = getOauthCallbackUrl(this.port, this.redirectHost);
+    this._redirectUrl = getOauthCallbackUrl(
+      this.port,
+      this.redirectHost,
+      this.callbackPath,
+    );
     // Initialize actual redirect URL asynchronously
     this._redirectUrlInitialized = this._initializeRedirectUrl();
   }
@@ -266,7 +281,11 @@ export class MCPConnectionOauthProvider implements OAuthClientProvider {
     try {
       // If IDE supports getExternalUri (VS Code extension), use it for dynamic redirect URI
       if (this.ide.getExternalUri) {
-        const localUri = getOauthCallbackUrl(this.port, this.redirectHost);
+        const localUri = getOauthCallbackUrl(
+          this.port,
+          this.redirectHost,
+          this.callbackPath,
+        );
         const externalUri = await this.ide.getExternalUri(localUri);
         this._redirectUrl = externalUri;
       }
@@ -408,6 +427,16 @@ export class MCPConnectionOauthProvider implements OAuthClientProvider {
       OAUTH_REDIRECT_HOSTS.some((host) => this._redirectUrl.includes(host))
     ) {
       await startCallbackServer(this.port, this.redirectHost);
+    }
+    // Parameters the server needs beyond the standard ones. `set` replaces a value
+    // the SDK already added, so each appears once. The ones that make up the flow
+    // itself are never overridden.
+    for (const [key, value] of Object.entries(
+      this.options.authorizeParams ?? {},
+    )) {
+      if (!isReservedAuthorizeParam(key)) {
+        authorizationUrl.searchParams.set(key.trim(), value);
+      }
     }
     await this.ide.openUrl(authorizationUrl.toString());
   }

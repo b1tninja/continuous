@@ -296,6 +296,24 @@ mcpServers:
 
 With a `clientId` set, Continuous skips dynamic registration and uses that client for the authorization and token requests.
 
+Some providers register a redirect URL that has a path, and some need extra parameters on the authorization request. Register the client with the redirect URL `http://localhost:8765/oauth/callback` and set `callbackPath` to match, and add what the provider needs to `authorizeParams`:
+
+```yaml
+mcpServers:
+  - name: Example
+    type: streamable-http
+    url: https://mcp.example.com/mcp
+    oauth:
+      clientId: my-client-id
+      clientSecret: ${{ secrets.EXAMPLE_MCP_CLIENT_SECRET }}
+      callbackPort: 8765
+      callbackPath: /oauth/callback
+      authorizeParams:
+        audience: https://api.example.com
+```
+
+The parameters that make up the flow itself (`client_id`, `redirect_uri`, `response_type`, `state`, `code_challenge`, `code_challenge_method`, `code_verifier`, `scope`, `resource`) cannot be set this way, and the config is rejected if you try.
+
 ### What the sign-in checks
 
 - The redirect URL is registered exactly as it is used, with no query string, and the per-sign-in `state` value is sent in the authorization request and must come back unchanged.
