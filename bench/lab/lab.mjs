@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { loadProduct } from "./adapter.mjs";
 import { compareRuns, CompareError, formatCompare } from "./lib/compare.mjs";
+import { compareMany, formatCompareMany } from "./lib/compareMany.mjs";
 import { formatDiff } from "./lib/diff.mjs";
 import { writeFixtures } from "./lib/fixtures.mjs";
 import { Budget, machineFacts } from "./lib/guards.mjs";
@@ -38,7 +39,8 @@ commands
   report                    markdown tables with Wilson 95% intervals on the effective n (distinct prompts), raw n beside it
   whitespace [--file F ...] whitespace fidelity of string arguments from args-whitespace results (offline, no model; vLLM issue 48753)
   diff <before> <after>     compare two result files
-  compare <A> <B>           pair two result sets: rates, McNemar exact (per pass and per prompt), flipped cases;
+  compare <A> <B> [<C> ...] pair two result sets: rates, McNemar exact (per pass and per prompt), flipped cases, a power note;
+                            three or more sets: every pair, p-values corrected for the number of pairs (Holm);
                             --unit prompt|pass|auto (auto: prompt when the passes ran at temperature 0)
   envshell <cmd>            the env-shell-tasks suite (does telling the agent its shell reduce failed commands?): list, plan, run, selftest, replay, report, power; envshell help
   replay --dumps PATH       send recorded request dumps through the cache path, report cached/evaluated tokens
@@ -318,10 +320,29 @@ export async function main(argv, env = process.env) {
   }
 
   if (cmd === "compare") {
-    if (rest.length !== 2)
+    if (rest.length < 2)
       return die(
-        "compare needs two result sets: compare <resultsA> <resultsB>",
+        "compare needs two or more result sets: compare <resultsA> <resultsB> [<resultsC> ...]",
       );
+    if (rest.length > 2) {
+      let many;
+      try {
+        many = compareMany(
+          rest.map((x) => ({
+            label: path.basename(x),
+            records: readAll(fileOrDir(x)),
+          })),
+          { unit: v.unit },
+        );
+      } catch (e) {
+        if (e instanceof CompareError) return die(e.message);
+        throw e;
+      }
+      const md = formatCompareMany(many);
+      return v.out
+        ? log("wrote " + writeText(v.out, md, roots))
+        : process.stdout.write(md);
+    }
     let res;
     try {
       res = compareRuns(
