@@ -125,13 +125,15 @@ describe("spawnAgentCommand starts what the tools started before", () => {
 describe("the container's mount is the folder the command starts in (W28)", () => {
   it("invocation and spawn mount the cwd they are given", async () => {
     const executor = executors["a docker container"]();
-    const mountOf = (args: string[]) => args[args.indexOf("-v") + 1];
+    const mountOf = (args: string[]) => args[args.indexOf("--mount") + 1];
     expect(mountOf(executor.invocation("ls", "/work/space").args)).toBe(
-      "/work/space:/work/space:rw",
+      "type=bind,src=/work/space,dst=/work/space",
     );
     startsOk();
     await executor.spawn("ls", { cwd: "/work/space" });
-    expect(mountOf(spawn.mock.calls[0][1])).toBe("/work/space:/work/space:rw");
+    expect(mountOf(spawn.mock.calls[0][1])).toBe(
+      "type=bind,src=/work/space,dst=/work/space",
+    );
     // Without a cwd it is still the process's own folder, as before
     expect(mountOf(executor.invocation("ls").args)).toContain(process.cwd());
   });
