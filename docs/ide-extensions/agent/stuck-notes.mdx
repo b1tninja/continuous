@@ -25,7 +25,7 @@ Two more signals, an identical repeated call (`repeat-call`) and a restated plan
 
 Each signal has two levels, `note` and `stuck`, reached at the counts below. A note is added when a signal reaches `note`. If one signal reaches `stuck`, or two reach `note`, the history as a whole counts as stuck. When several signals are active, one that names the cause (`repeated-block`, `persistent-failure`) is chosen first, then the most severe.
 
-<!-- stuck-thresholds:start -->
+{/* stuck-thresholds:start */}
 | Signal               | `note` | `stuck` |
 | -------------------- | ------ | ------- |
 | `repeat-call`        | 3      | 4       |
@@ -38,7 +38,7 @@ Each signal has two levels, `note` and `stuck`, reached at the counts below. A n
 | `retry-after-fail`   | 3      | 4       |
 | `repeated-block`     | 3      | 5       |
 | `persistent-failure` | 4      | 6       |
-<!-- stuck-thresholds:end -->
+{/* stuck-thresholds:end */}
 
 The counts are in different units: calls, cycles of two calls, reverts or steps, depending on the signal.
 

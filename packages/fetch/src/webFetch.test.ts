@@ -42,6 +42,7 @@ describe.skipIf(!hasOpenssl())("createWebFetch", () => {
   let server: https.Server;
   let plain: http.Server;
   let proxy: http.Server;
+  const tunnels = new Set<{ destroy(): unknown }>();
   let port: number;
   let plainPort: number;
   let proxyPort: number;
@@ -178,6 +179,9 @@ describe.skipIf(!hasOpenssl())("createWebFetch", () => {
     proxy.on("connect", (req, clientSocket, head) => {
       connects.push(req.url ?? "");
       const upstream = net.connect(port, "127.0.0.1", () => {
+        // An upgraded CONNECT socket is no longer the http server's to close
+        tunnels.add(clientSocket);
+        tunnels.add(upstream);
         clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         upstream.write(head);
         upstream.pipe(clientSocket);
@@ -193,6 +197,7 @@ describe.skipIf(!hasOpenssl())("createWebFetch", () => {
   afterAll(async () => {
     server.closeAllConnections?.();
     plain.closeAllConnections?.();
+    for (const socket of tunnels) socket.destroy();
     await new Promise((r) => server.close(r));
     await new Promise((r) => plain.close(r));
     await new Promise((r) => proxy.close(r));

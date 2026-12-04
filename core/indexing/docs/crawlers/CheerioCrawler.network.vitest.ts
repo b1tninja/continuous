@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { setHostResolver } from "../../../util/networkAddress";
+
 import CheerioCrawler from "./CheerioCrawler";
 
 /**
@@ -16,6 +18,9 @@ describe("CheerioCrawler network behaviour", () => {
   const seen: string[] = [];
 
   beforeAll(async () => {
+    // docs.test does not exist: a real lookup of it can take seconds to fail
+    // on a machine whose resolver is slow, and is not what is under test
+    setHostResolver(async () => ["93.184.216.34"]);
     for (const k of ["HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"]) {
       delete process.env[k];
     }
@@ -40,6 +45,7 @@ describe("CheerioCrawler network behaviour", () => {
   });
 
   afterAll(async () => {
+    setHostResolver();
     (proxy as any).closeAllConnections?.();
     await new Promise((r) => proxy.close(r));
   });

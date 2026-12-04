@@ -182,10 +182,10 @@ const PYTHON_CALL_NAMES = [
 ];
 
 /**
- * The text dialects the recovery stage has a parser for, in the order the
- * adapters try them (packages/openai-adapters/src/dialects/recovery.ts): the
- * values `--dialect` and CONTINUE_RECOVER_TEXT_TOOL_CALLS take, besides `off`.
- * A test pins this list to the `toolDialect` config values.
+ * The text dialects the recovery stage has a parser for
+ * (packages/openai-adapters/src/dialects/), in the order of the `toolDialect`
+ * config values: the values `--dialect` and CONTINUE_RECOVER_TEXT_TOOL_CALLS
+ * take, besides `off`. A test pins this list to the config values.
  */
 export const RECOVERY_DIALECTS = [
   "qwen-xml",
@@ -193,6 +193,24 @@ export const RECOVERY_DIALECTS = [
   "llama-json",
   "hermes-json",
   "glm-xml",
+  "harmony",
+  "mistral",
+  "dsml",
+  "deepseek-v31",
+  "deepseek-r1",
+  "kimi-tokens",
+  "kimi-xtml",
+  "minimax-xml",
+  "minimax-ns-xml",
+  "toolcall-json",
+  "granite-tokens",
+  "lfm-tokens",
+  "hy3-tags",
+  "solar-tokens",
+  "longcat-json",
+  "olmo-function-calls",
+  "seed-xml",
+  "cohere-action",
 ];
 
 /**

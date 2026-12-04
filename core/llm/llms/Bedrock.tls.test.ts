@@ -42,6 +42,7 @@ maybeDescribe("Bedrock over TLS (local CA)", () => {
   let caPem: string;
   let server: https.Server;
   let proxy: http.Server;
+  const tunnels = new Set<{ destroy(): unknown }>();
   let serverPort: number;
   let proxyPort: number;
   let connects: string[];
@@ -138,6 +139,9 @@ maybeDescribe("Bedrock over TLS (local CA)", () => {
     proxy.on("connect", (req, clientSocket, head) => {
       connects.push(req.url ?? "");
       const upstream = net.connect(serverPort, "127.0.0.1", () => {
+        // An upgraded CONNECT socket is no longer the http server's to close
+        tunnels.add(clientSocket);
+        tunnels.add(upstream);
         clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         upstream.write(head);
         upstream.pipe(clientSocket);
@@ -151,6 +155,7 @@ maybeDescribe("Bedrock over TLS (local CA)", () => {
   });
 
   afterAll(async () => {
+    for (const socket of tunnels) socket.destroy();
     await new Promise((r) => server.close(r));
     await new Promise((r) => proxy.close(r));
     fs.rmSync(dir, { recursive: true, force: true });
