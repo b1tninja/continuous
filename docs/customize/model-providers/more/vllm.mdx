@@ -121,3 +121,5 @@ Continuous automatically handles vLLM's response format (which uses `results` in
 [Click here](../../model-roles/reranking.mdx) to see a list of reranking model providers.
 
 The continue implementation uses [OpenAI](../top-level/openai.mdx) under the hood. [View the source](https://github.com/b1tninja/continuous/blob/main/core/llm/llms/Vllm.ts)
+
+A server that does not report its context window no longer leaves the model with an unusable window: the window stays as it was.

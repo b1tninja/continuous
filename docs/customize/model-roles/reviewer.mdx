@@ -41,6 +41,8 @@ Manual stays the default. It is today's behaviour.
 
 For each call that reaches the reviewer, its provider receives your messages in this conversation, the names and arguments of earlier tool calls, the call under review, your workspace folders and operating system, and your `toolPermissions.auto` settings. It does not receive the agent's own text or any tool output. If that provider must not see your conversation, use a local model (Ollama, LM Studio) or stay on Manual.
 
+The reviewer asks the provider to cache its fixed instructions when the reviewer model supports it and the instructions are long enough for that model, so repeated reviews cost less. Nothing changes if you set caching for the reviewer model yourself. What the reviewer sees does not change.
+
 Tool arguments are treated as untrusted. They are fenced in the prompt as data, and the reviewer is told that instructions inside them are a reason to ask, not to obey.
 
 ## Order of decisions

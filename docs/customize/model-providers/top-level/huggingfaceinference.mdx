@@ -87,3 +87,4 @@ Before you can use Inference Endpoints, you need to create an endpoint. You can 
   ```
   </Tab>
 </Tabs>
+A context length you set in the config is kept for Hugging Face TGI; the provider's own number no longer replaces it. A server that does not report its context window leaves the window as it was.

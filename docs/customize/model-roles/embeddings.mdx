@@ -65,7 +65,7 @@ See [here](../model-providers/top-level/ollama.mdx) for instructions on how to u
 
 ### Transformers.js (currently VS Code only)
 
-[Transformers.js](https://huggingface.co/docs/transformers.js/index) is a JavaScript port of the popular [Transformers](https://huggingface.co/transformers/) library. It allows embeddings to be calculated entirely locally. The model used is `all-MiniLM-L6-v2`, which is shipped alongside the Continuous extension.
+[Transformers.js](https://huggingface.co/docs/transformers.js/index) is a JavaScript port of the popular [Transformers](https://huggingface.co/transformers/) library. It allows embeddings to be calculated entirely locally. The model used is `all-MiniLM-L6-v2`, which is shipped alongside the Continuous extension. It was trained on natural-language pairs and reads only the first 256 word pieces of each chunk, so it is weak on code. No vectors are built unless you choose an embed model.
 
 <Tabs>
     <Tab title="YAML">

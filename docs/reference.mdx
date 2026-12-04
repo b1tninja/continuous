@@ -114,7 +114,7 @@ The `models` section defines the language models used in your configuration. Mod
 - `defaultCompletionOptions`: Default completion options for model settings.
 
   - `contextLength`: Maximum context length of the model, typically in tokens.
-  - `maxTokens`: Maximum number of tokens to generate in a completion. Not set: the provider's or the published limit for the model, at most a quarter of the context window, and 4,096 when no limit is known. A server on this machine or network that takes OpenAI-style requests, with no known limit, is sent none and decides for itself.
+  - `maxTokens`: Maximum number of tokens to generate in a completion. Not set: the provider's or the published limit for the model, at most a quarter of the context window, and 4,096 when no limit is known. A server on this machine or network that takes OpenAI-style requests, with no known limit, is sent none and decides for itself. A model with no `maxTokens` of your own does not get the provider's built-in cap (8,192 for Anthropic) written in as if you had set it; the model's Overview names where the cap comes from. A model's context window and its maximum output length, once learned from the server, do not overwrite each other, and each custom Bedrock Mantle endpoint learns its own. `cn` fits the number before it sends a request, as the IDE does: a cap above the model's published output limit is lowered to that limit, a cap larger than the room the conversation leaves in the context window is lowered to that room, and the number sent is a whole number. With no `maxTokens`, `cn` sends none; with no context window in the model config, `cn` keeps your cap.
   - `temperature`: Controls the randomness of the completion. Values range from `0.0` (deterministic) to `1.0` (random).
   - `topP`: The cumulative probability for nucleus sampling.
   - `topK`: Maximum number of tokens considered at each step.
@@ -215,6 +215,8 @@ models:
 ### `modeModels`
 
 Which model does what: a different model (and reasoning effort) for each mode, for Loop items and re-plans, for the Auto reviewer and for subagents. For example a stronger model to plan and review, and a faster one to act. Each entry names a model defined under `models` (by its `name`) or in your [model catalog](/customize/model-catalog).
+
+In Settings > Models, the "Which model does what" table starts simple: the switch **Use different models for Plan and Act** is off and one Plan and Act column saves your pick for both modes. Turn it on to set them apart. Loop items, re-plans and subagents sit behind **Advanced**. If Plan and Agent already differ in your config, or a Loop, Re-plan or Subagent choice is set, the switch and the table stay open so nothing you set is hidden.
 
 ```yaml title="config.yaml"
 models:
