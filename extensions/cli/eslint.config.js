@@ -1,6 +1,7 @@
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import tsParser from "@typescript-eslint/parser";
-import importPlugin from "eslint-plugin-import";
+import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
+import importPlugin from "eslint-plugin-import-x";
 import unusedImports from "eslint-plugin-unused-imports";
 
 export default [
@@ -8,7 +9,7 @@ export default [
     files: ["**/*.ts", "**/*.tsx"],
     plugins: {
       "@typescript-eslint": tsPlugin,
-      import: importPlugin,
+      "import-x": importPlugin,
       "unused-imports": unusedImports,
     },
     languageOptions: {
@@ -85,7 +86,7 @@ export default [
       // ],
 
       // Import rules
-      "import/order": [
+      "import-x/order": [
         "error",
         {
           groups: [
@@ -103,7 +104,7 @@ export default [
           },
         },
       ],
-      "import/no-default-export": "error",
+      "import-x/no-default-export": "error",
 
       // Unused code detection
       "no-unused-vars": "off",
@@ -129,19 +130,16 @@ export default [
       "no-console": "off",
     },
     settings: {
-      "import/resolver": {
-        typescript: {
-          project: "./tsconfig.json",
-        },
-        node: true,
-      },
+      "import-x/resolver-next": [
+        createTypeScriptImportResolver({ project: "./tsconfig.json" }),
+      ],
     },
   },
   {
     // Allow default exports in specific files
     files: ["src/index.ts", "*.config.js", "*.config.ts"],
     rules: {
-      "import/no-default-export": "off",
+      "import-x/no-default-export": "off",
     },
   },
   {
