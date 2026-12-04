@@ -26,6 +26,13 @@ export interface GoldenList {
 export interface GoldenSection {
   /** Tool name to the reason it may exceed twice the median of the others. */
   relativeExceptions: Record<string, string>;
+  /**
+   * Tools whose description names the host (platform, architecture, shell), so
+   * their token count differs a little between the machine that wrote the
+   * golden and the one that checks it. Tool name to the tokens it may differ
+   * by, and why. Set by hand; WRITE_GOLDEN=1 keeps it.
+   */
+  hostDependent?: Record<string, { tolerance: number; why: string }>;
   lists: Record<string, GoldenList>;
 }
 
@@ -80,6 +87,7 @@ export function snapshotSection(
   return {
     relativeExceptions:
       previous?.relativeExceptions ?? baselineExceptions(lists),
+    ...(previous?.hostDependent && { hostDependent: previous.hostDependent }),
     lists,
   };
 }
@@ -121,7 +129,11 @@ export function checkSection(
     for (const [name, tokens] of Object.entries(now)) {
       if (!(name in want.tools)) {
         problems.push(`${set.label}: new tool ${name} (${tokens} tokens)`);
-      } else if (want.tools[name] !== tokens) {
+      } else if (
+        want.tools[name] !== tokens &&
+        Math.abs(tokens - want.tools[name]) >
+          (golden.hostDependent?.[name]?.tolerance ?? 0)
+      ) {
         problems.push(
           `${set.label}: ${name} is ${tokens} tokens, the golden says ${want.tools[name]}`,
         );
