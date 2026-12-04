@@ -1,4 +1,5 @@
 import type { McpProbeResult, ProbeHint } from "./probeMcpServer";
+import { describeToolCost, toolCostNote } from "./toolCost";
 
 /*
   What the dialog says after "Test": the probe's answer in plain words. Pure
@@ -19,6 +20,8 @@ export interface ProbeOutcome {
   /** The server's own name and version, when it connected. */
   server?: string;
   counts?: { tools: number; prompts: number; resources: number };
+  /** What the tools cost on every request, when there are any. */
+  costLine?: string;
   toolNames: string[];
   /** Tools whose description reads like instructions to the model. */
   flaggedTools: string[];
@@ -181,6 +184,7 @@ export function describeProbe(
       details: [
         ...r.hints.map((h) => h.text),
         ...costLine(r.toolTokens),
+        ...(toolCostNote(counts.tools) ? [toolCostNote(counts.tools)] : []),
         ...(flagged.length
           ? [
               `Read ${flagged.length === 1 ? "this tool's description" : "these tools' descriptions"} before you approve: ${flagged.join(", ")}. The text reads like instructions to the model.`,
@@ -195,6 +199,7 @@ export function describeProbe(
           }
         : {}),
       counts,
+      ...(counts.tools > 0 ? { costLine: describeToolCost(counts.tools) } : {}),
       toolNames: r.tools.map((t) => t.name),
       flaggedTools: flagged,
       stderr: [],
