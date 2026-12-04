@@ -32,7 +32,7 @@ describe("stuck notes docs page", () => {
 
   it("carries the thresholds that STUCK_THRESHOLDS holds", () => {
     const m = page.match(
-      /<!-- stuck-thresholds:start -->\n([\s\S]*?)\n<!-- stuck-thresholds:end -->/,
+      /\{\/\* stuck-thresholds:start \*\/\}\n([\s\S]*?)\n\{\/\* stuck-thresholds:end \*\/\}/,
     );
     expect(m).not.toBeNull();
     expect(m![1]).toBe(expectedTable());
