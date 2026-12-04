@@ -76,6 +76,8 @@ If a hook sets both, the stricter one applies, and a value that is not understoo
 
 ## Running a program without a shell
 
+Without `args`, a command hook is run by `cmd.exe /d /s /c` on Windows and `/bin/sh -c` elsewhere, not by the shell the terminal tool uses. `continuous hooks` and its help say so.
+
 A command hook with an `args` list starts the program named in `command` directly, with no shell. Each entry of `args` reaches the program as one argument, so a space, a quote, `&`, `|`, `$` or `%` in it is not split, expanded or quoted again:
 
 ```json

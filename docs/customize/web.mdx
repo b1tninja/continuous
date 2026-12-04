@@ -168,12 +168,13 @@ Built:
 - The guarded fetch for the tools: http and https only, no user names in URLs, a secret scan on the URL, the address resolved once and pinned, every redirect re-checked, public-to-private redirects refused, the byte cap and the deadline.
 - The `web:` section: schema, defaults, the tighten-only rule, the old keys as aliases, and `web.limits.maxBytes`, `web.limits.timeoutSeconds` and `web.limits.maxRedirects` in force.
 - The User-Agent policy and per-host headers (WB17): `Continuous-User` and `Continuous-Crawler` on every path but the GitHub crawler, `web.userAgent`, `web.acceptLanguage` and `web.hosts`.
+- `robots.txt` for the Cheerio docs crawler (WB18, WB19): it reads each site's file before fetching a page, skips a page closed to `Continuous-Crawler` and does not follow its links. If the file cannot be reached (a server error) nothing on that site is crawled; a missing file (404) means no restriction. The Chromium and GitHub crawlers do not read it.
 - The web search provider layer (WB53): `web.search` in force for `search_web` and `@web`, with the `searxng` and `custom` providers, the search User-Agent and the tighten-only rule for search.
 - The Web level (WB45): the seven levels, presets, session grants, `host:` allow rules, `web.enabled` in force, and the cloud metadata refusal.
 
 Planned, in the order they can land:
 
-- `robots.txt`: a parser (WB18), the crawler respecting it (WB19), and the fetch tool asking on a disallow (WB20).
+- `robots.txt` for the fetch tool, asking on a disallow (WB20).
 - `host:` and `net:` rules for every web path, at every redirect (WB21).
 - `@url`, favicon and search brought onto the guarded fetch with caps (WB23).
 - A fetch record and a provenance line for each fetch (WB24), then a session cache and per-host rate limits (WB25).

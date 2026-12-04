@@ -45,7 +45,7 @@ IDGAF is the level above Permissive, and the last preset. It is short for "I don
 
 It is a level of the areas that guard calls: Context use, Tool use, File edits and Web. Plan edits and Questions do not offer it, because their levels say who makes a decision, not how much risk is accepted. On Questions, the counterpart is Delegate.
 
-- **Rules:** in an area at IDGAF your Never, Ask and locked (`floor`) rules are not read. Always rules still work.
+- **Rules:** in an area at IDGAF your Never, Ask and locked (`floor`) rules are not read. Always rules still work. The Rules view marks the deny and ask rules that are not read because their area is at IDGAF. At Web IDGAF a refusal or an ask that is not one of your rules, such as the tainted-session ask, is kept.
 - **Safety switches:** they are separate from rules, and every switch that is on applies at IDGAF as at any other level, including the Plan-mode hold and the approval of MCP tools. What the switches show is what happens.
 - **Preset:** the IDGAF preset sets Context use, Tool use, File edits and Web to IDGAF, sets Plan edits to Permissive, leaves Questions at its default and turns the safety switches off. Turn any one back on and it applies. It is saved to `permissions.yaml` like any other preset; `--auto` and `--policy idgaf` on the command line last for that run. A saved `yolo` level is read as `idgaf`.
 
@@ -210,7 +210,7 @@ Each of Context use, Tool use and File edits has a **Try a call** box. Choose wh
 - a step-by-step explanation: the command check, the built-in rule check, locked rules, Never rules, protected paths, Ask rules, Always rules, the area's level, and whether the reviewer would be consulted
 - command-check findings, and whether a tool result with the text you give would be marked by the injection notice
 
-The test runs the same check the agent uses. Nothing is run, written or sent, and no model is asked: when the call would reach the reviewer model, the result says "would ask the reviewer".
+The test runs the same check the agent uses. Nothing is run, written or sent, and no model is asked: when the call would reach the reviewer model, the result says "would ask the reviewer". For a terminal command it also says which shell the command was read with (`continuous permissions test` prints a `Shell:` line). In a remote window (SSH, WSL, dev container) the shell counts as not known rather than the shell of the machine the editor runs on, as it does for the terminal tool.
 
 ## While it loads, and when it fails
 
@@ -228,9 +228,13 @@ The interactive terminal agent shows one line in its header, once per user: "Per
 
 `~/.continuous/permissions.yaml` that exists but is not valid YAML, or has the wrong structure (an unknown top-level key, or `allow`, `ask` or `exclude` that is not a list), is no longer read as "no rules". `cn -p` and `cn serve` refuse to start and exit with code 2, naming the file and the line and column of the error, never its contents. Pass `--ignore-broken-config` to continue with the file ignored; headless runs then use only the defaults, where `Bash` asks and is refused. The interactive agent starts and prints a WARNING block. A missing file is fine. `continuous permissions add` will not write over a broken file.
 
+One bad entry no longer discards the whole file. A bad `allow` entry is skipped with a warning that names it. A bad `ask` or `exclude` entry stops a headless start (`cn -p`, `cn serve`) and names the entry, because the guard you wrote would not apply; `--ignore-broken-config` starts anyway.
+
+If the file sets Plan edits or Questions to `idgaf`, which neither offers, a notice says it is read as Permissive or Delegate. The level that applies is unchanged. The notice shows in Settings, in `continuous doctor` and when the terminal agent starts.
+
 ## Raising a level in the terminal agent
 
-`/policy` asks once before it moves an area up to Automatic, Permissive or IDGAF from a lower level. The first run changes nothing and prints one line naming each area and both levels, such as `Permission levels: tools cautious to permissive. Fewer calls will ask first. Nothing was changed. Run "/policy tools=permissive --yes" to apply it.` Run it again with `--yes` to apply it. Lowering a level, or moving from Manual to Cautious, never asks. `--policy` on the command line is already explicit, so it does not ask. Every change, asked or not, is written to the [audit trail](/ide-extensions/agent/audit-trail#setting-changes) with where it came from.
+`/policy` asks once before it moves an area up to Automatic, Permissive or IDGAF from a lower level, and that includes the Web level (`/policy web=idgaf`). `/policy idgaf` also asks before it turns every safety check off, even when your levels are already IDGAF, and any other change that switches a safety check off asks too. Web changes are written to the audit trail, and the editor asks you to confirm a saved Web raise. `--policy idgaf` on the command line lasts only for that run: a later `/policy` saves your own change on top of what the file held, not the flag's levels. The first run changes nothing and prints one line naming each area and both levels, such as `Permission levels: tools cautious to permissive. Fewer calls will ask first. Nothing was changed. Run "/policy tools=permissive --yes" to apply it.` Run it again with `--yes` to apply it. Lowering a level, or moving from Manual to Cautious, never asks. `--policy` on the command line is already explicit, so it does not ask. Every change, asked or not, is written to the [audit trail](/ide-extensions/agent/audit-trail#setting-changes) with where it came from.
 
 ## From the terminal agent
 
