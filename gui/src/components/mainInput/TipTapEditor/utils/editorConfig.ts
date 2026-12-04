@@ -20,6 +20,7 @@ import { exitEdit } from "../../../../redux/thunks/edit";
 import { askToStopResponse } from "../../../../redux/thunks/interruptConfirm";
 import { getFontSize, isJetBrains } from "../../../../util";
 import { CodeBlock, Mention, PromptBlock, SlashCommand } from "../extensions";
+import { ChatImage } from "../extensions/Image/ChatImage";
 import { TipTapEditorProps } from "../TipTapEditor";
 import {
   getContextProviderDropdownOptions,
@@ -157,7 +158,7 @@ export function createEditorConfig(options: {
     extensions: [
       Document,
       UndoRedo,
-      Image.extend({
+      ChatImage.extend({
         addProseMirrorPlugins() {
           // Pasted images are taken by useChatInputDrop (the same checks and
           // result line as a drop), before ProseMirror sees the paste.
