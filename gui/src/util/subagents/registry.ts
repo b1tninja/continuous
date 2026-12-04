@@ -66,6 +66,34 @@ export function stopSubagentRun(toolCallId: string): boolean {
   return true;
 }
 
+/** Per run: aborts the turn in flight (a model call or a tool call). */
+const interrupters = new Map<string, () => boolean>();
+
+export function registerSubagentInterrupt(
+  runId: string,
+  interrupt: () => boolean,
+): () => void {
+  interrupters.set(runId, interrupt);
+  return () => {
+    if (interrupters.get(runId) === interrupt) interrupters.delete(runId);
+  };
+}
+
+export type InterruptOutcome = "interrupted" | "not-live" | "nothing-queued";
+
+/**
+ * Interrupt, separate from Stop: the run keeps going. The model call or tool
+ * call in flight is cancelled (partial text is kept) and the queued messages
+ * are delivered as the next user message. With nothing queued there is
+ * nothing to deliver, so nothing is interrupted.
+ */
+export function interruptSubagentRun(runId: string): InterruptOutcome {
+  const interrupt = interrupters.get(runId);
+  if (!runs.has(runId) || !interrupt) return "not-live";
+  if (peekInbox(runId).length === 0) return "nothing-queued";
+  return interrupt() ? "interrupted" : "not-live";
+}
+
 export function isSubagentRunLive(toolCallId: string): boolean {
   return runs.has(toolCallId);
 }
