@@ -3,6 +3,8 @@ import { execSync } from "child_process";
 import { sanitiseEnvValue } from "core/util/envDisclosure.js";
 import type { ChatCompletionMessageParam } from "openai/resources.mjs";
 
+import { GIT_QUERY_TIMEOUT_MS } from "./util/git.js";
+
 /**
  * The facts about a session that change between two runs in the same folder:
  * the date and the git status. They used to sit in the system message, where
@@ -17,7 +19,10 @@ import type { ChatCompletionMessageParam } from "openai/resources.mjs";
 
 function isGitRepo(): boolean {
   try {
-    execSync("git rev-parse --is-inside-work-tree", { stdio: "ignore" });
+    execSync("git rev-parse --is-inside-work-tree", {
+      stdio: "ignore",
+      timeout: GIT_QUERY_TIMEOUT_MS,
+    });
     return true;
   } catch {
     return false;
@@ -90,6 +95,7 @@ function getGitStatus(): string {
     const result = execSync("git status --porcelain", {
       encoding: "utf-8",
       cwd: process.cwd(),
+      timeout: GIT_QUERY_TIMEOUT_MS,
     });
     return gitStatusForPrompt(capGitStatus(result)) || "Working tree clean";
   } catch {

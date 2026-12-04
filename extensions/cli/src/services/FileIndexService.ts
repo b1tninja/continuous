@@ -22,6 +22,7 @@ export interface FileIndexServiceState {
 
 export class FileIndexService extends BaseService<FileIndexServiceState> {
   private fzf: AsyncFzf<FileItem[]> | null = null;
+  private indexing: Promise<void> | null = null;
 
   // Helper to check if a file should be included based on FILE_PATTERNS
   private shouldIncludeFile(filePath: string): boolean {
@@ -103,9 +104,25 @@ export class FileIndexService extends BaseService<FileIndexServiceState> {
     });
   }
 
+  /**
+   * Start-up does not walk the directory: a headless run never searches for a
+   * file, and the walk costs up to a second on a large tree. The first search
+   * (`ensureIndexed`, called by `filterFiles`) builds the index.
+   */
   async doInitialize(): Promise<FileIndexServiceState> {
-    await this.performFullIndex();
+    this.indexing = null;
     return this.getState();
+  }
+
+  /**
+   * Build the index the first time it is needed; later and concurrent calls
+   * share that one walk. `refreshIndex` walks again on request.
+   */
+  public ensureIndexed(): Promise<void> {
+    if (!this.indexing) {
+      this.indexing = this.performFullIndex();
+    }
+    return this.indexing;
   }
 
   async cleanup(): Promise<void> {
@@ -128,6 +145,10 @@ export class FileIndexService extends BaseService<FileIndexServiceState> {
   ): Promise<void> {
     this.setState({ isIndexing: true, error: null });
 
+    // Set when the timer wins, so the walk stops descending instead of
+    // running on in the background
+    let cancelled = false;
+
     try {
       const currentDir = process.cwd();
       logger.debug(`Starting file index in directory: ${currentDir}`);
@@ -146,6 +167,9 @@ export class FileIndexService extends BaseService<FileIndexServiceState> {
           return this.shouldIncludeFile(path);
         })
         .exclude((dirName) => {
+          if (cancelled) {
+            return true;
+          }
           // Exclude directories based on FILE_IGNORE_PATTERNS
           for (const pattern of FILE_IGNORE_PATTERNS) {
             if (pattern.startsWith("**/") && pattern.endsWith("/**")) {
@@ -176,6 +200,9 @@ export class FileIndexService extends BaseService<FileIndexServiceState> {
         const result = await Promise.race([fileIndexPromise, timeoutPromise]);
 
         if (result === "timeout") {
+          cancelled = true;
+          // The walk may still reject after the timer won; nobody awaits it
+          fileIndexPromise.catch(() => {});
           this.setState({
             files: [],
             isIndexing: false,
@@ -225,13 +252,15 @@ export class FileIndexService extends BaseService<FileIndexServiceState> {
   }
 
   public async refreshIndex(bypassTimeout: boolean = false): Promise<void> {
-    await this.performFullIndex(bypassTimeout);
+    this.indexing = this.performFullIndex(bypassTimeout);
+    await this.indexing;
   }
 
   public async filterFiles(
     filterText: string,
     limit: number = 10,
   ): Promise<FileItem[]> {
+    await this.ensureIndexed();
     const files = this.getFiles();
 
     if (filterText.length === 0) {
