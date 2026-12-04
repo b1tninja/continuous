@@ -5,6 +5,10 @@ import {
   ContextProviderExtras,
 } from "../../";
 import { getUriDescription } from "../../util/uri";
+import { isSecretPath } from "../../util/workspaceContext";
+
+export const SECRET_FILE_NOTICE =
+  "This file's name marks it as one that holds secrets, so its contents are not shared. Ask the person to paste what you need.";
 
 class CurrentFileContextProvider extends BaseContextProvider {
   static description: ContextProviderDescription = {
@@ -39,10 +43,15 @@ class CurrentFileContextProvider extends BaseContextProvider {
       name = "Active file: " + baseName;
     }
 
+    // A secret file (`.env`, keys, credentials) is named, never read into the prompt (ENV35).
+    const body = isSecretPath(currentFile.path)
+      ? `${relativePathOrBasename}: ${SECRET_FILE_NOTICE}`
+      : `\`\`\`${relativePathOrBasename}\n${currentFile.contents}\n\`\`\``;
+
     return [
       {
         description: last2Parts,
-        content: `${prefix}\n\n\`\`\`${relativePathOrBasename}\n${currentFile.contents}\n\`\`\``,
+        content: `${prefix}\n\n${body}`,
         name,
         uri: {
           type: "file",
