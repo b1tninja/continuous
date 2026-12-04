@@ -37,12 +37,12 @@ import {
 import { capAtDefaults, isSafeMode } from "../safeMode.js";
 
 import { isAutoReviewEnabled } from "./coreRules.js";
+import { PERMISSIONS_YAML_PATH } from "./permissionsYamlLoader.js";
 import {
   updateForState,
   withPolicyChange,
   type PolicyFileState,
 } from "./policyFileState.js";
-import { PERMISSIONS_YAML_PATH } from "./permissionsYamlLoader.js";
 import type { PermissionMode } from "./types.js";
 
 /**

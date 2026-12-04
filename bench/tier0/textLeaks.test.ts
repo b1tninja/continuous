@@ -157,7 +157,7 @@ describe("--dialect", () => {
       "utf-8",
     );
     const block = /TOOL_DIALECT_VALUES = \[([^\]]*)\]/.exec(source);
-    const values = [...(block?.[1] ?? "").matchAll(/"([a-z-]+)"/g)].map(
+    const values = [...(block?.[1] ?? "").matchAll(/"([a-z0-9-]+)"/g)].map(
       (m) => m[1],
     );
     expect(values.length).toBeGreaterThan(5);
