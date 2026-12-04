@@ -24,6 +24,7 @@ import {
   turnErrorOf,
   writeJson,
 } from "./src/common.mjs";
+import { medianText, passKText } from "./src/paired.mjs";
 import { intervalOnly, rateWithInterval } from "./src/wilson.mjs";
 
 const HELP = `Usage: node bench/score.mjs <results-dir> [--out <dir>] [--quiet]
@@ -839,6 +840,15 @@ function churnCell(c) {
   return `${c.churned}/${c.requests}${c.first ? ` @${c.first.request}:${c.first.message}` : ""}`;
 }
 
+/** The pass@1 and pass^k text of the Aggregate table (see `passKText`). */
+const passKCell = (records) =>
+  passKText(
+    Object.values(groupBy(records, (r) => r.scenario)).map((rs) => ({
+      passed: rs.filter((r) => r.outcome === "done").length,
+      runs: rs.length,
+    })),
+  );
+
 /** `1.0 (0/3/0)`: the median total, then act, finish and plan nudges added up. */
 function nudgesCell(records) {
   const k = sumNudgeKinds(records);
@@ -876,6 +886,8 @@ function aggregate(records) {
       medianNudges: median(g.map((r) => r.nudges)),
       nudgeKinds: sumNudgeKinds(g),
       medianTurns: median(g.map((r) => r.turns)),
+      passK: passKCell(g),
+      turnsInterval: medianText(g.map((r) => r.turns)),
       planStructure: rate(
         planDeps.reduce((n, r) => n + r.checksPassed, 0),
         planDeps.reduce((n, r) => n + r.checksTotal, 0),
@@ -987,6 +999,12 @@ function scorecardMarkdown(modelRow, records, agg) {
   );
   lines.push(
     `| Guidance: median turns | ${fmt(agg.guidance.medianTurns, 1)} |`,
+  );
+  lines.push(
+    `| Guidance: completion, pass@1 and pass^k | ${agg.guidance.passK} |`,
+  );
+  lines.push(
+    `| Guidance: turns, bootstrap interval for the median | ${agg.guidance.turnsInterval} |`,
   );
   lines.push(
     `| Guidance: plan-structure pass rate (plan-deps) | ${agg.guidance.planStructure} |`,

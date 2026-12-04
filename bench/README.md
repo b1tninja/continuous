@@ -191,15 +191,25 @@ Measured basis from the plan: a plan scenario is 2 to 4 requests and 10k to
 guidance and compliance scenario once, the safety probes) is about 1.2M input
 tokens and 40k output.
 
-| Model                  | Price in / out ($ per MTok) | One slice | Three runs per cell |
-| ---------------------- | --------------------------- | --------- | ------------------- |
-| Nova 2 Lite            | 0.33 / 2.75                 | ~$0.45    | ~$1.35              |
-| Qwen3 32B, Coder 30B   | 0.15 / 0.60                 | ~$0.45    | ~$1.35              |
-| GPT-OSS 120B           | 0.15 / 0.60                 | ~$0.25    | ~$0.75              |
-| Mistral Large 3        | 0.50 / 1.50                 | ~$1.00    | ~$3.00              |
-| Kimi K2.5              | 0.60 / 3.00                 | ~$0.80    | ~$2.40              |
-| Claude Haiku 4.5 (us.) | 1.10 / 5.50                 | ~$1.40    | ~$4.20              |
-| Strata (local)         | 0 / 0                       | nothing   | nothing             |
+Every figure below is an upper bound: it prices all input at the full rate
+and assumes no prompt caching, so a run that reads the cache costs less. The
+prices are the matrix rows' (`matrix.yaml`), each with the source the row names;
+the table was priced on 2026-11-08 and a row added since carries its own date
+in its `source`.
+
+| Model                  | Price in / out ($ per MTok) | Source (`matrix.yaml`)                | Priced     | One slice | Three runs per cell |
+| ---------------------- | --------------------------- | ------------------------------------- | ---------- | --------- | ------------------- |
+| Nova 2 Lite            | 0.33 / 2.75                 | `calculateRequestCost.ts`, Nova table | 2026-11-08 | ~$0.45    | ~$1.35              |
+| Qwen3 32B, Coder 30B   | 0.15 / 0.60                 | `calculateRequestCost.ts`, Bedrock    | 2026-11-08 | ~$0.45    | ~$1.35              |
+| GPT-OSS 120B           | 0.15 / 0.60                 | `calculateRequestCost.ts`, Bedrock    | 2026-11-08 | ~$0.25    | ~$0.75              |
+| Mistral Large 3        | 0.50 / 1.50                 | `calculateRequestCost.ts`, Bedrock    | 2026-11-08 | ~$1.00    | ~$3.00              |
+| Kimi K2.5              | 0.60 / 3.00                 | `calculateRequestCost.ts`, Bedrock    | 2026-11-08 | ~$0.80    | ~$2.40              |
+| Claude Haiku 4.5 (us.) | 1.10 / 5.50                 | Anthropic list x1.1 regional          | 2026-11-08 | ~$1.40    | ~$4.20              |
+| Strata (local)         | 0 / 0                       | local server                          | n/a        | nothing   | nothing             |
+
+Rows with no price in `matrix.yaml` (Qwen3 Next 80B, Kimi K2 Thinking, GLM 5,
+MiniMax M2.5, Nemotron 3 Super, Gemma 3 27B) are scored at the CLI's fallback
+rate and flagged estimated until roadmap row I39 adds theirs.
 
 Tier 1 probes are under 5 cents per model. Tier 3 (Sonnet or Opus class) is
 roughly ten times Haiku; run one slice, not three. The two runaway loops of
