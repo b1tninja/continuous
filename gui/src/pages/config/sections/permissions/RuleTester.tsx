@@ -119,6 +119,14 @@ export function TestResult({ result }: { result: ToolCallTestResult }) {
       <p className="my-1 text-xs break-words" data-testid="test-reason">
         {result.reason}
       </p>
+      {result.shell && (
+        <p
+          className="my-1 text-2xs text-description-muted"
+          data-testid="test-shell"
+        >
+          Shell: {result.shell.label}
+        </p>
+      )}
       {result.matchedRules.length > 0 && (
         <div data-testid="test-matched">
           <div className="text-2xs font-semibold">Rules that match</div>

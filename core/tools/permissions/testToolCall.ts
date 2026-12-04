@@ -32,6 +32,7 @@ import {
   type InjectionMatch,
 } from "./injection";
 import { mcpRuleName, parsePermissions } from "./names";
+import { testedShell, type TestedShell } from "./testedShell";
 import {
   areaOfTool,
   DEFAULT_POLICY_LEVELS,
@@ -139,6 +140,8 @@ export interface ToolCallTestResult {
   wouldAskReviewer: boolean;
   /** Only with `taint` given: the sink class the call is, when it is one */
   taintSink?: Sink;
+  /** Only for a terminal command: the shell it was read with, and how that is known */
+  shell?: TestedShell;
   lint: LintFinding[];
   steps: TestStep[];
   notes: string[];
@@ -704,6 +707,7 @@ export function testToolCall(input: TestToolCallInput): ToolCallTestResult {
     matchedRules: matches,
     wouldAskReviewer: verdict.wouldAskReviewer,
     ...(evaluated.taintSink ? { taintSink: evaluated.taintSink } : {}),
+    ...(call.kind === "command" ? { shell: testedShell(input.shell) } : {}),
     lint,
     steps: [],
     notes,
