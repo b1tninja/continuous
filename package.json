@@ -7,6 +7,7 @@
     "tsc:watch:vscode": "tsc --project extensions/vscode/tsconfig.json --watch --noEmit --pretty",
     "tsc:watch:core": "tsc --project core/tsconfig.json --watch --noEmit --pretty",
     "tsc:watch:binary": "tsc --project binary/tsconfig.json --watch --noEmit --pretty",
+    "pr": "node scripts/pr-create.mjs",
     "format": "node scripts/ci/format.mjs --write",
     "format:check": "node scripts/ci/format.mjs --check",
     "prepare": "husky"
