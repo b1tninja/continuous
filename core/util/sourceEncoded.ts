@@ -1,3 +1,8 @@
+/** The platform of this process; the chat webview, which has no `process`, is not Windows. */
+function hostPlatform(): NodeJS.Platform {
+  return typeof process !== "undefined" ? process.platform : "linux";
+}
+
 /**
  * `bash -lc 'source <(echo <base64> | base64 -d)'`: bash runs `command`
  * exactly as written, whatever passes the command line between (wsl.exe,
@@ -10,7 +15,7 @@
  */
 export function sourceEncodedArgs(
   command: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = hostPlatform(),
 ): string[] {
   const refusal = commandTooLongMessage(command, platform);
   if (refusal) {
@@ -32,12 +37,13 @@ export const MAX_ENCODED_COMMAND_BYTES = 24_000;
  */
 export function commandTooLongMessage(
   command: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = hostPlatform(),
 ): string | undefined {
   if (platform !== "win32") {
     return undefined;
   }
-  const bytes = Buffer.byteLength(command, "utf8");
+  // TextEncoder, not Buffer: the chat webview bundles this file and has no Buffer
+  const bytes = new TextEncoder().encode(command).length;
   if (bytes <= MAX_ENCODED_COMMAND_BYTES) {
     return undefined;
   }

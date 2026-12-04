@@ -9,6 +9,13 @@ const pressEsc = async (stdin: { write: (data: string) => void }) => {
   await new Promise((resolve) => setTimeout(resolve, 50));
 };
 
+/** Waits until the edit selector is open (or closed); a fixed sleep fails on a loaded machine. */
+const waitForSelector = (lastFrame: () => string | undefined, open: boolean) =>
+  waitForCondition(
+    () => Boolean(lastFrame()?.includes("No user messages to edit")) === open,
+    5000,
+  );
+
 /**
  * Integration tests for the message edit feature in TUIChat
  *
@@ -33,7 +40,7 @@ describe("TUIChat - Message Edit Feature", () => {
     await pressEsc(stdin);
 
     // Wait for UI to update
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForSelector(lastFrame, true);
 
     // Verify selector is now open
     frame = lastFrame();
@@ -47,7 +54,7 @@ describe("TUIChat - Message Edit Feature", () => {
     // Open edit selector (double Esc)
     await pressEsc(stdin);
     await pressEsc(stdin);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForSelector(lastFrame, true);
 
     // Verify selector is open
     let frame = lastFrame();
@@ -73,7 +80,7 @@ describe("TUIChat - Message Edit Feature", () => {
     // Open edit selector
     await pressEsc(stdin);
     await pressEsc(stdin);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForSelector(lastFrame, true);
 
     // Verify edit selector is open
     let frame = lastFrame();
@@ -82,7 +89,7 @@ describe("TUIChat - Message Edit Feature", () => {
 
     // Press Esc to exit
     await pressEsc(stdin);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForSelector(lastFrame, false);
 
     // Verify edit selector is closed
     frame = lastFrame();
@@ -129,9 +136,7 @@ describe("TUIChat - Message Edit Feature", () => {
       await pressEsc(stdin);
 
       // Wait for selector to open (poll instead of fixed timeout)
-      await waitForCondition(
-        () => lastFrame()?.includes("No user messages to edit") ?? false,
-      );
+      await waitForSelector(lastFrame, true);
 
       // Verify selector opened
       let frame = lastFrame();
@@ -144,9 +149,7 @@ describe("TUIChat - Message Edit Feature", () => {
       await pressEsc(stdin);
 
       // Wait for selector to close (poll instead of fixed timeout)
-      await waitForCondition(
-        () => !(lastFrame()?.includes("No user messages to edit") ?? true),
-      );
+      await waitForSelector(lastFrame, false);
 
       frame = lastFrame();
 

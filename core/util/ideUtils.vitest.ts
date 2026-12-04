@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { isOutsideDirs, staysInDir } from "./ideUtils";
 import { findUriInDirs } from "./uri";
 
@@ -13,6 +13,21 @@ const FILE_URI =
 const BACKSLASH = "D:\\Qsync\\VBNETProjects\\Kuid Lister\\.gitignore-python";
 const FORWARD = "D:/Qsync/VBNETProjects/Kuid Lister/.gitignore-python";
 const LOWER_TRAIL = "d:\\Qsync\\VBNETProjects\\Kuid Lister\\";
+
+/**
+ * findUriInDirs compares names without case on a Windows host and with case
+ * elsewhere (util/uri.ts). Tests about names say which host they mean.
+ */
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+function runningOn(platform: NodeJS.Platform) {
+  Object.defineProperty(process, "platform", {
+    value: platform,
+    configurable: true,
+  });
+}
+afterEach(() => {
+  if (realPlatform) Object.defineProperty(process, "platform", realPlatform);
+});
 
 describe("Windows paths that spell one place stay inside the workspace", () => {
   it.each([
@@ -50,6 +65,7 @@ describe("Windows paths that spell one place stay inside the workspace", () => {
   });
 
   it("matches a Windows drive letter without case, and still resolves ..", () => {
+    runningOn("linux");
     expect(findUriInDirs(FILE_URI, [VSCODE]).foundInDir).toBe(VSCODE);
     expect(
       findUriInDirs("file:///D%3A/Code/App/a.ts", ["file:///d%3A/code/app"])
@@ -94,6 +110,7 @@ describe("Windows paths that spell one place stay inside the workspace", () => {
   });
 
   it("a POSIX path stays case-sensitive", () => {
+    runningOn("linux");
     expect(staysInDir("file:///home/u/Proj/a.ts", "file:///home/u/proj")).toBe(
       false,
     );

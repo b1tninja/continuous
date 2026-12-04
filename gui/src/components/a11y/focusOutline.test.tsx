@@ -316,8 +316,14 @@ describe("text fields in a bordered wrapper show focus on the wrapper", () => {
           ),
       );
     expect(focusRules).toHaveLength(1);
-    // Read the longhand: jsdom 31 serialises `outline: none` as "outline: medium" in cssText
-    expect(focusRules[0].style.getPropertyValue("outline-style")).toBe("none");
+    // jsdom's CSS parser differs between versions: some expand `outline: none`
+    // to the longhand, some keep the shorthand, and some print "outline:
+    // medium" in cssText. Read whichever form this one produced.
+    const style = focusRules[0].style;
+    expect(
+      style.getPropertyValue("outline-style") ||
+        style.getPropertyValue("outline"),
+    ).toBe("none");
     expect(focusRules[0].cssText).toMatch(
       /border-color:\s*var\(--vscode-focusBorder/,
     );
