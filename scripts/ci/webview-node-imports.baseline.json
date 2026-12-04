@@ -22,20 +22,8 @@
       "importer": "core/tools/permissions/readOnlyCommand.ts"
     },
     {
-      "module": "node:url",
-      "importer": "core/util/checkpoints.ts"
-    },
-    {
       "module": "node:child_process",
       "importer": "core/util/containerStatus.ts"
-    },
-    {
-      "module": "node:path",
-      "importer": "core/util/uri.ts"
-    },
-    {
-      "module": "node:url",
-      "importer": "core/util/uri.ts"
     },
     {
       "module": "node:http",

@@ -1,0 +1,55 @@
+{
+  "comment": "Files the chat webview bundles that use `process` or `Buffer` with no `typeof` test (scripts/ci/check-page-globals.mjs). Each entry needs the reason the page never reaches it, or it is a bug to fix. Regenerate with --update after fixing one.",
+  "entries": [
+    {
+      "file": "core/llm/llms/bedrockHelpers.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/tools/permissions/readOnlyCommand.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/tools/permissions/substitutions.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/tools/toolSearch.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/util/containerArgs.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/util/containerStatus.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/util/contextAgeing.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/util/shell.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/util/sourceEncoded.ts",
+      "name": "Buffer",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    },
+    {
+      "file": "core/util/terminalEnvironment.ts",
+      "name": "process",
+      "why": "Unreviewed: found by the scan; whether the page reaches it is not checked."
+    }
+  ]
+}

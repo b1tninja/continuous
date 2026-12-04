@@ -1,5 +1,3 @@
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as URI from "uri-js";
 
 /** Converts any OS path to cleaned up URI path segment format with no leading/trailing slashes
@@ -39,19 +37,6 @@ function withLowerDrive(parts: string[]): string[] {
 
 export function normalizedUriPathParts(uri: string): string[] {
   const comps = URI.parse(uri);
-  if (comps.scheme === "file") {
-    try {
-      // fileURLToPath percent-decodes and resolves dot segments.
-      return withLowerDrive(
-        path
-          .normalize(fileURLToPath(uri))
-          .split(/[/\\]/)
-          .filter((part) => part !== ""),
-      );
-    } catch {
-      // Not a file URL this platform accepts; fall through.
-    }
-  }
   const raw = (comps.path ?? "").replace(/\\/g, "/");
   const stack: string[] = [];
   for (const seg of raw.split("/")) {
@@ -69,6 +54,9 @@ export function normalizedUriPathParts(uri: string): string[] {
     }
     stack.push(decoded);
   }
+  // A file URL names a machine in its host (a UNC share on Windows).
+  const host = comps.scheme === "file" ? (comps.host ?? "").toLowerCase() : "";
+  if (host !== "" && host !== "localhost") stack.unshift(host);
   return withLowerDrive(stack);
 }
 

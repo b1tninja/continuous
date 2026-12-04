@@ -110,6 +110,11 @@ describe("with no Node path or os, as in the chat webview", () => {
       expect(checkpointHoldsSecret("file:///home/u/.ssh/id_rsa")).toBe(true);
       expect(checkpointHoldsSecret("file:///c%3A/p/src/a.ts")).toBe(false);
     });
+
+    it("decodes an escaped name before judging it", () => {
+      expect(checkpointHoldsSecret("file:///home/u/%2Eenv")).toBe(true);
+      expect(checkpointHoldsSecret("file:///home/u/.ssh/id%5Frsa")).toBe(true);
+    });
   });
 
   describe("protectedPathHit", () => {
