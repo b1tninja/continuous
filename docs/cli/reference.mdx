@@ -137,6 +137,7 @@ Run reviews on your changes.
 | `--fail-fast`                 | Stop at the first failure                            |
 | `--review-agents <agents...>` | Run only these review agents                         |
 | `--agents-from-working-tree`  | Read the instruction files from the working tree. By default `.continue/agents/*.md`, `.continue/checks/*.md` and the `.continuous` folders come from the base ref, so a pull request cannot change the policy that reviews it |
+| `--min-severity <level>`      | `high` is the only level. Adds a rule to the review prompt so the reviewer reports and fixes only high-severity findings. This is an instruction to the model, not a filter on its output. Any other value is refused before the review starts |
 | `--verbose`                   | Debug logging                                        |
 
 ### `plan list` and `plan build <name>`
