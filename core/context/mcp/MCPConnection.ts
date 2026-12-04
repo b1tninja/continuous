@@ -1196,6 +1196,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     const callback = getOauthCallbackUrl(
       this.oauthSettings?.callbackPort ?? DEFAULT_OAUTH_CALLBACK_PORT,
       this.oauthSettings?.redirectHost,
+      this.oauthSettings?.callbackPath,
     );
     return hadSignIn
       ? `Your sign-in to ${this.options.name} has expired or was revoked. Use Sign in to authenticate again. (OAuth callback: ${callback})`

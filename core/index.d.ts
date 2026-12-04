@@ -2909,6 +2909,10 @@ export interface McpOauthSettings {
   clientSecret?: string;
   /** Host in the redirect URI: "localhost" (default) or "127.0.0.1". */
   redirectHost?: "localhost" | "127.0.0.1";
+  /** Path after the host and port in the redirect URI (default none). */
+  callbackPath?: string;
+  /** Extra query parameters on the authorization request. */
+  authorizeParams?: Record<string, string>;
 }
 
 export type InternalWebsocketMcpOptions = BaseInternalMCPOptions & {

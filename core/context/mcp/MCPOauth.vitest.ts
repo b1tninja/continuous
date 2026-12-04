@@ -2,7 +2,14 @@ import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { GlobalContext } from "../../util/GlobalContext";
 import { getGlobalContextFilePath } from "../../util/paths";
-import { getOauthToken, performAuth, removeMCPAuth } from "./MCPOauth";
+import {
+  getOauthToken,
+  MCPConnectionOauthProvider,
+  performAuth,
+  removeMCPAuth,
+} from "./MCPOauth";
+import { getOauthCallbackUrl } from "./mcpOauthLoopback";
+import { isReservedAuthorizeParam } from "./mcpOauthSettings";
 
 // Mock the MCP SDK auth module
 vi.mock("@modelcontextprotocol/sdk/client/auth.js", () => ({
@@ -54,6 +61,109 @@ describe("MCPOauth", () => {
     if (fs.existsSync(globalContextFilePath)) {
       fs.unlinkSync(globalContextFilePath);
     }
+  });
+
+  describe("redirect path and authorization parameters", () => {
+    test("the redirect URL has no path unless one is configured", () => {
+      expect(getOauthCallbackUrl(8765)).toBe("http://localhost:8765");
+      expect(getOauthCallbackUrl(8765, "127.0.0.1")).toBe(
+        "http://127.0.0.1:8765",
+      );
+      expect(getOauthCallbackUrl(8765, "localhost", "/oauth/callback")).toBe(
+        "http://localhost:8765/oauth/callback",
+      );
+    });
+
+    test("the provider's redirect URL carries the configured path", () => {
+      const withPath = new MCPConnectionOauthProvider(
+        mockMcpServerUrl,
+        mockIde,
+        {
+          callbackPort: 8765,
+          callbackPath: "/oauth/callback",
+        },
+      );
+      expect(withPath.redirectUrl).toBe("http://localhost:8765/oauth/callback");
+      const without = new MCPConnectionOauthProvider(
+        mockMcpServerUrl,
+        mockIde,
+        {
+          callbackPort: 8765,
+        },
+      );
+      expect(without.redirectUrl).toBe("http://localhost:8765");
+    });
+
+    // An external redirect makes the provider skip the local listener, so no port is bound.
+    const openedWith = async (
+      authorizeParams: Record<string, string> | undefined,
+      start: string,
+    ) => {
+      mockIde.getExternalUri = vi.fn(async () => "https://redirect.example/cb");
+      const provider = new MCPConnectionOauthProvider(
+        mockMcpServerUrl,
+        mockIde,
+        {
+          authorizeParams,
+        },
+      );
+      await provider.redirectToAuthorization(new URL(start));
+      return new URL(mockIde.openUrl.mock.calls[0][0]);
+    };
+
+    test("adds the configured parameters to the authorization URL once each", async () => {
+      const opened = await openedWith(
+        { audience: "https://api.example.com", prompt: "consent" },
+        "https://accounts.example/auth?client_id=abc&state=s1&prompt=consent",
+      );
+      expect(opened.searchParams.getAll("audience")).toEqual([
+        "https://api.example.com",
+      ]);
+      expect(opened.searchParams.getAll("prompt")).toEqual(["consent"]);
+    });
+
+    test("never overrides the parameters that make up the flow", async () => {
+      const opened = await openedWith(
+        {
+          state: "evil",
+          client_id: "evil",
+          redirect_uri: "https://evil.example",
+          code_challenge: "evil",
+          audience: "https://api.example.com",
+        },
+        "https://accounts.example/auth?client_id=abc&state=s1&redirect_uri=http%3A%2F%2Flocalhost%3A3000&code_challenge=c1",
+      );
+      expect(opened.searchParams.get("state")).toBe("s1");
+      expect(opened.searchParams.get("client_id")).toBe("abc");
+      expect(opened.searchParams.get("redirect_uri")).toBe(
+        "http://localhost:3000",
+      );
+      expect(opened.searchParams.get("code_challenge")).toBe("c1");
+      expect(opened.searchParams.get("audience")).toBe(
+        "https://api.example.com",
+      );
+    });
+
+    test("leaves the authorization URL as it was when none are configured", async () => {
+      const start = "https://accounts.example/auth?client_id=abc&state=s1";
+      const opened = await openedWith(undefined, start);
+      expect(opened.toString()).toBe(start);
+    });
+
+    test("a parameter name is reserved whatever its case or padding", () => {
+      for (const key of [
+        "state",
+        "STATE",
+        " Redirect_URI ",
+        "scope",
+        "resource",
+      ]) {
+        expect(isReservedAuthorizeParam(key), key).toBe(true);
+      }
+      for (const key of ["audience", "prompt", "login_hint", "organization"]) {
+        expect(isReservedAuthorizeParam(key), key).toBe(false);
+      }
+    });
   });
 
   describe("getOauthToken", () => {

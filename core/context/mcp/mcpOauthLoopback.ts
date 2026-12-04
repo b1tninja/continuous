@@ -17,11 +17,17 @@ export const OAUTH_REDIRECT_HOSTS = ["localhost", "127.0.0.1"] as const;
 export type OauthRedirectHost = (typeof OAUTH_REDIRECT_HOSTS)[number];
 export const DEFAULT_OAUTH_REDIRECT_HOST: OauthRedirectHost = "localhost";
 
+/**
+ * The redirect URI: `http://<host>:<port>` plus `path` when one is given. The
+ * listener answers any path, so `path` only has to equal what the client was
+ * registered with.
+ */
 export function getOauthCallbackUrl(
   port = DEFAULT_OAUTH_CALLBACK_PORT,
   host: OauthRedirectHost = DEFAULT_OAUTH_REDIRECT_HOST,
+  path = "",
 ) {
-  return `http://${host}:${port}`;
+  return `http://${host}:${port}${path}`;
 }
 
 /**
