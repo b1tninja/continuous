@@ -34,6 +34,7 @@ import {
 import { streamChatResponse } from "../stream/streamChatResponse.js";
 
 import { usageSince } from "./loopBudget.js";
+import { consumedGrants } from "./loopGrants.js";
 
 /**
  * A worker of a parallel wave (L4): one item of the loop run in a forked
@@ -146,6 +147,8 @@ export interface LoopWorkerOutput {
   questions: NonNullable<ParallelRunResult["questions"]>;
   /** The reminders the run saved (RemindMe), with the worker's ids */
   reminders: LoopReminder[];
+  /** The grant keys the run spent; the parent removes exactly these */
+  consumedGrants?: string[];
   /** The run's changes, as a unified diff from the worktree's baseline */
   patch: string;
   usage: Usage;
@@ -256,6 +259,7 @@ export async function runLoopItemHere(
       reminders: (after?.reminders ?? []).filter(
         (r) => !knownReminders.has(r.id),
       ),
+      consumedGrants: consumedGrants(input.loop.grants, after?.grants),
       patch: captureWorktreeDiff(input.worktree),
       usage: usageSince(usageAtStart, usage),
       duration: (Date.now() - startTime) / 1000,
