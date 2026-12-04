@@ -3,6 +3,7 @@ import type { Command } from "commander";
 import { registerCleanCommand } from "./clean.js";
 import { registerModelsCommand } from "./models.js";
 import { registerPlanCommand } from "./plan.js";
+import { registerFactsCommand } from "./registerFactsCommand.js";
 import { registerMcpCommand } from "./registerMcpCommand.js";
 import { registerRewindCommand } from "./rewind.js";
 import { registerSecretsCommand } from "./secrets.js";
@@ -16,7 +17,8 @@ import { registerSessionsCommand } from "./sessionsClean.js";
  * (`plan list` / `plan build`), `rewind` (a session's checkpoints), `models`
  * (`models refresh` / `models list`, the one explicit request for OpenRouter's
  * public model list) and `mcp` (add, add-json, list, test and remove MCP
- * servers in config.yaml). Kept out of index.ts to hold its line limit.
+ * servers in config.yaml) and `facts` (every resolved provider fact for a
+ * model, no request sent). Kept out of index.ts to hold its line limit.
  */
 export function registerLocalCommands(program: Command): void {
   registerSecretsCommand(program);
@@ -26,4 +28,5 @@ export function registerLocalCommands(program: Command): void {
   registerRewindCommand(program);
   registerModelsCommand(program);
   registerMcpCommand(program);
+  registerFactsCommand(program);
 }

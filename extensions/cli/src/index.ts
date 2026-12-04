@@ -17,7 +17,6 @@ import { listSessionsCommand } from "./commands/ls.js";
 import { permissionsCommand } from "./commands/permissions.js";
 import { projectCommand } from "./commands/project.js";
 import { registerExportCommand } from "./commands/registerExportCommand.js";
-import { registerFactsCommand } from "./commands/registerFactsCommand.js";
 import { registerLocalCommands } from "./commands/registerLocalCommands.js";
 import { registerRecoveryCommands } from "./commands/registerRecoveryCommands.js";
 import { prepareResume, RESUME_FLAG_HELP } from "./commands/resumePicker.js";
@@ -311,7 +310,6 @@ program
 
 // Export subcommand: a masked transcript, never the session JSON
 registerExportCommand(program);
-registerFactsCommand(program);
 
 // Serve subcommand
 program
