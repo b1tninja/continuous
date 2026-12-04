@@ -376,10 +376,10 @@ describe("the container executor mounts the workspace the tool starts in (W28)",
     expect(nodeSpawn).toHaveBeenCalledTimes(1);
     const [program, args, options] = nodeSpawn.mock.calls[0];
     expect(program).toBe("docker");
-    const mount = args[args.indexOf("-v") + 1] as string;
-    expect(mount.startsWith(`${workspace}:`)).toBe(true);
+    const mount = args[args.indexOf("--mount") + 1] as string;
+    expect(mount.startsWith(`type=bind,src=${workspace},`)).toBe(true);
     expect(process.cwd()).not.toBe(workspace);
-    expect(mount.startsWith(`${process.cwd()}:`)).toBe(false);
+    expect(mount.includes(`src=${process.cwd()},`)).toBe(false);
     expect(options.cwd).toBe(workspace);
     child.emit("close", 0);
     await pending;

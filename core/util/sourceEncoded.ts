@@ -8,7 +8,38 @@
  * executors. A Windows command line holds about 32,000 characters, so a very
  * long command (over about 24,000 before encoding) fails to start there.
  */
-export function sourceEncodedArgs(command: string): string[] {
+export function sourceEncodedArgs(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const refusal = commandTooLongMessage(command, platform);
+  if (refusal) {
+    throw new Error(refusal);
+  }
   const encoded = Buffer.from(command, "utf8").toString("base64");
   return ["bash", "-lc", `source <(echo ${encoded} | base64 -d)`];
+}
+
+/**
+ * The most bytes of a command that fit on a Windows command line once it is
+ * base64 encoded (about 32,000 characters of line, three bytes in four).
+ */
+export const MAX_ENCODED_COMMAND_BYTES = 24_000;
+
+/**
+ * Why a command is refused before it is started, or undefined. Only Windows
+ * has the short command line; the message tells the agent what to do instead.
+ */
+export function commandTooLongMessage(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform !== "win32") {
+    return undefined;
+  }
+  const bytes = Buffer.byteLength(command, "utf8");
+  if (bytes <= MAX_ENCODED_COMMAND_BYTES) {
+    return undefined;
+  }
+  return `The command is ${bytes} bytes long and the limit for a command run in WSL or a container on Windows is ${MAX_ENCODED_COMMAND_BYTES}. Write the script to a file in the workspace and run the file.`;
 }
