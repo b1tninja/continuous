@@ -1048,7 +1048,13 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   ];
   /** A question answered for the person, where Questions is Delegate (core/util/autoAnswer.ts) */
   "audit/autoAnswer": [
-    { callId: string; question: string; answer: string; source: string },
+    {
+      callId: string;
+      question: string;
+      answer: string;
+      source: string;
+      basis?: "recommended" | "first" | "none";
+    },
     void,
   ];
   "tools/preprocessArgs": [

@@ -51,6 +51,39 @@ export function autoAnsweredLine(question: string, answer: string): string {
   return `Auto-answered: ${clip(question, 100)} -> ${clip(answer, 100)}`;
 }
 
+/** How a basis reads on an audit line. */
+export function basisLabel(basis: AutoAnswer["basis"]): string {
+  switch (basis) {
+    case "recommended":
+      return "the recommended option or the model's pick";
+    case "first":
+      return "the first option";
+    case "none":
+      return "no option; best judgment";
+  }
+}
+
+/**
+ * One line for the end of a loop: how many questions were answered for the
+ * person and how many of those took the first option or no option at all.
+ * Undefined when none were.
+ */
+export function answeredForYouSummary(
+  decisions: readonly { kind: string; basis?: AutoAnswer["basis"] }[],
+): string | undefined {
+  const answered = decisions.filter((d) => d.kind === "question");
+  if (answered.length === 0) return undefined;
+  const first = answered.filter((d) => d.basis === "first").length;
+  const none = answered.filter((d) => d.basis === "none").length;
+  const noun = answered.length === 1 ? "question" : "questions";
+  const parts = [`${answered.length} ${noun} answered for you`];
+  if (first > 0) {
+    parts.push(`${first} of them by taking the first option`);
+  }
+  if (none > 0) parts.push(`${none} with no option to pick`);
+  return parts.join(", ");
+}
+
 /** What a person at Questions: Delegate is shown instead of a question. */
 export interface QuestionAnsweredForYou {
   text: string;

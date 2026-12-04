@@ -38,6 +38,7 @@ export function answerIfIdgaf(input: {
     question: input.question,
     answer: answered.text,
     source: answered.source,
+    basis: answered.basis,
     session: cliAuditSession(),
   });
   return answered;

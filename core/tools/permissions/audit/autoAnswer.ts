@@ -1,3 +1,5 @@
+import { type AutoAnswer, basisLabel } from "../../../util/autoAnswer";
+
 import type { AuditTrail } from "./trail";
 
 /**
@@ -12,6 +14,8 @@ export function recordAutoAnswer(
     question: string;
     answer: string;
     source: string;
+    /** Which rule chose the answer; older callers give none */
+    basis?: AutoAnswer["basis"];
     session?: string;
   },
 ): void {
@@ -23,7 +27,9 @@ export function recordAutoAnswer(
       policy: "allow",
       by: "system",
       source: input.source,
-      reason: "Answered for the person; nobody was asked.",
+      reason: input.basis
+        ? `Answered for the person, by ${basisLabel(input.basis)}; nobody was asked.`
+        : "Answered for the person; nobody was asked.",
       ...(input.session ? { session: input.session } : {}),
     });
   } catch {

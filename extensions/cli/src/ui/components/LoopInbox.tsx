@@ -34,6 +34,7 @@ import {
 } from "../../session.js";
 import { defaultBoxStyles } from "../styles.js";
 
+import { AutoAnswerTally } from "./AutoAnswerTally.js";
 import { ChecklistDisplay } from "./ChecklistDisplay.js";
 import {
   applyLimitsText,
@@ -449,6 +450,7 @@ export const LoopInbox: React.FC<{
           {d.text} ({d.source})
         </Text>
       ))}
+      <AutoAnswerTally decisions={loop.autoDecisions} />
 
       {plan && (
         <Box flexDirection="column" marginTop={1}>

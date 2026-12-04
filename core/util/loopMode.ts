@@ -393,11 +393,13 @@ export function answerHeldWithoutAsking(loop: LoopState, now: Date): LoopState {
   let next = loop;
   for (const q of loop.questions.filter((x) => !x.answerId)) {
     const refuse = q.kind === "approval";
+    const picked = autoAnswerFor(q.options);
+    const keeps = q.kind === "assumption" && q.assumption && !q.options?.length;
     const text = refuse
       ? "Not allowed."
-      : q.kind === "assumption" && q.assumption && !q.options?.length
+      : keeps
         ? `Keep the assumption: ${q.assumption}`
-        : autoAnswerFor(q.options).text;
+        : picked.text;
     const result = answerLoop(
       next,
       {
@@ -410,7 +412,12 @@ export function answerHeldWithoutAsking(loop: LoopState, now: Date): LoopState {
     if (!result.ok) continue;
     next = addAutoDecision(
       result.loop,
-      { kind: "question", source, text: autoAnsweredLine(q.question, text) },
+      {
+        kind: "question",
+        source,
+        text: autoAnsweredLine(q.question, text),
+        ...(refuse || keeps ? {} : { basis: picked.basis }),
+      },
       now,
     );
   }
@@ -1655,7 +1662,9 @@ const MAX_AUTO_DECISIONS = 50;
  */
 export function addAutoDecision(
   loop: LoopState,
-  decision: Pick<LoopAutoDecision, "kind" | "source" | "text">,
+  decision: Pick<LoopAutoDecision, "kind" | "source" | "text"> & {
+    basis?: LoopAutoDecision["basis"];
+  },
   now: Date = new Date(),
 ): LoopState {
   const next: LoopAutoDecision = { ...decision, by: "system", at: iso(now) };
@@ -2594,7 +2603,12 @@ function decideAlone(
     askedAt: iso(now),
     decidedAlone: true,
     answerId: "self",
-    autoAnswer: { text: answer.text, by: "system", source },
+    autoAnswer: {
+      text: answer.text,
+      by: "system",
+      source,
+      basis: answer.basis,
+    },
     ...(typeof assumption === "string" && assumption.trim()
       ? { assumption: assumption.trim() }
       : {}),
@@ -2611,6 +2625,7 @@ function decideAlone(
         kind: "question",
         source,
         text: autoAnsweredLine(question, answer.text),
+        basis: answer.basis,
       },
       now,
     ),

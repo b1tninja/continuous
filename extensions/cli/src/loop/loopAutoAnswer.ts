@@ -33,7 +33,7 @@ export function autoAnswerOpenDecisions(
     return result.answers.reduce(
       (l, a) =>
         addAutoDecision(l, {
-          kind: "question",
+          kind: "question" as const,
           source,
           text: autoAnsweredLine(a.question, a.answer),
         }),
