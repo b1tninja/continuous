@@ -63,7 +63,7 @@ dependencies {
     // Assertions such as assertDoesNotThrow; this used to arrive transitively
     // through the video recorder.
     testImplementation("org.junit.jupiter:junit-jupiter-api:6.1.3")
-    testImplementation("io.mockk:mockk:1.14.12") {
+    testImplementation("io.mockk:mockk:1.14.13") {
         // this transitive dependency (1.6.4) conflicts with built-in version (1.7.3)
         // otherwise e2e tests (runIdeForUiTests) will have linkage errors
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
@@ -87,7 +87,7 @@ dependencies {
     testIntegrationImplementation(platform("com.fasterxml.jackson:jackson-bom:2.22.4"))
     testIntegrationImplementation(platform("io.opentelemetry:opentelemetry-bom:1.68.0"))
     testIntegrationImplementation(platform("io.opentelemetry:opentelemetry-bom-alpha:1.68.0-alpha"))
-    testIntegrationImplementation(platform("io.ktor:ktor-bom:3.6.1"))
+    testIntegrationImplementation(platform("io.ktor:ktor-bom:3.6.2"))
     constraints {
         testIntegrationImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
         testIntegrationImplementation("org.bouncycastle:bcpkix-jdk18on:1.87")

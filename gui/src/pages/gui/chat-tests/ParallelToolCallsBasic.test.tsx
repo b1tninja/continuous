@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import { ChatMessage } from "core";
 import { renderWithProviders } from "../../../util/test/render";
 import { sendInputWithMockedResponse } from "../../../util/test/utils";
@@ -82,10 +82,21 @@ describe("Parallel Tool Calls - Basic", () => {
       PARALLEL_TOOL_CALL_RESPONSE,
     );
 
-    // Wait for streaming to complete
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    });
+    // Wait for streaming to complete: until the assistant message carries both
+    // tool calls. A fixed sleep fails when the machine is loaded.
+    await waitFor(
+      () => {
+        const history = store.getState().session.history;
+        expect(
+          history.some(
+            (item) =>
+              item.message.role === "assistant" &&
+              item.toolCallStates?.length === 2,
+          ),
+        ).toBe(true);
+      },
+      { timeout: 10000 },
+    );
 
     const state = store.getState();
     const history = state.session.history;
