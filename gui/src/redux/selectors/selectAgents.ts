@@ -23,8 +23,18 @@ export const selectAgentNodes = createSelector(
     (s: RootState) => s.session.id,
     (s: RootState) => s.session.history,
     (s: RootState) => s.session.loop,
+    (s: RootState) => s.config.config.modelsByRole,
   ],
-  (sessionId, history, loop): AgentNode[] => {
+  (sessionId, history, loop, modelsByRole): AgentNode[] => {
+    // A run names its model by title; the price table needs provider and id.
+    const pricedOf = (title: string | undefined) => {
+      if (!title) return undefined;
+      for (const models of Object.values(modelsByRole)) {
+        const m = models.find((candidate) => candidate.title === title);
+        if (m) return { provider: m.provider, model: m.model };
+      }
+      return undefined;
+    };
     const rootId = mainAgentId(sessionId);
     const nodes: AgentNode[] = [];
     for (const item of history) {
@@ -35,6 +45,7 @@ export const selectAgentNodes = createSelector(
             toolCallId: call.toolCallId,
             rootId,
             parentId: rootId,
+            priced: pricedOf(call.subagent.model),
           }),
         );
       }

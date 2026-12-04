@@ -1,5 +1,6 @@
 import type { LoopParallelRun, SubagentRunState } from "..";
 import type { SubagentRunStatus } from "../subagents/result";
+import { costOf, type CostModel } from "../util/costOf";
 import { findLastIndex } from "../util/findLast";
 import { activityForTool } from "./activity";
 import type { AgentNode, AgentState } from "./types";
@@ -36,7 +37,17 @@ export const LOOP_WORKER_MODE = "agent" as const;
 
 export function subagentRunToNode(
   run: SubagentRunState,
-  ids: { toolCallId: string; rootId: string; parentId: string },
+  ids: {
+    toolCallId: string;
+    rootId: string;
+    parentId: string;
+    /**
+     * The provider and model the run is priced on. The run carries only the
+     * model's title, so the caller resolves it. Not given: the cost stays
+     * unknown, never zero.
+     */
+    priced?: CostModel;
+  },
 ): AgentNode {
   const waiting = run.status === "running" && !!run.pendingApproval;
   const node: AgentNode = {
@@ -68,6 +79,13 @@ export function subagentRunToNode(
       cacheRead: run.usage.cachedTokens ?? 0,
       cacheWrite: 0,
     };
+    // Priced with the same table as the session total, so a row and the total
+    // agree. The run does not report cache writes, so none are priced, and its
+    // requests are priced as one average request.
+    if (ids.priced) {
+      const { amount } = costOf(node.tokens, ids.priced);
+      if (amount !== "unknown") node.costUsd = amount;
+    }
   }
   if (run.status === "interrupted") node.interrupted = true;
   if (run.status === "completed") node.returnedLength = run.text.length;

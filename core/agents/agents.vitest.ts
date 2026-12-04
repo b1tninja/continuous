@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SubagentRunState } from "..";
+import { costOf } from "../util/costOf";
 import { activityForTool } from "./activity";
 import { loopWorkerToNode, subagentRunToNode } from "./fromRuns";
 import { projectAgents } from "./project";
@@ -250,6 +251,81 @@ describe("nodes from the IDE's runs", () => {
     expect(done).toMatchObject({
       state: "done",
       returnedLength: runState.text.length,
+    });
+  });
+
+  describe("a subagent's cost", () => {
+    const ids = { toolCallId: "tc1", rootId: "main-s1", parentId: "main-s1" };
+    const usage = { inputTokens: 1000, outputTokens: 1000 };
+    const finished: SubagentRunState = {
+      agent: "explore",
+      prompt: "p",
+      status: "completed",
+      toolCalls: [],
+      text: "t",
+      usage,
+    };
+    const priced = { provider: "bedrock", model: "anthropic.claude-haiku-5-5" };
+
+    it("is priced with the same table as the session total", () => {
+      const node = subagentRunToNode(finished, { ...ids, priced });
+      const expected = costOf(
+        { input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0 },
+        priced,
+      ).amount;
+      expect(typeof expected).toBe("number");
+      expect(node.costUsd).toBe(expected);
+      expect(node.costUsd).toBeGreaterThan(0);
+    });
+
+    it("stays unknown when no model was resolved, never zero", () => {
+      const node = subagentRunToNode(finished, ids);
+      expect(node.costUsd).toBeUndefined();
+      const view = projectAgents([
+        {
+          id: "main-s1",
+          rootId: "main-s1",
+          kind: "main",
+          role: "session",
+          state: "running",
+        },
+        node,
+      ]).nodes.find((n) => n.id === "sub-tc1");
+      expect(view?.cost.self).toBe("unknown");
+    });
+
+    it("stays unknown for a model with no price, never zero", () => {
+      const node = subagentRunToNode(finished, {
+        ...ids,
+        priced: { provider: "no-such-provider", model: "no-such-model" },
+      });
+      expect(node.costUsd).toBeUndefined();
+    });
+
+    it("has no cost before the run reports any usage", () => {
+      const node = subagentRunToNode(
+        { ...finished, usage: undefined },
+        { ...ids, priced },
+      );
+      expect(node.costUsd).toBeUndefined();
+    });
+
+    it("makes the list total a number once every row is priced", () => {
+      const nodes = [
+        {
+          id: "main-s1",
+          rootId: "main-s1",
+          kind: "main" as const,
+          role: "session",
+          state: "running" as const,
+        },
+        subagentRunToNode(finished, { ...ids, toolCallId: "a", priced }),
+        subagentRunToNode(finished, { ...ids, toolCallId: "b", priced }),
+      ];
+      const rows = projectAgents(nodes, { sessionCostUsd: 1 }).nodes.filter(
+        (n) => n.kind === "subagent",
+      );
+      expect(rows.every((n) => typeof n.cost.subtree === "number")).toBe(true);
     });
   });
 
