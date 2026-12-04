@@ -9,6 +9,9 @@
 
 export const CHAT_WINDOW_ESTIMATE_PX = 96;
 export const CHAT_WINDOW_OVERSCAN = 4;
+/** Measured rows needed before their average replaces the fixed estimate. */
+export const CHAT_WINDOW_MIN_SAMPLES = 5;
+const ESTIMATE_STEP_PX = 8;
 
 export interface ChatWindowRange {
   /** Inclusive index of the first mounted row. */
@@ -32,6 +35,30 @@ export interface ChatWindowInput {
   overscan?: number;
   /** Pin the window to the last rows (the person is following the reply). */
   stickToEnd?: boolean;
+}
+
+/**
+ * The height assumed for a row that has not been measured: the average of the
+ * rows measured so far, rounded to 8 px so that it does not change with every
+ * new measurement (each change moves the spacer above the window). Fewer than
+ * CHAT_WINDOW_MIN_SAMPLES positive measurements keep the fixed estimate.
+ * Rows measured as 0 are left out; they say nothing about a row that has text.
+ */
+export function windowEstimate(
+  heights: readonly (number | undefined)[] | undefined,
+): number {
+  if (!heights) return CHAT_WINDOW_ESTIMATE_PX;
+  let sum = 0;
+  let n = 0;
+  for (const h of heights) {
+    if (h !== undefined && h > 0) {
+      sum += h;
+      n++;
+    }
+  }
+  if (n < CHAT_WINDOW_MIN_SAMPLES) return CHAT_WINDOW_ESTIMATE_PX;
+  const rounded = Math.round(sum / n / ESTIMATE_STEP_PX) * ESTIMATE_STEP_PX;
+  return Math.min(400, Math.max(24, rounded));
 }
 
 function sizeAt(
@@ -71,7 +98,7 @@ const EMPTY: ChatWindowRange = {
 export function chatWindowRange(input: ChatWindowInput): ChatWindowRange {
   const count = input.count;
   if (count <= 0) return EMPTY;
-  const estimate = input.estimate ?? CHAT_WINDOW_ESTIMATE_PX;
+  const estimate = input.estimate ?? windowEstimate(input.heights);
   const overscan = input.overscan ?? CHAT_WINDOW_OVERSCAN;
   const heightAt = (index: number) => sizeAt(input.heights, index, estimate);
   const prefix = prefixSums(count, heightAt);
