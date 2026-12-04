@@ -38,6 +38,7 @@ import { itemOverBudget } from "./loopBudget.js";
 import { type LoopCheckStep, runLoopCheck } from "./loopChecks.js";
 import { noteCleanState } from "./loopCleanState.js";
 import { prepareItemRun } from "./loopItemRun.js";
+import { recordLoopProgress } from "./loopProgressFile.js";
 import { stampFiles } from "./loopReminderFiles.js";
 import {
   acceptLoopPlan,
@@ -377,6 +378,8 @@ export class LoopRunner {
         // The finished item is done now and the next one has not sent its
         // first request: note what the finished one left uncommitted
         await noteCleanState();
+        // An item that ended since the last pass gets its block
+        await recordLoopProgress();
         if (!step) break;
         if (step.kind === "check") {
           await runLoopCheck(step);
