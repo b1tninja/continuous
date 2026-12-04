@@ -22,6 +22,8 @@ The conversation is a landmark named **Conversation**. Each message in it is an 
 
 When you scroll up while the assistant is replying, the chat stops following the new text. A **Jump to latest** button appears under the conversation, directly after it in the tab order. Press `Enter` or `Space` on it to scroll to the end; focus then moves to the chat input. When you are back at the bottom, following resumes by itself.
 
+The "Rules" and context peeks, the Copy, Apply and Reject buttons on code blocks, the expand and collapse arrows on long code and the file names that open a file are real buttons: Tab reaches them, Enter or Space works them, and a screen reader hears their names and whether they are open. The `@` list of context items is a named list of options; a screen reader hears how many results there are and which one is highlighted. A copy button announces "Copied", or "Could not copy. The clipboard is blocked." when the clipboard refused the text, and shows "Copied" only when the copy worked.
+
 ### Approving a command
 
 When the agent asks to run a command, an **Approval needed** group appears above the input.
@@ -46,7 +48,7 @@ The chat has two visually hidden live regions that stay in the page. Everything 
 | A tool call needs approval | "Approval needed:", the tool's name and the command or path, and "and N more" when several are waiting | Assertive |
 | You scrolled up and new content arrived | "New messages below", once for each time auto-scroll pauses | Polite |
 
-A session you open from history is not announced; only changes after it loads are. Commands and arguments are masked the same way they are on screen before they are read aloud, so a secret is not spoken.
+A session you open from history is not announced; only changes after it loads are. Commands and arguments are masked the same way they are on screen before they are read aloud, so a secret is not spoken. Hidden and direction-changing characters in a command are written out as code points (for example `⟦U+202E⟧`), in the announcement of an approval and in Recently blocked, as the approval card already does.
 
 ## High contrast
 

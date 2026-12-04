@@ -127,6 +127,8 @@ When a to-do needs something only you can say, the agent holds a question instea
 
 That column is the Questions level **Cautious**, the default. At Manual you decide every question. At Automatic and Permissive the agent decides, except the types you put on your own "you decide" list. At Delegate the agent decides everything and nothing is held. The two lists are `questions.youDecide` and `questions.agentDecides` in [`permissions.yaml`](/reference/permissions-yaml).
 
+In the terminal agent the loop panel says how many questions were answered for you and how many of those took the first option (for example "3 questions answered for you, 1 of them by taking the first option"). The audit line of such an answer says which rule chose it: the labelled option, the first, or neither.
+
 A question that is yours waits until you answer it; there is no timer. Other to-dos go on meanwhile. When every open to-do is waiting on you, the loop's status reads `paused until you answer`, and an answer starts it again. A to-do can hold up to 4 open questions and a loop 40.
 
 In the extension the panel offers **Answer**, the agent's own options, **Keep the default** for an assumption it went ahead with, and **Allow once** or **Don't allow** for a held call. A question the agent answered itself shows as `Auto-answered: <question> -> <answer>`, and a later answer from you still overrules it.

@@ -40,7 +40,7 @@ Each signal has two levels, `note` and `stuck`, reached at the counts below. A n
 | `persistent-failure` | 4      | 6       |
 <!-- stuck-thresholds:end -->
 
-The counts are in different units: calls, cycles of two calls, reverts or steps, depending on the signal.
+The counts are in different units: calls, cycles of two calls, reverts or steps, depending on the signal. In the terminal agent the signals read only what happened since your last message, so a command that was refused or kept failing in an earlier turn does not add to a note in a later turn you have moved on to.
 
 ## Where the note goes
 
