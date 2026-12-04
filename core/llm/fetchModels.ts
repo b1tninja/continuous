@@ -268,8 +268,11 @@ async function fetchGeminiModels(
     apiBase || "https://generativelanguage.googleapis.com/v1beta/",
   );
   const url = new URL("models", base);
-  url.searchParams.set("key", apiKey ?? "");
-  const response = await networkFetch(url, undefined, requestOptions);
+  const response = await networkFetch(
+    url,
+    { headers: { "x-goog-api-key": apiKey ?? "" } },
+    requestOptions,
+  );
   if (!response.ok) {
     throw new Error(`Failed to fetch Gemini models: ${response.status}`);
   }

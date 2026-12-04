@@ -195,6 +195,15 @@ describe("fetchModels: separate input/output limits", () => {
     expect(m.contextLength! - m.maxTokens!).toBe(1_048_576);
   });
 
+  it("Gemini: sends the key in a header, not in the URL", async () => {
+    respond({ models: [] });
+    await fetchModels("gemini", "secret-key");
+    const [url, init] = (fetch as any).mock.calls[0];
+    expect(String(url)).not.toContain("key=");
+    expect(String(url)).not.toContain("secret-key");
+    expect(init.headers["x-goog-api-key"]).toBe("secret-key");
+  });
+
   it("Gemini: keeps the base path when it has no trailing slash", async () => {
     respond({ models: [] });
     await fetchModels("gemini", "key", "https://llm.example/v1beta");
