@@ -5,11 +5,13 @@ import { ToolTip } from "../../gui/Tooltip";
 
 export interface FileInfoProps {
   filepath: string;
-  onClick?: MouseEventHandler<HTMLDivElement>;
+  onClick?: MouseEventHandler<HTMLElement>;
   range?: string;
 }
 
 export const FileInfo = ({ filepath, range, onClick }: FileInfoProps) => {
+  // A name that opens the file is a button; one that does not stays plain
+  const Wrapper = onClick ? "button" : "div";
   return (
     <ToolTip
       style={{
@@ -21,9 +23,9 @@ export const FileInfo = ({ filepath, range, onClick }: FileInfoProps) => {
       content={filepath}
       place="top-end"
     >
-      <div
-        className={`flex flex-row items-center gap-0.5 select-none ${onClick && "cursor-pointer hover:underline"}`}
-        onClick={onClick}
+      <Wrapper
+        {...(onClick ? { type: "button", onClick } : {})}
+        className={`flex flex-row items-center gap-0.5 select-none ${onClick ? "cursor-pointer border-none bg-transparent p-0 text-inherit hover:underline" : ""}`}
       >
         <div>
           <FileIcon height="20px" width="20px" filename={filepath} />
@@ -32,7 +34,7 @@ export const FileInfo = ({ filepath, range, onClick }: FileInfoProps) => {
           {getLastNPathParts(filepath, 1)}
           {range && ` ${range}`}
         </span>
-      </div>
+      </Wrapper>
     </ToolTip>
   );
 };
