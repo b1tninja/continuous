@@ -9,6 +9,7 @@ import { logger } from "../util/logger.js";
 import { ExtendedCommandOptions } from "./BaseCommandOptions.js";
 import type { DiffContext } from "./review/diffContext.js";
 import { computeDiffContext } from "./review/diffContext.js";
+import { parseMinSeverity } from "./review/minSeverity.js";
 import type { ReviewResult } from "./review/renderReport.js";
 import { renderReport } from "./review/renderReport.js";
 import { resolveReviews } from "./review/resolveReviews.js";
@@ -29,6 +30,8 @@ export interface ReviewOptions extends ExtendedCommandOptions {
   reviewAgents?: string[];
   /** Read the review instruction files from the working tree instead of the base ref. */
   agentsFromWorkingTree?: boolean;
+  /** Ask the reviewer to report and fix only findings at this severity. */
+  minSeverity?: string;
 }
 
 /**
@@ -77,6 +80,7 @@ async function runReviewInWorker(
           agentSource,
           worktreePath,
           diffContext,
+          minSeverity: parseMinSeverity(options.minSeverity),
           options: {
             config: options.config,
             org: options.org,
@@ -265,6 +269,8 @@ function outputResultsAndExit(
  */
 export async function review(options: ReviewOptions = {}): Promise<void> {
   configureConsoleForHeadless(false);
+  // Reject a bad value before anything starts.
+  parseMinSeverity(options.minSeverity);
 
   if (options.verbose) {
     logger.setLevel("debug");

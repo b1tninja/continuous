@@ -18,6 +18,8 @@ import type { ModelServiceState } from "../../services/types.js";
 import { streamChatResponse } from "../../stream/streamChatResponse.js";
 
 import type { DiffContext } from "./diffContext.js";
+import { severityInstruction } from "./minSeverity.js";
+import type { MinSeverity } from "./minSeverity.js";
 import { captureWorktreeDiff } from "./worktree.js";
 
 export interface WorkerConfig {
@@ -27,6 +29,8 @@ export interface WorkerConfig {
   worktreePath: string;
   /** Diff context for the prompt */
   diffContext: DiffContext;
+  /** Ask the reviewer to report and fix only findings at this severity. */
+  minSeverity?: MinSeverity;
   /** CLI options passed through */
   options: {
     config?: string;
@@ -46,7 +50,10 @@ export interface WorkerResult {
 /**
  * Build the review prompt that gets prepended to the agent's own instructions.
  */
-function buildReviewPrompt(diffContext: DiffContext): string {
+export function buildReviewPrompt(
+  diffContext: DiffContext,
+  minSeverity?: MinSeverity,
+): string {
   const fileList = diffContext.changedFiles.map((f) => `- ${f}`).join("\n");
 
   let prompt = `You are a code review agent. Your job is to review ONLY the changed lines in the diff below and check them against your review rules.
@@ -80,7 +87,7 @@ ${diffContext.diff || "(no diff available)"}
 - If there are no violations in the changed code, do NOT edit any files. State that no issues were found and exit.
 `;
 
-  return prompt;
+  return prompt + severityInstruction(minSeverity);
 }
 
 /**
@@ -153,7 +160,10 @@ export async function runReview(config: WorkerConfig): Promise<WorkerResult> {
     }
 
     // Build the review prompt
-    const reviewPrompt = buildReviewPrompt(config.diffContext);
+    const reviewPrompt = buildReviewPrompt(
+      config.diffContext,
+      config.minSeverity,
+    );
 
     // Load agent-specific instructions if it's a local file
     let agentInstructions = "";
