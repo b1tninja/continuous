@@ -92,6 +92,10 @@ jobs:
         run: |
           node scripts/ci/check-notice.mjs --strict
           node --test scripts/ci/check-notice.test.mjs scripts/ci/backfill-fixture-licence.test.mjs
+      - name: Community and privacy files (no upstream mailbox, no conditional wording)
+        run: |
+          node scripts/ci/check-community-files.mjs
+          node --test scripts/ci/check-community-files.test.mjs
       - name: Shipped legal files (artefact checker and notices generator tests)
         run: node --test scripts/ci/check-artefact-licences.test.mjs scripts/licenses/third-party-notices.test.mjs
       - name: Process-guard scripts (merge-tree matrix, worktree hygiene, stash guard, checkpoint)

@@ -55,7 +55,10 @@ further defined and clarified by project maintainers.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported by contacting the project team at hi@continue.dev. All
+reported privately to this fork's maintainer with GitHub private vulnerability
+reporting: https://github.com/b1tninja/continuous/security/advisories/new.
+Continuous is an unofficial fork and is not Continue Dev, Inc.; do not send a
+report about this fork to that company. All
 complaints will be reviewed and investigated and will result in a response that
 is deemed necessary and appropriate to the circumstances. The project team is
 obligated to maintain confidentiality with regard to the reporter of an incident.
