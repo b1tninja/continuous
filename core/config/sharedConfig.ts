@@ -37,6 +37,7 @@ export const sharedConfigSchema = z
     sessionLogStorage: z.boolean(),
     nudgeLeakedToolCalls: z.boolean(),
     keepThinkingExpanded: z.boolean(),
+    inlineMath: z.boolean(),
     permissionsIntroDismissed: z.boolean(),
 
     // `tabAutocompleteOptions` in `ContinueConfig`
@@ -174,6 +175,9 @@ export function modifyAnyConfigWithSharedConfig<
   }
   if (sharedConfig.keepThinkingExpanded !== undefined) {
     configCopy.ui.keepThinkingExpanded = sharedConfig.keepThinkingExpanded;
+  }
+  if (sharedConfig.inlineMath !== undefined) {
+    configCopy.ui.inlineMath = sharedConfig.inlineMath;
   }
 
   if (sharedConfig.permissionsIntroDismissed !== undefined) {

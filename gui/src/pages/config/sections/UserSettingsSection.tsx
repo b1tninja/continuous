@@ -62,6 +62,7 @@ export function UserSettingsSection() {
   const codeWrap = config.ui?.codeWrap ?? false;
   const showChatScrollbar = config.ui?.showChatScrollbar ?? false;
   const keepThinkingExpanded = config.ui?.keepThinkingExpanded ?? false;
+  const inlineMath = config.ui?.inlineMath ?? true;
   const readResponseTTS = config.experimental?.readResponseTTS ?? false;
   const displayRawMarkdown = config.ui?.displayRawMarkdown ?? false;
   const disableSessionTitles = config.disableSessionTitles ?? false;
@@ -144,6 +145,13 @@ export function UserSettingsSection() {
                   onChange={(value) =>
                     handleUpdate({ keepThinkingExpanded: value })
                   }
+                />
+                <UserSetting
+                  type="toggle"
+                  title="Inline Maths With Dollar Signs"
+                  description="Shows $x^2$ in a reply as a formula. Prices and shell variables such as $5 or $HOME stay text. Off: only \(x^2\) and $$x^2$$ become formulas."
+                  value={inlineMath}
+                  onChange={(value) => handleUpdate({ inlineMath: value })}
                 />
                 <UserSetting
                   type="toggle"
