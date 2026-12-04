@@ -47,7 +47,7 @@ It is a level of the areas that guard calls: Context use, Tool use, File edits a
 
 - **Rules:** in an area at IDGAF your Never, Ask and locked (`floor`) rules are not read. Always rules still work. The Rules view marks the deny and ask rules that are not read because their area is at IDGAF. At Web IDGAF a refusal or an ask that is not one of your rules, such as the tainted-session ask, is kept.
 - **Safety switches:** they are separate from rules, and every switch that is on applies at IDGAF as at any other level, including the Plan-mode hold and the approval of MCP tools. What the switches show is what happens.
-- **Preset:** the IDGAF preset sets Context use, Tool use, File edits and Web to IDGAF, sets Plan edits to Permissive, leaves Questions at its default and turns the safety switches off. Turn any one back on and it applies. It is saved to `permissions.yaml` like any other preset; `--auto` and `--policy idgaf` on the command line last for that run. A saved `yolo` level is read as `idgaf`.
+- **Preset:** the IDGAF preset sets Context use, Tool use, File edits and Web to IDGAF, sets Plan edits to Permissive, leaves Questions at its default and turns the safety switches off. Turn any one back on and it applies. It is saved to `permissions.yaml` like any other preset; `--auto` and `--policy idgaf` on the command line last for that run. A saved level under an older name for IDGAF is read as `idgaf` where the area offers it.
 
 The risk is the one you accept by choosing it: a mistake, or text from a web page or a repository that steers the agent, runs with no one in between. Use it in a throwaway checkout or a sandbox, not on a machine that holds anything you cannot lose.
 
