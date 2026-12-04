@@ -121,6 +121,7 @@ import {
   toCompleteBody,
   toFimBody,
 } from "./openaiTypeConverters.js";
+import { reasoningLogFields } from "./reasoningLog.js";
 import { fitRequestMaxTokens } from "./requestBudget.js";
 import {
   firstRouteToTry,
@@ -1880,14 +1881,7 @@ export abstract class BaseLLM implements ILLM {
     return {
       modelTitle: this.title ?? completionOptions.model,
       modelProvider: this.underlyingProviderName,
-      ...(completionOptions.reasoning !== undefined && {
-        reasoning: {
-          enabled: completionOptions.reasoning,
-          ...(completionOptions.reasoningBudgetTokens !== undefined && {
-            budgetTokens: completionOptions.reasoningBudgetTokens,
-          }),
-        },
-      }),
+      ...reasoningLogFields(completionOptions),
       prompt,
       completion: completion.join(""),
       ...(serverCache && {
