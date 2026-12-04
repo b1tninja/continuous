@@ -43,6 +43,7 @@
                   "ide-extensions/agent/tool-call-recovery",
                   "ide-extensions/agent/history-ageing",
                   "ide-extensions/agent/audit-trail",
+                  "ide-extensions/agent/stuck-notes",
                   "ide-extensions/agent/secret-scanning",
                   "ide-extensions/agent/mcp-tool-changes",
                   "ide-extensions/agent/hooks-trust",
