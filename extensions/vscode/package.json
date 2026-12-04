@@ -1053,7 +1053,7 @@
     "@vscode/ripgrep": "^1.18.0",
     "core": "file:../../core",
     "cors": "^2.8.5",
-    "diff": "^8.0.4",
+    "diff": "^9.0.0",
     "express": "^5.2.1",
     "follow-redirects": "^1.15.4",
     "jsdom": "^31.0.1",
