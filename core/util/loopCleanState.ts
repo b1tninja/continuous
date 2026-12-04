@@ -29,7 +29,7 @@ function unquoteGitPath(raw: string): string {
   for (let i = 0; i < body.length; i++) {
     const ch = body[i];
     if (ch !== "\\") {
-      bytes.push(...Buffer.from(ch, "utf8"));
+      bytes.push(...new TextEncoder().encode(ch));
       continue;
     }
     const next = body[i + 1] ?? "";
@@ -44,7 +44,7 @@ function unquoteGitPath(raw: string): string {
       bytes.push(92);
     }
   }
-  return Buffer.from(bytes).toString("utf8");
+  return new TextDecoder().decode(Uint8Array.from(bytes));
 }
 
 /**

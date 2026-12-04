@@ -37,7 +37,8 @@ export function commandTooLongMessage(
   if (platform !== "win32") {
     return undefined;
   }
-  const bytes = Buffer.byteLength(command, "utf8");
+  // TextEncoder, not Buffer: the chat webview bundles this file and has no Buffer
+  const bytes = new TextEncoder().encode(command).length;
   if (bytes <= MAX_ENCODED_COMMAND_BYTES) {
     return undefined;
   }
