@@ -2,7 +2,7 @@
 // READ-ONLY worktree report. It never deletes, unlinks or modifies anything: it only prints the
 // commands a person can run.
 //   node scripts/ci/worktree-hygiene.mjs [--base origin/main]
-// For each linked worktree: branch, clean?, merged into the base (ancestry), and junctions /
+// For each linked worktree: branch, clean?, merged into the base (ancestry, or squash-merged), and junctions /
 // symlinks (reparse points, e.g. a junctioned node_modules). Removing a worktree that contains a
 // junction with a recursive delete follows the link and deletes the TARGET's files, so the printed
 // plan unlinks each junction first with `cmd /c rmdir` (removes only the link) and then runs
@@ -47,6 +47,23 @@ export function findLinks(root, maxDepth = 3) {
   return found;
 }
 
+/**
+ * A squash-merged branch is not an ancestor of the base, so `merge-base --is-ancestor` (and
+ * `git branch --merged`) say it is unmerged. Merge it into the base in memory instead: when the
+ * result has the base's own tree, every change on the branch is already on the base.
+ * `run(...args)` returns trimmed stdout and throws on a non-zero exit.
+ */
+export function isSquashMerged(run, branch, base) {
+  try {
+    const tree = run("merge-tree", "--write-tree", base, branch).split(
+      /\r?\n/,
+    )[0];
+    return tree === run("rev-parse", `${base}^{tree}`);
+  } catch {
+    return false; // conflicts (exit 1) or a git too old for --write-tree: not proven merged
+  }
+}
+
 export function plan(wt, junctions, win = process.platform === "win32") {
   const q = (p) => `"${win ? p.replace(/\//g, "\\") : p}"`;
   const cmds = junctions.map((j) =>
@@ -67,7 +84,8 @@ function main() {
   for (const w of all.slice(1)) {
     const clean = git(w.path, "status", "--porcelain") === "";
     let merged = false;
-    if (w.branch)
+    let squashed = false;
+    if (w.branch) {
       try {
         execFileSync("git", ["merge-base", "--is-ancestor", w.branch, base], {
           cwd: top,
@@ -75,17 +93,21 @@ function main() {
         });
         merged = true;
       } catch {}
+      if (!merged)
+        squashed = isSquashMerged((...a) => git(top, ...a), w.branch, base);
+    }
     const links = findLinks(w.path);
-    const safe = clean && merged;
+    const safe = clean && (merged || squashed);
     console.log(
       `${w.path}  [${w.branch ?? "detached"}]  clean=${clean} merged-into-${base}=${merged}` +
+        (squashed ? `  squash-merged-into-${base}=true` : "") +
         `  links=${links.length}  ${safe ? "SAFE TO REMOVE" : "keep"}`,
     );
     for (const l of links) console.log(`    link: ${l}`);
     if (safe) for (const c of plan(w.path, links)) console.log(`    $ ${c}`);
   }
   console.log(
-    `\nmain worktree: ${main0} (never listed for removal). Merged = ancestry only: a squash-merged branch shows merged=false; check the PR before removing. Nothing was deleted.`,
+    `\nmain worktree: ${main0} (never listed for removal). merged = ancestry; squash-merged = merging the branch into the base changes nothing (a branch whose changes were later edited on the base shows neither, so check its PR). Nothing was deleted.`,
   );
 }
 
