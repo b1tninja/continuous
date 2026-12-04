@@ -151,11 +151,15 @@ The button is shown for Claude models on the `anthropic`, `bedrock`, `vertexai` 
 
 The setting is stored per model and survives restarts.
 
+The menu also offers a tip, "This endpoint is not reporting cache use", when the last three requests sent cache markers on prompts above the model's cache minimum and every response reported no cache reads and no cache writes. The endpoint may be dropping the markers, or it may use a cache and not report it; if you route through a proxy or gateway, check that it passes cache markers on.
+
 ## Session summary
 
 The tooltip of the cache button says whether the cache is warm, then ends with a "This session:" line. It counts the requests that used caching, the share of their input read from the cache, the misses (a request that should have read a warm cache and mostly did not, with how long ago the last one was, how many tokens it rewrote and why, when known), and the expected rebuilds: requests that could not read the cache because you switched model, the conversation was compacted or shortened, or the oldest messages were dropped to fit.
 
 It comes from a list Continuous keeps for the current conversation: the last 200 requests, with token counts, timings and the provider's request ID. It holds no message text, is not saved with the session, and starts empty in every new conversation. Requests that failed are not in it.
+
+When the cache missed, the exit summary and `/info` in `cn` add a line such as "Prompt cache missed once; the last rewrote 12,000 tokens: an MCP server's tools changed", and `cn serve` `GET /state` reports `promptCache.misses` and `promptCache.lastMiss` (`secondsAgo`, `rewrittenTokens` and, when known, `cause`). The cause is named only when a part of the request's beginning (tools, system prompt, rules, environment) changed; otherwise no cause is shown. In `cn`, `CONTINUE_TASK_LIST_FROM_START=1` offers the task list tool from the first request, so the tool list stays the same for the whole conversation and the cached prompt is not rebuilt when the list first appears. Off by default.
 
 With `--verbose`, the CLI prints a "Prompt cache:" line when a session ends: requests, share of input read from the cache, and tokens read and written. It counts the requests of that run only, so a resumed session reports just the new ones. If some requests were shorter than the model's minimum cacheable prompt (for example 4,096 tokens for Claude Haiku 4.5), the line says so: those requests could not be cached whatever the settings, and the provider reports nothing when that happens. The minimums are the vendors' published figures, and a model that is not in their tables is never reported this way. The same line is in `/info`, and `cn serve` logs it at the end of each turn and returns the counts in `GET /state` under `promptCache`. The CLI's input totals (`/info`, the exit summary, `session.usage.promptTokens` in `/state`) are the input the provider processed, uncached plus cache reads plus cache writes, with the three parts listed under it.
 

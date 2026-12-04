@@ -85,3 +85,5 @@ If you need to send custom headers for authentication, you may use the `requestO
 </Tabs>
 
 [View the source](https://github.com/b1tninja/continuous/blob/main/core/llm/llms/Msty.ts)
+
+The output cap is fitted to the context window Msty is sent, as it is for Ollama. A "not enough context" error from Ollama or Msty calls the window a guess only when it is not the window really sent to the server.

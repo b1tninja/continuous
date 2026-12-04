@@ -58,11 +58,11 @@ Most of this is written for you: the toolbar and **Settings, Permissions, Levels
 
 ### `levels`
 
-One level per area: `manual`, `cautious`, `automatic`, `permissive` or `idgaf`, in any case. `yolo` is read as `idgaf`. `plan` and `questions` have no `idgaf`, and `questions` also takes `delegate`, its top level.
+One level per area: `manual`, `cautious`, `automatic`, `permissive` or `idgaf`, in any case. An older name for the top level is read as `idgaf`. `plan` and `questions` have no `idgaf`, and `questions` also takes `delegate`, its top level.
 
 `levels.web` also takes `off` (no agent web tools) and `listed` (only the hosts you allowed, never asks). When it is absent, Web follows `levels.tools`; an unknown value is read as absent, with a notice. See [The Web level](/customize/web#the-web-level).
 
-`idgaf` is saved like any level, on `context`, `tools`, `edits` and `web`. A stored `yolo` is read as `idgaf`. On `questions` either word is read as `delegate`, and on `plan` as `permissive`. A preset is not stored: the file holds the levels, and the preset is worked out from them.
+`idgaf` is saved like any level, on `context`, `tools`, `edits` and `web`. A stored older name for it is read as `idgaf`. On `questions` either word is read as `delegate`, and on `plan` as `permissive`. A preset is not stored: the file holds the levels, and the preset is worked out from them.
 
 `levels.custom` keeps your last saved custom set, so you can go back to it after choosing a preset, and the preset it started from, so the chip can say **Custom (from Careful)**. It is a label and a memory, never a rule: nothing reads it to decide a call. A set with IDGAF in it, or one started from the IDGAF preset, is kept like any other.
 

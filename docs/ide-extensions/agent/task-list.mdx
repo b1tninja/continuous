@@ -4,6 +4,8 @@ title: "Task List"
 
 When the agent keeps a to-do list, it appears above the chat input as a one-line summary such as `3/8 Running migrations`. Select it to expand the list. The list belongs to the session and is saved with it.
 
+In the terminal agent the list is a progress line under the output. Ctrl+T opens every step with its state under that line and closes it again. That view is read-only. The tool that keeps the list is offered once a plan leaves one; `CONTINUE_TASK_LIST_FROM_START=1` offers it from the first request instead, so the tool list never changes during the conversation (see [environment variables](/reference/environment-variables)).
+
 ## Edit the list
 
 Each row has:

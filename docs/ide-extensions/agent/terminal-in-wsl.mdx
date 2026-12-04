@@ -41,7 +41,7 @@ Distributions are read from the registry, not by running `wsl.exe`: on a machine
 
 ## Limits
 
-- A command longer than about 24,000 characters fails to start, because a Windows command line is limited to about 32,000 characters. Write large files with the edit tool instead.
+- A command longer than about 24,000 bytes is refused up front, because a Windows command line is limited to about 32,000 characters. The message states the limit and asks the agent to write the script to a file and run it. Write large files with the edit tool instead.
 - A workspace in one distribution while `continuous.terminal.wslDistro` names another starts the command in a directory that does not exist there; name the distribution that holds the project.
 - The setting applies to the agent's terminal tool only. VS Code's own terminal keeps its profile.
 - This is where commands run, not isolation. A WSL distribution can read and write your Windows drives under `/mnt`, and commands run with your access.

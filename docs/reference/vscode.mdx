@@ -29,7 +29,7 @@ What the extension adds to VS Code, taken from `extensions/vscode/package.json`:
 | `continuous.remoteConfigServerUrl`        | string  | none        | Upstream's shared-configuration server. Application scope                                                                            |
 | `continuous.userToken`                    | string  | none        | The token for that server. Application scope                                                                                         |
 
-A machine setting cannot be changed by a workspace's settings, so a repository cannot choose where commands run. The last two settings come from upstream's remote configuration feature; this fork documents no server for them.
+A machine setting cannot be changed by a workspace's settings, so a repository cannot choose where commands run. `continuous.shareModelsWithVSCode`, `continuous.shareMcpServersWithVSCode`, `continuous.accountsFromVSCode` and `continuous.enableConsole` apply to you only: a folder's `.vscode/settings.json` cannot change them. The setting `continuous.remoteConfigSyncPeriod` was removed, because nothing synced on a timer. The last two settings come from upstream's remote configuration feature; this fork documents no server for them.
 
 ## Keybindings
 

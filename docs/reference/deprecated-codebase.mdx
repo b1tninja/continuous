@@ -108,6 +108,8 @@ Whether to use re-ranking, which will allow initial selection of `nRetrieve` res
 
 Continuous respects `.gitignore` files in order to determine which files should not be indexed. If you'd like to exclude additional files, you can add them to a `.continuousignore` file, which follows the exact same rules as `.gitignore`.
 
+The index also leaves out minified bundles (`*.min.js`, `*.min.mjs`, `*.min.css`), source maps (`*.js.map`, `*.css.map`) and test snapshots (`*.snap`), which crowded out real code in search results. The index is cleared and rebuilt when LanceDB reports its "Values length is less than the length" error. Code snippets in a workspace folder whose name contains `_` or `%` (for example `my_app`) no longer pick up snippets from other folders such as `myXapp`.
+
 Continuous also supports a **global** `.continuousignore` file that will be respected for all workspaces, which can be created at `~/.continuous/.continuousignore`.
 
 If you want to see exactly what files Continuous has indexed, the metadata is stored in `~/.continuous/index/index.sqlite`. You can use a tool like [DB Browser for SQLite](https://sqlitebrowser.org/) to view the `tag_catalog` table within this file.

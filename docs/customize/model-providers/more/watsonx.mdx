@@ -80,7 +80,7 @@ Add the following configuration:
 	</Tab>
 </Tabs>
 
-`apiVersion` is optional and defaults to the latest version.
+`apiVersion` is optional. When none is set, the request carries no `version` parameter (it no longer sends `version=undefined`). watsonx also reports why a reply stopped, so an empty reply can say whether it hit the output limit.
 
 If you are using a custom deployment endpoint, set `deploymentID` to the model's deployment ID. You can find it in the watsonx.ai Prompt Lab UI by selecting the corresponding model and opening the `</>` tab on the right, which will display the endpoint's URL containing the deployment ID.
 

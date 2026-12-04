@@ -69,7 +69,9 @@ The terminal agent's inbox has a **Level** row that names an autonomy level. Cha
 - **Tokens** are counted for the loop only: output tokens plus the input tokens the provider did not serve from its cache.
 - **Time** is wall-clock time since the loop started or was last resumed.
 
-There is no loop-wide dollar limit. A to-do can have a dollar budget of its own; see [Loop budgets](/ide-extensions/agent/loop-budgets).
+Two more loop-wide limits exist and are off unless set: a cost limit (US dollars, counted at list price) and a limit on model requests for the whole loop. Only `continuous serve` can set them so far: send `loopBudget: { maxCostUsd, maxTurns }` in the request body (`0` means no limit; `maxCostUsd` is 0.01 to 10,000, `maxTurns` is 10 to 100,000). The loop stops when either is reached and says which one and by how much. A loop whose model has no price stops instead of running past its cost limit. The IDE has no control for them yet. A to-do can also have a dollar budget of its own; see [Loop budgets](/ide-extensions/agent/loop-budgets).
+
+In the IDE, a loop that reaches one of its own limits stops before the next model request, not after the current to-do, and the loop report names the limit, the amount used and the maximum.
 
 You can change limits while the loop runs, in the loop controls. The allowed ranges:
 
@@ -125,9 +127,22 @@ When a to-do needs something only you can say, the agent holds a question instea
 
 That column is the Questions level **Cautious**, the default. At Manual you decide every question. At Automatic and Permissive the agent decides, except the types you put on your own "you decide" list. At Delegate the agent decides everything and nothing is held. The two lists are `questions.youDecide` and `questions.agentDecides` in [`permissions.yaml`](/reference/permissions-yaml).
 
+In the terminal agent the loop panel says how many questions were answered for you and how many of those took the first option (for example "3 questions answered for you, 1 of them by taking the first option"). The audit line of such an answer says which rule chose it: the labelled option, the first, or neither.
+
 A question that is yours waits until you answer it; there is no timer. Other to-dos go on meanwhile. When every open to-do is waiting on you, the loop's status reads `paused until you answer`, and an answer starts it again. A to-do can hold up to 4 open questions and a loop 40.
 
 In the extension the panel offers **Answer**, the agent's own options, **Keep the default** for an assumption it went ahead with, and **Allow once** or **Don't allow** for a held call. A question the agent answered itself shows as `Auto-answered: <question> -> <answer>`, and a later answer from you still overrules it.
+
+## Parallel items in the terminal agent
+
+Items whose `files:` do not overlap can run at the same time at the levels that do not ask; `loopParallel` in `continuous serve` turns this on or off. Each parallel item runs in a git worktree on a `continued/loop-<plan>-<item>` branch cut from your current state (HEAD plus your uncommitted changes), and the worktree is removed when the item ends. Its change is refused, not merged, when it touches a file that you or an earlier item of the same wave changed. It works when `cn` is started in a subfolder of the repository. An approval you gave to one parallel item is not reused by the next.
+
+A `.worktreeinclude` file in the repository root, in gitignore syntax, names ignored files such as `.env` that the new worktree gets a copy of. Only files git already ignores are copied, and without the file nothing extra is copied.
+
+Two more terminal-agent additions are off or passive by default:
+
+- Each time an item ends, the loop appends a block to `.continuous/plans/<plan>.<loop>.progress.md`: its status, attempts, the check command and the last 20 lines of its output, the files git shows as changed, the item's report and the next item. Secrets are removed before it is written and the file is capped at 60,000 characters, the oldest blocks going first. The loop never reads it back.
+- `CONTINUOUS_LOOP_CLEAN_STATE=1`, set before starting a loop from a plan, shows "left uncommitted: ..." under each finished item in the next item's task list (up to 20 files). It informs only; nothing is committed or blocked.
 
 ## Budgets
 
@@ -166,6 +181,8 @@ A finished loop has no **Resume**. **Close** removes its record from the session
 | `The loop reached its limit of N rounds.`                        | Rounds limit                                                        |
 | `The loop used N tokens; its budget is M.`                       | Tokens limit                                                        |
 | `The loop ran for N minutes; its budget is M.`                   | Time limit                                                          |
+| `The loop cost $X; its limit is $Y.`                             | Cost limit (`continuous serve` only)                                |
+| `The loop made N model requests; its limit is M.`                | Request limit (`continuous serve` only)                             |
 | `N rounds in a row finished no item.`                            | No progress                                                         |
 | `N items in a row failed.`                                       | Failures in a row                                                   |
 | `You stopped the loop.`                                          | You stopped it                                                      |

@@ -40,6 +40,22 @@ Tab to the reply's actions. That row is one Tab stop; Left and Right move betwee
 
 A copy stays in the system clipboard history until you replace it.
 
+## Which model answered
+
+A small line under each reply names the model that answered and the reasoning the request asked for, for example "Sonnet · medium reasoning", so a switch to another model or a different effort is visible. The effort is left out when the request set none.
+
+## Formulas
+
+`\(x^2\)` and `$$x^2$$` render as formulas. `$x^2$` does too, unless you turn off **Inline Maths With Dollar Signs** in Settings > User (on by default); with it off, `$x^2$` stays text. With it on, a pair of dollar signs is a formula only when there is no space inside the edges and no digit straight after the closing one, so "It costs $5 and the hotel $120" and "echo $HOME then echo $PATH" stay as written. Copying a selection that includes a rendered formula puts its source (`$x^2$`, or `$$…$$` for a display formula) on the clipboard.
+
+## Images
+
+An image in the prompt shows its size in pixels, its encoded size and about how many tokens it will cost (an estimate based on Claude's tile counting; other providers count differently), with a Remove button you can reach with Tab. When the selected model does not read images, **Attach image** stays in the + menu, greyed, and says so.
+
+## When the chat panel fails
+
+If the chat panel stops with an error, it offers **Reload this panel**, which keeps the open chat and the input history, **Copy details**, which copies the message and the stack for a report, and **Start a new chat**, which clears the input history.
+
 ## How Session Management Works
 
 - Use `Cmd/Ctrl + L` (VS Code) to start a new session

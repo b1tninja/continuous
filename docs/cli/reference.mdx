@@ -81,7 +81,7 @@ The value is one of four things:
 - **A bare level**, which sets every area to it. `idgaf` alone is the preset, and `delegate` alone is an error, because not every area has those levels.
 - **A file**: a path that starts with `./`, `../`, `/`, `~` or a drive letter, or ends in `.yaml` or `.yml`. It is read in the `permissions.yaml` format, and its levels and settings stand in for the ones in your own `permissions.yaml` for this run. A file that does not exist stops the run. A file can set `idgaf` on `context`, `tools`, `edits` and `web`, as `permissions.yaml` can; `plan: idgaf` is read as `permissive` and `questions: idgaf` as `delegate`.
 
-`yolo` is read as `idgaf`, with a one-line note on standard error. A value that is none of these stops the run with an error that lists the valid words.
+An older name for this level is read as `idgaf`, with a one-line note on standard error. A value that is none of these stops the run with an error that lists the valid words.
 
 In a headless run (`-p`, `serve`) the levels decide what runs and a call that would still ask is refused; with no `--policy` or `--auto` the run is at your saved levels. The run's first line on stderr names the levels, Web included. The flag wins over the levels saved in `permissions.yaml` and is not saved. What each level and preset means is on the [Permissions page](/ide-extensions/agent/permissions-page). `/policy` takes the same value inside a session.
 
@@ -136,6 +136,7 @@ Run reviews on your changes.
 | `--patch`                     | Show patches                                         |
 | `--fail-fast`                 | Stop at the first failure                            |
 | `--review-agents <agents...>` | Run only these review agents                         |
+| `--agents-from-working-tree`  | Read the instruction files from the working tree. By default `.continue/agents/*.md`, `.continue/checks/*.md` and the `.continuous` folders come from the base ref, so a pull request cannot change the policy that reviews it |
 | `--verbose`                   | Debug logging                                        |
 
 ### `plan list` and `plan build <name>`
@@ -150,6 +151,9 @@ Work with the plan files Plan mode writes to `.continuous/plans`. See [Plan file
 | --------------- | ---------------------------------------------------- |
 | `-p`, `--print` | Headless: run to the end without an interface        |
 | `--force`       | Build a draft plan that still has open decisions     |
+| `--yes`         | Run the plan's checks in a folder you have not trusted without asking |
+
+Before it starts, `plan build` lists every `check:` in the plan, one line each, with your home folder and any secrets hidden. In a folder you have not trusted it also asks you to type `run` before it goes on. Without a terminal it stops and tells you to pass `--yes` after you have read the list.
 
 `plan build` is not Loop mode. It is the ordinary agent with the plan as its task; see [Loop mode](/ide-extensions/agent/loop-mode#in-the-terminal-agent).
 
@@ -245,7 +249,7 @@ Check a model endpoint: the models it lists and, with `--model`, how one model a
 
 | Flag                   | Meaning                                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------- |
-| `--provider <name>`    | Required. `openai`, `anthropic`, `ollama`, `llama.cpp` and others                                    |
+| `--provider <name>`    | `openai`, `anthropic`, `ollama`, `llama.cpp` and others. Required unless `--model` names a model in your `config.yaml`, which then supplies the provider, API base and key variable |
 | `--api-base <url>`     | API base URL. Default: the provider's                                                                |
 | `--api-key-env <name>` | The environment variable that holds the API key. For `anthropic` the default is `ANTHROPIC_API_KEY`  |
 | `--model <id>`         | Also send one tool-call probe to this model                                                          |
@@ -253,6 +257,14 @@ Check a model endpoint: the models it lists and, with `--model`, how one model a
 | `--no-record`          | Do not write the result to the local facts file                                                      |
 
 It exits 0 when connected, 1 when the test failed and 2 on bad arguments.
+
+### `facts`
+
+```bash
+continuous facts [--model <name>] [--provider <name>] [--api-base <url>] [--json]
+```
+
+Shows what is known about each model's provider, engine and API surface. Every fact is printed with its value, which layer answered it (your test, the provider, the model family), how sure it is, where it came from, when it was read, and whether it is out of date. A fact nothing knows says "unspecified". It sends no request. Without `--model` it shows every model in your `config.yaml`; `--provider` and `--api-base` look a model up by flags instead, and `--api-base` finds a local test result. `--json` prints machine-readable output.
 
 ### `secrets scan [paths...]`
 
