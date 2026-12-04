@@ -115,6 +115,25 @@ function tokenMatches(header: string | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Whether a `Host` header names the same host and port as an http: URL. */
+function hostHeaderMatches(header: string | undefined, url: URL): boolean {
+  if (header === undefined) return true;
+  try {
+    const h = new URL(`http://${header}`);
+    return (
+      h.hostname === url.hostname &&
+      (h.port || "80") === (url.port || "80") &&
+      !h.username &&
+      !h.password &&
+      h.pathname === "/" &&
+      !h.search &&
+      !h.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** `host:port` of a CONNECT target; the host may be a bracketed IPv6 address. */
 function parseAuthority(
   text: string,
@@ -218,6 +237,14 @@ export function createEgressProxy(opts: EgressProxyOptions): EgressProxy {
       host: url.hostname,
       port: url.port ? Number(url.port) : 80,
     };
+    // The jail judged the URL's host. The origin server routes by `Host`, so a
+    // header naming another host would reach a site that was never judged.
+    if (!hostHeaderMatches(req.headers.host, url)) {
+      return reply(
+        400,
+        "The Host header does not match the host in the request URL.",
+      );
+    }
     void (async () => {
       const d = await decideEgress(opts.policy, target, {
         resolve,
@@ -229,6 +256,7 @@ export function createEgressProxy(opts: EgressProxyOptions): EgressProxy {
       for (const [k, v] of Object.entries(req.headers)) {
         if (v !== undefined && !HOP_BY_HOP.has(k)) headers[k] = v;
       }
+      headers.host = url.host;
       // The pinned address, never the name. A per-request agent, because
       // `createConnection` is ignored when `agent: false` supplies its own.
       const agent = new PinnedAgent(() =>

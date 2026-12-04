@@ -3,6 +3,7 @@ import {
   maskArgsForDisplay,
   maskCommandForDisplay,
 } from "core/tools/permissions/displayMask";
+import { revealHidden } from "../mainInput/Lump/LumpToolbar/hiddenCharacters";
 
 const MAX_DETAIL = 120;
 export const REPLY_SUMMARY_CHARS = 200;
@@ -38,7 +39,8 @@ export function approvalAnnouncement(calls: ToolCallState[]): string {
   const detail = toolDetail(first);
   const what = detail ? `${toolLabel(first)}: ${detail}` : toolLabel(first);
   const more = calls.length > 1 ? ` and ${calls.length - 1} more` : "";
-  return maskCommandForDisplay(`Approval needed: ${what}${more}`);
+  return revealHidden(maskCommandForDisplay(`Approval needed: ${what}${more}`))
+    .text;
 }
 
 const STATUS_WORDS: Partial<Record<ToolStatus, string>> = {

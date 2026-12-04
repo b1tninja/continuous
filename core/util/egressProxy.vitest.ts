@@ -343,6 +343,48 @@ describe("plain HTTP forward", () => {
     expect(log[0]).toMatchObject({ allow: false, code: "not-allowed" });
   });
 
+  it("refuses a Host header that names another host, and never connects", async () => {
+    const { port } = await start({
+      network: "allowlist",
+      allow: [`127.0.0.1:${webPort}`],
+    });
+    const r = await viaProxy(port, `http://127.0.0.1:${webPort}/x`, {
+      host: "evil.example.com",
+    });
+    expect(r.status).toBe(400);
+    expect(r.body).toContain("Host header");
+    expect(seen).toHaveLength(0);
+  });
+
+  it("refuses a Host header with another port or a userinfo part", async () => {
+    const { port } = await start({
+      network: "allowlist",
+      allow: [`127.0.0.1:${webPort}`],
+    });
+    for (const host of [`127.0.0.1:${webPort + 1}`, `a@127.0.0.1:${webPort}`]) {
+      const r = await viaProxy(port, `http://127.0.0.1:${webPort}/x`, {
+        host,
+      });
+      expect(r.status).toBe(400);
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it("accepts the same host in another case or with the default port written out", async () => {
+    const { port } = await start(
+      { network: "allowlist", allow: ["files.example.com:80"] },
+      {
+        resolve: async () => ["93.184.216.34"],
+        connect: () => netConnect(webPort, "127.0.0.1"),
+      },
+    );
+    const r = await viaProxy(port, "http://files.example.com/x", {
+      host: "FILES.example.com:80",
+    });
+    expect(r.status).toBe(200);
+    expect(seen[0].headers["host"]).toBe("files.example.com");
+  });
+
   it("is a proxy, not a server: a request with a path alone gets 400", async () => {
     const { port } = await start({ network: "allowlist" });
     const r = await viaProxy(port, "/just/a/path").catch(() => undefined);

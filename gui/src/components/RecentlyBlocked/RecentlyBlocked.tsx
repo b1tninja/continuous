@@ -10,8 +10,13 @@ import {
   canAllowOnce,
   clearBlockedCalls,
 } from "../../redux/slices/blockedCallsSlice";
+import { revealHidden } from "../mainInput/Lump/LumpToolbar/hiddenCharacters";
 import { PendingActionSummary } from "../mainInput/Lump/LumpToolbar/PendingActionSummary";
 import { decisionLabel } from "../../pages/gui/ToolCallDiv/DecisionChip";
+
+/** A refused call as drawn: masked, with hidden characters written out as code points. */
+const shownSummary = (summary: string) =>
+  revealHidden(maskCommandForDisplay(summary)).text;
 
 /**
  * Calls refused this session (kept in memory only), with who refused each and
@@ -100,9 +105,9 @@ export function RecentlyBlocked() {
               <div className="flex flex-wrap items-center gap-x-1">
                 <code
                   className="min-w-12 flex-1 basis-16 truncate"
-                  title={maskCommandForDisplay(item.summary)}
+                  title={shownSummary(item.summary)}
                 >
-                  {maskCommandForDisplay(item.summary)}
+                  {shownSummary(item.summary)}
                 </code>
                 <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-1">
                   <span className="shrink-0 font-semibold text-foreground">
