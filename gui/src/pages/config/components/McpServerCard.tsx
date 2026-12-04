@@ -41,6 +41,7 @@ import { useToolChangeNote } from "../../../hooks/useToolChangeNote";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { updateConfig } from "../../../redux/slices/configSlice";
 import { setDialogMessage, setShowDialog } from "../../../redux/slices/uiSlice";
+import { describeMcpFailure } from "./mcpFailure";
 import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
 import { McpServerInfo } from "./McpServerInfo";
 import { McpServerLog } from "./McpServerLog";
@@ -830,8 +831,8 @@ export function McpServerCard({
                 void ideMessenger.ide.showVirtualFile(server.name, error)
               }
             >
-              <span className="text-xs">
-                {error.length > 150 ? error.substring(0, 150) + "..." : error}
+              <span className="text-xs break-words whitespace-pre-wrap">
+                {describeMcpFailure([error], server.infos)?.sentence ?? error}
               </span>
             </Alert>
           ))}
