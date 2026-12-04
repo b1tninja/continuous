@@ -15,10 +15,10 @@ What the extension adds to VS Code, taken from `extensions/vscode/package.json`:
 | `continuous.showInlineTip`                | boolean | `true`      | Show the inline hint about the keyboard shortcuts                                                                                    |
 | `continuous.disableQuickFix`              | boolean | `false`     | Turn off the quick fix                                                                                                               |
 | `continuous.enableQuickActions`           | boolean | `false`     | The experimental Quick Actions code lens                                                                                             |
-| `continuous.enableConsole`                | boolean | `false`     | A console in the bottom panel that logs model inputs and outputs. See [Troubleshooting](/troubleshooting#check-the-logs)            |
-| `continuous.shareModelsWithVSCode`        | boolean | `true`      | Offer the chat models of the selected config to VS Code's own chat and agents. See [VS Code chat and agents](/customize/vscode-chat-and-agents) |
-| `continuous.shareMcpServersWithVSCode`    | boolean | `true`      | Offer the config's MCP servers to VS Code's own chat and agents                                                                      |
-| `continuous.accountsFromVSCode`           | boolean | `false`     | Experimental. Use the accounts added for Continuous in VS Code's Language Models editor as provider accounts                         |
+| `continuous.enableConsole`                | boolean | `false`     | A console in the bottom panel that logs model inputs and outputs. See [Troubleshooting](/troubleshooting#check-the-logs). Application scope |
+| `continuous.shareModelsWithVSCode`        | boolean | `true`      | Offer the chat models of the selected config to VS Code's own chat and agents. See [VS Code chat and agents](/customize/vscode-chat-and-agents). Application scope |
+| `continuous.shareMcpServersWithVSCode`    | boolean | `true`      | Offer the config's MCP servers to VS Code's own chat and agents. Application scope |
+| `continuous.accountsFromVSCode`           | boolean | `false`     | Experimental. Use the accounts added for Continuous in VS Code's Language Models editor as provider accounts. Application scope |
 | `continuous.terminal.shell`               | `default`, `wsl`, `container` | `default` | Where the agent's terminal commands run. Machine setting. See [Terminal in WSL](/ide-extensions/agent/terminal-in-wsl) and [in a container](/ide-extensions/agent/terminal-in-container) |
 | `continuous.terminal.wslDistro`           | string  | empty       | The WSL distribution; empty uses the default one. Machine setting                                                                    |
 | `continuous.terminal.containerRuntime`    | `auto`, `docker`, `podman` | `auto` | `auto` uses Docker when installed, else Podman. Machine setting                                                                |
@@ -28,9 +28,8 @@ What the extension adds to VS Code, taken from `extensions/vscode/package.json`:
 | `continuous.telemetryEnabled`             | boolean | `true`      | **Deprecated, has no effect.** Continuous collects no telemetry; the setting is kept so existing settings files stay valid           |
 | `continuous.remoteConfigServerUrl`        | string  | none        | Upstream's shared-configuration server. Application scope                                                                            |
 | `continuous.userToken`                    | string  | none        | The token for that server. Application scope                                                                                         |
-| `continuous.remoteConfigSyncPeriod`       | number  | `60`        | Minutes between syncs with that server                                                                                               |
 
-A machine setting cannot be changed by a workspace's settings, so a repository cannot choose where commands run. The last three settings come from upstream's remote configuration feature; this fork documents no server for them.
+A machine setting cannot be changed by a workspace's settings, so a repository cannot choose where commands run. The last two settings come from upstream's remote configuration feature; this fork documents no server for them.
 
 ## Keybindings
 
