@@ -70,8 +70,15 @@ interface HookHandlerBase {
 /** Command hook handler — runs a shell command */
 export interface CommandHookHandler extends HookHandlerBase {
   type: "command";
-  /** Shell command to execute */
+  /** Shell command to execute, or with `args` the program to start */
   command: string;
+  /**
+   * Exec form: when set (even to an empty list), `command` is a program that
+   * is started directly with these arguments and no shell, so nothing in an
+   * argument is split, expanded or quoted again. On Windows the program must
+   * be an executable, not a `.cmd` or `.bat` file.
+   */
+  args?: string[];
   /** If true, runs in the background without blocking */
   async?: boolean;
 }
