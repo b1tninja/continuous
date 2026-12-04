@@ -20,6 +20,10 @@ import {
  *   each request the run estimates what it would cost and refuses to start it
  *   if spend plus the estimate would pass the cap; after each request the real
  *   usage is counted and the run stops once spend has reached the cap.
+ *   The estimate discounts input by the cache read share seen on the previous
+ *   request of the run (never the first request, and not after a compaction);
+ *   the discount is priced at the model's own cache read price, so it can
+ *   never take an input token below that price.
  * - duration: minutes since the run started, checked before and after each
  *   request. A request in flight is let finish.
  */
@@ -147,6 +151,8 @@ export class RunBudget {
   private readonly priced: boolean;
   private calls = 0;
   private maxOutput = 0;
+  /** Share of the previous request's input that came from the cache (0 to 1) */
+  private cacheShare = 0;
   private stopped: RunStop | undefined;
 
   constructor(private readonly opts: RunBudgetOptions) {
@@ -158,6 +164,10 @@ export class RunBudget {
       opts.allowCommunityPrice,
       opts.userPrice,
     );
+  }
+
+  get model(): CostModel {
+    return this.opts.model;
   }
 
   get stop(): RunStop | undefined {
@@ -192,13 +202,15 @@ export class RunBudget {
   estimateUsd(inputTokens: number): number | undefined {
     const output =
       this.maxOutput > 0 ? this.maxOutput : DEFAULT_OUTPUT_ESTIMATE;
-    // Every input token at the full input rate: cache discounts are not
-    // assumed, so the estimate errs high.
+    // The previous request's cache read share is assumed to repeat; before
+    // there is one, every input token is at the full input rate.
+    const total = Math.max(0, inputTokens);
+    const read = Math.round(total * this.cacheShare);
     const r = costOf(
       {
-        input: Math.max(0, inputTokens),
+        input: total - read,
         output,
-        cacheRead: 0,
+        cacheRead: read,
         cacheWrite: 0,
       },
       this.opts.model,
@@ -264,10 +276,24 @@ export class RunBudget {
     return undefined;
   }
 
+  /**
+   * Call when the history was compacted: the next prompt is not the last
+   * one, so its cache is not assumed to be warm.
+   */
+  noteCompaction(): void {
+    this.cacheShare = 0;
+  }
+
   /** Call after a request, once its real usage is in the session totals. */
-  afterCall(completionTokens?: number): RunStop | undefined {
+  afterCall(
+    completionTokens?: number,
+    cacheReadShare?: number,
+  ): RunStop | undefined {
     if (typeof completionTokens === "number" && completionTokens > 0) {
       this.maxOutput = Math.max(this.maxOutput, completionTokens);
+    }
+    if (typeof cacheReadShare === "number" && Number.isFinite(cacheReadShare)) {
+      this.cacheShare = Math.min(1, Math.max(0, cacheReadShare));
     }
     if (this.stopped) return this.stopped;
     const cap = this.limits.maxBudgetUsd;

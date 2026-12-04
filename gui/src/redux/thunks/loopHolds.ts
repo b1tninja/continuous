@@ -18,6 +18,7 @@ import {
   itemTurnLimitResult,
   itemTurnState,
   holdQuestion,
+  loopBudgetStop,
   loopTokensFromUsage,
   LOOP_REPEAT_LIMIT,
   loopGrantKey,
@@ -25,6 +26,7 @@ import {
   repeatCount,
   repeatedCallReport,
   repeatedCallResult,
+  stopLoop,
 } from "core/util/loopMode";
 import { costMarkOf } from "core/util/loopCost";
 import { grantKey } from "../slices/blockedCallsSlice";
@@ -91,8 +93,25 @@ export function endRunAtTurnLimit(
   const { loop } = getState().session;
   if (loop?.current?.kind !== "item") return false;
   const turns = itemTurns(getState(), loop.current.historyIndex);
-  // Over the item's own budget: the run ends here, its work kept
   const state = getState();
+  // The loop's own limits (tokens, time, cost, requests) are tested before
+  // each request, as `cn` does: the loop stops here instead of after the item
+  const loopStop = loopBudgetStop(loop, {
+    now: new Date(),
+    sessionTokens: state.session.usage
+      ? loopTokensFromUsage(state.session.usage)
+      : 0,
+    costMark: costMarkOf(state.session.usage),
+  });
+  if (loopStop) {
+    commitLoop(
+      dispatch,
+      getState,
+      stopLoop(loop, loopStop.reason, loopStop.detail, loopStop.budget),
+    );
+    return true;
+  }
+  // Over the item's own budget: the run ends here, its work kept
   const item = state.session.taskPlan?.items.find(
     (i) => i.id === loop.current?.itemId,
   );

@@ -41,6 +41,22 @@ export function totalInputTokens(
   );
 }
 
+/**
+ * The share of a request's input that was read from the cache (0 to 1), or
+ * undefined when the usage has no input. Cache reads are counted the way
+ * `totalInputTokens` counts them, so the share is the same for every provider.
+ */
+export function cacheReadShare(
+  provider: string,
+  model: string,
+  usage: Usage,
+): number | undefined {
+  const total = totalInputTokens(provider, model, usage);
+  if (!(total > 0)) return undefined;
+  const read = usage.promptTokensDetails?.cachedTokens ?? 0;
+  return Math.min(1, Math.max(0, read / total));
+}
+
 /** What a provider said about a response, apart from its token counts. */
 export type ResponseInfo = NonNullable<Usage["response"]>;
 
