@@ -136,6 +136,22 @@ When a name is in both your `config.yaml` and the project, pass `--scope user` o
 
 In the editor's **Add MCP server** dialog, **Find a server in a project folder** fills the form from a local project. It reads, in order, a definition the project already has (`.mcp.json`, `mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.continuous/mcpServers/`), and otherwise `pyproject.toml` (a script in `[project.scripts]`, found in `.venv`) or `package.json`. Files are only read: nothing is run or imported until you press **Test**, which also shows whether the command really answers as a stdio MCP server. Arguments the server needs are yours to add.
 
+## Test, status and logs
+
+**Test** lists the server's tools, resources and prompts and says about how many tokens its tool definitions add to every request, with a warning above about 2,000. A server started with `npx`, `uvx`, `pnpx` or `bunx` waits 90 seconds for its first run unless you set `connectionTimeout`, which a test then uses. A failed test offers a fix when its output points to one, such as looking in the project folder when the command is not found.
+
+On a server's card in **Settings > MCP servers**:
+
+- A server that did not start says why in a plain sentence (a program not found, nothing answered in time, a secret with no value). Click the message for the full text. A failure the list does not know is shown in full.
+- A server that stops after it connected is shown as failed with "The server stopped." and the last lines it wrote. It is not restarted on its own; use Refresh. A local server that does not answer within `connectionTimeout` is stopped.
+- **Show log** appears on servers that run on your computer. It shows what the server wrote to its error output during the current run, with Refresh and Copy buttons. The log keeps the most recent 1 MiB (whole lines; a single line is cut at 16 KiB), starts empty again when the server restarts, and is masked before it reaches the page: values from the server's own environment, passwords in URLs and keys in known formats. Servers reached over the network have no log.
+- A server that changes its prompts or resources is listed again, with a notice of what changed. Changing a server's environment, working folder or certificate settings, or the file named by `envFile`, starts it again.
+- The page receives only the names of a server's environment variables and headers, never their values, and hidden command-line tokens and keys in addresses show as hidden. **Copy to…** from a server this page cannot write starts the copy with those names and empty values, and the form asks you to fill each one.
+
+What a server says about its own tools is cleaned before the model sees it, in the editor and in `cn`: invisible and direction-changing characters and HTML comments are removed, a tool description is cut at 1,024 characters and a parameter description at 512. The editor lists what was cut or removed under the server's name when the configuration loads.
+
+In `cn`, a server that does not connect is shown as failed after `connectionTimeout` (20 seconds when unset) and start-up carries on. `cn` picks up a changed tool or prompt list when the server announces it, and keeps only the first and last few thousand characters of what a local server writes to stderr, with credentials masked. When a remote server answers HTTP 401, `cn` no longer starts `npx -y mcp-remote` for the sign-in by itself; the server shows as failed with a note. Set `CONTINUE_MCP_REMOTE_FALLBACK=1` to allow it (headless runs never use it). With it set, only a real 401 triggers it, and a server that answers 405 to the streamable HTTP transport is tried over SSE.
+
 ## How to Configure MCP Servers
 
 To set up your own MCP server, read the [MCP
