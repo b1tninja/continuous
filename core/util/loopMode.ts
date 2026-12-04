@@ -1657,7 +1657,9 @@ const MAX_AUTO_DECISIONS = 50;
  */
 export function addAutoDecision(
   loop: LoopState,
-  decision: Pick<LoopAutoDecision, "kind" | "source" | "text" | "basis">,
+  decision: Pick<LoopAutoDecision, "kind" | "source" | "text"> & {
+    basis?: LoopAutoDecision["basis"];
+  },
   now: Date = new Date(),
 ): LoopState {
   const next: LoopAutoDecision = { ...decision, by: "system", at: iso(now) };
