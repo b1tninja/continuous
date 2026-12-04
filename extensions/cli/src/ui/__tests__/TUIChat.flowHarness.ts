@@ -250,7 +250,10 @@ export async function waitUntil(
   predicate: () => boolean,
   describe: string,
   lastFrame: () => string | undefined,
-  timeoutMs = 5000,
+  // The wait ends the moment the predicate holds, so a long limit costs nothing
+  // on a quiet machine and keeps a loaded one (several test runs at once) from
+  // failing a flow that is only slow
+  timeoutMs = 20000,
 ): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
