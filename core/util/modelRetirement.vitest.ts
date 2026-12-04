@@ -6,7 +6,9 @@ import {
   findRetirementRow,
   liveFromFetched,
   RETIREMENT_ROWS,
+  RETIREMENT_STALE_DAYS,
   retirementNotice,
+  retirementTableAgeDays,
   rowStateOn,
 } from "./modelRetirement.js";
 
@@ -336,4 +338,42 @@ describe("retirementNotice for OpenRouter", () => {
       },
     ]);
   });
+});
+
+describe("the table's freshness (K32)", () => {
+  const rows = (...dates: string[]) =>
+    dates.map((fetchedOn) => ({ fetchedOn })) as any[];
+
+  it("counts the days from the newest fetch date, whatever the row order", () => {
+    expect(
+      retirementTableAgeDays(
+        "2026-12-03",
+        rows("2026-10-01", "2026-11-11", "2026-09-01"),
+      ),
+    ).toBe(22);
+  });
+
+  it("is 45 days at the limit and over it a day later", () => {
+    expect(RETIREMENT_STALE_DAYS).toBe(45);
+    expect(retirementTableAgeDays("2026-12-26", rows("2026-11-11"))).toBe(45);
+    expect(
+      retirementTableAgeDays("2026-12-27", rows("2026-11-11"))!,
+    ).toBeGreaterThan(RETIREMENT_STALE_DAYS);
+  });
+
+  it("has no age for an empty table", () => {
+    expect(retirementTableAgeDays("2026-12-03", [])).toBeUndefined();
+  });
+
+  // Off by default: a clock must not fail unrelated pull requests. Run it
+  // before a release with CHECK_RETIREMENT_FRESHNESS=1, then refresh the table
+  // by hand (the source page and the date, per row).
+  it.skipIf(process.env.CHECK_RETIREMENT_FRESHNESS !== "1")(
+    "the checked-in table was read within the last 45 days",
+    () => {
+      expect(retirementTableAgeDays(today)!).toBeLessThanOrEqual(
+        RETIREMENT_STALE_DAYS,
+      );
+    },
+  );
 });
