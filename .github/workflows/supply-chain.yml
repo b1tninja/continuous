@@ -106,6 +106,8 @@ jobs:
         run: node --test scripts/ci/roadmap-ids.test.js scripts/ci/check-surface-facts.test.mjs scripts/ci/trial-merge.test.mjs scripts/ci/test-config.test.mjs
       - name: Hook bypasses (none in scripts and workflows outside the allow list)
         run: node scripts/ci/check-hook-bypass.mjs
+      - name: Sandbox gate verifier and diff (tools/sandbox)
+        run: node --test tools/sandbox/gate.test.mjs
       - name: Lab boundary (the product never imports bench/; contract, result schema, governor)
         run: |
           node scripts/ci/check-bench-boundary.mjs
