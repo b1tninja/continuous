@@ -12,11 +12,11 @@ import { auditCommand } from "./commands/audit.js";
 import { addAuditSuggestOptions } from "./commands/auditSuggest.js";
 import { chat } from "./commands/chat.js";
 import { doctorCommand } from "./commands/doctor.js";
-import { hooksCommand } from "./commands/hooks.js";
 import { listSessionsCommand } from "./commands/ls.js";
 import { permissionsCommand } from "./commands/permissions.js";
 import { projectCommand } from "./commands/project.js";
 import { registerExportCommand } from "./commands/registerExportCommand.js";
+import { registerHooksCommand } from "./commands/registerHooksCommand.js";
 import { registerLocalCommands } from "./commands/registerLocalCommands.js";
 import { registerRecoveryCommands } from "./commands/registerRecoveryCommands.js";
 import { prepareResume, RESUME_FLAG_HELP } from "./commands/resumePicker.js";
@@ -30,7 +30,6 @@ import {
   handleValidationErrors,
   validateFlags,
 } from "./flags/flagValidator.js";
-import { HOOK_SHELL_HELP } from "./hooks/hookShell.js";
 import { configureConsoleForHeadless, safeStderr } from "./init.js";
 import { applySafeMode, SAFE_FLAG_HELP } from "./safeMode.js";
 import { addRootOptions, mergeParentOptions } from "./shared-options.js";
@@ -390,34 +389,7 @@ program
   });
 
 // Hooks subcommand
-program
-  .command("hooks [action] [event]")
-  .description(
-    "Show, trust or revoke hooks (list, trust, revoke), or try the hooks for a sample event without running a tool (test <event>)",
-  )
-  .addHelpText("after", `\n${HOOK_SHELL_HELP}`)
-  .option("-y, --yes", "Trust without asking, for scripts")
-  .option(
-    "--tool <name>",
-    "test: the tool name for a tool event (default Bash)",
-  )
-  .option("--server <name>", "test: the MCP server, for a tool event")
-  .option(
-    "--input <json>",
-    "test: a JSON object merged over the sample hook input",
-  )
-  .action(
-    async (action: string | undefined, event: string | undefined, options) => {
-      const code = await hooksCommand(action, {
-        yes: options.yes,
-        event,
-        tool: options.tool,
-        server: options.server,
-        input: options.input,
-      });
-      await gracefulExit(code);
-    },
-  );
+registerHooksCommand(program);
 
 // Connection diagnostics
 program
