@@ -1,8 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ListenableGenerator } from "./ListenableGenerator";
 
 describe("ListenableGenerator", () => {
+  // The delays are the test's own clock: fake timers make the order of
+  // yields and subscriptions the same on a loaded machine as on an idle one
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   // Helper function to create an async generator
   async function* asyncGenerator<T>(values: T[], delay = 0) {
     for (const value of values) {
@@ -52,7 +61,7 @@ describe("ListenableGenerator", () => {
     }, 15);
 
     // Wait for generator to finish
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.advanceTimersByTimeAsync(50);
 
     expect(listener).toHaveBeenCalledWith(1);
     expect(listener).toHaveBeenCalledWith(2);
@@ -77,14 +86,14 @@ describe("ListenableGenerator", () => {
     lg.listen(initialListener);
 
     // Wait for the first value to be yielded
-    await new Promise((resolve) => setTimeout(resolve, 15));
+    await vi.advanceTimersByTimeAsync(15);
 
     // Add a second listener
     const newListener = vi.fn();
     lg.listen(newListener);
 
     // Wait for generator to finish
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.advanceTimersByTimeAsync(50);
 
     // Both listeners should have received all values
     [initialListener, newListener].forEach((listener) => {
@@ -118,7 +127,9 @@ describe("ListenableGenerator", () => {
       }
     };
 
-    await consume();
+    const consuming = consume();
+    await vi.advanceTimersByTimeAsync(100);
+    await consuming;
 
     expect(result).toEqual([1, 2, 3]);
     expect(lg["_isEnded"]).toBe(true);
@@ -164,7 +175,7 @@ describe("ListenableGenerator", () => {
     lg.listen(listener);
 
     // Wait for the generator to finish
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
 
     expect(listener).toHaveBeenCalledWith(1);
     expect(listener).toHaveBeenCalledWith(2);

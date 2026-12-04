@@ -24,7 +24,9 @@ describe("shouldChunk", () => {
   });
 
   test("should not chunk a file without extension", () => {
-    const filePath = path.join("directory", "with.dot", "filename");
+    // shouldChunk takes a URI, whose separator is "/" on every platform;
+    // path.join would give backslashes on Windows and make the dot a basename's
+    const filePath = "directory/with.dot/filename";
     const fileContent = generateString(10000);
     expect(shouldChunk(filePath, fileContent)).toBe(false);
   });

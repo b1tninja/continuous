@@ -12,6 +12,12 @@
       "subagent": "over twice the median of the others when the golden was first written",
       "task_list": "over twice the median of the others when the golden was first written"
     },
+    "hostDependent": {
+      "run_terminal_command": {
+        "tolerance": 10,
+        "why": "Its description names the platform, the architecture and the preferred shell, and its output note differs between Windows and the others, so the count differs by a few tokens between hosts. The golden holds the Windows count; Linux counts 462."
+      }
+    },
     "lists": {
       "plan": {
         "tokens": 2835,

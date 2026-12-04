@@ -57,6 +57,29 @@ describe("tool overhead golden (Z6)", () => {
     expect(problems).toMatch(/d is gone/);
   });
 
+  it("a host-dependent tool may differ by its stated tolerance and no more", () => {
+    const base = snapshotSection([
+      listOf(["a", 100], ["b", 110], ["shell", 105]),
+    ]);
+    const golden = {
+      ...base,
+      hostDependent: { shell: { tolerance: 5, why: "names the platform" } },
+    };
+    const near = listOf(["a", 100], ["b", 110], ["shell", 102]);
+    const far = listOf(["a", 100], ["b", 110], ["shell", 98]);
+    expect(checkSection(golden, [near])).toEqual([]);
+    expect(checkSection(golden, [far]).join()).toMatch(
+      /shell is \d+ tokens, the golden says/,
+    );
+    // the same difference in a tool that is not host-dependent still fails
+    const other = listOf(["a", 97], ["b", 110], ["shell", 105]);
+    expect(checkSection(golden, [other]).join()).toMatch(/a is \d+ tokens/);
+    // and the tolerance survives WRITE_GOLDEN=1
+    expect(snapshotSection([far], golden).hostDependent).toEqual(
+      golden.hostDependent,
+    );
+  });
+
   it("a tool above twice the median of the others fails unless the golden excepts it", () => {
     const heavy = listOf(["a", 100], ["b", 110], ["c", 120], ["big", 400]);
     expect(overRelativeLimit({ a: 100, b: 110, c: 120, big: 400 })).toEqual([

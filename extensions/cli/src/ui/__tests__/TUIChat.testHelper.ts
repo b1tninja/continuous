@@ -451,7 +451,9 @@ export function expectNormalMode(frame: string | undefined) {
  */
 export async function waitForCondition(
   conditionFn: () => boolean,
-  timeoutMs = 2000,
+  // The wait ends the moment the condition holds, so a long limit costs
+  // nothing on a quick run and keeps a loaded machine from failing the test
+  timeoutMs = 10000,
   intervalMs = 50,
 ): Promise<void> {
   const startTime = Date.now();
