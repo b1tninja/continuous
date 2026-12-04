@@ -90,20 +90,14 @@ describe("editorMatchesFilepath", () => {
   // builds, not the one VS Code reports for the open document.
   it("matches an outside-workspace file named by a differently spelled file URI", () => {
     const win = {
-      uri: "file:///c%3A/Users/Me/.continuous/mcpServers/google-docs.yaml",
-      fsPath: "c:\\Users\\Me\\.continuous\\mcpServers\\google-docs.yaml",
+      uri: "file:///c%3A/Users/Me/config/settings.yaml",
+      fsPath: "c:\\Users\\Me\\config\\settings.yaml",
     };
     expect(
-      editorMatchesFilepath(
-        win,
-        "file:///C:/Users/Me/.continuous/mcpServers/google-docs.yaml",
-      ),
+      editorMatchesFilepath(win, "file:///C:/Users/Me/config/settings.yaml"),
     ).toBe(true);
     expect(
-      editorMatchesFilepath(
-        win,
-        "file:///c:/Users/Me/.continuous/mcpServers/google-docs.yaml",
-      ),
+      editorMatchesFilepath(win, "file:///c:/Users/Me/config/settings.yaml"),
     ).toBe(true);
   });
   it("does not match a different outside-workspace file", () => {
