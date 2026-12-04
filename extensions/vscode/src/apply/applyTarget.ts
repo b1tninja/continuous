@@ -47,6 +47,30 @@ export function windowsPathsEqual(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+/**
+ * The filesystem path a `file:` URI names, or undefined for anything else
+ * (another scheme, or a UNC host, which the callers compare as before).
+ * The drive letter's case and its encoded colon do not matter: VS Code
+ * writes a document as `file:///c%3A/dir/a.md`, and `absoluteLocalUri`
+ * builds `file:///C:/dir/a.md` for the same file, so the two spellings
+ * must give the same path.
+ */
+export function pathOfFileUri(uri: string): string | undefined {
+  if (!/^file:/i.test(uri)) {
+    return undefined;
+  }
+  try {
+    const url = new URL(uri);
+    if (url.host) {
+      return undefined;
+    }
+    const decoded = decodeURIComponent(url.pathname);
+    return /^\/[A-Za-z]:[\\/]/.test(decoded) ? decoded.slice(1) : decoded;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether an open editor is the file `filepath` names (a URI or a filesystem path). */
 export function editorMatchesFilepath(
   editor: { uri: string; fsPath: string },
@@ -56,6 +80,15 @@ export function editorMatchesFilepath(
     return true;
   }
   if (windowsPathsEqual(editor.fsPath, filepath)) {
+    return true;
+  }
+  // A file outside the workspace arrives as the URI `absoluteLocalUri`
+  // builds, which spells the drive differently from the open document's.
+  const named = pathOfFileUri(filepath);
+  if (
+    named !== undefined &&
+    (editor.fsPath === named || windowsPathsEqual(editor.fsPath, named))
+  ) {
     return true;
   }
   try {

@@ -4,6 +4,7 @@ import {
   documentChanged,
   editorMatchesFilepath,
   isWindowsDrivePath,
+  pathOfFileUri,
   windowsPathsEqual,
 } from "./applyTarget";
 
@@ -52,6 +53,22 @@ describe("windowsPathsEqual", () => {
   });
 });
 
+describe("pathOfFileUri", () => {
+  it("gives one path for the two spellings of a Windows file URI", () => {
+    expect(pathOfFileUri("file:///c%3A/dir/a.md")).toBe("c:/dir/a.md");
+    expect(pathOfFileUri("file:///C:/dir/a.md")).toBe("C:/dir/a.md");
+  });
+  it("keeps a POSIX path as it is", () => {
+    expect(pathOfFileUri("file:///ws/src/a.ts")).toBe("/ws/src/a.ts");
+  });
+  it("is undefined for a plain path, another scheme, a UNC host or garbage", () => {
+    expect(pathOfFileUri("C:\\dir\\a.md")).toBeUndefined();
+    expect(pathOfFileUri("vscode-remote://x/a.md")).toBeUndefined();
+    expect(pathOfFileUri("file://server/share/a.md")).toBeUndefined();
+    expect(pathOfFileUri("file:///%E0%A4%A")).toBeUndefined();
+  });
+});
+
 describe("editorMatchesFilepath", () => {
   const editor = { uri: "file:///ws/src/a.ts", fsPath: "/ws/src/a.ts" };
 
@@ -68,6 +85,46 @@ describe("editorMatchesFilepath", () => {
     expect(editorMatchesFilepath(win, "C:\\github\\x\\a.md")).toBe(true);
     expect(editorMatchesFilepath(win, "C:/github/x/a.md")).toBe(true);
     expect(editorMatchesFilepath(win, "C:\\github\\x\\b.md")).toBe(false);
+  });
+  // A file outside the workspace is targeted by the URI `absoluteLocalUri`
+  // builds, not the one VS Code reports for the open document.
+  it("matches an outside-workspace file named by a differently spelled file URI", () => {
+    const win = {
+      uri: "file:///c%3A/Users/Me/config/settings.yaml",
+      fsPath: "c:\\Users\\Me\\config\\settings.yaml",
+    };
+    expect(
+      editorMatchesFilepath(win, "file:///C:/Users/Me/config/settings.yaml"),
+    ).toBe(true);
+    expect(
+      editorMatchesFilepath(win, "file:///c:/Users/Me/config/settings.yaml"),
+    ).toBe(true);
+  });
+  it("does not match a different outside-workspace file", () => {
+    const win = {
+      uri: "file:///c%3A/Users/Me/a.yaml",
+      fsPath: "c:\\Users\\Me\\a.yaml",
+    };
+    expect(editorMatchesFilepath(win, "file:///C:/Users/Me/b.yaml")).toBe(
+      false,
+    );
+    expect(editorMatchesFilepath(win, "file:///C:/Users/You/a.yaml")).toBe(
+      false,
+    );
+  });
+  it("decodes spaces and other escapes in the path", () => {
+    const win = {
+      uri: "file:///c%3A/My%20Docs/a%23b.md",
+      fsPath: "c:\\My Docs\\a#b.md",
+    };
+    expect(editorMatchesFilepath(win, "file:///C:/My%20Docs/a%23b.md")).toBe(
+      true,
+    );
+  });
+  it("matches a POSIX file URI by its path", () => {
+    const posix = { uri: "file:///ws/src/a.ts", fsPath: "/ws/src/a.ts" };
+    expect(editorMatchesFilepath(posix, "file:///ws/src/a.ts")).toBe(true);
+    expect(editorMatchesFilepath(posix, "file:///ws/src/b.ts")).toBe(false);
   });
   it("does not match a different file that merely ends with the same name", () => {
     expect(editorMatchesFilepath(editor, "file:///other/a.ts")).toBe(false);
