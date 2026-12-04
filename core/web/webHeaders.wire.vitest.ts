@@ -189,7 +189,12 @@ describe("the User-Agent on every path, as sent", () => {
     expect(seen.length).toBeGreaterThanOrEqual(2);
     for (const s of seen) {
       expect(s.headers["user-agent"], s.url).toBe(CRAWLER_UA);
-      expect(s.headers.accept).toMatch(/^text\/html,/);
+      // The crawler reads robots.txt first, as plain text; every page asks for HTML
+      if (new URL(s.url).pathname === "/robots.txt") {
+        expect(s.headers.accept).toMatch(/^text\/plain/);
+      } else {
+        expect(s.headers.accept).toMatch(/^text\/html,/);
+      }
       expectClean(s);
     }
   });

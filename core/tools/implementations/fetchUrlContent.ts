@@ -140,12 +140,15 @@ let session: Spotlight | undefined;
  * go inside the markers too: the title is the page's own text, and a URL
  * that came back from a redirect or a search result is not the model's. The
  * item's own name then no longer carries page text. Items that are not page
- * text (the truncation warning) are left as they are.
+ * text (the truncation warning) are left as they are. `itemName` is the name
+ * the wrapped items get ("Fetched web page" for a page; the search tool names
+ * its results).
  */
 export function spotlightItems(
   items: ContextItem[],
   source: string,
   spotlight: Spotlight = (session ??= createSpotlight()),
+  itemName: string = WRAPPED_ITEM_NAME,
 ): ContextItem[] {
   let explained = false;
   return items.map((item) => {
@@ -166,6 +169,6 @@ export function spotlightItems(
       ? wrapped
       : `${spotlight.instruction}\n\n${wrapped}`;
     explained = true;
-    return { ...item, name: WRAPPED_ITEM_NAME, description: source, content };
+    return { ...item, name: itemName, description: source, content };
   });
 }
