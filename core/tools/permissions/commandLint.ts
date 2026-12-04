@@ -2,6 +2,7 @@ import type { ShellKind } from "../../util/shell";
 import { isPosixShell } from "../../util/shell";
 import { lintShellcheckClass } from "./commandLintShellcheck";
 import { detectCommandShell, familyOf, mismatchedShell } from "./detectShell";
+import { blankLauncherPayloads } from "./launcherPayload";
 import { codeOnly, detectShellHints, shellHintTarget } from "./shellHints";
 import { bashSyntaxProblem } from "./treeSitterBash";
 
@@ -273,6 +274,16 @@ function lintInlineScripts(command: string, findings: LintFinding[]): void {
   }
 }
 
+/**
+ * The command as the shell that runs it reads it: strings and heredoc bodies
+ * are data, and so is the text a launcher (`wsl`, `cmd /c`) hands to another
+ * shell. A POSIX shell has no such launcher to skip.
+ */
+function lintableCode(command: string, shell: ShellKind): string {
+  const code = codeOnly(command, shell);
+  return isPosixShell(shell) ? code : blankLauncherPayloads(code);
+}
+
 /** Bash syntax in PowerShell, and the other way round. */
 function lintForeignSyntax(
   command: string,
@@ -281,7 +292,7 @@ function lintForeignSyntax(
 ): void {
   // Text inside a string or a heredoc body is data for the program that reads
   // it: a python script with `total=len(x) + 1` on a line is not `NAME=value cmd`
-  const code = codeOnly(command, shell);
+  const code = lintableCode(command, shell);
   if (shell === "powershell") {
     if (/<<-?\s*['"\\]?[A-Za-z_]/.test(code.replace(/<<</g, ""))) {
       findings.push({
@@ -362,7 +373,7 @@ function lintDialect(
   const family = familyOf(shell);
   if (!family) return;
   // The dialect is what the shell reads as code, not what a string says
-  const code = codeOnly(command, shell);
+  const code = lintableCode(command, shell);
   const detection = detectCommandShell(code);
   if (shell === "powershell") {
     // The shell-hint detector already names these, and a certain one is
