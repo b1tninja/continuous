@@ -5,6 +5,7 @@ import {
   getClipboardImage,
 } from "../../util/clipboard.js";
 import { logger } from "../../util/logger.js";
+import { toggleTaskListExpanded } from "../taskListExpand.js";
 import type { TextBuffer } from "../TextBuffer.js";
 
 // Helper function to handle control keys
@@ -111,6 +112,12 @@ export function handleControlKeys(options: ControlKeysOptions): boolean {
   // Handle Ctrl+B to send current tool execution to background
   if (key.ctrl && input === "b") {
     backgroundSignalManager.signalBackground();
+    return true;
+  }
+
+  // Ctrl+T opens or closes the task list under the progress strip
+  if (key.ctrl && input === "t") {
+    toggleTaskListExpanded();
     return true;
   }
 
