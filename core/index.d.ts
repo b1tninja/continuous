@@ -1563,6 +1563,12 @@ export type FileSymbolMap = Record<string, SymbolWithRange[]>;
 export interface PromptLog {
   modelTitle: string;
   modelProvider: string;
+  /**
+   * The reasoning the request asked for: `enabled: false` for off, else the
+   * thinking budget in tokens when one was sent. Absent when the request
+   * left the model's own setting (core/util/turnModel.ts shows it).
+   */
+  reasoning?: { enabled: boolean; budgetTokens?: number };
   /** The account that answered, for a model with routes. */
   route?: string;
   prompt: string;

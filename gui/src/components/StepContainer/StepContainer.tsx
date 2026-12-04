@@ -10,6 +10,7 @@ import StyledMarkdownPreview from "../StyledMarkdownPreview";
 import ConversationSummary from "./ConversationSummary";
 import ResponseActions from "./ResponseActions";
 import ThinkingIndicator from "./ThinkingIndicator";
+import { TurnModelLine } from "./TurnModelLine";
 
 interface StepContainerProps {
   item: ChatHistoryItem;
@@ -110,6 +111,7 @@ export default function StepContainer(props: StepContainerProps) {
         <div
           className={`mt-2 min-h-7 transition-opacity duration-300 ease-in-out ${isBeforeLatestSummary || isStreaming ? "opacity-35" : ""} ${isStreaming && "pointer-events-none cursor-not-allowed"}`}
         >
+          <TurnModelLine item={props.item} />
           <ResponseActions
             isTruncated={isTruncated}
             onDelete={onDelete}

@@ -121,6 +121,7 @@ import {
   toCompleteBody,
   toFimBody,
 } from "./openaiTypeConverters.js";
+import { reasoningLogFields } from "./reasoningLog.js";
 import { fitRequestMaxTokens } from "./requestBudget.js";
 import { windowIsStandIn } from "./requestFit.js";
 import {
@@ -1888,6 +1889,7 @@ export abstract class BaseLLM implements ILLM {
     return {
       modelTitle: this.title ?? completionOptions.model,
       modelProvider: this.underlyingProviderName,
+      ...reasoningLogFields(completionOptions),
       prompt,
       completion: completion.join(""),
       ...(serverCache && {
