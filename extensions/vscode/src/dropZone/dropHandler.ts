@@ -97,7 +97,10 @@ export function workspaceRelativePath(
 ): string | undefined {
   let found: ReturnType<typeof findUriInDirs>;
   try {
-    found = findUriInDirs(uri, workspaceDirs);
+    // Exact case here whatever the host: the caller says below whether this
+    // file system ignores case (findUriInDirs would otherwise decide by the
+    // platform of the process, and a strict check would not be strict on Windows)
+    found = findUriInDirs(uri, workspaceDirs, { caseInsensitive: false });
   } catch {
     return undefined;
   }

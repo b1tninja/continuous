@@ -1,3 +1,4 @@
+import os from "os";
 import path from "path";
 import { defineConfig } from "vitest/config";
 
@@ -34,6 +35,10 @@ export default defineConfig({
     },
     testTimeout: 30000,
     hookTimeout: 30000,
+    // The Ink tests drive a real terminal with real timers. With one worker per
+    // core on a large machine (31 on a 32-core one) a few of them miss their
+    // waits; eight is as fast and does not.
+    maxWorkers: Math.max(1, Math.min(8, os.availableParallelism() - 1)),
   },
   resolve: {
     alias: {

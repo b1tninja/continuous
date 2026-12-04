@@ -1,7 +1,5 @@
 import { promptCacheRule } from "@continuedev/llm-info";
 
-import { countTokens } from "../../../llm/countTokens";
-
 /**
  * Whether the reviewer's system prompt gets a cache point (Track U, U1 arm B).
  *
@@ -71,12 +69,15 @@ export const REVIEWER_CACHE_OPTIONS = {
 } as const;
 
 /**
- * Tokens in a prompt, counted conservatively: the smaller of two tokenizers,
- * neither of which is a vendor's own, so the figure is a lower bound used to
- * decide whether a prompt surely clears a minimum.
+ * A lower bound on the tokens in a prompt, used to decide whether it surely
+ * clears a cache minimum. English prose and code run at about four characters
+ * a token and never much above five, so a fifth of the characters is a count
+ * the prompt does not fall below. It does not call a tokenizer: this module is
+ * bundled into the terminal agent, and the tokenizer worker pool it would
+ * import reads `__dirname` and cannot start in that bundle.
  */
 export function reviewerPromptTokens(text: string): number {
-  return Math.min(countTokens(text, "gpt-4"), countTokens(text, "llama2"));
+  return Math.floor(text.length / 5);
 }
 
 const tokenMemo = new Map<string, number>();

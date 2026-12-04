@@ -1,5 +1,6 @@
 import { promptCacheMinTokens } from "@continuedev/llm-info";
 import { describe, expect, it } from "vitest";
+import { countTokens } from "../../../llm/countTokens";
 import { REVIEWER_SYSTEM_PROMPT } from "./prompt";
 import { REVIEWER_SYSTEM_PROMPT_V3 } from "./promptV3";
 import { reviewCompletionOptions } from "./review";
@@ -160,7 +161,6 @@ describe("the hint reaches the request options", () => {
  */
 describe("the reviewer's system prompt against the cache minimums (U6)", () => {
   const MINIMUMS = [512, 1024, 2048, 4096];
-  const MARGIN = 0.1;
   const RECORDED: Record<string, Record<number, boolean>> = {
     default: { 512: true, 1024: true, 2048: false, 4096: false },
     v3: { 512: true, 1024: true, 2048: false, 4096: false },
@@ -200,14 +200,15 @@ describe("the reviewer's system prompt against the cache minimums (U6)", () => {
       ).toEqual(RECORDED[name]);
     });
 
-    it(`${name} prompt: no minimum is within ${MARGIN * 100}% of its size`, () => {
-      const tokens = reviewerPromptTokens(text);
-      for (const m of MINIMUMS) {
-        expect(
-          Math.abs(tokens - m) / m,
-          `${tokens} tokens against a ${m} minimum`,
-        ).toBeGreaterThan(MARGIN);
-      }
+    // The decision never calls a tokenizer (it is bundled into the terminal
+    // agent, where the tokenizer worker pool cannot start), so its figure has
+    // to be a bound the real count does not fall under. If it were higher than
+    // a real tokenizer's count, a prompt could be told it clears a minimum it
+    // does not.
+    it(`${name} prompt: the figure is not above either tokenizer's count`, () => {
+      const bound = reviewerPromptTokens(text);
+      expect(bound).toBeLessThanOrEqual(countTokens(text, "gpt-4"));
+      expect(bound).toBeLessThanOrEqual(countTokens(text, "llama2"));
     });
   }
 });
