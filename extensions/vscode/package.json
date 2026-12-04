@@ -253,17 +253,17 @@
         "continuous.enableQuickActions": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Enable the experimental Quick Actions feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs \u203a Walkthrough: Quick Actions (experimental)](https://b1tninja.github.io/continuous/customize/overview)"
+          "markdownDescription": "Enable the experimental Quick Actions feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs › Walkthrough: Quick Actions (experimental)](https://b1tninja.github.io/continuous/customize/overview)"
         },
         "continuous.enableTabAutocomplete": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable Continuous's tab autocomplete feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs \u203a Walkthrough: Tab Autocomplete (beta)](https://b1tninja.github.io/continuous/customize/deep-dives/autocomplete)"
+          "markdownDescription": "Enable Continuous's tab autocomplete feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs › Walkthrough: Tab Autocomplete (beta)](https://b1tninja.github.io/continuous/customize/deep-dives/autocomplete)"
         },
         "continuous.enableNextEdit": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable Continuous's next edit feature. Read our docs to learn about configuration and how to share feedback: [Continuous docs \u203a Features \u203a Autocomplete \u203a Next Edit (experimental)](https://b1tninja.github.io/continuous/ide-extensions/autocomplete/next-edit)"
+          "markdownDescription": "Enable Continuous's next edit feature. Read our docs to learn about configuration and how to share feedback: [Continuous docs › Features › Autocomplete › Next Edit (experimental)](https://b1tninja.github.io/continuous/ide-extensions/autocomplete/next-edit)"
         },
         "continuous.pauseTabAutocompleteOnBattery": {
           "type": "boolean",
