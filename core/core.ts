@@ -162,7 +162,10 @@ import {
 } from "./util/conversationCompaction";
 import { getFetchLog } from "./util/fetchRecord";
 import { GlobalContext } from "./util/GlobalContext";
-import historyManager, { damagedSessionNotice } from "./util/history";
+import historyManager, {
+  damagedSessionNotice,
+  newerSessionNotice,
+} from "./util/history";
 import {
   describeListedLimits,
   limitsFromModelsBody,
@@ -1652,6 +1655,11 @@ export class Core {
       if (result.damaged) {
         // The file was moved aside, not replaced: say where it is, once.
         const notice = damagedSessionNotice(result.damaged);
+        console.warn(notice);
+        void this.ide.showToast("warning", notice);
+      }
+      if (result.newerFormat) {
+        const notice = newerSessionNotice(result.newerFormat);
         console.warn(notice);
         void this.ide.showToast("warning", notice);
       }

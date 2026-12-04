@@ -67,4 +67,33 @@ describe("ErrorPage", () => {
     expect(localStorage.getItem("inputHistory_chat")).toBeNull();
     expect(await screen.findByTestId("home")).toBeTruthy();
   });
+
+  it("offers a reload that keeps what the window saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    localStorage.setItem("persist:root", "{}");
+    localStorage.setItem("inputHistory_chat", "[]");
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    const { user } = setup();
+    await user.click(await screen.findByTestId("error-page-reload"));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("persist:root")).toBe("{}");
+    expect(localStorage.getItem("inputHistory_chat")).toBe("[]");
+    vi.unstubAllGlobals();
+  });
+
+  it("Copy details puts the message and the stack on the clipboard", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const { user } = setup();
+    // userEvent installs its own clipboard: replace it after setup
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(writeText);
+    await user.click(await screen.findByTestId("error-page-copy"));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const text = String(writeText.mock.calls[0][0]);
+    expect(text).toContain("Cannot read properties of undefined");
+    expect(text).toContain(STACK_MARK);
+    expect(await screen.findByText("Copied")).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
 });

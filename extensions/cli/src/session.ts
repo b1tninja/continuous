@@ -19,6 +19,7 @@ import { forkSession } from "core/util/forkSession.js";
 import historyManager, {
   damagedSessionNotice,
   isSessionFileName,
+  newerSessionNotice,
   readSessionFile,
   type TrashSessionResult,
 } from "core/util/history.js";
@@ -633,7 +634,7 @@ export function listSavedSessions(): SavedSessionInfo[] {
     if (!meta?.workspaceDirectory) {
       try {
         const read = readSessionFile(file);
-        if (!read || "damaged" in read) continue;
+        if (!read || !("session" in read)) continue;
         meta = read.session;
       } catch (error) {
         logger.debug(`Session file ${file} could not be read`, error);
@@ -660,6 +661,9 @@ export function openSavedSession(sessionId: string): Session | undefined {
   if (!sessionExists(sessionId)) return undefined;
   const result = historyManager.loadWithStatus(sessionId);
   if (result.damaged) throw new Error(damagedSessionNotice(result.damaged));
+  if (result.newerFormat) {
+    throw new Error(newerSessionNotice(result.newerFormat));
+  }
   SessionManager.getInstance().setSession(result.session);
   return result.session;
 }
@@ -747,6 +751,7 @@ export function loadSession(options: LoadSessionOptions = {}): Session | null {
         if (!passedOver.includes(file.path)) passedOver.push(file.path);
         return undefined;
       }
+      if ("newerFormat" in result) return undefined;
       if ("damaged" in result) {
         const keptAt = result.damaged?.keptAt;
         if (keptAt && !passedOver.includes(keptAt)) passedOver.push(keptAt);
@@ -1039,6 +1044,9 @@ export function loadSessionById(sessionId: string): Session | null {
   try {
     const result = historyManager.loadWithStatus(sessionId);
     if (result.damaged) userNotice(damagedSessionNotice(result.damaged));
+    if (result.newerFormat) {
+      userNotice(newerSessionNotice(result.newerFormat));
+    }
     return result.session;
   } catch (error) {
     logger.error("Error loading session by ID:", error);

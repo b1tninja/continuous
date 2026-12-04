@@ -138,7 +138,11 @@ export interface ReplayResult {
 }
 
 /** Why a log cannot be used, without quoting it. */
-export type ReplayFailure = { reason: string };
+export type ReplayFailure = {
+  reason: string;
+  /** Set when the file is a newer format than this build reads: not damaged. */
+  newerFormat?: number;
+};
 
 /** Replays `text`; `base` continues from an earlier replay of the same log. */
 export function replaySessionLog(
@@ -183,7 +187,10 @@ export function replaySessionLog(
         return { reason: "its first line is not a session header" };
       }
       if (typeof rec.v !== "number" || rec.v > SESSION_LOG_VERSION) {
-        return { reason: `it is a newer session format (${String(rec.v)})` };
+        return {
+          reason: `it is a newer session format (${String(rec.v)})`,
+          ...(typeof rec.v === "number" ? { newerFormat: rec.v } : {}),
+        };
       }
       r.sessionId = String(rec.sessionId ?? "");
       r.headerBytes = bytes;
