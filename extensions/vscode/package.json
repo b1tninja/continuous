@@ -253,17 +253,17 @@
         "continuous.enableQuickActions": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Enable the experimental Quick Actions feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs › Walkthrough: Quick Actions (experimental)](https://b1tninja.github.io/continuous/customize/overview)"
+          "markdownDescription": "Enable the experimental Quick Actions feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs \u203a Walkthrough: Quick Actions (experimental)](https://b1tninja.github.io/continuous/customize/overview)"
         },
         "continuous.enableTabAutocomplete": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable Continuous's tab autocomplete feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs › Walkthrough: Tab Autocomplete (beta)](https://b1tninja.github.io/continuous/customize/deep-dives/autocomplete)"
+          "markdownDescription": "Enable Continuous's tab autocomplete feature. Read our walkthrough to learn about configuration and how to share feedback: [Continuous docs \u203a Walkthrough: Tab Autocomplete (beta)](https://b1tninja.github.io/continuous/customize/deep-dives/autocomplete)"
         },
         "continuous.enableNextEdit": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable Continuous's next edit feature. Read our docs to learn about configuration and how to share feedback: [Continuous docs › Features › Autocomplete › Next Edit (experimental)](https://b1tninja.github.io/continuous/ide-extensions/autocomplete/next-edit)"
+          "markdownDescription": "Enable Continuous's next edit feature. Read our docs to learn about configuration and how to share feedback: [Continuous docs \u203a Features \u203a Autocomplete \u203a Next Edit (experimental)](https://b1tninja.github.io/continuous/ide-extensions/autocomplete/next-edit)"
         },
         "continuous.pauseTabAutocompleteOnBattery": {
           "type": "boolean",
@@ -1022,8 +1022,8 @@
     "e2e:ci:run-screenshots": "npm run e2e:compile && npm run e2e:copy-vsix && npm run e2e:install-vsix && npm run e2e:install-extensions && CONTINUE_GLOBAL_DIR=e2e/screenshots-continue npm run e2e:test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@openapitools/openapi-generator-cli": "^2.44.0",
+    "@biomejs/biome": "2.6.8",
+    "@openapitools/openapi-generator-cli": "^2.42.2",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",
     "@types/follow-redirects": "^1.14.4",
@@ -1043,7 +1043,7 @@
     "rimraf": "^6.1.4",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.74.0",
-    "vite": "^8.4.0",
+    "vite": "^8.3.8",
     "vscode-extension-tester": "^8.14.1"
   },
   "dependencies": {
@@ -1068,7 +1068,7 @@
     "undici": "^8.14.0",
     "uuid": "^11.1.1",
     "vectordb": "0.4.20",
-    "vitest": "^5.1.2",
+    "vitest": "^5.0.5",
     "yaml": "^2.9.1"
   },
   "overrides": {
