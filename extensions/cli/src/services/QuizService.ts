@@ -48,10 +48,28 @@ export class QuizService extends EventEmitter {
   };
 
   /**set a pending question to be answered and return a promise that resolves when the question is answered */
-  async askQuestion(question: QuizQuestion): Promise<string> {
+  async askQuestion(
+    question: QuizQuestion,
+    /**
+     * When it aborts the question is withdrawn: the prompt closes (the same
+     * `questionAnswered` event as an answer) and the promise resolves with an
+     * empty answer, which the caller reads as "nobody answered" by looking at
+     * the signal.
+     */
+    signal?: AbortSignal,
+  ): Promise<string> {
     const requestId = `quiz-${Date.now()}`;
 
     return new Promise<string>((resolve) => {
+      if (signal?.aborted) {
+        resolve("");
+        return;
+      }
+      signal?.addEventListener(
+        "abort",
+        () => this.answerQuestion(requestId, ""),
+        { once: true },
+      );
       const pendingQuestion: PendingQuestion = {
         ...question,
         requestId,

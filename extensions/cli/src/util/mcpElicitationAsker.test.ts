@@ -1,7 +1,7 @@
 import type { ElicitField } from "core/context/mcp/mcpElicitationForm.js";
 import { describe, expect, it } from "vitest";
 
-import type { QuizQuestion } from "../services/QuizService.js";
+import { QuizService, type QuizQuestion } from "../services/QuizService.js";
 
 import {
   createCliElicitationAsker,
@@ -163,5 +163,53 @@ describe("the terminal asker", () => {
     ).toEqual({
       action: "cancel",
     });
+  });
+
+  it("withdraws the open question and cancels when the server aborts while it waits", async () => {
+    const ctl = new AbortController();
+    const quiz = new QuizService();
+    const asker = createCliElicitationAsker({
+      ask: (q, signal) => quiz.askQuestion(q, signal),
+      isHeadless: () => false,
+    });
+    const result = asker.ask({ ...base, fields: [f({})], signal: ctl.signal });
+    expect(quiz["currentState"].pendingQuestion).not.toBeNull();
+    ctl.abort();
+    expect(await result).toEqual({ action: "cancel" });
+    expect(quiz["currentState"].pendingQuestion).toBeNull();
+  });
+
+  it("withdraws a field question that is open when the server aborts", async () => {
+    const ctl = new AbortController();
+    const quiz = new QuizService();
+    quiz.on("questionRequested", (e) => {
+      if (e.question.options?.[0] === "Answer") {
+        quiz.answerQuestion(e.requestId, "Answer");
+      } else {
+        queueMicrotask(() => ctl.abort());
+      }
+    });
+    const asker = createCliElicitationAsker({
+      ask: (q, signal) => quiz.askQuestion(q, signal),
+      isHeadless: () => false,
+    });
+    expect(
+      await asker.ask({ ...base, fields: [f({})], signal: ctl.signal }),
+    ).toEqual({ action: "cancel" });
+    expect(quiz["currentState"].pendingQuestion).toBeNull();
+  });
+
+  it("does not open a question for a request that was aborted already", async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const s = scripted(["Answer"]);
+    const asker = createCliElicitationAsker({
+      ask: s.ask,
+      isHeadless: () => false,
+    });
+    expect(
+      await asker.ask({ ...base, fields: [f({})], signal: ctl.signal }),
+    ).toEqual({ action: "cancel" });
+    expect(s.asked).toHaveLength(0);
   });
 });

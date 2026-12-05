@@ -18,8 +18,11 @@ const ANSWER = "Answer";
 const DECLINE = "Decline";
 
 export interface CliElicitationDeps {
-  /** Put one question to the person and wait (the quiz prompt in the TUI) */
-  ask: (question: QuizQuestion) => Promise<string>;
+  /**
+   * Put one question to the person and wait (the quiz prompt in the TUI). An
+   * abort of `signal` closes the prompt and resolves with an empty answer.
+   */
+  ask: (question: QuizQuestion, signal?: AbortSignal) => Promise<string>;
   /** No one is at a prompt: serve, `-p`, a loop worker */
   isHeadless: () => boolean;
   level?: () => PolicyLevel | undefined;
@@ -81,18 +84,25 @@ export function createCliElicitationAsker(
     }): Promise<ElicitationResponse> {
       if (deps.isHeadless()) return { action: "decline" };
       deps.notify?.();
-      const gate = await deps.ask({
-        question: `${server} asks for ${fields.length === 1 ? "one answer" : `${fields.length} answers`}${message ? `: ${message}` : ""}`,
-        options: [ANSWER, DECLINE],
-        defaultAnswer: DECLINE,
-      });
+      if (signal?.aborted) return { action: "cancel" };
+      const gate = await deps.ask(
+        {
+          question: `${server} asks for ${fields.length === 1 ? "one answer" : `${fields.length} answers`}${message ? `: ${message}` : ""}`,
+          options: [ANSWER, DECLINE],
+          defaultAnswer: DECLINE,
+        },
+        signal,
+      );
+      // The server gave up while the question was open: it is closed, not declined
+      if (signal?.aborted) return { action: "cancel" };
       if (gate !== ANSWER) return { action: "decline" };
       const content: Record<string, unknown> = {};
       for (const field of fields) {
         let settled = false;
         for (let attempt = 0; attempt < MAX_TRIES && !settled; attempt++) {
           if (signal?.aborted) return { action: "cancel" };
-          const raw = await deps.ask(fieldQuestion(server, field));
+          const raw = await deps.ask(fieldQuestion(server, field), signal);
+          if (signal?.aborted) return { action: "cancel" };
           const result = coerceAnswer(field, raw);
           if (result.ok) {
             if (result.value !== undefined) content[field.name] = result.value;
@@ -110,7 +120,7 @@ export function createCliElicitationAsker(
 export function registerCliElicitation(isHeadless: () => boolean): void {
   setElicitationAsker(
     createCliElicitationAsker({
-      ask: (q) => quizService.askQuestion(q),
+      ask: (q, signal) => quizService.askQuestion(q, signal),
       isHeadless,
       level: () => getPolicyLevels().questions,
       notify: () => notifyPerson({ kind: "question" }),
