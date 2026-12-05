@@ -59,6 +59,19 @@ function parent(): Session {
     queuedMessages: [{ id: "q", editorState: {} } as any],
     loop: { items: {}, questions: [] } as any,
     loopRequested: true,
+    environment: {
+      snapshot: { version: 1, localDay: "2026-11-12" } as any,
+      detail: "standard",
+      strings: {
+        systemLine: "<env>S0</env>",
+        toolSentence: "Runs in bash.",
+        firstMessageBlock: '<context name="environment">U1</context>',
+      },
+      notices: [
+        { userTurn: 0, localDay: "2026-11-13", text: "day 13" },
+        { userTurn: 1, localDay: "2026-11-14", text: "day 14" },
+      ],
+    },
   };
 }
 
@@ -70,6 +83,7 @@ describe("forkSession: what a fork copies", () => {
     ["chat model", "chatModelTitle", true],
     ["task plan (D3: copied)", "taskPlan", true],
     ["prompt cache record", "promptCache", true],
+    ["environment (the session's first bytes)", "environment", true],
     ["plan file (D3: not shared)", "planFile", false],
     ["loop", "loop", false],
     ["loop request", "loopRequested", false],
@@ -83,6 +97,17 @@ describe("forkSession: what a fork copies", () => {
     } else {
       expect(fork[field]).toBeUndefined();
     }
+  });
+
+  it("keeps the parent's environment texts, and only the date notices on the messages it keeps", () => {
+    const p = parent();
+    const whole = forkSession(p, { sessionId: "fork" });
+    expect(whole.environment?.strings).toEqual(p.environment?.strings);
+    expect(whole.environment?.notices).toHaveLength(2);
+    expect(whole.environment).not.toBe(p.environment);
+    // Up to the first assistant reply: one user message is kept
+    const early = forkSession(p, { sessionId: "fork", upTo: 1 });
+    expect(early.environment?.notices?.map((n) => n.text)).toEqual(["day 13"]);
   });
 
   it("is a new session that names its parent", () => {

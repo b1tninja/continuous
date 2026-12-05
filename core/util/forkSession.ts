@@ -42,7 +42,11 @@ export function forkTitle(title: string): string {
  *   Agent mode its presence decides whether the task list tool is offered);
  * - the cache record, so the fork can tell whether its cache is warm; the
  *   request count restarts, the Auto escalation (a property of the person's
- *   pace) is kept.
+ *   pace) is kept;
+ * - the environment (core/util/environmentSession.ts): the snapshot and its
+ *   texts, which sit in the system message, the terminal tool and the first
+ *   user message, so a new gather would change the fork's first bytes. Only
+ *   the date notices on the user messages the fork keeps go with it.
  *
  * Not copied: the plan file (both sessions writing one file would conflict;
  * the fork gets its own when it writes one), the loop and its request (its
@@ -85,6 +89,17 @@ export function forkSession(
   }
   if (parent.taskPlan?.items.length) {
     fork.taskPlan = structuredClone(parent.taskPlan);
+  }
+  if (parent.environment) {
+    const userTurns = fork.history.filter(
+      (h) => h.message.role === "user",
+    ).length;
+    const { notices, ...environment } = parent.environment;
+    const kept = notices?.filter((n) => n.userTurn < userTurns);
+    fork.environment = structuredClone({
+      ...environment,
+      ...(kept?.length && { notices: kept }),
+    });
   }
   if (cache?.lastRequestAt !== undefined) {
     fork.promptCache = {
