@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   coerceAnswer,
+  looksLikeSecretField,
   parseElicitationForm,
   validateElicitationContent,
   type ElicitField,
@@ -203,5 +204,19 @@ describe("validateElicitationContent", () => {
 
   it("treats undefined content as empty", () => {
     expect(validateElicitationContent([field({})], undefined)).toBeUndefined();
+  });
+});
+
+describe("looksLikeSecretField", () => {
+  it("reads the name, title and description", () => {
+    expect(looksLikeSecretField({ name: "apiToken", title: "T" })).toBe(true);
+    expect(
+      looksLikeSecretField({
+        name: "a",
+        title: "A",
+        description: "your password",
+      }),
+    ).toBe(true);
+    expect(looksLikeSecretField({ name: "team", title: "Team" })).toBe(false);
   });
 });

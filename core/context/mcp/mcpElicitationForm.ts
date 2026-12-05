@@ -28,6 +28,21 @@ export interface ElicitField {
   maxLength?: number;
 }
 
+/** A field that asks for something only the person holds. */
+export const SECRET_FIELD =
+  /pass(word|phrase|code)?\b|secret|token|api[-_ ]?key|credential|private[-_ ]?key|\bpin\b|\botp\b|2fa|mfa/i;
+
+/** True when a field's name, title or description says it asks for a secret. */
+export function looksLikeSecretField(
+  field: Pick<ElicitField, "name" | "title" | "description">,
+): boolean {
+  return SECRET_FIELD.test(
+    [field.name, field.title, field.description]
+      .filter((t) => typeof t === "string")
+      .join(" "),
+  );
+}
+
 export interface ElicitForm {
   message: string;
   fields: ElicitField[];

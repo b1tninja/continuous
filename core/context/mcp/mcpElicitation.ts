@@ -6,6 +6,7 @@ import {
 } from "../../tools/permissions/policy";
 import {
   parseElicitationForm,
+  SECRET_FIELD,
   validateElicitationContent,
   type ElicitField,
 } from "./mcpElicitationForm";
@@ -50,10 +51,6 @@ export function setElicitationAsker(asker: ElicitationAsker | undefined): void {
 export function getElicitationAsker(): ElicitationAsker | undefined {
   return registeredAsker;
 }
-
-/** A field that asks for something only the person holds. */
-const SECRET_FIELD =
-  /pass(word|phrase|code)?\b|secret|token|api[-_ ]?key|credential|private[-_ ]?key|\bpin\b|\botp\b|2fa|mfa/i;
 
 export interface ElicitationOutcome {
   response: { action: "accept" | "decline"; content?: Record<string, unknown> };
