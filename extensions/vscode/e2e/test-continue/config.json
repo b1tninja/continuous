@@ -66,6 +66,216 @@
           "chatStream": [["REPEAT_LAST_MSG"]]
         }
       }
+    },
+    {
+      "provider": "mock",
+      "title": "ELICIT LEGACY LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Calling the stdio server:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "elicit_legacy_call",
+                    "type": "function",
+                    "function": {
+                      "name": "elicit_legacy_update_doc",
+                      "arguments": "{\"documentId\":\"d1\"}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["REPEAT_LAST_MSG"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
+      "title": "ELICIT WAITING LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Calling the stdio server, which asks later:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "elicit_waiting_call",
+                    "type": "function",
+                    "function": {
+                      "name": "elicit_legacy_update_doc",
+                      "arguments": "{\"documentId\":\"d2\",\"delayMs\":10000}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["REPEAT_LAST_MSG"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
+      "title": "ELICIT HIDDEN LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Calling the stdio server, which asks while the chat is hidden:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "elicit_hidden_call",
+                    "type": "function",
+                    "function": {
+                      "name": "elicit_legacy_update_doc",
+                      "arguments": "{\"documentId\":\"d5\",\"delayMs\":8000}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["REPEAT_LAST_MSG"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
+      "title": "ELICIT MODERN LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Calling the HTTP server:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "elicit_modern_call",
+                    "type": "function",
+                    "function": {
+                      "name": "elicit_modern_update_document",
+                      "arguments": "{\"documentId\":\"d1\"}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["REPEAT_LAST_MSG"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
+      "title": "ELICIT DENY LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Calling the HTTP server again:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "elicit_deny_call",
+                    "type": "function",
+                    "function": {
+                      "name": "elicit_modern_update_document",
+                      "arguments": "{\"documentId\":\"d3\"}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["REPEAT_LAST_MSG"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
+      "title": "ELICIT DECLINE LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Calling the HTTP server once more:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "elicit_decline_call",
+                    "type": "function",
+                    "function": {
+                      "name": "elicit_modern_update_document",
+                      "arguments": "{\"documentId\":\"d4\"}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["REPEAT_LAST_MSG"]
+          ]
+        }
+      }
     }
   ],
   "systemMessage": "TEST_SYS_MSG",
