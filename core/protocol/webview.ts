@@ -51,7 +51,12 @@ export type ToWebviewFromIdeOrCoreProtocol = {
    * An MCP server asks the person a question (a form). The chat shows it and
    * answers with `mcp/elicit/answer`; nothing is returned along this request.
    */
-  "mcp/elicit": [McpElicitRequest, void];
+  "mcp/elicit": [McpElicitRequest, void | "undelivered"];
+  /**
+   * A question from an MCP server was answered without asking the person
+   * (nobody to ask, a timeout, a level that never asks): say so.
+   */
+  "mcp/elicit/notice": [{ server: string; text: string }, void];
   /** The server stopped waiting (or core did): take the form down */
   "mcp/elicit/withdraw": [{ requestId: string }, void];
 };

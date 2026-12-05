@@ -30,6 +30,7 @@ import { saveRulesByMode } from "./config/yaml/saveRulesByMode";
 import { saveToolDialect } from "./config/yaml/saveToolDialect";
 import {
   setElicitationAsker,
+  setElicitationNoticeSink,
   setQuestionsLevel,
 } from "./context/mcp/mcpElicitation";
 import { createIdeElicitationAsker } from "./context/mcp/mcpElicitationIde";
@@ -588,11 +589,16 @@ export class Core {
    */
   private registerMcpElicitation() {
     const asker = createIdeElicitationAsker({
-      sendElicit: (request) => void this.messenger.send("mcp/elicit", request),
+      // resolves when a live webview has the form (or "undelivered")
+      sendElicit: (request) => this.messenger.request("mcp/elicit", request),
       sendWithdraw: (requestId) =>
         void this.messenger.send("mcp/elicit/withdraw", { requestId }),
     });
     setElicitationAsker(asker);
+    // A question answered without asking the person is shown as a notice
+    setElicitationNoticeSink(
+      (notice) => void this.messenger.send("mcp/elicit/notice", notice),
+    );
     this.messenger.on("mcp/elicit/ack", (msg) =>
       asker.acknowledge(msg.data.requestId),
     );
@@ -2802,15 +2808,24 @@ export class Core {
           runawayAction,
           sessionId,
         },
-      }) =>
-        this.handleToolCall(
-          toolCall,
-          workspaceDirs,
-          allowOutsideWorkspace,
-          runawayAction,
-          sessionId,
-          allowSecretFiles,
-        ),
+        messageId,
+      }) => {
+        // The chat's stop button aborts this message id
+        const abortController = this.addMessageAbortController(messageId);
+        try {
+          return await this.handleToolCall(
+            toolCall,
+            workspaceDirs,
+            allowOutsideWorkspace,
+            runawayAction,
+            sessionId,
+            allowSecretFiles,
+            abortController.signal,
+          );
+        } finally {
+          this.messageAbortControllers.release(messageId, abortController);
+        }
+      },
     );
 
     this.registerPolicyHandlers();
@@ -3060,6 +3075,7 @@ export class Core {
     runawayAction?: "stop" | "keep-running",
     sessionId?: string,
     allowSecretFiles?: boolean,
+    abortSignal?: AbortSignal,
   ) {
     const { config } = await this.configHandler.loadConfig();
     if (!config) {
@@ -3118,6 +3134,7 @@ export class Core {
                 fetchwithRequestOptions(url, init, config.requestOptions),
         tool,
         toolCallId: toolCall.id,
+        ...(abortSignal ? { abortSignal } : {}),
         onPartialOutput,
         codeBaseIndexer: this.codeBaseIndexer,
         ...(runawayAction ? { runawayAction } : {}),

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { mcpElicitationQueue } from "../../util/mcpElicitationQueue";
+import StyledMarkdownPreview from "../StyledMarkdownPreview";
 import {
   answerFromValues,
   defaultText,
@@ -167,6 +168,9 @@ export function McpElicitationForm({
   ) => void;
 }) {
   const { requestId, server, message, fields } = request;
+  // A form with a field that cannot be shown: the message and Decline only
+  const incomplete = request.complete === false;
+  const confirmation = !incomplete && fields.length === 0;
   const [values, setValues] = useState<FormValues>(() => initialValues(fields));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [attempted, setAttempted] = useState(false);
@@ -220,9 +224,13 @@ export function McpElicitationForm({
           {message && (
             <div
               data-testid="mcp-elicitation-message"
-              className="break-words whitespace-pre-wrap text-description"
+              className="break-words text-description"
             >
-              {message}
+              {/* Markdown through the chat's own renderer: no raw HTML */}
+              <StyledMarkdownPreview
+                source={message}
+                useParentBackgroundColor
+              />
             </div>
           )}
         </div>
@@ -307,18 +315,31 @@ export function McpElicitationForm({
         );
       })}
 
-      <div className="text-2xs text-description-muted">
-        <span aria-hidden="true">* </span>
-        Required. Your answers go to {server}.
-      </div>
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          type="submit"
-          data-testid="mcp-elicitation-submit"
-          className={PRIMARY}
+      {incomplete && (
+        <div
+          data-testid="mcp-elicitation-incomplete"
+          className="text-2xs text-description-muted"
         >
-          Submit
-        </button>
+          This question has a field that cannot be shown here, so it can only be
+          declined.
+        </div>
+      )}
+      {!incomplete && !confirmation && (
+        <div className="text-2xs text-description-muted">
+          <span aria-hidden="true">* </span>
+          Required. Your answers go to {server}.
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-1">
+        {!incomplete && (
+          <button
+            type="submit"
+            data-testid="mcp-elicitation-submit"
+            className={PRIMARY}
+          >
+            {confirmation ? "Accept" : "Submit"}
+          </button>
+        )}
         <button
           type="button"
           data-testid="mcp-elicitation-decline"
@@ -343,8 +364,9 @@ export function McpElicitationForm({
 /**
  * The form an MCP server asks the person to fill in, above the chat's input
  * where the other questions appear. It shows the oldest request; the rest wait
- * behind it. Showing a request tells core (`mcp/elicit/ack`); an answer, a
- * decline or a dismissal goes back as `mcp/elicit/answer`. Without a request
+ * behind it. The always-mounted listener tells core it is queued
+ * (`mcp/elicit/ack`); an answer, a decline or a dismissal goes back as
+ * `mcp/elicit/answer`. Without a request
  * it renders nothing.
  */
 export function McpElicitationPanel() {
@@ -353,16 +375,6 @@ export function McpElicitationPanel() {
     mcpElicitationQueue.subscribe,
     mcpElicitationQueue.getSnapshot,
   );
-  const acked = useRef(new Set<string>());
-
-  useEffect(() => {
-    for (const { requestId } of queue) {
-      if (acked.current.has(requestId)) continue;
-      acked.current.add(requestId);
-      ideMessenger.post("mcp/elicit/ack", { requestId });
-    }
-  }, [queue, ideMessenger]);
-
   const current = queue[0];
   if (!current) return null;
 

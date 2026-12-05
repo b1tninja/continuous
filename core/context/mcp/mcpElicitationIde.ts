@@ -18,16 +18,22 @@ import type { ElicitField } from "./mcpElicitationForm";
  *   webview -> core  `mcp/elicit/answer`    the person's answer
  *   core -> webview  `mcp/elicit/withdraw`  take the form down
  *
- * The IDE never holds a server on a form nobody sees: no ack within
- * `ACK_TIMEOUT_MS` (no webview, a closed panel) or no answer within
- * `ANSWER_TIMEOUT_MS` resolves `cancel` and withdraws the form, and so does an
- * abort of the request's `signal` (the server gave up). The Questions level is
+ * The IDE never holds a server on a form nobody sees. The ack clock starts
+ * once the message was delivered to a live webview (the host's send resolves),
+ * or `DELIVERY_BOUND_MS` after the send for a host that never reports delivery
+ * (JetBrains); the webview acks as soon as its always-mounted listener has
+ * queued the form, wherever the person is in the extension. No ack within
+ * `ACK_TIMEOUT_MS` or no answer within `ANSWER_TIMEOUT_MS` resolves `cancel`
+ * and withdraws the form, and says so (`question.unasked`); an abort of the
+ * request's `signal` (the server gave up) does the same quietly. The Questions level is
  * applied before an asker is reached (`resolveElicitation`): at Delegate nobody
  * is asked, so this asker keeps no level of its own.
  */
 
 /** A webview that has not shown the form after this long is not there. */
 export const ACK_TIMEOUT_MS = 10_000;
+/** A host that never says "delivered" starts the ack clock after this long. */
+export const DELIVERY_BOUND_MS = 30_000;
 /** A form nobody answers is cancelled after this long. */
 export const ANSWER_TIMEOUT_MS = 10 * 60_000;
 
@@ -37,10 +43,20 @@ export interface McpElicitRequest {
   server: string;
   message: string;
   fields: ElicitField[];
+  /** False: the form could not be shown in full, so only Decline is offered */
+  complete?: boolean;
 }
 
+/** What a host's send of `mcp/elicit` can answer when nobody could take it. */
+export const UNDELIVERED = "undelivered";
+
 export interface IdeElicitationDeps {
-  sendElicit: (request: McpElicitRequest) => void;
+  /**
+   * Hands the form to the webview. A promise resolves when a live webview has
+   * it (`UNDELIVERED` when there is none); a host without one returns void.
+   */
+  sendElicit: (request: McpElicitRequest) => void | Promise<unknown>;
+  deliveryBoundMs?: number;
   sendWithdraw: (requestId: string) => void;
   ackTimeoutMs?: number;
   answerTimeoutMs?: number;
@@ -79,6 +95,7 @@ export function createIdeElicitationAsker(
   const waiting = new Map<string, Waiting>();
   const ackMs = deps.ackTimeoutMs ?? ACK_TIMEOUT_MS;
   const answerMs = deps.answerTimeoutMs ?? ANSWER_TIMEOUT_MS;
+  const deliveryMs = deps.deliveryBoundMs ?? DELIVERY_BOUND_MS;
   const newId = deps.newId ?? uuidv4;
 
   return {
@@ -90,13 +107,36 @@ export function createIdeElicitationAsker(
       return new Promise<ElicitationResponse>((resolve) => {
         let ackTimer: ReturnType<typeof setTimeout> | undefined;
         let answerTimer: ReturnType<typeof setTimeout> | undefined;
+        let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
         let finished = false;
+        let acked = false;
         const onAbort = () => finish({ action: "cancel" }, true);
+        const giveUp = (reason: string, withdraw: boolean) => {
+          if (finished) return;
+          try {
+            question.unasked?.(reason);
+          } catch {
+            // a notice never blocks the answer
+          }
+          finish({ action: "cancel" }, withdraw);
+        };
+        const startAckClock = () => {
+          if (finished || acked || ackTimer) return;
+          ackTimer = setTimeout(
+            () =>
+              giveUp(
+                `no chat showed it within ${Math.round(ackMs / 1000)} seconds, so it was cancelled`,
+                true,
+              ),
+            ackMs,
+          );
+        };
         const finish = (response: ElicitationResponse, withdraw: boolean) => {
           if (finished) return;
           finished = true;
           clearTimeout(ackTimer);
           clearTimeout(answerTimer);
+          clearTimeout(deliveryTimer);
           question.signal?.removeEventListener("abort", onAbort);
           waiting.delete(requestId);
           if (withdraw) {
@@ -110,23 +150,52 @@ export function createIdeElicitationAsker(
         };
         waiting.set(requestId, {
           settle: (response) => finish(response, false),
-          acknowledge: () => clearTimeout(ackTimer),
+          acknowledge: () => {
+            acked = true;
+            clearTimeout(ackTimer);
+            clearTimeout(deliveryTimer);
+          },
         });
         question.signal?.addEventListener("abort", onAbort, { once: true });
-        ackTimer = setTimeout(() => finish({ action: "cancel" }, true), ackMs);
         answerTimer = setTimeout(
-          () => finish({ action: "cancel" }, true),
+          () =>
+            giveUp(
+              `nobody answered within ${Math.round(answerMs / 60_000)} minutes, so it was cancelled`,
+              true,
+            ),
           answerMs,
         );
         try {
-          deps.sendElicit({
+          const sent = deps.sendElicit({
             requestId,
             server: question.server,
             message: question.message,
             fields: question.fields,
+            complete: question.complete,
           });
+          if (sent && typeof (sent as Promise<unknown>).then === "function") {
+            // A host that reports delivery starts the ack clock then; one that
+            // never reports it starts it after the delivery bound
+            deliveryTimer = setTimeout(startAckClock, deliveryMs);
+            (sent as Promise<unknown>).then(
+              (result) => {
+                if (result === UNDELIVERED) {
+                  giveUp(
+                    "the chat is not open in this window, so it could not be shown",
+                    false,
+                  );
+                } else {
+                  clearTimeout(deliveryTimer);
+                  startAckClock();
+                }
+              },
+              () => giveUp("the chat could not be reached", false),
+            );
+          } else {
+            startAckClock();
+          }
         } catch {
-          finish({ action: "cancel" }, false);
+          giveUp("the chat could not be reached", false);
         }
       });
     },

@@ -316,6 +316,12 @@ export class VsCodeMessenger {
           void Promise.resolve(
             vscode.commands.executeCommand("continuous.continueGUIView.focus"),
           ).catch(() => undefined);
+          // A cold or collapsed view creates its webview when focused; core
+          // starts its clock only after this answers, and an answer of
+          // "undelivered" tells it no webview was there
+          if (!(await this.webviewProtocol.waitForWebview(30_000))) {
+            return "undelivered" as any;
+          }
         }
         return this.webviewProtocol.request(messageType, msg.data);
       });

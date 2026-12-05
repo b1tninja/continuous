@@ -313,8 +313,19 @@ function ParallelListeners() {
     "mcp/elicit",
     async (request) => {
       mcpElicitationQueue.add(request);
+      // Queued here, where the listener is always mounted: another page shows
+      // a banner that says a server is waiting. Core's clock stops on this ack.
+      ideMessenger.post("mcp/elicit/ack", { requestId: request.requestId });
     },
-    [],
+    [ideMessenger],
+  );
+  // A server's question that was declined without asking the person
+  useWebviewListener(
+    "mcp/elicit/notice",
+    async ({ text }) => {
+      ideMessenger.post("showToast", ["warning", text]);
+    },
+    [ideMessenger],
   );
   useWebviewListener(
     "mcp/elicit/withdraw",
