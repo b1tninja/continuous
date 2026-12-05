@@ -43,15 +43,20 @@ describe("MCP form elicitation", function () {
   before(async function () {
     this.timeout(DEFAULT_TIMEOUT.XXLP);
     env = await McpElicitationEnv.setup();
-    // Opening the view also activates the extension if it has not started
-    await Actions.showChat();
-    // Both servers connected and listed their tools after the reload
-    await env.waitForEvent((e) => e.type === "tools/list", "tools/list");
-    await waitFor(
-      () => env.modern.requests.find((r) => r.method === "tools/list"),
-      "the HTTP server: tools/list",
-      DEFAULT_TIMEOUT.XL,
-    );
+    try {
+      // Opening the view also activates the extension if it has not started
+      await Actions.showChat();
+      // Both servers connected and listed their tools after the reload
+      await env.waitForEvent((e) => e.type === "tools/list", "tools/list");
+      await waitFor(
+        () => env.modern.requests.find((r) => r.method === "tools/list"),
+        "the HTTP server: tools/list",
+        DEFAULT_TIMEOUT.XL,
+      );
+    } catch (e) {
+      console.log(`--- servers ---\n${env.describe()}`);
+      throw e;
+    }
     // The chat receives the new tools with the configuration that follows
     await new Promise((resolve) => setTimeout(resolve, 5_000));
   });
