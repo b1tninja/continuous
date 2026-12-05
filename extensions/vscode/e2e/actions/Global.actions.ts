@@ -2,6 +2,7 @@ import {
   By,
   EditorView,
   InputBox,
+  ModalDialog,
   TextEditor,
   VSBrowser,
   Workbench,
@@ -16,9 +17,38 @@ export class GlobalActions {
 
   public static async openTestWorkspace() {
     await VSBrowser.instance.openResources(GlobalActions.defaultFolder);
+    await GlobalActions.declineConfigTrust();
     await new Workbench().executeCommand(
       "Notifications: Clear All Notifications",
     );
+  }
+
+  /**
+   * The test folder ships a .continuousrc.json, so the extension asks whether to trust it. The
+   * question is modal and covers the command palette, so every command after it times out until it
+   * is answered. Declining leaves the folder's configuration unapplied. A folder with nothing to
+   * trust shows no dialog, so not finding one is not an error.
+   */
+  public static async declineConfigTrust(timeout = DEFAULT_TIMEOUT.SM) {
+    let dialog: ModalDialog | undefined;
+    let message = "";
+    try {
+      await VSBrowser.instance.driver.wait(async () => {
+        try {
+          const candidate = new ModalDialog();
+          message = await candidate.getMessage();
+          dialog = candidate;
+          return true;
+        } catch {
+          return false;
+        }
+      }, timeout);
+    } catch {
+      return;
+    }
+    if (dialog && message.includes("has not been trusted")) {
+      await dialog.pushButton("Cancel");
+    }
   }
 
   public static async clearAllNotifications() {
