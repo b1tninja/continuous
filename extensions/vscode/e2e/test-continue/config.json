@@ -139,6 +139,41 @@
     },
     {
       "provider": "mock",
+      "title": "ELICIT HIDDEN LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Calling the stdio server, which asks while the chat is hidden:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "elicit_hidden_call",
+                    "type": "function",
+                    "function": {
+                      "name": "elicit_legacy_update_doc",
+                      "arguments": "{\"documentId\":\"d5\",\"delayMs\":8000}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["REPEAT_LAST_MSG"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
       "title": "ELICIT MODERN LLM",
       "model": "claude-sonnet-4-5",
       "capabilities": {

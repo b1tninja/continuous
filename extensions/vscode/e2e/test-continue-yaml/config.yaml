@@ -116,6 +116,28 @@ models:
     capabilities:
       - tool_use
 
+  - name: ELICIT HIDDEN LLM
+    provider: mock
+    model: claude-3-5-sonnet-latest
+    requestOptions:
+      extraBodyProperties:
+        chatStream:
+          - - role: assistant
+              content: "Calling the stdio server, which asks while the chat is hidden:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: elicit_hidden_call
+                  type: function
+                  function:
+                    name: elicit_legacy_update_doc
+                    arguments: '{"documentId":"d5","delayMs":8000}'
+          - - REPEAT_LAST_MSG
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
   - name: ELICIT MODERN LLM
     provider: mock
     model: claude-3-5-sonnet-latest

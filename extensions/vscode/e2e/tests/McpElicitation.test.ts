@@ -276,6 +276,63 @@ describe("MCP form elicitation", function () {
     await Actions.waitForText("UserDeniedAction");
   });
 
+  it("brings a hidden chat forward when a server asks, and sends the server's defaults", async function () {
+    this.timeout(DEFAULT_TIMEOUT.XL * 2);
+    view = await Actions.startSession("ELICIT HIDDEN LLM", "Update d5");
+    await Actions.approveToolCall(view, () =>
+      env
+        .events()
+        .some(
+          (e) => e.type === "tools/call" && e.arguments?.documentId === "d5",
+        ),
+    );
+    await Actions.runCommand("View: Close Primary Side Bar");
+    await waitFor(
+      async () => !(await Actions.chatDisplayed()),
+      "the chat to be hidden",
+      DEFAULT_TIMEOUT.SM,
+    );
+    expect(
+      env.events().find((e) => e.type === "elicit" && e.documentId === "d5"),
+      "the chat was hidden before the server asked",
+    ).to.equal(undefined);
+
+    await env.waitForEvent(
+      (e) => e.type === "elicit" && e.documentId === "d5",
+      "the question for d5",
+      DEFAULT_TIMEOUT.MD,
+    );
+    // The extension focuses the chat when a form arrives
+    await waitFor(
+      () => Actions.chatDisplayed(),
+      "the chat to come forward",
+      DEFAULT_TIMEOUT.SM,
+    );
+    view = await Actions.enterChat();
+    await Actions.waitForForm(view);
+    expect(await (await Form.getForm(view)).getText()).to.include(
+      "Confirm the update to document d5",
+    );
+    // Only the required field is filled in: the rest keep the server's defaults
+    await Actions.choose(view, "approval_choice", "Allow once");
+    await (await Form.getSubmit(view)).click();
+
+    const received = await env.waitForEvent(
+      (e) => e.type === "elicit-result" && e.documentId === "d5",
+      "the answer for d5",
+      DEFAULT_TIMEOUT.SM,
+    );
+    expect(received.result).to.deep.equal({
+      action: "accept",
+      content: {
+        approval_choice: "ALLOW_ONCE",
+        title: "Quarterly plan",
+        notify: false,
+      },
+    });
+    await Actions.waitForText('"title":"Quarterly plan"');
+  });
+
   it("tells the person a server is waiting when the form arrives on another page, and keeps it past the ack deadline", async function () {
     this.timeout(DEFAULT_TIMEOUT.XL * 2);
     // The server waits 10 s before it asks: time to leave the chat

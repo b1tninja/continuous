@@ -203,6 +203,22 @@ export class McpElicitationActions {
     await McpElicitationActions.runCommand("continuous.continueGUIView.focus");
   }
 
+  /** True when the Continuous webview is on screen (from the workbench). */
+  static async chatDisplayed(): Promise<boolean> {
+    const driver = VSBrowser.instance.driver;
+    await driver.switchTo().defaultContent();
+    for (const iframe of await GUISelectors.getAllIframes(driver)) {
+      const src = (await iframe.getAttribute("src")) ?? "";
+      if (
+        src.includes("extensionId=b1tninja.continuous") &&
+        (await iframe.isDisplayed())
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Into the Continuous chat's React frame, once it is on screen. */
   static async enterChat(): Promise<WebView> {
     const { view } = await TestUtils.waitForSuccess(
