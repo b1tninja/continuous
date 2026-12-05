@@ -162,9 +162,22 @@ export interface SessionExportPayload {
 }
 
 /**
+ * The session without its environment snapshot: the machine it was read
+ * on (home, account, host name, addresses, git identity and origin) is not
+ * for another reader, and an imported session gathers its own (ENV6).
+ */
+export function withoutEnvironment(session: Session): Session {
+  if (session.environment === undefined) return session;
+  const copy = { ...session };
+  delete copy.environment;
+  return copy;
+}
+
+/**
  * The session JSON `/export --json` writes for `/import` (V13): every
  * string scrubbed with the at-rest secret rules (`scrubDeep`), and the
- * number of values replaced. `raw` keeps the session as it is.
+ * number of values replaced, without the environment snapshot. `raw` keeps
+ * the session as it is.
  */
 export function sessionExportPayload(
   session: Session,
@@ -174,7 +187,7 @@ export function sessionExportPayload(
   if (options.raw) {
     return { payload: { version: 1, exportedAt, session }, masked: 0 };
   }
-  const { value, count } = scrubDeepCounted(session);
+  const { value, count } = scrubDeepCounted(withoutEnvironment(session));
   return {
     payload: { version: 1, exportedAt, session: value },
     masked: count,

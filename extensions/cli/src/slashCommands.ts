@@ -10,7 +10,10 @@ import { v4 as uuidv4 } from "uuid";
 
 import { getAllSlashCommands } from "./commands/commands.js";
 import { handleInit } from "./commands/init.js";
-import { exportCurrentSession } from "./export/exportCommand.js";
+import {
+  exportCurrentSession,
+  withoutEnvironment,
+} from "./export/exportCommand.js";
 import { handleInfoSlashCommand } from "./infoScreen.js";
 import { syncRunningLoopPolicy } from "./loop/loopSession.js";
 import { handleUntaint } from "./permissions/cliTaint.js";
@@ -420,7 +423,9 @@ function handleImport(args: string[]): SlashCommandResult {
       };
     }
 
-    let session = exportedData.session;
+    // The environment snapshot is the exporting machine's: this one
+    // gathers its own when the session is next used (ENV6)
+    let session = withoutEnvironment(exportedData.session);
 
     const existing = historyManager.load(session.sessionId);
     const sessionExists = existing.history.length > 0;
