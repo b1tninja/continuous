@@ -100,7 +100,7 @@ At Questions IDGAF no question waits for you, in a loop or outside one, in the e
 | An item over its own limit with the limit policy Suggest | Decided by the review rule (extend, split or stop) instead of asking. |
 | A call that would ask for approval in a loop | Not held. It is refused and the agent is told nobody was asked. |
 | A call at an IDGAF-level area that a guard would hold (a command that hides what it runs, a write to a path built when it runs) | Runs. What would have held it is recorded in the decision and the audit trail. |
-| An MCP server's `elicitation/create` request | Answered with the server's own default for every field when it gives one. Declined, and noted in the audit trail, when a field has no default, asks for a secret, or when the form sends you to a page (url mode). A value is never invented. |
+| An MCP server's `elicitation/create` request | Answered with the server's own default for every field when it gives one. Declined, and noted in the audit trail, when a field has no default, asks for a secret, or when the form sends you to a page (url mode). A value is never invented. Below IDGAF the terminal agent asks you instead (see [MCP servers that ask you a question](#mcp-servers-that-ask-you-a-question)). |
 | The Recently blocked list | Lists refusals only. Nothing in it waits for you. |
 
 Two things are not questions and stay as they are. An approval for a tool call is decided by the Tool use, File edits and Context use levels, not by Questions: a call at a level below the top one asks as that level says, outside a loop. The plan question of Plan mode (Build, Build in a loop, Keep planning) is how you leave Plan mode, not a question the agent asks; at Questions IDGAF nobody is there to answer it, so in `cn` the turn ends with the plan file saved and Plan mode kept, as the extension's plan card already does. At every level below IDGAF the Questions behaviour is unchanged.
@@ -108,6 +108,18 @@ Two things are not questions and stay as they are. An approval for a tool call i
 The tool name in a rule decides the tab. A terminal command rule is listed under Tool use, but a command the parser can show only reads is Context use for that one call, so the page says the area is decided per command. Rules for tools that only touch the session (the task list, Loop's tools) and rules that cannot be read are listed at the bottom under "Rules with no area".
 
 Rules are shown grouped as Never, Ask and Always (the files keep the names `deny`, `ask` and `allow`). The order does not matter, and there is no way to reorder them: a call is weighed by decision (locked rules, then Never rules, then protected paths, then Ask rules, then Always rules, then the level), never by where a rule sits in a list.
+
+## MCP servers that ask you a question
+
+Some MCP servers refuse a write until you confirm it, for example Google Docs. They send a form (`elicitation/create`, form mode) and wait. Below Questions IDGAF the terminal agent (`cn`) shows it to you:
+
+- One question says who is asking and what, with **Answer** and **Decline**. The default is Decline.
+- If you answer, each field is asked in turn: choices for a yes or no and for a list, free text otherwise. A bad answer is asked again, up to three times, then the form is declined.
+- What you give is checked against the server's own schema before it is sent; an answer that does not fit is declined.
+- `cn -p` and `cn serve` have nobody to ask, so they decline. The server then reports that it could not confirm.
+- A request that sends you to a web page (url mode) is always declined.
+
+The VS Code and JetBrains extensions do not show these forms yet, so a server that needs one still refuses there.
 
 ## Where a rule came from
 

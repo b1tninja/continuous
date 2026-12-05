@@ -1,15 +1,17 @@
-import { decodeFQSN, getTemplateVariables } from "@continuedev/config-yaml";
 import type { AssistantUnrolled as AssistantConfig } from "@continuedev/config-yaml";
+import { decodeFQSN, getTemplateVariables } from "@continuedev/config-yaml";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import {
   listPromptsPaged,
   listToolsPaged,
 } from "core/context/mcp/mcpClientLists.js";
+import { enableElicitation } from "core/context/mcp/mcpElicitationClient.js";
 import { connectModernIfSupported } from "core/context/mcp/mcpModernConnect.js";
 import type { McpPendingApproval } from "core/tools/roleTools.js";
 
 import { getErrorString } from "../util/error.js";
 import { logger } from "../util/logger.js";
+import { registerCliElicitation } from "../util/mcpElicitationAsker.js";
 
 import { BaseService, ServiceWithDependencies } from "./BaseService.js";
 import {
@@ -93,6 +95,8 @@ export class MCPService
     isHeadless: boolean | undefined,
   ): Promise<MCPServiceState> {
     this.isHeadless = isHeadless;
+
+    registerCliElicitation(() => !!this.isHeadless);
 
     await this.shutdownConnections();
 
@@ -534,6 +538,7 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
       { name: "continuous-cli-client", version: "1.0.0" },
       { capabilities: {} },
     );
+    enableElicitation(client, serverConfig.name);
 
     // Revision 2026-07-28 servers answer `server/discover` and need no handshake;
     // everything else (and any failure of the probe) takes the classic path.
