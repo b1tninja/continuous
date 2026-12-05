@@ -28,7 +28,11 @@ import { listCatalog, saveModelRoles } from "./config/yaml/saveModelRoles";
 import { saveModeModels } from "./config/yaml/saveModeModels";
 import { saveRulesByMode } from "./config/yaml/saveRulesByMode";
 import { saveToolDialect } from "./config/yaml/saveToolDialect";
-import { setQuestionsLevel } from "./context/mcp/mcpElicitation";
+import {
+  setElicitationAsker,
+  setQuestionsLevel,
+} from "./context/mcp/mcpElicitation";
+import { createIdeElicitationAsker } from "./context/mcp/mcpElicitationIde";
 import { DevDataSqliteDb } from "./data/devdataSqlite";
 import { DataLogger } from "./data/log";
 import { CodebaseIndexer } from "./indexing/CodebaseIndexer";
@@ -568,12 +572,33 @@ export class Core {
       this.registerSubagentHandlers();
       this.registerModelListHandlers();
       this.registerHistoryTrashHandlers();
+      this.registerMcpElicitation();
       this.registerCompactionHandlers();
       this.registerMcpWizardHandlers();
     } catch (error) {
       Logger.error(error);
       throw error; // Re-throw to prevent partially initialized core
     }
+  }
+
+  /**
+   * MCP servers that ask a question (a form) are answered in the chat of the
+   * extension's webview; without a chat on screen they are cancelled
+   * (core/context/mcp/mcpElicitationIde.ts).
+   */
+  private registerMcpElicitation() {
+    const asker = createIdeElicitationAsker({
+      sendElicit: (request) => void this.messenger.send("mcp/elicit", request),
+      sendWithdraw: (requestId) =>
+        void this.messenger.send("mcp/elicit/withdraw", { requestId }),
+    });
+    setElicitationAsker(asker);
+    this.messenger.on("mcp/elicit/ack", (msg) =>
+      asker.acknowledge(msg.data.requestId),
+    );
+    this.messenger.on("mcp/elicit/answer", (msg) => {
+      asker.answer(msg.data.requestId, msg.data.response);
+    });
   }
 
   /** Subagent definitions, read fresh for each run (see core/subagents). */

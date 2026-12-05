@@ -11,6 +11,7 @@ import {
   AutocompleteInput,
   RecentlyEditedRange,
 } from "../autocomplete/util/types";
+import type { ElicitationResponse } from "../context/mcp/mcpElicitation";
 import type {
   McpImportPreview,
   McpImportRequest,
@@ -1044,6 +1045,13 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       };
       held: { proposed: "allow" | "refuse"; seconds: number };
     },
+    void,
+  ];
+  /** The chat has put an MCP server's form on screen (core/context/mcp/mcpElicitationIde.ts) */
+  "mcp/elicit/ack": [{ requestId: string }, void];
+  /** The person's answer to that form; dismissing it is `cancel` */
+  "mcp/elicit/answer": [
+    { requestId: string; response: ElicitationResponse },
     void,
   ];
   /** A question answered for the person, where Questions is Delegate (core/util/autoAnswer.ts) */

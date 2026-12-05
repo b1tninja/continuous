@@ -6,6 +6,7 @@ import type {
   IndexingProgressUpdate,
   IndexingStatus,
 } from "../index.js";
+import type { McpElicitRequest } from "../context/mcp/mcpElicitationIde.js";
 import type { ProfileDescription } from "../config/ProfileLifecycleManager.js";
 
 export type ToWebviewFromIdeOrCoreProtocol = {
@@ -46,4 +47,11 @@ export type ToWebviewFromIdeOrCoreProtocol = {
    * output cap, deprecation); the model chip asks for its notice again.
    */
   "model/infoUpdated": [{ provider: string; model: string }, void];
+  /**
+   * An MCP server asks the person a question (a form). The chat shows it and
+   * answers with `mcp/elicit/answer`; nothing is returned along this request.
+   */
+  "mcp/elicit": [McpElicitRequest, void];
+  /** The server stopped waiting (or core did): take the form down */
+  "mcp/elicit/withdraw": [{ requestId: string }, void];
 };

@@ -68,6 +68,8 @@ class MessageTypes {
             "didCloseFiles",
             "toolCallPartialOutput",
             "model/infoUpdated",
+            "mcp/elicit",
+            "mcp/elicit/withdraw",
         )
 
         // Note: If updating these values, make a corresponding update in
@@ -261,6 +263,8 @@ class MessageTypes {
             "openaiCompat/testConnection",
             "audit/answer",
             "audit/autoAnswer",
+            "mcp/elicit/ack",
+            "mcp/elicit/answer",
             "audit/get",
             "audit/inbox",
             "audit/list",

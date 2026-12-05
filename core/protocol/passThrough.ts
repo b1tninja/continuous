@@ -167,6 +167,8 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "audit/answer",
     "audit/timer",
     "audit/autoAnswer",
+    "mcp/elicit/ack",
+    "mcp/elicit/answer",
     "audit/status",
     "audit/list",
     "audit/inbox",
@@ -213,4 +215,6 @@ export const CORE_TO_WEBVIEW_PASS_THROUGH: (keyof ToWebviewFromCoreProtocol)[] =
     "didCloseFiles",
     "toolCallPartialOutput",
     "model/infoUpdated",
+    "mcp/elicit",
+    "mcp/elicit/withdraw",
   ];
