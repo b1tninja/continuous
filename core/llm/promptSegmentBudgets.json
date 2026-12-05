@@ -17,7 +17,7 @@
       "maxTokens": 627
     },
     "format.agent": {
-      "maxTokens": 1038
+      "maxTokens": 1228
     },
     "summary.compaction": {
       "maxTokens": 18
@@ -52,7 +52,7 @@
       "maxTokens": 67
     },
     "env.date+git": {
-      "maxTokens": 53
+      "maxTokens": 119
     },
     "task-list": {
       "maxTokens": 13
