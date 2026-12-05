@@ -213,3 +213,50 @@ describe("the terminal asker", () => {
     expect(s.asked).toHaveLength(0);
   });
 });
+
+describe("forms the terminal used to decline unseen", () => {
+  it("a form with no fields is one question: Accept or Decline", async () => {
+    const s = scripted(["Accept", "Decline"]);
+    const asker = createCliElicitationAsker({
+      ask: s.ask,
+      isHeadless: () => false,
+    });
+    expect(await asker.ask({ ...base, fields: [] })).toEqual({
+      action: "accept",
+      content: {},
+    });
+    expect(s.asked[0].options).toEqual(["Accept", "Decline"]);
+    expect(await asker.ask({ ...base, fields: [] })).toEqual({
+      action: "decline",
+    });
+  });
+
+  it("a form it cannot show in full is read out and can only be declined", async () => {
+    const s = scripted(["Accept"]);
+    const asker = createCliElicitationAsker({
+      ask: s.ask,
+      isHeadless: () => false,
+    });
+    expect(await asker.ask({ ...base, fields: [], complete: false })).toEqual({
+      action: "decline",
+    });
+    expect(s.asked[0].options).toEqual(["Decline"]);
+    expect(s.asked[0].question).toContain("cannot show in full");
+  });
+
+  it("a headless run says why nobody was asked", async () => {
+    const reasons: string[] = [];
+    const asker = createCliElicitationAsker({
+      ask: scripted([]).ask,
+      isHeadless: () => true,
+    });
+    expect(
+      await asker.ask({
+        ...base,
+        fields: [f({})],
+        unasked: (r) => reasons.push(r),
+      }),
+    ).toEqual({ action: "decline" });
+    expect(reasons[0]).toContain("no person at a terminal");
+  });
+});

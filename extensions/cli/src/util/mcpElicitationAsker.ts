@@ -2,7 +2,11 @@ import type {
   ElicitationAsker,
   ElicitationResponse,
 } from "core/context/mcp/mcpElicitation.js";
-import { setElicitationAsker } from "core/context/mcp/mcpElicitation.js";
+import {
+  setElicitationAsker,
+  setElicitationNoticeSink,
+  type ElicitationNotice,
+} from "core/context/mcp/mcpElicitation.js";
 import {
   coerceAnswer,
   type ElicitField,
@@ -13,9 +17,12 @@ import { notifyPerson } from "../notify/attention.js";
 import { getPolicyLevels } from "../permissions/policyLevels.js";
 import { quizService, type QuizQuestion } from "../services/QuizService.js";
 
+import { logger } from "./logger.js";
+
 const MAX_TRIES = 3;
 const ANSWER = "Answer";
 const DECLINE = "Decline";
+const ACCEPT = "Accept";
 
 export interface CliElicitationDeps {
   /**
@@ -80,11 +87,43 @@ export function createCliElicitationAsker(
       server,
       message,
       fields,
+      complete,
       signal,
+      unasked,
     }): Promise<ElicitationResponse> {
-      if (deps.isHeadless()) return { action: "decline" };
+      if (deps.isHeadless()) {
+        unasked?.("this run has no person at a terminal to ask");
+        return { action: "decline" };
+      }
       deps.notify?.();
       if (signal?.aborted) return { action: "cancel" };
+      if (complete === false) {
+        // A field that cannot be shown: the person reads the message, and can only decline
+        await deps.ask(
+          {
+            question: `${server} asks something this terminal cannot show in full${message ? `: ${message}` : ""}`,
+            options: [DECLINE],
+            defaultAnswer: DECLINE,
+          },
+          signal,
+        );
+        return signal?.aborted ? { action: "cancel" } : { action: "decline" };
+      }
+      if (fields.length === 0) {
+        // A confirmation: the message, Accept or Decline
+        const answer = await deps.ask(
+          {
+            question: `${server} asks you${message ? `: ${message}` : ""}`,
+            options: [ACCEPT, DECLINE],
+            defaultAnswer: DECLINE,
+          },
+          signal,
+        );
+        if (signal?.aborted) return { action: "cancel" };
+        return answer === ACCEPT
+          ? { action: "accept", content: {} }
+          : { action: "decline" };
+      }
       const gate = await deps.ask(
         {
           question: `${server} asks for ${fields.length === 1 ? "one answer" : `${fields.length} answers`}${message ? `: ${message}` : ""}`,
@@ -118,6 +157,21 @@ export function createCliElicitationAsker(
 
 /** Let MCP servers ask the person in this process. Safe to call again. */
 export function registerCliElicitation(isHeadless: () => boolean): void {
+  // A question declined without asking: a warning line in the chat, or on
+  // stderr in a headless run (stdout carries the answer)
+  setElicitationNoticeSink(async (notice: ElicitationNotice) => {
+    logger.warn(notice.text);
+    if (isHeadless()) {
+      process.stderr.write(`Warning: ${notice.text}\n`);
+      return;
+    }
+    try {
+      const { services } = await import("../services/index.js");
+      services.chatHistory.addSystemMessage(`Warning: ${notice.text}`);
+    } catch {
+      // no chat to write to: the log has it
+    }
+  });
   setElicitationAsker(
     createCliElicitationAsker({
       ask: (q, signal) => quizService.askQuestion(q, signal),

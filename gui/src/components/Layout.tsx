@@ -21,6 +21,7 @@ import { ROUTES } from "../util/navigation";
 import { FatalErrorIndicator } from "./config/FatalErrorNotice";
 import TextDialog from "./dialogs";
 import { InterruptConfirm } from "./InterruptConfirm";
+import { McpElicitationWaiting } from "./McpElicitation/McpElicitationWaiting";
 import { useMainEditor } from "./mainInput/TipTapEditor";
 import {
   isNewUserOnboarding,
@@ -245,6 +246,8 @@ const Layout = () => {
             </GridDiv>
             {/* The chat shows the question above its input; other pages here */}
             {!isHome && <InterruptConfirm floating />}
+            {/* A server's question waits in the chat: say so on every other page */}
+            {!isHome && <McpElicitationWaiting />}
           </div>
           <div style={{ fontSize: fontSize(-4) }} id="tooltip-portal-div" />
         </LayoutTopDiv>

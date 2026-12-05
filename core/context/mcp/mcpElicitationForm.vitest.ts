@@ -83,21 +83,66 @@ describe("parseElicitationForm", () => {
     expect(form?.fields[2]).toMatchObject({ kind: "multienum" });
   });
 
-  it("returns undefined for url mode, no fields, missing schema, unknown types", () => {
+  it("returns undefined for url mode and a missing schema", () => {
     expect(parseElicitationForm(undefined)).toBeUndefined();
     expect(
       parseElicitationForm({ mode: "url", url: "https://x" }),
     ).toBeUndefined();
-    expect(parseElicitationForm(params({}))).toBeUndefined();
     expect(parseElicitationForm({ message: "m" })).toBeUndefined();
-    expect(
-      parseElicitationForm(params({ o: { type: "object" } })),
-    ).toBeUndefined();
-    expect(
-      parseElicitationForm(
-        params({ a: { type: "array", items: { type: "string" } } }),
-      ),
-    ).toBeUndefined();
+  });
+
+  it("a schema with no fields is a confirmation, complete", () => {
+    expect(parseElicitationForm(params({}))).toEqual({
+      message: "Confirm?",
+      fields: [],
+      complete: true,
+    });
+  });
+
+  it("a field it cannot show leaves the message and no fields, incomplete", () => {
+    for (const bad of [
+      { o: { type: "object" } },
+      { a: { type: "array", items: { type: "string" } } },
+      { x: { type: ["string", "number"] } },
+      { y: { description: "no type and no choices" } },
+    ]) {
+      expect(parseElicitationForm(params(bad))).toEqual({
+        message: "Confirm?",
+        fields: [],
+        complete: false,
+      });
+    }
+  });
+
+  it("a field with choices and no type is an enum", () => {
+    const withEnum = parseElicitationForm(
+      params({ c: { enum: ["a", "b"], enumNames: ["A", "B"] } }, ["c"]),
+    );
+    expect(withEnum?.complete).toBe(true);
+    expect(withEnum?.fields[0]).toMatchObject({
+      kind: "enum",
+      required: true,
+      options: [
+        { value: "a", label: "A" },
+        { value: "b", label: "B" },
+      ],
+    });
+    const oneOf = parseElicitationForm(
+      params({ c: { oneOf: [{ const: "x", title: "X" }] } }),
+    );
+    expect(oneOf?.fields[0]).toMatchObject({ kind: "enum" });
+  });
+
+  it("type [x, null] is x", () => {
+    const f = parseElicitationForm(
+      params({ n: { type: ["integer", "null"], minimum: 1 } }),
+    );
+    expect(f?.complete).toBe(true);
+    expect(f?.fields[0]).toMatchObject({
+      kind: "integer",
+      required: false,
+      minimum: 1,
+    });
   });
 
   it("defaults the message to empty", () => {
@@ -218,5 +263,45 @@ describe("looksLikeSecretField", () => {
       }),
     ).toBe(true);
     expect(looksLikeSecretField({ name: "team", title: "Team" })).toBe(false);
+  });
+});
+
+describe("which fields look like secrets", () => {
+  const named = (title: string, name = "f", description?: string) =>
+    looksLikeSecretField({ name, title, description });
+
+  it.each([
+    ["Password", "password"],
+    ["Passphrase", "p"],
+    ["API key", "api_key"],
+    ["Access token", "access_token"],
+    ["Secret", "s"],
+    ["Credentials", "c"],
+    ["Private key", "k"],
+    ["One-time code (OTP)", "otp"],
+    ["Your PIN", "pin"],
+    ["PIN code", "x"],
+    ["2FA code", "x"],
+    ["Bearer token", "authToken"],
+  ])("%s is a secret", (title, name) => {
+    expect(named(title, name)).toBe(true);
+  });
+
+  it.each([
+    ["Pin a comment", "pin_comment"],
+    ["Token count", "token_count"],
+    ["Max tokens", "max_tokens"],
+    ["Passage", "passage"],
+    ["Passenger name", "name"],
+    ["Compass direction", "dir"],
+    ["Approval", "approval_choice"],
+    ["Allow once", "choice"],
+  ])("%s is not a secret", (title, name) => {
+    expect(named(title, name)).toBe(false);
+  });
+
+  it("looks at each of name, title and description on its own", () => {
+    expect(named("Comment", "note", "Pin a comment to the top")).toBe(false);
+    expect(named("Comment", "note", "Your password")).toBe(true);
   });
 });

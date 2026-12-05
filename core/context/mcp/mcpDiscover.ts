@@ -1,3 +1,4 @@
+import { modernClientCapabilities } from "./mcpElicitation";
 import { FetchLike, postRpc } from "./mcpHttpRpc";
 import {
   ClientIdentity,
@@ -34,7 +35,9 @@ export async function probeServerEra(opts: ProbeOptions): Promise<EraProbe> {
       url: opts.url,
       method: "server/discover",
       id: "discover-1",
-      params: { _meta: buildRequestMeta(opts.clientInfo) },
+      params: {
+        _meta: buildRequestMeta(opts.clientInfo, modernClientCapabilities()),
+      },
       headers: opts.headers,
       fetch: opts.fetch,
       signal: controller.signal,

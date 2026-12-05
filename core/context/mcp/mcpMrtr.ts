@@ -34,6 +34,12 @@ export async function resolveInputRequired(
     const result = await send(current);
     // Results of earlier servers omit the field and are "complete".
     if (!isRecord(result) || result.resultType !== "input_required") {
+      const type = isRecord(result) ? result.resultType : undefined;
+      if (type !== undefined && type !== "complete") {
+        throw new Error(
+          `The server answered with an unknown resultType ${JSON.stringify(type)}; only "complete" and "input_required" are defined.`,
+        );
+      }
       return result;
     }
     if (round >= maxRounds) {

@@ -154,6 +154,16 @@ export class VsCodeWebviewProtocol implements IMessenger<
     throw new Error("Method not implemented.");
   }
 
+  /** True once a webview exists, false when none appeared within `ms`. */
+  public async waitForWebview(ms: number): Promise<boolean> {
+    const end = Date.now() + ms;
+    while (!this.webview) {
+      if (Date.now() >= end) return false;
+      await new Promise((res) => setTimeout(res, 250));
+    }
+    return true;
+  }
+
   public request<T extends keyof ToWebviewProtocol>(
     messageType: T,
     data: ToWebviewProtocol[T][0],

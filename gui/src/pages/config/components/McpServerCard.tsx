@@ -818,7 +818,7 @@ export function McpServerCard({
           </Button>
         </div>
       )}
-      {isLocalProcess && <McpServerLog serverId={server.id} />}
+      <McpServerLog serverId={server.id} />
       {server.errors && server.errors.length > 0 && (
         <div className="mt-3 space-y-2">
           {server.errors.map((error, errorIndex) => (

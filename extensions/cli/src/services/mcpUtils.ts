@@ -24,3 +24,20 @@ export function isAuthError(error: unknown): boolean {
   if (error instanceof UnauthorizedError) return true;
   return httpStatusOf(error) === 401;
 }
+
+/** The headers the 2026-07-28 probe and its requests carry: the configured ones plus the bearer key. */
+export function modernProbeHeaders(
+  config: {
+    name: string;
+    requestOptions?: { headers?: Record<string, string> };
+    apiKey?: string;
+  },
+  apiKeyCache: Map<string, string>,
+): Record<string, string> {
+  const cachedApiKey = apiKeyCache.get(config.name);
+  const key = config.apiKey ?? cachedApiKey;
+  return {
+    ...config.requestOptions?.headers,
+    ...((config.apiKey || cachedApiKey) && { Authorization: `Bearer ${key}` }),
+  };
+}

@@ -603,8 +603,28 @@ class MCPConnection {
    * `undefined` for a server that is not a local process.
    */
   getStdioLog(): StdioLogView | undefined {
-    if (this.options.type !== "stdio") return undefined;
+    // A remote server has no stderr, but this client writes its own lines
+    // (a question declined without asking, a refused action) to the same log
+    if (this.options.type !== "stdio" && this.stdioLog.isEmpty) {
+      return undefined;
+    }
     return this.stdioLog.view(this.stdioEnv);
+  }
+
+  /**
+   * One line of this client's own, for the Logs view: what it did on behalf
+   * of the server (answered a question, was refused). Masked when read, like
+   * the server's stderr. `alsoInfo` shows it on the server's card too.
+   */
+  logEvent(line: string, alsoInfo = false): void {
+    try {
+      this.stdioLog.append(
+        `[continuous] ${line.replace(/\s*\r?\n\s*/g, " ")}\n`,
+      );
+      if (alsoInfo) this.addInfoOnce(line);
+    } catch {
+      // a log never blocks a call
+    }
   }
 
   /**
@@ -767,11 +787,18 @@ class MCPConnection {
     this.client = this.legacyClient;
     // Declared in the handshake, so it has to happen before connect().
     try {
-      enableElicitation(
+      const enabled = enableElicitation(
         this.client,
         this.options.name,
         () => this.abortController.signal,
+        (line) => this.logEvent(line),
       );
+      // A local process keeps its Logs view to what the process wrote
+      if (!enabled.enabled && this.options.type !== "stdio") {
+        this.logEvent(
+          `Questions from ${this.options.name} are not enabled on the classic connection: ${enabled.reason}`,
+        );
+      }
     } catch (e) {
       this.infos.push(
         `Confirmation prompts from ${this.options.name} are off: ${e instanceof Error ? e.message : String(e)}`,
@@ -1331,6 +1358,8 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       },
       accessToken: async () => (await authProvider?.tokens())?.access_token,
       fetch: this.getFetch(),
+      name: this.options.name,
+      log: (line) => this.logEvent(line, true),
     });
     return modern ? (modern as unknown as Client) : undefined;
   }

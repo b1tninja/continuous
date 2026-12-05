@@ -1,4 +1,5 @@
 import { DEFAULT_REQUEST_TIMEOUT_MSEC } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
 /*
   How long one MCP tool call may take, in milliseconds.
@@ -39,4 +40,49 @@ export function mcpToolCallTimeout(options: {
   toolTimeout?: number;
 }): number {
   return resolveMcpToolTimeout(options).ms;
+}
+
+/**
+ * The largest timer the SDK (and `setTimeout`) accept. Handed to the SDK as
+ * its own per-request limit, so the one that counts is `withPausableDeadline`.
+ */
+export const SDK_NO_TIMEOUT = 2_147_483_647;
+
+/**
+ * Run one request with a deadline that stands still while `paused()` is true.
+ * The SDK's own timer cannot do that, and a person who reads a server's form
+ * for longer than the tool limit must not lose the form: the call is cancelled
+ * when `ms` of waiting on the server have passed, not `ms` of waiting on a
+ * person. `outer` (the chat's stop button) cancels it too. An expiry rejects
+ * with the SDK's own "Request timed out" error.
+ */
+export async function withPausableDeadline<T>(
+  ms: number,
+  paused: () => boolean,
+  run: (signal: AbortSignal) => Promise<T>,
+  outer?: AbortSignal,
+  tickMs = 250,
+): Promise<T> {
+  const controller = new AbortController();
+  const onOuter = () => controller.abort(outer?.reason);
+  if (outer?.aborted) onOuter();
+  else outer?.addEventListener("abort", onOuter, { once: true });
+  let waited = 0;
+  const timer = setInterval(() => {
+    if (paused()) return;
+    waited += tickMs;
+    if (waited >= ms) {
+      controller.abort(
+        new McpError(ErrorCode.RequestTimeout, "Request timed out", {
+          timeout: ms,
+        }),
+      );
+    }
+  }, tickMs);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearInterval(timer);
+    outer?.removeEventListener("abort", onOuter);
+  }
 }

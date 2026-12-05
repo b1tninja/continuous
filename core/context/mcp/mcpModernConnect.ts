@@ -9,6 +9,10 @@ export interface ModernConnectArgs {
   /** Token of a saved sign-in, sent as a bearer when no Authorization header is set. */
   accessToken?: () => Promise<string | undefined>;
   fetch?: FetchLike;
+  /** The name the server has in the configuration, for messages */
+  name?: string;
+  /** Where the client writes lines for the server's log */
+  log?: (line: string) => void;
 }
 
 /**
@@ -45,5 +49,7 @@ export async function connectModernIfSupported(
     discover: probe.discover,
     headers,
     fetch: args.fetch,
+    name: args.name,
+    log: args.log,
   });
 }

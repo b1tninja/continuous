@@ -588,7 +588,7 @@ describe("empty and error states", () => {
     await waitFor(() => expect(of("projectTrust/ask")).toHaveLength(1));
   });
 
-  it("offers the log of a local server and not of a remote one", async () => {
+  it("offers the log of a local server and of a remote one (this client's own lines)", async () => {
     await open([
       status({ name: "github", configSource: "user" }),
       status({
@@ -604,8 +604,8 @@ describe("empty and error states", () => {
       card("github").getByRole("button", { name: "Show log" }),
     ).toBeTruthy();
     expect(
-      card("remote").queryByRole("button", { name: "Show log" }),
-    ).toBeNull();
+      card("remote").getByRole("button", { name: "Show log" }),
+    ).toBeTruthy();
   });
 
   it("names a saved server the config in use does not load", async () => {

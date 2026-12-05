@@ -70,6 +70,7 @@ class MessageTypes {
             "model/infoUpdated",
             "mcp/elicit",
             "mcp/elicit/withdraw",
+            "mcp/elicit/notice",
         )
 
         // Note: If updating these values, make a corresponding update in

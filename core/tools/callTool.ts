@@ -2,7 +2,12 @@ import type { RepairNote } from "@continuedev/openai-adapters";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ContextItem, McpUiState, Tool, ToolCall, ToolExtras } from "..";
 import { MCPManagerSingleton } from "../context/mcp/MCPManagerSingleton";
-import { mcpToolCallTimeout } from "../context/mcp/mcpTimeouts";
+import { elicitationPending } from "../context/mcp/mcpElicitation";
+import {
+  mcpToolCallTimeout,
+  SDK_NO_TIMEOUT,
+  withPausableDeadline,
+} from "../context/mcp/mcpTimeouts";
 import { ContinueError, ContinueErrorReason } from "../util/errors";
 import { canParseUrl } from "../util/url";
 import { BuiltInToolNames } from "./builtIn";
@@ -118,13 +123,20 @@ async function callToolFromUri(
         args,
         extras.tool?.function?.parameters,
       );
-      const response = await client.client.callTool(
-        {
-          name: toolName,
-          arguments: coercedArgs,
-        },
-        CallToolResultSchema,
-        { timeout: mcpToolCallTimeout(client.options) },
+      // The limit does not run while a form of this server waits for the person
+      const response = await withPausableDeadline(
+        mcpToolCallTimeout(client.options),
+        () => elicitationPending(client.options.name) > 0,
+        (signal) =>
+          client.client.callTool(
+            {
+              name: toolName,
+              arguments: coercedArgs,
+            },
+            CallToolResultSchema,
+            { timeout: SDK_NO_TIMEOUT, signal },
+          ),
+        extras.abortSignal,
       );
 
       // It ran, so it was approved: pin its definition (mcpToolPins.ts)

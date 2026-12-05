@@ -375,4 +375,43 @@ describe("McpElicitationPanel", () => {
     await show(request());
     expect(screen.queryByTestId("mcp-elicitation-waiting")).toBeNull();
   });
+
+  it("a schema with no fields is a confirmation: the message, Accept and Decline", async () => {
+    await setup();
+    await show(request({ fields: [] }));
+    expect(screen.queryByTestId("mcp-elicitation-submit")?.textContent).toBe(
+      "Accept",
+    );
+    expect(screen.queryByTestId("mcp-elicitation-incomplete")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mcp-elicitation-submit"));
+    });
+    expect(answers()[0][1]).toEqual({
+      requestId: "r1",
+      response: { action: "accept", content: {} },
+    });
+  });
+
+  it("a form with a field it cannot show offers Decline only and says why", async () => {
+    await setup();
+    await show(request({ fields: [], complete: false }));
+    expect(screen.getByTestId("mcp-elicitation-incomplete")).toBeTruthy();
+    expect(screen.queryByTestId("mcp-elicitation-submit")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("mcp-elicitation-decline"));
+    });
+    expect(answers()[0][1].response).toEqual({ action: "decline" });
+  });
+
+  it("renders the server's message as Markdown, never as raw HTML", async () => {
+    await setup();
+    await show(
+      request({
+        message: "**Quarterly plan**\n\n<img src=x onerror=alert(1)>",
+      }),
+    );
+    const message = screen.getByTestId("mcp-elicitation-message");
+    expect(message.querySelector("strong")?.textContent).toBe("Quarterly plan");
+    expect(message.querySelector("img")).toBeNull();
+  });
 });
