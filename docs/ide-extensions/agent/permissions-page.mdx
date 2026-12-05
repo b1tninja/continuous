@@ -94,7 +94,7 @@ Delegate is the top Questions level; Questions has no IDGAF. At Questions Delega
 | An item over its own limit with the limit policy Suggest                                                                 | Decided by the review rule (extend, split or stop) instead of asking.                                                                                                                                                                                                                                                                                                               |
 | A call that would ask for approval in a loop                                                                             | Not held. It is refused and the agent is told nobody was asked.                                                                                                                                                                                                                                                                                                                     |
 | A call at an IDGAF-level area that a safety check that is on holds (a command that hides what it runs, a protected path) | Asks as at any other level, so in a loop it is refused as in the row above. With that check off, it runs.                                                                                                                                                                                                                                                                           |
-| An MCP server's `elicitation/create` request                                                                             | Answered with the server's own default for every field when it gives one. Declined, and noted in the audit trail, when a field has no default, asks for a secret, or when the form sends you to a page (url mode). A value is never invented. Below Delegate the terminal agent asks you instead (see [MCP servers that ask you a question](#mcp-servers-that-ask-you-a-question)). |
+| An MCP server's `elicitation/create` request                                                                             | Answered with the server's own default for every field when it gives one. Declined, and noted in the audit trail, when a field has no default, asks for a secret, or when the form sends you to a page (url mode). A value is never invented. Below Delegate you are asked instead, in the chat of the VS Code and JetBrains extensions and in `cn` (see [MCP servers that ask you a question](#mcp-servers-that-ask-you-a-question)). |
 | The Recently blocked list                                                                                                | Lists refusals only. Nothing in it waits for you.                                                                                                                                                                                                                                                                                                                                   |
 
 Two things are not questions and stay as they are. An approval for a tool call is decided by the Tool use, File edits and Context use levels, not by Questions: a call asks as its level, your rules and the safety checks say, outside a loop. The plan question of Plan mode (Build, Build in a loop, Keep planning) is how you leave Plan mode, not a question the agent asks; at Questions Delegate nobody is there to answer it, so in `cn` the turn ends with the plan file saved and Plan mode kept, as the extension's plan card already does. At every level below Delegate the Questions behaviour is unchanged.
@@ -105,15 +105,26 @@ Rules are shown grouped as Never, Ask and Always (the files keep the names `deny
 
 ## MCP servers that ask you a question
 
-Some MCP servers refuse a write until you confirm it, for example Google Docs. They send a form (`elicitation/create`, form mode) and wait. Below Questions Delegate the terminal agent (`cn`) shows it to you:
+Some MCP servers refuse a write until you confirm it, for example Google Docs. They send a form (`elicitation/create`, form mode) and wait. Below Questions Delegate you are asked.
+
+**In the VS Code and JetBrains chat**, the form appears above the input, like the other questions:
+
+- It names the server that is asking and shows its message. Each field has its label, a `*` when it is required, and the server's own default (or "Default: unspecified" when it gives none). Text, numbers, yes or no, a single choice and a list of choices are supported.
+- Problems with an answer, such as a missing required value, a number out of range or an answer shorter than the server allows, are shown before you submit. The server's schema is checked again before your answer is sent, and an answer that does not fit is declined.
+- **Submit** sends your answer. **Decline** refuses the form. Closing it or pressing Escape dismisses it without answering, and the server is told the request was cancelled. Enter submits from a text field.
+- A field that asks for a secret (a password, token or key) is never pre-filled, and what you type is masked.
+- If several servers ask at once, the forms queue: the oldest is shown, with a count of the ones waiting. In VS Code the chat is brought forward when a form arrives.
+- If the server gives up on the request, the form is taken down. A form that no chat shows within 10 seconds (no chat open), or that nobody answers within 10 minutes, is cancelled, so a server never waits on a form nobody can see.
+
+**In the terminal agent (`cn`)**:
 
 - One question says who is asking and what, with **Answer** and **Decline**. The default is Decline.
 - If you answer, each field is asked in turn: choices for a yes or no and for a list, free text otherwise. A bad answer is asked again, up to three times, then the form is declined.
 - What you give is checked against the server's own schema before it is sent; an answer that does not fit is declined.
+- If the server gives up on the request while a question is open, the question is closed.
 - `cn -p` and `cn serve` have nobody to ask, so they decline. The server then reports that it could not confirm.
-- A request that sends you to a web page (url mode) is always declined.
 
-The VS Code and JetBrains extensions do not show these forms yet and decline them, so a server that needs one still refuses there.
+At Questions Delegate nobody is asked in either place: the server's defaults answer a form that has one for every field, and a form that needs a value it has no default for, or asks for a secret, is declined. A request that sends you to a web page (url mode) is always declined.
 
 ## Where a rule came from
 
