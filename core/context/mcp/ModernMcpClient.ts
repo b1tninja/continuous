@@ -1,5 +1,5 @@
-import { FetchLike, RpcError, postRpc } from "./mcpHttpRpc";
 import { currentQuestionsLevel, elicitationHandler } from "./mcpElicitation";
+import { FetchLike, RpcError, postRpc } from "./mcpHttpRpc";
 import { InputRequestHandler, resolveInputRequired } from "./mcpMrtr";
 import {
   ClientIdentity,
@@ -20,6 +20,14 @@ export interface ModernClientOptions {
 interface CallOpts {
   signal?: AbortSignal;
   timeout?: number;
+}
+
+function serverLabel(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }
 
 export class McpRpcError extends Error {
@@ -110,7 +118,14 @@ export class ModernMcpClient {
     return resolveInputRequired(
       (p) => this.send(method, p, o),
       params,
-      this.opts.onInputRequest ?? elicitationHandler(currentQuestionsLevel),
+      this.opts.onInputRequest ??
+        elicitationHandler(
+          currentQuestionsLevel,
+          undefined,
+          serverLabel(this.opts.url),
+          undefined,
+          o?.signal,
+        ),
     );
   }
 

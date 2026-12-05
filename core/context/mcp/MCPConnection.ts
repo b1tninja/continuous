@@ -6,9 +6,9 @@ import {
   ResourceListChangedNotificationSchema,
   ToolListChangedNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { Readable } from "stream";
 import { homedir } from "os";
 import { isAbsolute } from "path";
+import type { Readable } from "stream";
 import { fileURLToPath } from "url";
 
 import {
@@ -16,19 +16,15 @@ import {
   getTemplateVariables,
 } from "@continuedev/config-yaml";
 import {
+  createWebFetch,
+  defaultUseSystemCa,
+  getTlsErrorHint,
+  needsCustomAgent,
+} from "@continuedev/fetch";
+import {
   SSEClientTransport,
   SseError,
 } from "@modelcontextprotocol/sdk/client/sse.js";
-import {
-  listPromptsPaged,
-  listResourceTemplatesPaged,
-  listResourcesPaged,
-  listToolsPaged,
-} from "./mcpClientLists";
-import { connectModernIfSupported } from "./mcpModernConnect";
-import { StdioLogBuffer, StdioLogView } from "./stdioLog";
-import { StdioOutputBuffer } from "./stdioOutput";
-import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
   StreamableHTTPClientTransport,
@@ -49,15 +45,25 @@ import {
   MCPServerStatus,
   MCPTool,
 } from "../..";
-import {
-  createWebFetch,
-  defaultUseSystemCa,
-  getTlsErrorHint,
-  needsCustomAgent,
-} from "@continuedev/fetch";
+import type { McpPendingApproval } from "../../tools/roleTools";
 import { resolveRelativePathInDir } from "../../util/ideUtils";
+import { getContinueGlobalPath } from "../../util/paths";
 import { getEnvPathFromUserShell } from "../../util/shellPath";
-import { nodeSupportsSystemCa, withSystemCaNodeOption } from "./stdioSystemCa";
+import {
+  calledTools,
+  pendingApprovalText,
+  serverAutoApproves,
+  trustedServersFromPolicyFile,
+} from "./mcpApprovalHold";
+import {
+  listPromptsPaged,
+  listResourceTemplatesPaged,
+  listResourcesPaged,
+  listToolsPaged,
+} from "./mcpClientLists";
+import { enableElicitation } from "./mcpElicitationClient";
+import { listChangeNotice, suspiciousPromptNotice } from "./mcpListNotices";
+import { connectModernIfSupported } from "./mcpModernConnect";
 import {
   DEFAULT_OAUTH_CALLBACK_PORT,
   MCPConnectionOauthProvider,
@@ -65,14 +71,7 @@ import {
   getOauthCallbackUrl,
 } from "./MCPOauth";
 import { oauthOptionsFromSettings } from "./mcpOauthSettings";
-import type { McpPendingApproval } from "../../tools/roleTools";
-import { getContinueGlobalPath } from "../../util/paths";
-import {
-  calledTools,
-  pendingApprovalText,
-  serverAutoApproves,
-  trustedServersFromPolicyFile,
-} from "./mcpApprovalHold";
+import { announcePins, announceTrustedApproval } from "./mcpPinNotices";
 import {
   adoptFromHistory,
   adoptLegacyPin,
@@ -85,8 +84,10 @@ import {
   recordApproval,
   type ApprovalEvents,
 } from "./mcpToolPins";
-import { listChangeNotice, suspiciousPromptNotice } from "./mcpListNotices";
-import { announcePins, announceTrustedApproval } from "./mcpPinNotices";
+import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
+import { StdioLogBuffer, StdioLogView } from "./stdioLog";
+import { StdioOutputBuffer } from "./stdioOutput";
+import { nodeSupportsSystemCa, withSystemCaNodeOption } from "./stdioSystemCa";
 import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
 
 /** How long a connection may take when the entry has no `connectionTimeout`. */
@@ -764,6 +765,18 @@ class MCPConnection {
     // A previous stateless connection is replaced by the SDK client; the
     // negotiation below decides again.
     this.client = this.legacyClient;
+    // Declared in the handshake, so it has to happen before connect().
+    try {
+      enableElicitation(
+        this.client,
+        this.options.name,
+        () => this.abortController.signal,
+      );
+    } catch (e) {
+      this.infos.push(
+        `Confirmation prompts from ${this.options.name} are off: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
 
     this.sawUnauthorized = false;
     // OAuth for SSE and streamable-http: if the user has signed in, hand the
