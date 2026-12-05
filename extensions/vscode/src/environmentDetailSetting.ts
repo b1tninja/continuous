@@ -29,7 +29,9 @@ export function registerEnvironmentDetailSetting(
   apply();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration(DETAIL)) apply();
+      if (e.affectsConfiguration(DETAIL)) {
+        apply();
+      }
     }),
   );
 }
