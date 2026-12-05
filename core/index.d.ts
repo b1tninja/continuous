@@ -2506,6 +2506,8 @@ export interface ToolExtras {
    * (core/util/web/contentStore.ts). Unset when the caller has no session.
    */
   sessionId?: string;
+  /** Aborted when the chat stops the call; an MCP call is cancelled with it. */
+  abortSignal?: AbortSignal;
 }
 
 export interface McpToolMeta {
