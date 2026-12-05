@@ -37,6 +37,7 @@ The top-level properties in the `config.yaml` configuration file are:
 - [`docs`](#docs)
 - [`mcpServers`](#mcpservers)
 - [`mcpEnvPassthrough`](#mcpenvpassthrough)
+- [`environment`](#environment)
 - [`data`](#data)
 - [`modelCatalog`](#modelcatalog)
 
@@ -668,6 +669,23 @@ The standard variables a local MCP server of your own gets from your environment
 ```yaml title="config.yaml"
 mcpEnvPassthrough: [HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE]
 ```
+
+### `environment`
+
+What the agent is told about your machine and folder at the start of each session: the platform in the system message, the shell that runs its commands in the terminal tool, and the date, the folder and the git facts in the first message. They are read once per session and saved with it, so a resumed session sends the same bytes. Your account name, the host name, your git identity and your network addresses are never sent.
+
+- `detail`: `minimal` (the platform, the shell and the date), `standard` (also the folder with your home folder shown as `~`, the git branch, and in the terminal agent the git status), `full` (also the absolute folder, the OS release, the time zone, the locale and the origin as host/owner/repository), or `off`. Not set: `standard`.
+
+```yaml title="config.yaml"
+environment:
+  detail: minimal
+```
+
+Your own `config.yaml`, `--env-detail` in the terminal agent and `continuous.environment.detail` in VS Code choose the level, in the order flag, editor setting, file. An assistant's or a project's config may lower it, never raise it.
+
+**Turning it off.** `off` sends the environment text from before this feature, byte for byte, and reads nothing for it. The environment variable `CONTINUOUS_ENV_DISCLOSURE=legacy` does the same and wins over every setting, so it can be turned off without a new release. `continuous doctor env` prints which is in force and the setting it came from.
+
+**A session resumed elsewhere.** A session resumed in another folder, or after the terminal shell setting changed, keeps the bytes it started with and gets one notice on the next message, with the folder and git facts read again for the folder it goes on in, or the sentence for the shell that runs commands now. The editor runs the session's commands in the shell set now.
 
 ### `data`
 
