@@ -244,6 +244,10 @@ beforeEach(() => {
   vi.spyOn(console, "debug").mockImplementation(() => {});
 });
 
+// Each test renders the whole chat and drives several rounds: under a busy machine the 5 s default
+// is not enough. The four slowest tests already say so; this gives the rest of the file the same room.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe("Loop mode", () => {
   test("a loop is one card above the input, named by its plan, with the plan inside it", async () => {
     const h = await setup(["Pick the grammar", "Write the lexer"]);
