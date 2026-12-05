@@ -6,7 +6,7 @@ import {
 } from "../../tools/permissions/policy";
 import {
   parseElicitationForm,
-  SECRET_FIELD,
+  looksLikeSecretText,
   validateElicitationContent,
   type ElicitField,
 } from "./mcpElicitationForm";
@@ -32,7 +32,14 @@ export interface ElicitationQuestion {
   server: string;
   message: string;
   fields: ElicitField[];
+  /** False when the form could not be shown in full (only the message and Decline) */
+  complete?: boolean;
   signal?: AbortSignal;
+  /**
+   * The asker calls this when it answers cancel or decline without the person
+   * having been asked (no chat on screen, a timeout): the reason is made visible.
+   */
+  unasked?: (reason: string) => void;
 }
 
 /** A host's way of asking. It resolves `cancel` when the person dismisses it. */
@@ -50,6 +57,78 @@ export function setElicitationAsker(asker: ElicitationAsker | undefined): void {
 
 export function getElicitationAsker(): ElicitationAsker | undefined {
   return registeredAsker;
+}
+
+/**
+ * What a modern request declares in `clientCapabilities`. Read at request
+ * time: a host that can ask (or a caller with its own handler) declares form
+ * elicitation, because servers such as Google's decide per request whether
+ * they may ask at all.
+ */
+export function modernClientCapabilities(
+  hasHandler = false,
+): Record<string, unknown> {
+  return hasHandler || getElicitationAsker()
+    ? { elicitation: { form: {} } }
+    : {};
+}
+
+const pendingForms = new Map<string, number>();
+
+/** Forms of this server that are open and waiting for the person right now. */
+export function elicitationPending(server: string): number {
+  return pendingForms.get(server) ?? 0;
+}
+
+function beginForm(server: string): () => void {
+  pendingForms.set(server, elicitationPending(server) + 1);
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    const n = elicitationPending(server) - 1;
+    if (n > 0) pendingForms.set(server, n);
+    else pendingForms.delete(server);
+  };
+}
+
+/**
+ * A question that was answered without the person being asked. Hosts show it
+ * (a toast in the IDE, a warning line in `cn`); the server's log keeps it.
+ */
+export interface ElicitationNotice {
+  server: string;
+  /** One or two plain sentences, ready to show */
+  text: string;
+}
+
+let noticeSink: ((notice: ElicitationNotice) => void) | undefined;
+
+export function setElicitationNoticeSink(
+  sink: ((notice: ElicitationNotice) => void) | undefined,
+): void {
+  noticeSink = sink;
+}
+
+/** The sentence for a question declined without asking, and who sees it. */
+export function reportUnasked(
+  server: string,
+  reason: string,
+  message: string,
+  log?: (line: string) => void,
+): void {
+  const quoted = message ? ` ("${message}")` : "";
+  const text = `${server} asked you a question and it was declined without asking you: ${reason}${quoted}`;
+  try {
+    log?.(text);
+  } catch {
+    // a log never blocks an answer
+  }
+  try {
+    noticeSink?.({ server, text });
+  } catch {
+    // nor does a notice
+  }
 }
 
 export interface ElicitationOutcome {
@@ -88,10 +167,10 @@ export function answerElicitationWithoutAsking(
   const content: Record<string, unknown> = {};
   for (const [name, raw] of Object.entries(properties)) {
     const field = isRecord(raw) ? raw : {};
-    const text = [name, field.title, field.description]
-      .filter((t) => typeof t === "string")
-      .join(" ");
-    if (field.format === "password" || SECRET_FIELD.test(text)) {
+    if (
+      field.format === "password" ||
+      looksLikeSecretText([name, field.title, field.description] as string[])
+    ) {
       return declined(
         `field "${name}" asks for a secret, which is never invented`,
       );
@@ -125,6 +204,7 @@ export function elicitationHandler(
   server = "MCP server",
   getAsker: () => ElicitationAsker | undefined = getElicitationAsker,
   signal?: AbortSignal,
+  log?: (line: string) => void,
 ): InputRequestHandler {
   return async (key, request) => {
     if (request.method !== "elicitation/create") {
@@ -137,6 +217,7 @@ export function elicitationHandler(
       asker: getAsker(),
       record,
       signal,
+      log,
     });
   };
 }
@@ -154,32 +235,64 @@ export async function resolveElicitation(args: {
   asker: ElicitationAsker | undefined;
   record?: (note: string) => void;
   signal?: AbortSignal;
+  /** The server's log line sink */
+  log?: (line: string) => void;
 }): Promise<ElicitationResponse> {
   const record = args.record ?? recordElicitation;
   const message = String(args.params?.message ?? "").slice(0, 120);
+  const unasked = (reason: string) =>
+    reportUnasked(args.server, reason, message, args.log);
   const level = args.asker?.level?.() ?? args.level();
   if (questionsNeverAsk(level)) {
     const outcome = answerElicitationWithoutAsking(args.params);
     record(`${outcome.note} (${message})`);
+    if (outcome.response.action !== "accept") {
+      unasked(
+        `${outcome.note.replace(/^Declined: /, "")}. At the Delegate level nobody is asked, so a question with a required field that has no default is declined; use another Questions level to answer it yourself`,
+      );
+    }
     return outcome.response as ElicitationResponse;
   }
-  if (!args.asker) return { action: "decline" };
+  if (!args.asker) {
+    unasked("this host has no way to show a question");
+    return { action: "decline" };
+  }
   const form = parseElicitationForm(args.params);
-  if (!form) return { action: "decline" };
+  if (!form) {
+    unasked(
+      args.params?.mode === "url"
+        ? "the server sends you to a page, which is never opened for you"
+        : "the form is not one that can be shown",
+    );
+    return { action: "decline" };
+  }
   let answer: ElicitationResponse;
+  // The server's tool call does not run out of time while the person reads
+  const endForm = beginForm(args.server);
   try {
     answer = await args.asker.ask({
       server: args.server,
       message: form.message,
       fields: form.fields,
+      complete: form.complete,
       signal: args.signal,
+      unasked,
     });
-  } catch {
+  } catch (e) {
+    unasked(
+      `showing it failed (${e instanceof Error ? e.message : String(e)})`,
+    );
     return { action: "cancel" };
+  } finally {
+    endForm();
   }
   if (answer.action !== "accept") return answer;
   const problem = validateElicitationContent(form.fields, answer.content);
-  return problem ? { action: "decline" } : answer;
+  if (problem) {
+    unasked(`the answer did not fit the server's form (${problem})`);
+    return { action: "decline" };
+  }
+  return answer;
 }
 
 function recordElicitation(note: string): void {

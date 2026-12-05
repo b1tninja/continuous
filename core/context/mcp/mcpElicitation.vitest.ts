@@ -181,13 +181,20 @@ describe("asking the person through a host's asker", () => {
     expect(await run(asker(new Error("closed")))).toEqual({ action: "cancel" });
   });
 
-  it("declines without an asker, in url mode, and for a form with no fields", async () => {
+  it("declines without an asker and in url mode; a form with no fields is a confirmation", async () => {
     expect(await run(undefined)).toEqual({ action: "decline" });
     const never = asker({ action: "accept", content: {} });
     expect(
       await run(never, "manual", { mode: "url", url: "https://x" }),
     ).toEqual({ action: "decline" });
-    expect(await run(never, "manual", form({}))).toEqual({ action: "decline" });
+    // No fields: the asker is shown the message and may accept it
+    const seen: unknown[] = [];
+    const confirm = asker({ action: "accept", content: {} }, seen);
+    expect(await run(confirm, "manual", form({}))).toEqual({
+      action: "accept",
+      content: {},
+    });
+    expect(seen).toHaveLength(1);
   });
 
   it("at Delegate never asks: the server's defaults answer", async () => {

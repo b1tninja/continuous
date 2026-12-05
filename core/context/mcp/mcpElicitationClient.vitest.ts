@@ -10,7 +10,9 @@ import { enableElicitation } from "./mcpElicitationClient";
 async function connect(enable: boolean) {
   const server = new Server({ name: "s", version: "1" }, { capabilities: {} });
   const client = new Client({ name: "c", version: "1" }, { capabilities: {} });
-  const enabled = enable ? enableElicitation(client, "docs") : false;
+  const enabled = enable
+    ? enableElicitation(client, "docs")
+    : ({ enabled: false } as ReturnType<typeof enableElicitation>);
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);
   return { server, client, enabled };
@@ -30,7 +32,10 @@ afterEach(() => setElicitationAsker(undefined));
 describe("enableElicitation on a real SDK client", () => {
   it("declares nothing without an asker, so the server sees no elicitation", async () => {
     const { server, enabled } = await connect(true);
-    expect(enabled).toBe(false);
+    expect(enabled.enabled).toBe(false);
+    expect(enabled).toMatchObject({
+      reason: expect.stringContaining("ask you"),
+    });
     expect(server.getClientCapabilities()?.elicitation).toBeUndefined();
   });
 
@@ -44,7 +49,7 @@ describe("enableElicitation on a real SDK client", () => {
       },
     });
     const { server, enabled } = await connect(true);
-    expect(enabled).toBe(true);
+    expect(enabled.enabled).toBe(true);
     expect(server.getClientCapabilities()?.elicitation).toEqual({ form: {} });
     const result = await server.elicitInput(request);
     expect(result).toEqual({ action: "accept", content: { sure: true } });

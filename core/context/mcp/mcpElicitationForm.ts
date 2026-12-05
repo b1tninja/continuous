@@ -28,24 +28,36 @@ export interface ElicitField {
   maxLength?: number;
 }
 
-/** A field that asks for something only the person holds. */
+/**
+ * A field that asks for something only the person holds. Word boundaries keep
+ * "Pin a comment", "Token count" and "Passage" out; password, passphrase,
+ * token, API key, secret, credential, private key, OTP, 2FA and PIN fields in.
+ */
 export const SECRET_FIELD =
-  /pass(word|phrase|code)?\b|secret|token|api[-_ ]?key|credential|private[-_ ]?key|\bpin\b|\botp\b|2fa|mfa/i;
+  /\bpass\b|pass(?:word|phrase|code|wd)s?(?![a-z])|secret|(?<!(?:max|min|total)[-_ ]?)tokens?(?![a-z])(?![-_ ]*(?:count|limit|usage|budget|length|size|estimate)(?![a-z]))|api[-_ ]?key|credential|private[-_ ]?key|(?<![a-z])pin[-_ ]?(?:code|number)(?![a-z])|(?<![a-z])pin(?![a-z])(?![-_ ]+(?:a|an|the|this|that|it|to|comment|message|note|item)(?![a-z]))|(?<![a-z])(?:otp|2fa|mfa)(?![a-z])/i;
+
+/** True when any one of these texts says it asks for a secret. */
+export function looksLikeSecretText(
+  texts: readonly (string | undefined)[],
+): boolean {
+  return texts.some((t) => typeof t === "string" && SECRET_FIELD.test(t));
+}
 
 /** True when a field's name, title or description says it asks for a secret. */
 export function looksLikeSecretField(
   field: Pick<ElicitField, "name" | "title" | "description">,
 ): boolean {
-  return SECRET_FIELD.test(
-    [field.name, field.title, field.description]
-      .filter((t) => typeof t === "string")
-      .join(" "),
-  );
+  return looksLikeSecretText([field.name, field.title, field.description]);
 }
 
 export interface ElicitForm {
   message: string;
   fields: ElicitField[];
+  /**
+   * False when the schema has a field that cannot be shown: `fields` is then
+   * empty and the person sees the message with Decline only.
+   */
+  complete: boolean;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -87,6 +99,12 @@ function readOptions(
   return undefined;
 }
 
+function normalizedType(type: unknown): unknown {
+  if (!Array.isArray(type)) return type;
+  const rest = type.filter((t) => t !== "null");
+  return rest.length === 1 ? rest[0] : undefined;
+}
+
 function readField(
   name: string,
   raw: unknown,
@@ -101,21 +119,25 @@ function readField(
     required,
     default: raw.default,
   };
-  if (raw.type === "array") {
+  // `type: ["string", "null"]` is that type, optional
+  const type = normalizedType(raw.type);
+  if (type === "array") {
     const options = isRecord(raw.items) ? readOptions(raw.items) : undefined;
     return options ? { ...base, kind: "multienum", options } : undefined;
   }
   const options = readOptions(raw);
-  if (options && raw.type === "string")
+  // A field with choices and no `type` is a choice of strings
+  if (options && (type === "string" || type === undefined)) {
     return { ...base, kind: "enum", options };
-  switch (raw.type) {
+  }
+  switch (type) {
     case "boolean":
       return { ...base, kind: "boolean" };
     case "number":
     case "integer":
       return {
         ...base,
-        kind: raw.type,
+        kind: type,
         minimum: num(raw.minimum),
         maximum: num(raw.maximum),
       };
@@ -132,31 +154,31 @@ function readField(
 }
 
 /**
- * The form of a request, or undefined when it is not one a person can fill in:
- * url mode, no fields, or a field type the spec's flat schema does not allow.
+ * The form of a request, or undefined when it is not one a person can answer:
+ * url mode or a schema that is not an object. A schema without fields is a
+ * confirmation (the message, Accept and Decline). A field the person cannot be
+ * shown makes the form `complete: false`: the message and Decline only.
  */
 export function parseElicitationForm(
   params: Record<string, unknown> | undefined,
 ): ElicitForm | undefined {
   if (!params || params.mode === "url") return undefined;
   const schema = params.requestedSchema;
-  if (!isRecord(schema) || !isRecord(schema.properties)) return undefined;
+  if (!isRecord(schema)) return undefined;
+  const properties = isRecord(schema.properties) ? schema.properties : {};
   const required = new Set(
     Array.isArray(schema.required)
       ? schema.required.filter((r): r is string => typeof r === "string")
       : [],
   );
+  const message = typeof params.message === "string" ? params.message : "";
   const fields: ElicitField[] = [];
-  for (const [name, raw] of Object.entries(schema.properties)) {
+  for (const [name, raw] of Object.entries(properties)) {
     const field = readField(name, raw, required.has(name));
-    if (!field) return undefined;
+    if (!field) return { message, fields: [], complete: false };
     fields.push(field);
   }
-  if (fields.length === 0) return undefined;
-  return {
-    message: typeof params.message === "string" ? params.message : "",
-    fields,
-  };
+  return { message, fields, complete: true };
 }
 
 export type Coerced =

@@ -100,6 +100,25 @@ describe("the log of a running local server", () => {
     } as InternalMcpOptions;
     expect(new MCPConnection(remote).getStdioLog()).toBeUndefined();
   });
+
+  it("a remote server's log holds what this client did for it", () => {
+    const remote = {
+      name: "r",
+      id: "r",
+      type: "streamable-http",
+      url: "http://127.0.0.1:9/mcp",
+    } as InternalMcpOptions;
+    const conn = new MCPConnection(remote);
+    conn.logEvent("A question was declined without asking you.\nSecond line");
+    conn.logEvent("It needs approval", true);
+    const log = conn.getStdioLog()!;
+    expect(log.lines).toBe(2);
+    expect(log.text).toContain(
+      "[continuous] A question was declined without asking you. Second line",
+    );
+    // the second one is on the server's card too
+    expect(conn.infos).toEqual(["It needs approval"]);
+  });
 });
 
 describe("mcp/getLog", () => {

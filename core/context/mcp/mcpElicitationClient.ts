@@ -15,14 +15,21 @@ import {
  * waiting for a form that never comes.
  *
  * Only form mode is declared; url mode is not supported.
- * Returns whether elicitation was enabled.
+ * Says whether elicitation was enabled and, when not, why.
  */
 export function enableElicitation(
   client: Client,
   server: string,
   signal?: () => AbortSignal | undefined,
-): boolean {
-  if (!getElicitationAsker()) return false;
+  log?: (line: string) => void,
+): { enabled: true } | { enabled: false; reason: string } {
+  if (!getElicitationAsker()) {
+    return {
+      enabled: false,
+      reason:
+        "this host has not registered a way to ask you, so confirmations the server needs will be refused",
+    };
+  }
   try {
     client.registerCapabilities({ elicitation: { form: {} } });
     client.setRequestHandler(ElicitRequestSchema, async (request, extra) =>
@@ -33,11 +40,15 @@ export function enableElicitation(
         // read at request time: the host may have gone since the connect
         asker: getElicitationAsker(),
         signal: extra?.signal ?? signal?.(),
+        log,
       }),
     );
-    return true;
-  } catch {
+    return { enabled: true };
+  } catch (e) {
     // A client that cannot take the capability still connects, without it.
-    return false;
+    return {
+      enabled: false,
+      reason: e instanceof Error ? e.message : String(e),
+    };
   }
 }

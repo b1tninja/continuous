@@ -1,4 +1,8 @@
-import { currentQuestionsLevel, elicitationHandler } from "./mcpElicitation";
+import {
+  currentQuestionsLevel,
+  elicitationHandler,
+  modernClientCapabilities,
+} from "./mcpElicitation";
 import { FetchLike, RpcError, postRpc } from "./mcpHttpRpc";
 import { InputRequestHandler, resolveInputRequired } from "./mcpMrtr";
 import {
@@ -15,7 +19,14 @@ export interface ModernClientOptions {
   headers?: Record<string, string>;
   fetch?: FetchLike;
   onInputRequest?: InputRequestHandler;
+  /** The name the server has in the configuration; the host name when unknown */
+  name?: string;
+  /** Where lines for the server's log go */
+  log?: (line: string) => void;
 }
+
+/** JSON-RPC code of `MissingRequiredClientCapability`. */
+export const MISSING_CLIENT_CAPABILITY_CODE = -32021;
 
 interface CallOpts {
   signal?: AbortSignal;
@@ -28,6 +39,39 @@ function serverLabel(url: string): string {
   } catch {
     return url;
   }
+}
+
+/**
+ * What a person reads when a server refuses because this client did not
+ * declare a capability the action needs (error -32021): which server, what is
+ * missing and what to do about it.
+ */
+export function missingCapabilityMessage(
+  server: string,
+  serverText: string | undefined,
+  data: unknown,
+): string {
+  const required =
+    typeof data === "object" && data !== null
+      ? (data as { requiredCapabilities?: unknown }).requiredCapabilities
+      : undefined;
+  const needs =
+    required && typeof required === "object"
+      ? Object.entries(required as Record<string, unknown>)
+          .map(([name, v]) =>
+            v && typeof v === "object" && Object.keys(v).length > 0
+              ? `${name}.${Object.keys(v).join(".")}`
+              : name,
+          )
+          .join(", ")
+      : "an unnamed capability";
+  return (
+    `${server} refused this action: it needs your confirmation, and this client did not ` +
+    `offer a way to ask (missing client capability: ${needs}). ` +
+    (serverText ? `The server said: "${serverText}". ` : "") +
+    `Use a client or host that can show the server's question, or the server's no-approval ` +
+    `endpoint where it has one (Google Workspace servers: the /mcp/v1self address).`
+  );
 }
 
 export class McpRpcError extends Error {
@@ -68,6 +112,10 @@ export class ModernMcpClient {
     this.closed = true;
   }
 
+  private label(): string {
+    return this.opts.name || serverLabel(this.opts.url);
+  }
+
   private async send(
     method: string,
     params: Record<string, unknown>,
@@ -89,7 +137,12 @@ export class ModernMcpClient {
         ...params,
         _meta: {
           ...(params._meta as object),
-          ...buildRequestMeta(this.opts.clientInfo),
+          // read now: a host that registered its asker after the connect still
+          // gets the questions the server needs to put to the person
+          ...buildRequestMeta(
+            this.opts.clientInfo,
+            modernClientCapabilities(!!this.opts.onInputRequest),
+          ),
         },
       },
       headers: this.opts.headers,
@@ -108,6 +161,19 @@ export class ModernMcpClient {
         e.code === UNSUPPORTED_PROTOCOL_VERSION_CODE
           ? " (the server dropped revision 2026-07-28)"
           : "";
+      if (e.code === MISSING_CLIENT_CAPABILITY_CODE) {
+        const message = missingCapabilityMessage(
+          this.label(),
+          e.message,
+          e.data,
+        );
+        try {
+          this.opts.log?.(message);
+        } catch {
+          // a log never blocks an answer
+        }
+        throw new McpRpcError(e.code, message, e.data);
+      }
       throw new McpRpcError(e.code, `${e.message ?? "error"}${hint}`, e.data);
     }
     return (response.result ?? {}) as Record<string, unknown>;
@@ -122,9 +188,10 @@ export class ModernMcpClient {
         elicitationHandler(
           currentQuestionsLevel,
           undefined,
-          serverLabel(this.opts.url),
+          this.label(),
           undefined,
           o?.signal,
+          this.opts.log,
         ),
     );
   }
