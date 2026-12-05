@@ -35,6 +35,7 @@ import { InstructionFileNotice } from "../../components/mainInput/InstructionFil
 import { AgentsList } from "../../components/BackgroundMode/AgentsList";
 import { InterruptConfirm } from "../../components/InterruptConfirm";
 import { NeedsYouTray } from "../../components/loop/NeedsYouTray";
+import { McpElicitationPanel } from "../../components/McpElicitation";
 import { LoopInbox } from "../../components/mainInput/LoopInbox";
 import {
   QuestionPanel,
@@ -686,6 +687,8 @@ export function Chat() {
           <LoopInbox />
           <AgentsList />
         </div>
+        {/* An MCP server's form: oldest first, the rest wait behind it */}
+        <McpElicitationPanel />
         {/* A loop asks through its Needs you tray, which holds the same questions */}
         {hasLoop ? <NeedsYouTray /> : <QuestionPanel />}
         <div

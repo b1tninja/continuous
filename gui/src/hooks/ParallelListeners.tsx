@@ -46,6 +46,7 @@ import {
 } from "../styles/theme";
 import { isJetBrains } from "../util";
 import { setLocalStorage } from "../util/localStorage";
+import { mcpElicitationQueue } from "../util/mcpElicitationQueue";
 import { migrateLocalStorage } from "../util/migrateLocalStorage";
 import { currentWorkspaceDirs } from "../util/sessionWorkspace";
 import { useWebviewListener } from "./useWebviewListener";
@@ -302,6 +303,25 @@ function ParallelListeners() {
       return sessionId;
     },
     [sessionId],
+  );
+
+  // An MCP server's form. The chat shows the oldest and answers it with
+  // `mcp/elicit/answer`; this listener is always mounted, so a request that
+  // arrives while another page is open waits in the queue (and core cancels
+  // it if no chat shows it in time).
+  useWebviewListener(
+    "mcp/elicit",
+    async (request) => {
+      mcpElicitationQueue.add(request);
+    },
+    [],
+  );
+  useWebviewListener(
+    "mcp/elicit/withdraw",
+    async ({ requestId }) => {
+      mcpElicitationQueue.remove(requestId);
+    },
+    [],
   );
 
   useWebviewListener("setInactive", async () => {

@@ -4,20 +4,53 @@ import {
   questionsNeverAsk,
   type PolicyLevel,
 } from "../../tools/permissions/policy";
+import {
+  parseElicitationForm,
+  SECRET_FIELD,
+  validateElicitationContent,
+  type ElicitField,
+} from "./mcpElicitationForm";
 import { declineElicitation, type InputRequestHandler } from "./mcpMrtr";
 
 /**
  * What the client says to a server that asks the person something
- * (`elicitation/create`, revision 2026-07-28). No form is ever put in front of
- * the person, at any level: the request is declined. Where Questions is Delegate the server's own defaults answer it when it has them for every
- * field, because the person said nobody is asked and nothing waits; a form
- * that has no default for a field, asks for a secret, or sends the person to a
- * page (url mode) is declined, never filled in with an invented value.
+ * (`elicitation/create`). A host that can put a form in front of the person
+ * registers an `ElicitationAsker`; without one every request is declined.
+ * Where Questions is Delegate the server's own defaults answer it when it has
+ * them for every field, because the person said nobody is asked and nothing
+ * waits; a form that has no default for a field, asks for a secret, or sends
+ * the person to a page (url mode) is declined, never filled in with an
+ * invented value. Url mode is never opened for the person.
  */
 
-/** A field that asks for something only the person holds. */
-const SECRET_FIELD =
-  /pass(word|phrase|code)?\b|secret|token|api[-_ ]?key|credential|private[-_ ]?key|\bpin\b|\botp\b|2fa|mfa/i;
+export type ElicitationResponse =
+  | { action: "accept"; content: Record<string, unknown> }
+  | { action: "decline" | "cancel" };
+
+/** What a host shows the person: the server, its message and the fields. */
+export interface ElicitationQuestion {
+  server: string;
+  message: string;
+  fields: ElicitField[];
+  signal?: AbortSignal;
+}
+
+/** A host's way of asking. It resolves `cancel` when the person dismisses it. */
+export interface ElicitationAsker {
+  ask(question: ElicitationQuestion): Promise<ElicitationResponse>;
+  /** The host's own Questions level, when it keeps one apart from core's. */
+  level?: () => PolicyLevel | undefined;
+}
+
+let registeredAsker: ElicitationAsker | undefined;
+
+export function setElicitationAsker(asker: ElicitationAsker | undefined): void {
+  registeredAsker = asker;
+}
+
+export function getElicitationAsker(): ElicitationAsker | undefined {
+  return registeredAsker;
+}
 
 export interface ElicitationOutcome {
   response: { action: "accept" | "decline"; content?: Record<string, unknown> };
@@ -89,20 +122,64 @@ export function answerElicitationWithoutAsking(
 export function elicitationHandler(
   level: () => PolicyLevel | undefined,
   record: (note: string) => void = recordElicitation,
+  server = "MCP server",
+  getAsker: () => ElicitationAsker | undefined = getElicitationAsker,
+  signal?: AbortSignal,
 ): InputRequestHandler {
   return async (key, request) => {
-    if (
-      request.method !== "elicitation/create" ||
-      !questionsNeverAsk(level())
-    ) {
+    if (request.method !== "elicitation/create") {
       return declineElicitation(key, request);
     }
-    const outcome = answerElicitationWithoutAsking(request.params);
-    record(
-      `${outcome.note} (${String(request.params?.message ?? "").slice(0, 120)})`,
-    );
-    return outcome.response;
+    return resolveElicitation({
+      server,
+      params: request.params,
+      level,
+      asker: getAsker(),
+      record,
+      signal,
+    });
   };
+}
+
+/**
+ * One `elicitation/create` request, answered. Delegate answers from the server's
+ * defaults; otherwise the host's asker is asked and what comes back is checked
+ * against the server's schema before it is sent. No asker, url mode, a form
+ * the asker cannot show, or an answer that does not fit: declined.
+ */
+export async function resolveElicitation(args: {
+  server: string;
+  params: Record<string, unknown> | undefined;
+  level: () => PolicyLevel | undefined;
+  asker: ElicitationAsker | undefined;
+  record?: (note: string) => void;
+  signal?: AbortSignal;
+}): Promise<ElicitationResponse> {
+  const record = args.record ?? recordElicitation;
+  const message = String(args.params?.message ?? "").slice(0, 120);
+  const level = args.asker?.level?.() ?? args.level();
+  if (questionsNeverAsk(level)) {
+    const outcome = answerElicitationWithoutAsking(args.params);
+    record(`${outcome.note} (${message})`);
+    return outcome.response as ElicitationResponse;
+  }
+  if (!args.asker) return { action: "decline" };
+  const form = parseElicitationForm(args.params);
+  if (!form) return { action: "decline" };
+  let answer: ElicitationResponse;
+  try {
+    answer = await args.asker.ask({
+      server: args.server,
+      message: form.message,
+      fields: form.fields,
+      signal: args.signal,
+    });
+  } catch {
+    return { action: "cancel" };
+  }
+  if (answer.action !== "accept") return answer;
+  const problem = validateElicitationContent(form.fields, answer.content);
+  return problem ? { action: "decline" } : answer;
 }
 
 function recordElicitation(note: string): void {

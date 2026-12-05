@@ -310,6 +310,13 @@ export class VsCodeMessenger {
     /** PASS THROUGH FROM CORE TO WEBVIEW AND BACK **/
     CORE_TO_WEBVIEW_PASS_THROUGH.forEach((messageType) => {
       this.onCore(messageType, async (msg) => {
+        // A server's form waits for the person: bring the chat forward so it
+        // is seen (the chat keeps its state while hidden, so it has the form)
+        if (messageType === "mcp/elicit") {
+          void Promise.resolve(
+            vscode.commands.executeCommand("continuous.continueGUIView.focus"),
+          ).catch(() => undefined);
+        }
         return this.webviewProtocol.request(messageType, msg.data);
       });
     });
