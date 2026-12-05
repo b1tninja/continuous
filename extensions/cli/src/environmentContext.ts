@@ -22,7 +22,6 @@ import {
 } from "core/util/environmentPrompt.js";
 import {
   baseSnapshot,
-  DEFAULT_DETAIL,
   gatherSessionEnvironment,
   isEnvironmentSnapshot,
   localDayOf,
@@ -293,6 +292,22 @@ export function noteDateRollover(
   const before = env.notices ?? [];
   const next = withDateNotice(env.snapshot, before, userTurns, today);
   if (next !== before) env.notices = [...next];
+}
+
+/**
+ * Before a request: the session's snapshot, gathered once (async, git calls
+ * stop after 2 s) and saved with the session; then, for a turn (not a
+ * compaction, which is one-shot), a date notice when the local day moved on.
+ */
+export async function prepareRequestEnvironment(
+  history: readonly { message: { role: string } }[],
+  isCompacting: boolean,
+): Promise<void> {
+  await ensureSessionEnvironment();
+  if (isCompacting) return;
+  noteDateRollover(
+    history.filter((item) => item.message.role === "user").length,
+  );
 }
 
 function withFirstBlock(
