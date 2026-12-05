@@ -70,6 +70,118 @@ models:
       - edit
       - apply
 
+  # MCP form elicitation (e2e/tests/McpElicitation.test.ts): each calls one
+  # server's tool, then repeats the tool's result back
+  - name: ELICIT LEGACY LLM
+    provider: mock
+    model: claude-3-5-sonnet-latest
+    requestOptions:
+      extraBodyProperties:
+        chatStream:
+          - - role: assistant
+              content: "Calling the stdio server:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: elicit_legacy_call
+                  type: function
+                  function:
+                    name: elicit_legacy_update_doc
+                    arguments: '{"documentId":"d1"}'
+          - - REPEAT_LAST_MSG
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
+  - name: ELICIT WAITING LLM
+    provider: mock
+    model: claude-3-5-sonnet-latest
+    requestOptions:
+      extraBodyProperties:
+        chatStream:
+          - - role: assistant
+              content: "Calling the stdio server, which asks later:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: elicit_waiting_call
+                  type: function
+                  function:
+                    name: elicit_legacy_update_doc
+                    arguments: '{"documentId":"d2","delayMs":10000}'
+          - - REPEAT_LAST_MSG
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
+  - name: ELICIT MODERN LLM
+    provider: mock
+    model: claude-3-5-sonnet-latest
+    requestOptions:
+      extraBodyProperties:
+        chatStream:
+          - - role: assistant
+              content: "Calling the HTTP server:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: elicit_modern_call
+                  type: function
+                  function:
+                    name: elicit_modern_update_document
+                    arguments: '{"documentId":"d1"}'
+          - - REPEAT_LAST_MSG
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
+  - name: ELICIT DENY LLM
+    provider: mock
+    model: claude-3-5-sonnet-latest
+    requestOptions:
+      extraBodyProperties:
+        chatStream:
+          - - role: assistant
+              content: "Calling the HTTP server again:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: elicit_deny_call
+                  type: function
+                  function:
+                    name: elicit_modern_update_document
+                    arguments: '{"documentId":"d3"}'
+          - - REPEAT_LAST_MSG
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
+  - name: ELICIT DECLINE LLM
+    provider: mock
+    model: claude-3-5-sonnet-latest
+    requestOptions:
+      extraBodyProperties:
+        chatStream:
+          - - role: assistant
+              content: "Calling the HTTP server once more:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: elicit_decline_call
+                  type: function
+                  function:
+                    name: elicit_modern_update_document
+                    arguments: '{"documentId":"d4"}'
+          - - REPEAT_LAST_MSG
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
 context:
   - provider: docs
   - provider: diff
