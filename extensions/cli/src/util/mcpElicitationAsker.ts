@@ -16,6 +16,7 @@ import type { PolicyLevel } from "core/tools/permissions/policy.js";
 import { notifyPerson } from "../notify/attention.js";
 import { getPolicyLevels } from "../permissions/policyLevels.js";
 import { quizService, type QuizQuestion } from "../services/QuizService.js";
+
 import { logger } from "./logger.js";
 
 const MAX_TRIES = 3;

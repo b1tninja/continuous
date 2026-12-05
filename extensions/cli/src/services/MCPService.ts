@@ -1,12 +1,6 @@
 import type { AssistantUnrolled as AssistantConfig } from "@continuedev/config-yaml";
 import { decodeFQSN, getTemplateVariables } from "@continuedev/config-yaml";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { elicitationPending } from "core/context/mcp/mcpElicitation.js";
-import { enableElicitation } from "core/context/mcp/mcpElicitationClient.js";
-import {
-  SDK_NO_TIMEOUT,
-  withPausableDeadline,
-} from "core/context/mcp/mcpTimeouts.js";
 import { connectModernIfSupported } from "core/context/mcp/mcpModernConnect.js";
 import type { McpPendingApproval } from "core/tools/roleTools.js";
 
@@ -26,7 +20,6 @@ import {
 import {
   connectTimeoutMs,
   McpConnectTimeoutError,
-  toolCallOptions,
   withTimeout,
 } from "./mcpDeadlines.js";
 import {
@@ -43,11 +36,15 @@ import {
   signInWarnings,
 } from "./mcpRemoteFallback.js";
 import {
+  callToolPausingForForms,
+  enableElicitationLogged,
+} from "./mcpToolCall.js";
+import {
   constructHttpTransport,
   constructSseTransport,
   constructStdioTransport,
 } from "./mcpTransports.js";
-import { isAuthError } from "./mcpUtils.js";
+import { isAuthError, modernProbeHeaders } from "./mcpUtils.js";
 import { serviceContainer } from "./ServiceContainer.js";
 import {
   MCPConnectionInfo,
@@ -375,17 +372,12 @@ export class MCPService
         if (!conn?.client) {
           throw new Error(`Client for ${ownerName} not available`);
         }
-        const { timeout } = toolCallOptions(conn.config ?? {});
-        const client = conn.client;
-        // The limit does not run while a form of this server waits for the person
-        const result = await withPausableDeadline(
-          timeout,
-          () => elicitationPending(ownerName) > 0,
-          (signal) =>
-            client.callTool({ name, arguments: args }, undefined, {
-              timeout: SDK_NO_TIMEOUT,
-              signal,
-            }),
+        const result = await callToolPausingForForms(
+          conn.client,
+          ownerName,
+          name,
+          args,
+          conn.config ?? {},
         );
         await this.recordPins(conn, name);
         return result;
@@ -575,17 +567,7 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
     // Held from the start so a connect that times out can be stopped
     connection.client = client;
     this.watchListChanges(client, connection);
-    const elicitation = enableElicitation(
-      client,
-      serverConfig.name,
-      undefined,
-      (line) => logger.warn(line),
-    );
-    if (!elicitation.enabled) {
-      logger.warn(
-        `Questions from ${serverConfig.name} are not enabled: ${elicitation.reason}`,
-      );
-    }
+    enableElicitationLogged(client, serverConfig.name);
 
     // Revision 2026-07-28 servers answer `server/discover` and need no handshake;
     // everything else (and any failure of the probe) takes the classic path.
@@ -600,13 +582,7 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
         clientInfo: { name: "continuous-cli-client", version: "1.0.0" },
         name: serverConfig.name,
         log: (line) => logger.warn(line),
-        headers: {
-          ...serverConfig.requestOptions?.headers,
-          ...((serverConfig.apiKey ||
-            this.apiKeyCache.get(serverConfig.name)) && {
-            Authorization: `Bearer ${serverConfig.apiKey ?? this.apiKeyCache.get(serverConfig.name)}`,
-          }),
-        },
+        headers: modernProbeHeaders(serverConfig, this.apiKeyCache),
       });
       if (modern) return modern as unknown as Client;
     }
