@@ -163,19 +163,21 @@
           "type": "string",
           "enum": [
             "unspecified",
+            "off",
             "minimal",
             "standard",
             "full"
           ],
           "enumDescriptions": [
             "Not set here: `environment.detail` in your own config.yaml decides, and without it `standard`.",
+            "The environment disclosure is off: the prompts carry what they did before it, and nothing is gathered.",
             "The platform, the shell and today's date only: no folder and no git facts.",
             "Also the workspace folder (home shown as ~), whether it is a git repository and the branch.",
             "Also the absolute folder, the OS release, the time zone and locale, the git status and the origin as host/owner/repository."
           ],
           "default": "unspecified",
           "scope": "machine",
-          "markdownDescription": "How much the agent is told about this machine and workspace at the start of each session. Your account name, the host name, your git identity and network addresses are never sent at any level. `unspecified` leaves it to `environment.detail` in your own config.yaml, and without that it is `standard`; any other value here wins over the file. An assistant's or a project's config can lower the level but not raise it."
+          "markdownDescription": "How much the agent is told about this machine and workspace at the start of each session. Your account name, the host name, your git identity and network addresses are never sent at any level. `unspecified` leaves it to `environment.detail` in your own config.yaml, and without that it is `standard`; any other value here wins over the file. `off` turns the disclosure off (the environment variable `CONTINUOUS_ENV_DISCLOSURE=legacy` does the same and wins over this setting). An assistant's or a project's config can lower the level but not raise it."
         },
         "continuous.terminal.shell": {
           "type": "string",

@@ -17,6 +17,7 @@ import { renderChatMessage } from "core/util/messageContent";
 import { selectModelUse } from "../selectors/selectModelUse";
 import type { RootState } from "../store";
 import { type ChatRequest, buildChatRequest } from "./buildChatRequest";
+import { environmentInUse } from "./environmentInUse";
 import { getBaseSystemMessage } from "./getBaseSystemMessage";
 import { SUMMARY_MESSAGE_PREFIX } from "core/util/summaryMessage";
 
@@ -143,7 +144,7 @@ function systemSegments(
   let rest = full.slice(base.length);
   // The session's system line (core/util/environmentPrompt.ts): the same
   // bytes in every mode and folder on the machine
-  const systemLine = state.session.environment?.strings?.systemLine;
+  const systemLine = environmentInUse(state.session)?.strings?.systemLine;
   if (systemLine && rest.startsWith(`${SEP}${systemLine}`)) {
     out.push(
       makeSegment({

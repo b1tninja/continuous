@@ -1,5 +1,7 @@
-import { setEditorEnvironmentDetail } from "core/util/environmentDetail";
-import { parseEnvDetail } from "core/util/environmentSnapshot";
+import {
+  parseDetailSetting,
+  setEditorEnvironmentDetail,
+} from "core/util/environmentDetail";
 import * as vscode from "vscode";
 
 const DETAIL = "continuous.environment.detail";
@@ -20,8 +22,8 @@ export function registerEnvironmentDetailSetting(
       .getConfiguration()
       .inspect<string>(DETAIL);
     setEditorEnvironmentDetail(
-      parseEnvDetail(inspected?.globalValue),
-      parseEnvDetail(
+      parseDetailSetting(inspected?.globalValue),
+      parseDetailSetting(
         inspected?.workspaceFolderValue ?? inspected?.workspaceValue,
       ),
     );

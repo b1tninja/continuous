@@ -117,7 +117,7 @@ export function addCommonOptions(command: Command): Command {
     .option("--agent <path>", "Load an agent file (path to a .md file)")
     .option(
       "--env-detail <level>",
-      "How much the agent is told about this machine and folder: minimal, standard (default) or full. Your account name, host name, git identity and addresses are never sent.",
+      "How much the agent is told about this machine and folder: minimal, standard (default) or full; off sends the environment text from before this disclosure and gathers nothing (as CONTINUOUS_ENV_DISCLOSURE=legacy does). Your account name, host name, git identity and addresses are never sent.",
     );
 }
 

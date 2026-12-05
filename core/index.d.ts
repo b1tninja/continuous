@@ -480,8 +480,27 @@ export interface SessionEnvironment {
     toolSentence: string;
     firstMessageBlock: string;
   };
-  /** Date notices already sent, each on the user message it was added to. */
+  /** Notices already sent, each on the user message it was added to. */
   notices?: EnvironmentNotice[];
+  /**
+   * The folder and terminal shell the model was last told about, when a
+   * resume found them changed (core/util/environmentResume.ts); absent while
+   * they are the snapshot's.
+   */
+  told?: { cwd?: string; roots?: string[]; shell?: string };
+  /** A change notice waiting for the next user message. */
+  pendingUpdate?: string;
+}
+
+/**
+ * The answer of `environment/session` when the environment disclosure is
+ * off (`environment.detail: off` or `CONTINUOUS_ENV_DISCLOSURE=legacy`): the
+ * prompts carry what they did before it, and nothing is gathered.
+ */
+export interface EnvironmentOff {
+  off: true;
+  /** The setting that turned it off. */
+  source: string;
 }
 
 /** Where one plan item is in Loop mode. The task list shows it too. */

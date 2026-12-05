@@ -25,8 +25,10 @@ import { noteBashEnd } from "../audit/bashExit.js";
 import { shellChildEnv } from "../childEnv.js";
 import {
   environmentDisclosure,
+  environmentLegacy,
   isRunningInWsl,
 } from "../environmentContext.js";
+import { legacyBashDescription } from "../environmentLegacy.js";
 import { backgroundJobService } from "../services/BackgroundJobService.js";
 import { services } from "../services/index.js";
 import { telemetryService } from "../telemetry/telemetryService.js";
@@ -48,6 +50,11 @@ const DEFAULT_BASH_MAX_CHARS = 50000; // ~12.5k tokens
 const DEFAULT_BASH_MAX_LINES = 1000;
 
 export { isRunningInWsl };
+
+// Main built the description as this module loaded; with the environment
+// disclosure off (environment.detail: off, CONTINUOUS_ENV_DISCLOSURE=legacy)
+// the tool carries those bytes
+const LEGACY_DESCRIPTION = legacyBashDescription();
 
 function getBashMaxChars(): number {
   return parseEnvNumber(
@@ -139,6 +146,7 @@ export const runTerminalCommandTool: Tool = {
   displayName: "Bash",
   // Read when the tool list is built, from the session's frozen snapshot
   get description() {
+    if (environmentLegacy()) return LEGACY_DESCRIPTION;
     return `Executes a terminal command and returns the output. ${describeShell()}
 ${TERMINAL_ENV_NOTICE}
 

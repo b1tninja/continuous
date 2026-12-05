@@ -4,9 +4,14 @@ import * as path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { SessionEnvironment } from "..";
+
 import {
+  editorDisclosure,
   editorEnvironmentDetail,
   environmentDetailOf,
+  parseDetailSetting,
+  resolveDisclosure,
   readUserEnvironmentDetail,
   resolveEnvironmentDetail,
   setEditorEnvironmentDetail,
@@ -63,6 +68,47 @@ describe("environment.detail (ENV18)", () => {
     expect(environmentDetailOf(null)).toBeUndefined();
   });
 
+  it("off is the lowest level, and the environment variable wins over every setting (rollback)", () => {
+    expect(resolveDisclosure({ env: {} })).toMatchObject({
+      mode: "renderer",
+      level: "standard",
+      source: "default",
+    });
+    expect(resolveDisclosure({ env: {}, user: "off" })).toMatchObject({
+      mode: "legacy",
+      level: "off",
+      source: "environment.detail in your config.yaml",
+    });
+    expect(
+      resolveDisclosure(
+        { env: {}, user: "full", lowerOnly: ["off"] },
+        { lowerOnly: ["the assistant's config"] },
+      ),
+    ).toMatchObject({ mode: "legacy", source: "the assistant's config" });
+    expect(
+      resolveDisclosure({
+        env: { CONTINUOUS_ENV_DISCLOSURE: "legacy" },
+        flag: "full",
+      }),
+    ).toMatchObject({
+      mode: "legacy",
+      source: "CONTINUOUS_ENV_DISCLOSURE=legacy",
+    });
+    expect(
+      resolveDisclosure({ env: { CONTINUOUS_ENV_DISCLOSURE: "maybe" } }),
+    ).toMatchObject({
+      mode: "renderer",
+      ignored: "CONTINUOUS_ENV_DISCLOSURE=maybe",
+    });
+    expect(parseDetailSetting(" OFF ")).toBe("off");
+    expect(environmentDetailOf({ environment: { detail: "off" } })).toBe("off");
+    setEditorEnvironmentDetail("off");
+    expect(editorDisclosure({})).toMatchObject({
+      mode: "legacy",
+      source: "continuous.environment.detail",
+    });
+  });
+
   it("the editor's user value chooses; a workspace value only lowers it", () => {
     setEditorEnvironmentDetail("full", "minimal");
     expect(editorEnvironmentDetail()).toBe("minimal");
@@ -73,19 +119,19 @@ describe("environment.detail (ENV18)", () => {
 
 describe("a remote editor window (ENV15)", () => {
   const machine = {
-    home: "C:\\Users\\jdoe",
-    user: "jdoe",
+    homedir: "C:\\Users\\jdoe",
+    userName: "jdoe",
     hostName: "laptop-1",
     addresses: [],
     arch: "x64",
-    osRelease: "10.0.26100",
+    release: "10.0.26100",
     timeZone: undefined,
     locale: undefined,
   };
 
   it("says the window is remote, reads no local git and names no local shell", async () => {
     let gitCalls = 0;
-    const env = await editorSessionEnvironment({
+    const env = (await editorSessionEnvironment({
       workspaceDirs: async () => [
         "vscode-remote://ssh-remote+box/home/alex/acme-api",
       ],
@@ -99,7 +145,7 @@ describe("a remote editor window (ENV15)", () => {
           return "true";
         },
       },
-    });
+    })) as SessionEnvironment;
     expect(gitCalls).toBe(0);
     expect(env.strings?.systemLine).toContain(
       "Platform: not known here (this editor window is remote: ssh-remote)",
@@ -110,11 +156,11 @@ describe("a remote editor window (ENV15)", () => {
   });
 
   it("the level chosen is the one the session renders at", async () => {
-    const env = await editorSessionEnvironment({
+    const env = (await editorSessionEnvironment({
       workspaceDirs: async () => ["file:///c%3A/Users/jdoe/code/acme-api"],
-      detail: "minimal",
+      disclosure: { mode: "renderer", detail: "minimal", source: "test" },
       gather: { platform: "win32", env: {}, machine, skipGit: true },
-    });
+    })) as SessionEnvironment;
     expect(env.detail).toBe("minimal");
     expect(env.strings?.firstMessageBlock).not.toContain("acme-api");
   });

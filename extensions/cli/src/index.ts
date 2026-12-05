@@ -4,7 +4,7 @@
 import "./init.js";
 
 import { Command } from "commander";
-import { parseEnvDetail } from "core/util/environmentSnapshot.js";
+import { parseDetailSetting } from "core/util/environmentDetail.js";
 import { dismissCurrentNotice } from "core/util/retirementStartup.js";
 
 import { acp } from "./commands/acp.js";
@@ -263,10 +263,10 @@ addRootOptions(program)
 
     // --env-detail: how much the model is told about the machine (ENV18)
     if (options.envDetail !== undefined) {
-      const detail = parseEnvDetail(options.envDetail);
+      const detail = parseDetailSetting(options.envDetail);
       if (!detail) {
         safeStderr(
-          `--env-detail must be minimal, standard or full (got "${options.envDetail}")\n`,
+          `--env-detail must be off, minimal, standard or full (got "${options.envDetail}")\n`,
         );
         process.exit(1);
       }

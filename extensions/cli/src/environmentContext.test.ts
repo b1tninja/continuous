@@ -24,7 +24,7 @@ afterEach(() => resetEnvironmentContextBlock());
 describe("the session's environment", () => {
   it("is gathered once, saved on the session and rendered by the renderer", async () => {
     startNewSession();
-    const env = await ensureSessionEnvironment();
+    const env = (await ensureSessionEnvironment())!;
     expect(getCurrentSession().environment).toBe(env);
     expect(await ensureSessionEnvironment()).toBe(env);
     const block = environmentContextBlock();
@@ -41,7 +41,7 @@ describe("the session's environment", () => {
 
   it("a resumed session keeps the bytes it was saved with", async () => {
     startNewSession();
-    const env = await ensureSessionEnvironment();
+    const env = (await ensureSessionEnvironment())!;
     const saved = JSON.parse(JSON.stringify(getCurrentSession()));
     const before = environmentDisclosure();
     resetEnvironmentContextBlock();
@@ -58,9 +58,9 @@ describe("the session's environment", () => {
 
   it("a new session gathers its own", async () => {
     startNewSession();
-    const first = await ensureSessionEnvironment();
+    const first = (await ensureSessionEnvironment())!;
     startNewSession();
-    const second = await ensureSessionEnvironment();
+    const second = (await ensureSessionEnvironment())!;
     expect(second).not.toBe(first);
     expect(getCurrentSession().environment).toBe(second);
   });
@@ -77,7 +77,7 @@ describe("the session's environment", () => {
   it("the detail level is frozen with the session", async () => {
     startNewSession();
     setEnvironmentDetail("minimal");
-    const env = await ensureSessionEnvironment();
+    const env = (await ensureSessionEnvironment())!;
     expect(env.detail).toBe("minimal");
     setEnvironmentDetail("full");
     expect(sessionEnvironment().detail).toBe("minimal");
@@ -117,7 +117,7 @@ describe("the date notice (ENV32)", () => {
 
   it("lands on the newest user message once, and stays on it", async () => {
     startNewSession();
-    const env = await ensureSessionEnvironment();
+    const env = (await ensureSessionEnvironment())!;
     const started = env.snapshot.localDay;
     const nextDay = "2999-01-02";
     // Same day: nothing

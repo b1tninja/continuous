@@ -82,6 +82,7 @@ export type EnvFieldId =
   | "gitStatus"
   | "gitRemote"
   | "dateUpdate"
+  | "environmentChange"
   | "editorDelta"
   | "toolVersions"
   | "directoryListings"
@@ -370,6 +371,19 @@ export const ENV_FIELDS: readonly EnvFieldSpec[] = [
     placement: ["update"],
     defaultAt: ON,
     note: "only when the local day changes",
+  },
+  {
+    id: "environmentChange",
+    label: "folder or shell change",
+    source:
+      "a resumed session's folder or terminal shell, read again when they changed",
+    attackerControlled: true,
+    mask: ["home", "user", "invisible", "escape", "secrets"],
+    capChars: 6000,
+    stability: "S3",
+    placement: ["update"],
+    defaultAt: ON,
+    note: "only on a resume in another folder or with another terminal shell; the folder and git facts in it follow their own levels",
   },
   {
     id: "editorDelta",

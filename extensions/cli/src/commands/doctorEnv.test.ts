@@ -76,3 +76,53 @@ describe("continuous doctor env (ENV28)", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("doctor env and the rollback switch", () => {
+  it("says the disclosure is on, at which level and from where", async () => {
+    const { text } = await run({});
+    expect(text).toContain(
+      "Environment disclosure: on, detail standard (from default)",
+    );
+    const json = JSON.parse((await run({ json: true })).text);
+    expect(json.disclosure).toEqual({
+      mode: "renderer",
+      level: "standard",
+      source: "default",
+    });
+  });
+
+  it("says it is off and where that came from, and gathers nothing", async () => {
+    vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", "legacy");
+    try {
+      const lines: string[] = [];
+      // No snapshot given: a gather would read this folder's git
+      const code = await doctorEnvCommand({ write: (l) => lines.push(l) });
+      expect(code).toBe(0);
+      expect(lines[0]).toBe(
+        "Environment disclosure: off (from CONTINUOUS_ENV_DISCLOSURE=legacy)",
+      );
+      expect(lines.join("\n")).not.toContain("Working folder:");
+      const json: string[] = [];
+      await doctorEnvCommand({ json: true, write: (l) => json.push(l) });
+      expect(JSON.parse(json.join("\n")).disclosure).toEqual({
+        mode: "legacy",
+        level: "off",
+        source: "CONTINUOUS_ENV_DISCLOSURE=legacy",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("names a value of the variable it does not understand", async () => {
+    vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", "nope");
+    try {
+      const { text } = await run({});
+      expect(text).toContain(
+        "Ignored: CONTINUOUS_ENV_DISCLOSURE=nope (only legacy or off is understood)",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

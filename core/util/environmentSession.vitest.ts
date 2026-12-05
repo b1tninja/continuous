@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { EnvironmentOff, SessionEnvironment } from "..";
+
 import {
   runTerminalCommandTool,
   withTerminalToolSentence,
@@ -33,13 +35,21 @@ afterEach(() => {
   setTerminalShellPreference(undefined);
 });
 
+/** The answer as a session environment: the disclosure is on in these tests. */
+function on(x: SessionEnvironment | EnvironmentOff): SessionEnvironment {
+  if ("off" in x) throw new Error("the disclosure is off");
+  return x;
+}
+
 describe("editorSessionEnvironment (ENV13, ENV14)", () => {
   it("gathers a new session once and freezes the executor at its shell", async () => {
     setTerminalShellPreference({ kind: "container", image: "node:22" });
-    const env = await editorSessionEnvironment({
-      workspaceDirs: async () => ["file:///home/zzcanaryuser/acme-api"],
-      gather: { platform: "linux", env: {}, machine, skipGit: true },
-    });
+    const env = on(
+      await editorSessionEnvironment({
+        workspaceDirs: async () => ["file:///home/zzcanaryuser/acme-api"],
+        gather: { platform: "linux", env: {}, machine, skipGit: true },
+      }),
+    );
     expect(env.detail).toBe("standard");
     expect(env.snapshot.shell.container?.image).toBe("node:22");
     expect(env.strings?.toolSentence).toContain("container");
@@ -56,23 +66,26 @@ describe("editorSessionEnvironment (ENV13, ENV14)", () => {
     );
   });
 
-  it("a saved session is frozen at its own shell and keeps its texts", async () => {
-    const first = await editorSessionEnvironment({
-      workspaceDirs: async () => [],
-      gather: {
-        platform: "win32",
-        env: {},
-        machine,
-        skipGit: true,
-        terminalShell: { kind: "wsl", distro: "archlinux" },
-      },
-    });
+  it("a saved session in the same folder with the same setting keeps its texts and its shell", async () => {
+    setTerminalShellPreference({ kind: "wsl", distro: "archlinux" });
+    const gather = {
+      platform: "win32" as const,
+      env: {},
+      machine,
+      skipGit: true,
+    };
+    const roots = ["file:///c%3A/code/acme-api"];
+    const first = on(
+      await editorSessionEnvironment({
+        workspaceDirs: async () => roots,
+        gather,
+      }),
+    );
     setSessionTerminalShell(undefined);
     const resumed = await editorSessionEnvironment({
       saved: first,
-      workspaceDirs: async () => {
-        throw new Error("a saved session is not regathered");
-      },
+      workspaceDirs: async () => roots,
+      gather,
     });
     expect(resumed).toBe(first);
     expect(getTerminalShellPreference({})).toEqual({
@@ -81,22 +94,127 @@ describe("editorSessionEnvironment (ENV13, ENV14)", () => {
     });
   });
 
+  it("a resume after the shell setting changed runs the shell set now, with a notice (ENV33)", async () => {
+    setTerminalShellPreference({ kind: "wsl", distro: "archlinux" });
+    const gather = {
+      platform: "win32" as const,
+      env: {},
+      machine,
+      skipGit: true,
+    };
+    const first = on(
+      await editorSessionEnvironment({ workspaceDirs: async () => [], gather }),
+    );
+    setTerminalShellPreference(undefined);
+    const resumed = on(
+      await editorSessionEnvironment({
+        saved: first,
+        workspaceDirs: async () => [],
+        gather,
+      }),
+    );
+    // The first bytes stay the session's; the executor follows the setting
+    expect(resumed.strings).toEqual(first.strings);
+    expect(getTerminalShellPreference({})).toBeUndefined();
+    expect(resumed.pendingUpdate).toContain(
+      "The terminal shell is not the one this session started with",
+    );
+    expect(resumed.pendingUpdate).toContain("Windows PowerShell 5.1");
+    expect(resumed.pendingUpdate).not.toContain("zzcanaryuser");
+    // Told once: the next resume with the same setting adds nothing
+    const again = on(
+      await editorSessionEnvironment({
+        saved: { ...resumed, pendingUpdate: undefined },
+        workspaceDirs: async () => [],
+        gather,
+      }),
+    );
+    expect(again.pendingUpdate).toBeUndefined();
+  });
+
+  it("a resume in other workspace folders reads them again, and keeps the first bytes", async () => {
+    const calls: string[] = [];
+    const git = async (args: string[], cwd: string) => {
+      calls.push(`${cwd}: ${args.join(" ")}`);
+      if (args[0] === "rev-parse") return "true\n";
+      if (args[0] === "branch") return "release\n";
+      if (args[0] === "status") return " M lib/new.ts\0";
+      throw new Error("not set");
+    };
+    const gather = { platform: "linux" as const, env: {}, machine, git };
+    const first = on(
+      await editorSessionEnvironment({
+        workspaceDirs: async () => ["file:///home/zzcanaryuser/acme-api"],
+        gather,
+      }),
+    );
+    calls.length = 0;
+    const resumed = on(
+      await editorSessionEnvironment({
+        saved: first,
+        workspaceDirs: async () => ["file:///home/zzcanaryuser/other-app"],
+        gather,
+      }),
+    );
+    expect(resumed.strings).toEqual(first.strings);
+    expect(calls[0]).toBe(
+      "/home/zzcanaryuser/other-app: rev-parse --is-inside-work-tree",
+    );
+    expect(resumed.pendingUpdate).toContain("another folder");
+    expect(resumed.pendingUpdate).toContain("other-app (~/other-app)");
+    expect(resumed.pendingUpdate).toContain("on branch release");
+    expect(resumed.pendingUpdate).not.toContain("zzcanaryuser");
+    expect(resumed.told?.roots).toEqual([
+      "file:///home/zzcanaryuser/other-app",
+    ]);
+  });
+
   it("a new session reads the setting, not the shell an earlier session froze", async () => {
     setSessionTerminalShell({ kind: "wsl" });
     setTerminalShellPreference(undefined);
-    const env = await editorSessionEnvironment({
-      workspaceDirs: async () => [],
-      gather: { platform: "win32", env: {}, machine, skipGit: true },
-    });
+    const env = on(
+      await editorSessionEnvironment({
+        workspaceDirs: async () => [],
+        gather: { platform: "win32", env: {}, machine, skipGit: true },
+      }),
+    );
     expect(env.snapshot.shell.wsl).toBeUndefined();
     expect(env.strings?.toolSentence).toContain("Windows PowerShell 5.1");
+    expect(getTerminalShellPreference({})).toBeUndefined();
+  });
+
+  it("with the disclosure off nothing is gathered and the executor follows the setting", async () => {
+    setSessionTerminalShell({ kind: "wsl" });
+    let asked = 0;
+    const answer = await editorSessionEnvironment({
+      workspaceDirs: async () => {
+        asked++;
+        return [];
+      },
+      disclosure: {
+        mode: "legacy",
+        detail: "standard",
+        source: "CONTINUOUS_ENV_DISCLOSURE=legacy",
+      },
+      gather: {
+        git: async () => {
+          throw new Error("no git with the disclosure off");
+        },
+      },
+    });
+    expect(answer).toEqual({
+      off: true,
+      source: "CONTINUOUS_ENV_DISCLOSURE=legacy",
+    });
+    expect(asked).toBe(0);
     expect(getTerminalShellPreference({})).toBeUndefined();
   });
 });
 
 describe("the terminal tool's shell sentence", () => {
-  it("names no folder and replaces only the terminal tool's text", () => {
-    expect(runTerminalCommandTool.function.description).not.toContain(
+  it("the definition is main's text; a session's sentence replaces only the terminal tool's", () => {
+    // Before the disclosure, and with it off, the tool names the host
+    expect(runTerminalCommandTool.function.description).toContain(
       "Choose terminal commands",
     );
     expect(runTerminalCommandTool.function.description).not.toContain(
@@ -111,6 +229,9 @@ describe("the terminal tool's shell sentence", () => {
       "posix",
     );
     expect(terminal.function.description).toMatch(/Runs in TESTSHELL\.$/);
+    expect(terminal.function.description).not.toContain(
+      "Choose terminal commands",
+    );
     expect(
       (terminal as typeof runTerminalCommandTool).systemMessageDescription
         ?.prefix,

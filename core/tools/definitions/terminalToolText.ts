@@ -24,6 +24,9 @@ function outputNote(filter: OutputFilterShell): string {
   return `Output longer than about 30,000 characters is cut to its start and end; the full output is kept, and read_command_output reads more of it (the end, or the lines matching a pattern). A command that floods output or prints the same lines over and over is stopped. For a long log, filter it yourself (${filter === "powershell" ? "| Select-Object -Last 50" : "| tail -n 50"}).`;
 }
 
+// Main's text ends this line with six spaces; kept, so the bytes are main's
+const TRAILING = "      ";
+
 function runCommandNotes(filter: OutputFilterShell): string {
   return `The shell is not stateful and will not remember any previous commands.\
       When a command is run in the background, end it with stop_command, or suggest shell commands to stop it; NEVER suggest using Ctrl+C.\
@@ -49,7 +52,7 @@ export function terminalToolSystemPrefix(
 ): string {
   return `To run a terminal command, use the ${BuiltInToolNames.RunTerminalCommand} tool
 ${runCommandNotes(filter)}${shellSentence ? `      ${shellSentence}` : ""}
-You can also optionally include the waitForCompletion argument set to false to run the command in the background.
+You can also optionally include the waitForCompletion argument set to false to run the command in the background.${TRAILING}
 For example, to see the git log, you could respond with:`;
 }
 

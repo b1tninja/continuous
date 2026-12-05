@@ -288,11 +288,14 @@ export type TerminalConfig = z.infer<typeof terminalSchema>;
 
 /**
  * What the model is told about the machine and the workspace (ENV18):
- * `minimal`, `standard` (default) or `full`. Only the person's own
- * config.yaml can raise it; an assistant or a project may only lower it.
+ * `minimal`, `standard` (default) or `full`; `off` turns the environment
+ * disclosure off, so the prompts carry the environment text from before it
+ * (the rollback switch, as `CONTINUOUS_ENV_DISCLOSURE=legacy`). Only the
+ * person's own config.yaml can raise it; an assistant or a project may only
+ * lower it.
  */
 export const environmentSchema = z.object({
-  detail: z.enum(["minimal", "standard", "full"]).optional(),
+  detail: z.enum(["off", "minimal", "standard", "full"]).optional(),
 });
 export type EnvironmentConfig = z.infer<typeof environmentSchema>;
 

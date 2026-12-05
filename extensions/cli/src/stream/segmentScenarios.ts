@@ -48,7 +48,23 @@ export interface CliScenarioSpec {
   mcp?: string[];
   /** The environment block's date. */
   date?: string;
+  /**
+   * The rollback switch's request (CONTINUOUS_ENV_DISCLOSURE=legacy, set by
+   * the test): main's stand-in Bash tool, as main's goldens were recorded.
+   */
+  legacy?: boolean;
 }
+
+// Main's stand-in for the Bash tool (its real text names the host), kept for
+// the rollback switch's comparison with main's goldens
+const BASH_STAND_IN = {
+  name: "Bash",
+  description: "Run a shell command and return its output.",
+  parameters: {
+    required: ["command"],
+    properties: { command: { type: "string" } },
+  },
+};
 
 const user = (content: string): ChatHistoryItem => ({
   message: { role: "user", content },
@@ -128,7 +144,7 @@ export function scenarioTools(
     // The real Bash tool: its shell sentence comes from the session's fixed
     // snapshot (scenarioSnapshot) and it names no folder, so the goldens are
     // the same on every machine.
-    runTerminalCommandTool,
+    spec.legacy ? BASH_STAND_IN : runTerminalCommandTool,
     ...(spec.taskListBlock ? [taskListTool] : []),
     multiEditTool,
     ...(spec.mode === "plan" ? [presentPlanTool] : []),

@@ -15,19 +15,61 @@
 import type { EnvironmentSnapshot } from "./environmentPrompt";
 import { renderEnvironmentUpdate } from "./environmentUpdate";
 
-/** One date notice, kept with the session. */
+/** One notice, kept with the session on the user message it was added to. */
 export interface EnvironmentNotice {
   /** Which user message carries it, counted from 0 over the user messages. */
   userTurn: number;
-  /** The local day it announced. */
+  /** The local day it was added on (for a date notice: the day it announced). */
   localDay: string;
   text: string;
+  /**
+   * `date` (absent in older sessions): the local day changed. `change`: the
+   * session continues in another folder or with another terminal shell
+   * (core/util/environmentResume.ts).
+   */
+  kind?: "date" | "change";
 }
 
 /**
- * The notices with one added when `today` is later than the day the last
- * notice (or the snapshot) announced; the same array when nothing changed.
- * `userTurns` is how many user messages the request has.
+ * The notices with the ones this request adds, on the newest of its
+ * `userTurns` user messages: a pending `change` notice, and a date notice when
+ * `today` is later than the day the last date notice (or the snapshot)
+ * announced. A message that already carries a notice was sent with it, so it
+ * keeps its bytes and nothing is added: `placedChange` then says the change
+ * is still pending. The same array comes back when nothing changed.
+ */
+export function withNotices(
+  snapshot: EnvironmentSnapshot,
+  notices: readonly EnvironmentNotice[],
+  userTurns: number,
+  today: string,
+  change?: string,
+): { notices: readonly EnvironmentNotice[]; placedChange: boolean } {
+  const unchanged = { notices, placedChange: false };
+  if (userTurns < 1) return unchanged;
+  const userTurn = userTurns - 1;
+  // A message already carrying a notice keeps its bytes; the next one gets it
+  if (notices.some((n) => n.userTurn >= userTurn)) return unchanged;
+  const add: EnvironmentNotice[] = [];
+  if (change) {
+    add.push({ userTurn, localDay: today, text: change, kind: "change" });
+  }
+  const dated = notices.filter((n) => n.kind !== "change");
+  const last = dated.length
+    ? dated[dated.length - 1].localDay
+    : snapshot.localDay;
+  if (today > last) {
+    const text = renderEnvironmentUpdate(snapshot, { localDay: today });
+    if (text) add.push({ userTurn, localDay: today, text });
+  }
+  if (add.length === 0) return unchanged;
+  return { notices: [...notices, ...add], placedChange: !!change };
+}
+
+/**
+ * The notices with a date notice added when `today` is later than the day
+ * the last date notice (or the snapshot) announced; the same array when
+ * nothing changed. `userTurns` is how many user messages the request has.
  */
 export function withDateNotice(
   snapshot: EnvironmentSnapshot,
@@ -35,17 +77,7 @@ export function withDateNotice(
   userTurns: number,
   today: string,
 ): readonly EnvironmentNotice[] {
-  if (userTurns < 1) return notices;
-  const last = notices.length
-    ? notices[notices.length - 1].localDay
-    : snapshot.localDay;
-  if (today <= last) return notices;
-  const userTurn = userTurns - 1;
-  // A message already carrying a notice keeps its bytes; the next one gets it
-  if (notices.some((n) => n.userTurn >= userTurn)) return notices;
-  const text = renderEnvironmentUpdate(snapshot, { localDay: today });
-  if (!text) return notices;
-  return [...notices, { userTurn, localDay: today, text }];
+  return withNotices(snapshot, notices, userTurns, today).notices;
 }
 
 /**

@@ -67,6 +67,7 @@ import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool";
 import { evaluateToolPolicy } from "../../redux/thunks/evaluateToolPolicies";
 import { findToolCallById } from "../../redux/util";
 import { constructMessages } from "../../redux/util/constructMessages";
+import { environmentInUse } from "../../redux/util/environmentInUse";
 import type {
   ClientToolExtras,
   ClientToolOutput,
@@ -908,14 +909,13 @@ export function prepareSubagentRequests(
   // A subagent is told what its parent was told: the parent session's three
   // environment strings, not a new gather (ENV17), so it can read the
   // parent's cached prefix.
-  const environment = state.session.environment?.strings;
+  const inUse = environmentInUse(state.session);
+  const environment = inUse?.strings;
   if (environment?.toolSentence) {
     tools = withTerminalToolSentence(
       tools,
       environment.toolSentence,
-      outputFilterShellOf(
-        state.session.environment?.snapshot?.shell?.shell?.kind,
-      ),
+      outputFilterShellOf(inUse?.snapshot?.shell?.shell?.kind),
     );
   }
   if (environment?.systemLine && inherit === "all") {
@@ -1007,7 +1007,7 @@ export async function runSubagentTool(
   let release: (() => void) | undefined;
   let local: LocalSession = newLocalSession(
     args.prompt,
-    getState().session.environment?.strings?.firstMessageBlock,
+    environmentInUse(getState().session)?.strings?.firstMessageBlock,
   );
   // The run's fetched pages, dropped when it ends: the parent gets its answer
   const webSessionId = subagentStoreId(getState().session.id, toolCallId);
@@ -1098,7 +1098,7 @@ export async function runSubagentTool(
       buildSubagentSystemMessage(
         definition,
         workspaceDirs,
-        !!state.session.environment?.strings,
+        !!environmentInUse(state.session)?.strings,
       ),
     );
 

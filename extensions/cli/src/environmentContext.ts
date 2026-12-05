@@ -3,11 +3,13 @@ import fs from "fs";
 import type { Session, SessionEnvironment } from "core/index.js";
 import {
   readUserEnvironmentDetail,
-  resolveEnvironmentDetail,
+  resolveDisclosure,
+  type DetailSetting,
+  type DisclosureDecision,
 } from "core/util/environmentDetail.js";
 import {
   placeEnvironment,
-  withDateNotice,
+  withNotices,
   withTrailingText,
   type EnvironmentNotice,
 } from "core/util/environmentMessages.js";
@@ -15,11 +17,11 @@ import {
   CONTEXT_CLOSE,
   ENVIRONMENT_BLOCK_OPEN as BLOCK_OPEN,
   renderEnvironment,
-  type Detail,
   type EnvironmentDisclosure,
   type EnvironmentSnapshot,
   type Surface,
 } from "core/util/environmentPrompt.js";
+import { checkResumedEnvironment } from "core/util/environmentResume.js";
 import {
   baseSnapshot,
   gatherSessionEnvironment,
@@ -29,6 +31,10 @@ import {
 } from "core/util/environmentSnapshot.js";
 import type { ChatCompletionMessageParam } from "openai/resources.mjs";
 
+import {
+  legacyEnvironmentContextBlock,
+  resetLegacyEnvironmentContextBlock,
+} from "./environmentLegacy.js";
 import { getCurrentSession } from "./session.js";
 
 /**
@@ -82,7 +88,7 @@ export function isRunningInWsl(): boolean {
 }
 
 let surface: Surface = "cli";
-let detailSetting: Detail | undefined;
+let detailSetting: DetailSetting | undefined;
 let inherited: EnvironmentStrings | undefined;
 let cached: { sessionId?: string; env: SessionEnvironment } | undefined;
 let pending:
@@ -100,28 +106,48 @@ export function environmentSurface(): Surface {
   return surface;
 }
 
-/** The detail level for sessions started from now on. */
-export function setEnvironmentDetail(detail: Detail | undefined): void {
+/** `--env-detail`: the level (or `off`) for sessions started from now on. */
+export function setEnvironmentDetail(detail: DetailSetting | undefined): void {
   detailSetting = detail;
 }
 
 /**
- * `--env-detail`, else `environment.detail` in the person's own config.yaml,
- * else `standard` (core/util/environmentDetail.ts). An assistant's config may
- * only lower it.
+ * Which environment texts are in force and the setting that chose them
+ * (core/util/environmentDetail.ts): `CONTINUOUS_ENV_DISCLOSURE=legacy` first,
+ * then `--env-detail`, `environment.detail` in the person's own config.yaml,
+ * else `standard`. An assistant's config may only lower it; `off` is the
+ * lowest level and turns the disclosure off.
  */
-export function environmentDetail(): Detail {
-  return resolveEnvironmentDetail({
-    flag: detailSetting,
-    user: readUserEnvironmentDetail(),
-    lowerOnly: [assistantDetail],
-  });
+export function environmentDisclosureDecision(): DisclosureDecision {
+  return resolveDisclosure(
+    {
+      flag: detailSetting,
+      user: readUserEnvironmentDetail(),
+      lowerOnly: [assistantDetail],
+    },
+    { lowerOnly: ["environment.detail in the loaded assistant config"] },
+  );
 }
 
-let assistantDetail: Detail | undefined;
+/**
+ * The rollback switch is on: the prompts carry the environment texts from
+ * before the disclosure (./environmentLegacy.ts) and nothing is gathered.
+ */
+export function environmentLegacy(): boolean {
+  return environmentDisclosureDecision().mode === "legacy";
+}
+
+/** The level the renderer uses for a new session. */
+export function environmentDetail() {
+  return environmentDisclosureDecision().detail;
+}
+
+let assistantDetail: DetailSetting | undefined;
 
 /** `environment.detail` of the loaded assistant config: it may only lower the level. */
-export function setAssistantEnvironmentDetail(detail: Detail | undefined) {
+export function setAssistantEnvironmentDetail(
+  detail: DetailSetting | undefined,
+) {
   assistantDetail = detail;
 }
 
@@ -160,9 +186,13 @@ export function sessionEnvironment(): SessionEnvironment {
 
 /**
  * Gathers the session's snapshot once and saves it on the session. A resumed
- * session's saved snapshot is reused as it is.
+ * session's saved snapshot is reused as it is. With the disclosure off nothing
+ * is gathered and there is none.
  */
-export async function ensureSessionEnvironment(): Promise<SessionEnvironment> {
+export async function ensureSessionEnvironment(): Promise<
+  SessionEnvironment | undefined
+> {
+  if (environmentLegacy()) return undefined;
   const session = currentSession();
   const saved = savedOf(session);
   if (saved) return saved;
@@ -230,6 +260,7 @@ export function inheritedEnvironment(): EnvironmentStrings | undefined {
 
 /** The block for the first user message of this session. */
 export function environmentContextBlock(): string {
+  if (environmentLegacy()) return legacyEnvironmentContextBlock();
   return environmentDisclosure().firstMessageBlock;
 }
 
@@ -238,6 +269,8 @@ export function resetEnvironmentContextBlock(): void {
   cached = undefined;
   pending = undefined;
   rendered = undefined;
+  resumeChecked = undefined;
+  resetLegacyEnvironmentContextBlock();
   inherited = undefined;
   detailSetting = undefined;
   assistantDetail = undefined;
@@ -272,40 +305,79 @@ export function withEnvironmentBlock(
   );
 }
 
-/** The date notices this session has sent, each on its user message. */
+/** The notices this session has sent, each on its user message. */
 export function environmentNotices(): readonly EnvironmentNotice[] {
+  if (environmentLegacy()) return [];
   return savedOf(currentSession())?.notices ?? [];
 }
 
 /**
- * Records a date notice when the person's local day has moved on since the
- * session started (or since the last notice): on the newest of the request's
- * `userTurns` user messages, saved with the session, so later requests carry
- * it on the same message and earlier bytes never change (ENV32).
+ * Records the notices of this request on the newest of its `userTurns` user
+ * messages: a pending change notice (another folder or shell on resume) and a
+ * date notice when the person's local day has moved on since the session
+ * started (or since the last one). They are saved with the session, so later
+ * requests carry them on the same message and earlier bytes never change
+ * (ENV32, ENV33).
  */
-export function noteDateRollover(
+export function noteEnvironmentNotices(
   userTurns: number,
   today: string = localDayOf(),
 ): void {
   const env = savedOf(currentSession());
   if (!env) return;
   const before = env.notices ?? [];
-  const next = withDateNotice(env.snapshot, before, userTurns, today);
-  if (next !== before) env.notices = [...next];
+  const next = withNotices(
+    env.snapshot,
+    before,
+    userTurns,
+    today,
+    env.pendingUpdate,
+  );
+  if (next.notices !== before) env.notices = [...next.notices];
+  if (next.placedChange) delete env.pendingUpdate;
+}
+
+/** The date notice alone: `noteEnvironmentNotices` under its first name. */
+export const noteDateRollover = noteEnvironmentNotices;
+
+let resumeChecked: string | undefined;
+
+/**
+ * Once per session and folder in this process: whether the session goes on
+ * in another folder or with another terminal shell than it was told about
+ * (a resume elsewhere, or a changed setting). The saved first bytes stay; the
+ * folder and git facts are read again for the folder now, and a change
+ * notice waits for the next user message (core/util/environmentResume.ts).
+ */
+async function checkResume(): Promise<void> {
+  const session = currentSession();
+  const env = savedOf(session);
+  if (!session || !env) return;
+  const key = `${session.sessionId}\0${process.cwd()}`;
+  if (resumeChecked === key) return;
+  resumeChecked = key;
+  const check = await checkResumedEnvironment(env, {
+    cwd: process.cwd(),
+    hostWsl: process.platform === "linux" ? isRunningInWsl() : undefined,
+    surface,
+  });
+  if (check.changed) session.environment = check.environment;
 }
 
 /**
  * Before a request: the session's snapshot, gathered once (async, git calls
- * stop after 2 s) and saved with the session; then, for a turn (not a
- * compaction, which is one-shot), a date notice when the local day moved on.
+ * stop after 2 s) and saved with the session; whether a resumed session goes
+ * on elsewhere; then, for a turn (not a compaction, which is one-shot), its
+ * notices. With the disclosure off, nothing.
  */
 export async function prepareRequestEnvironment(
   history: readonly { message: { role: string } }[],
   isCompacting: boolean,
 ): Promise<void> {
-  await ensureSessionEnvironment();
+  if (!(await ensureSessionEnvironment())) return;
+  await checkResume();
   if (isCompacting) return;
-  noteDateRollover(
+  noteEnvironmentNotices(
     history.filter((item) => item.message.role === "user").length,
   );
 }

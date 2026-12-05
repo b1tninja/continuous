@@ -1,9 +1,13 @@
-import { withDateNotice } from "core/util/environmentMessages";
+import { withNotices } from "core/util/environmentMessages";
 import { localDayOf } from "core/util/environmentUpdate";
 import { IIdeMessenger } from "../../context/IdeMessenger";
-import { setSessionEnvironment } from "../slices/sessionSlice";
+import {
+  setEnvironmentOff,
+  setSessionEnvironment,
+} from "../slices/sessionSlice";
 import type { AppDispatch, RootState } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
+import { environmentInUse } from "../util/environmentInUse";
 
 /** The session core was last asked about from this webview. */
 let askedFor: string | undefined;
@@ -23,11 +27,13 @@ export function needsSessionEnvironment(state: RootState): boolean {
 
 /**
  * Makes sure the session has its environment before a request is built
- * (plans/research/env-disclosure-master-plan.md 3.3, ENV13 and ENV14). A new
- * session asks core to gather it once; a session that has one (a resumed
- * session) sends it back once, so core freezes the terminal executor at the
- * shell the session was told about. Nothing is sent again for the same
- * session. When core cannot answer, the session goes without it. A plain
+ * (plans/research/env-disclosure-master-plan.md 3.3, 3.6 and 3.7, ENV13,
+ * ENV14 and ENV33). A new session asks core to gather it once; a session
+ * that has one (a resumed session) sends it back once, so core freezes the
+ * terminal executor and says whether the workspace folders or the shell
+ * changed (a change notice then waits for the next user message). When core
+ * says the disclosure is off, the session's requests are built as before
+ * it. When core cannot answer, the session goes without it. A plain
  * function, not a thunk, so it adds no actions of its own to a turn.
  */
 export async function ensureSessionEnvironment(
@@ -45,8 +51,17 @@ export async function ensureSessionEnvironment(
     if (result.status !== "success" || !result.content) return;
     // The person may have switched sessions while core was gathering
     if (getState().session.id !== session.id) return;
-    if (!session.environment?.strings) {
-      dispatch(setSessionEnvironment(result.content));
+    const answer = result.content;
+    if ("off" in answer) {
+      dispatch(setEnvironmentOff(answer.source));
+      return;
+    }
+    if (getState().session.environmentOff) {
+      dispatch(setEnvironmentOff(undefined));
+    }
+    // A resumed session comes back as it was unless its folder or shell changed
+    if (JSON.stringify(answer) !== JSON.stringify(session.environment)) {
+      dispatch(setSessionEnvironment(answer));
     }
   } catch {
     // No environment: the request is built without it
@@ -54,31 +69,51 @@ export async function ensureSessionEnvironment(
 }
 
 /**
- * Records a date notice when the person's local day has moved on since the
- * session started (or since its last notice): on the newest user message of
- * the request about to be built, saved with the session, so it stays on that
- * message in every later request (ENV32). Returns whether one was added.
+ * Records the notices of the request about to be built, on its newest user
+ * message: a change notice core left pending (another folder or shell on
+ * resume), and a date notice when the person's local day has moved on since
+ * the session started (or since its last date notice). They are saved with
+ * the session, so they stay on that message in every later request (ENV32,
+ * ENV33). Returns whether one was added.
  */
-export function recordDateNotice(
+export function recordEnvironmentNotices(
   getState: () => RootState,
   dispatch: AppDispatch,
   today: string = localDayOf(),
+  /** For tests: the request's user messages, instead of building it. */
+  turns?: number,
 ): boolean {
-  const env = getState().session.environment;
+  const env = environmentInUse(getState().session);
   if (!env?.snapshot?.localDay) return false;
   const before = env.notices ?? [];
-  const last = before.length
-    ? before[before.length - 1].localDay
+  const dated = before.filter((n) => n.kind !== "change");
+  const last = dated.length
+    ? dated[dated.length - 1].localDay
     : env.snapshot.localDay;
-  if (today <= last) return false;
+  if (today <= last && !env.pendingUpdate) return false;
   let userTurns: number;
   try {
-    userTurns = buildChatRequest(getState()).userTurns;
+    userTurns = turns ?? buildChatRequest(getState()).userTurns;
   } catch {
     return false;
   }
-  const next = withDateNotice(env.snapshot, before, userTurns, today);
-  if (next === before) return false;
-  dispatch(setSessionEnvironment({ ...env, notices: [...next] }));
+  const next = withNotices(
+    env.snapshot,
+    before,
+    userTurns,
+    today,
+    env.pendingUpdate,
+  );
+  if (next.notices === before) return false;
+  dispatch(
+    setSessionEnvironment({
+      ...env,
+      notices: [...next.notices],
+      pendingUpdate: next.placedChange ? undefined : env.pendingUpdate,
+    }),
+  );
   return true;
 }
+
+/** The date notice alone: `recordEnvironmentNotices` under its first name. */
+export const recordDateNotice = recordEnvironmentNotices;

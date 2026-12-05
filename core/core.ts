@@ -175,7 +175,7 @@ import {
   describeListedLimits,
   limitsFromModelsBody,
 } from "./util/listedModelLimits";
-import { editorEnvironmentDetail } from "./util/environmentDetail";
+import { editorDisclosure } from "./util/environmentDetail";
 import { editorSessionEnvironment } from "./util/environmentSession";
 import { probeStatusFor } from "./util/measuredFacts";
 import { liveFromFetched } from "./util/modelRetirement";
@@ -622,7 +622,7 @@ export class Core {
         // A remote window: the system line says so, the shell is not known
         // here and the local git is not read (ENV15)
         remoteName: () => remoteNameOf(this.ide),
-        detail: editorEnvironmentDetail(),
+        disclosure: editorDisclosure(),
       }),
     );
   }

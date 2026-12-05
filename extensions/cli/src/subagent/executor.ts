@@ -11,6 +11,7 @@ import { emitAgent, ensureMainAgent, tokensOf } from "../agents/feed.js";
 import { getSubagentModel } from "../contextManagement.js";
 import {
   environmentDisclosure,
+  environmentLegacy,
   inheritEnvironment,
   inheritedEnvironment,
 } from "../environmentContext.js";
@@ -412,8 +413,11 @@ async function runSubAgent(
 
     // The child is told what the parent was told: the parent's three
     // environment strings, not a new gather (ENV17), so the two share bytes
+    // (with the disclosure off there is nothing to inherit, and nothing is read)
     const parentEnvironment = inheritedEnvironment();
-    inheritEnvironment(parentEnvironment ?? environmentDisclosure());
+    if (!environmentLegacy()) {
+      inheritEnvironment(parentEnvironment ?? environmentDisclosure());
+    }
 
     // Override system message for this execution
     if (services.systemMessage) {

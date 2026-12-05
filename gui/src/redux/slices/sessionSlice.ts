@@ -480,6 +480,13 @@ type SessionState = {
    * once for the session and saved with it; see core/util/environmentSession.ts
    */
   environment?: SessionEnvironment;
+  /**
+   * Set when core answered that the environment disclosure is off
+   * (`environment.detail: off`, `CONTINUOUS_ENV_DISCLOSURE=legacy`): the
+   * setting that turned it off. Requests are then built as before the
+   * disclosure; a saved environment is kept, not used. Not saved.
+   */
+  environmentOff?: string;
   /** Loop mode's state, saved with the session; see core/util/loopMode.ts */
   loop?: LoopState;
   /**
@@ -848,6 +855,12 @@ export const sessionSlice = createSlice({
     },
     setPlanFile: (state, { payload }: PayloadAction<string | undefined>) => {
       state.planFile = payload || undefined;
+    },
+    setEnvironmentOff: (
+      state,
+      { payload }: PayloadAction<string | undefined>,
+    ) => {
+      state.environmentOff = payload;
     },
     setSessionEnvironment: (
       state,
@@ -1413,6 +1426,7 @@ export const sessionSlice = createSlice({
           payload.environment && typeof payload.environment === "object"
             ? (payload.environment as never)
             : undefined;
+        state.environmentOff = undefined;
         state.loop = restoreLoop(payload.loop);
         state.loopRequested = payload.loopRequested === true || undefined;
         state.forkedFrom = payload.forkedFrom;
@@ -1428,6 +1442,7 @@ export const sessionSlice = createSlice({
         state.taskPlan = undefined;
         state.planFile = undefined;
         state.environment = undefined;
+        state.environmentOff = undefined;
         state.loop = undefined;
         state.loopRequested = undefined;
         state.forkedFrom = undefined;
@@ -2144,6 +2159,7 @@ export const {
   setTaskPlan,
   setPlanFile,
   setSessionEnvironment,
+  setEnvironmentOff,
   clearToolCallArguments,
   setLoop,
   setLoopRequested,

@@ -42,6 +42,7 @@ import { selectModelUse } from "../selectors/selectModelUse";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import type { RootState } from "../store";
 import { constructMessages, summaryIndexOf } from "./constructMessages";
+import { environmentInUse } from "./environmentInUse";
 import { getBaseSystemMessage } from "./getBaseSystemMessage";
 
 const NOTICE_SEPARATOR = "\n\n";
@@ -150,7 +151,7 @@ export function buildChatRequest(
   // the session (core/util/environmentSession.ts); absent until core answers.
   // The terminal tool names the shell the session's executor runs; the sent
   // list above is recorded without it, as it is without the overrides.
-  const environment = state.session.environment;
+  const environment = environmentInUse(state.session);
   const environmentStrings = environment?.strings;
   if (environmentStrings?.toolSentence) {
     activeTools = withTerminalToolSentence(

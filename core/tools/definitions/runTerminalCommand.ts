@@ -4,12 +4,9 @@ import {
 } from "@continuedev/terminal-security";
 import os from "os";
 import { Tool } from "../..";
-import { renderEnvironment } from "../../util/environmentPrompt";
-import { baseSnapshot } from "../../util/environmentSnapshot";
 import { resolveShell } from "../../util/shell";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
 import {
-  outputFilterShellOf,
   terminalToolDescription,
   terminalToolSystemPrefix,
   type OutputFilterShell,
@@ -19,8 +16,8 @@ import {
  * The host's shell, as the executor starts it (resolveShell), so the sentence
  * and the program that runs the command cannot disagree: they did on macOS
  * with no `$SHELL`, where this said /bin/zsh and the command ran in /bin/bash.
- * A WSL or container preference is left out on purpose. The tool text no
- * longer names it: the renderer's shell sentence does (ENV13).
+ * A WSL or container preference is left out on purpose: the text stays what it
+ * was for them.
  */
 export function getPreferredShell(
   opts: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
@@ -33,30 +30,16 @@ export function getPreferredShell(
 }
 
 /**
- * The shell sentence of the core process's own machine, for a request built
- * before the editor's session has its snapshot. A session's request replaces
- * it with the session's `toolSentence` (`withTerminalToolSentence`), the
- * renderer's text that the CLI's Bash tool uses too. It names no folder.
+ * The definition's text is the one from before the environment disclosure,
+ * byte for byte: it is what a request carries when the disclosure is off
+ * (`environment.detail: off`, `CONTINUOUS_ENV_DISCLOSURE=legacy`). A session
+ * with an environment replaces the sentence below with the renderer's shell
+ * sentence (`withTerminalToolSentence`, core/util/environmentSession.ts).
  */
-function processShell(): { sentence: string; filter: OutputFilterShell } {
-  try {
-    const snapshot = baseSnapshot();
-    return {
-      sentence: renderEnvironment(snapshot, {
-        surface: "ide-agent",
-        detail: "standard",
-      }).toolSentence,
-      filter: outputFilterShellOf(snapshot.shell.shell.kind),
-    };
-  } catch {
-    return {
-      sentence: "",
-      filter: os.platform() === "win32" ? "powershell" : "posix",
-    };
-  }
-}
+export const PLATFORM_INFO = `Choose terminal commands and scripts optimized for ${os.platform()} and ${os.arch()} and shell ${getPreferredShell()}.`;
 
-const PROCESS_SHELL = processShell();
+const HOST_FILTER: OutputFilterShell =
+  os.platform() === "win32" ? "powershell" : "posix";
 
 export { withTerminalToolSentence } from "./terminalToolText";
 
@@ -70,10 +53,7 @@ export const runTerminalCommandTool: Tool = {
   group: BUILT_IN_GROUP_NAME,
   function: {
     name: BuiltInToolNames.RunTerminalCommand,
-    description: terminalToolDescription(
-      PROCESS_SHELL.sentence,
-      PROCESS_SHELL.filter,
-    ),
+    description: terminalToolDescription(PLATFORM_INFO, HOST_FILTER),
     parameters: {
       type: "object",
       required: ["command"],
@@ -107,10 +87,7 @@ export const runTerminalCommandTool: Tool = {
     );
   },
   systemMessageDescription: {
-    prefix: terminalToolSystemPrefix(
-      PROCESS_SHELL.sentence,
-      PROCESS_SHELL.filter,
-    ),
+    prefix: terminalToolSystemPrefix(PLATFORM_INFO, HOST_FILTER),
     exampleArgs: [["command", "git log"]],
   },
 };

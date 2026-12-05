@@ -19,7 +19,10 @@ import {
   parseEnvDetail,
 } from "core/util/environmentSnapshot.js";
 
-import { environmentDetail, isRunningInWsl } from "../environmentContext.js";
+import {
+  environmentDisclosureDecision,
+  isRunningInWsl,
+} from "../environmentContext.js";
 
 export const DOCTOR_SURFACES: readonly Surface[] = [
   "cli",
@@ -53,15 +56,31 @@ export async function doctorEnvCommand(
     );
     return 1;
   }
+  const decision = environmentDisclosureDecision();
+  const disclosure = {
+    mode: decision.mode,
+    level: decision.level,
+    source: decision.source,
+    ...(decision.ignored ? { ignored: decision.ignored } : {}),
+  };
   const detail: Detail | undefined =
     options.detail === undefined
-      ? environmentDetail()
+      ? decision.detail
       : parseEnvDetail(options.detail);
   if (!detail) {
     write(
       `Unknown detail level "${options.detail}". Use minimal, standard or full.`,
     );
     return 1;
+  }
+  // With the disclosure off nothing is gathered unless a level is previewed
+  if (decision.mode === "legacy" && options.detail === undefined) {
+    if (options.json) {
+      write(JSON.stringify({ surface, disclosure }, null, 2));
+    } else {
+      for (const line of disclosureLines(decision)) write(line);
+    }
+    return 0;
   }
   const snapshot =
     options.snapshot ??
@@ -76,6 +95,7 @@ export async function doctorEnvCommand(
         {
           surface,
           detail,
+          disclosure,
           systemLine: d.systemLine,
           toolSentence: d.toolSentence,
           firstMessageBlock: d.firstMessageBlock,
@@ -91,6 +111,34 @@ export async function doctorEnvCommand(
     );
     return 0;
   }
+  for (const line of disclosureLines(decision, options.detail)) write(line);
+  write("");
   write(formatDisclosureReport(d, { surface, detail }));
   return 0;
+}
+
+/** Which texts are in force and the setting that chose them. */
+function disclosureLines(
+  decision: ReturnType<typeof environmentDisclosureDecision>,
+  preview?: string,
+): string[] {
+  const lines =
+    decision.mode === "legacy"
+      ? [
+          `Environment disclosure: off (from ${decision.source})`,
+          "The prompts carry the environment text from before the disclosure, and nothing is gathered for them.",
+          "To turn it on: unset CONTINUOUS_ENV_DISCLOSURE, and set environment.detail (or --env-detail) to minimal, standard or full.",
+        ]
+      : [
+          `Environment disclosure: on, detail ${decision.level} (from ${decision.source})`,
+        ];
+  if (decision.ignored) {
+    lines.push(
+      `Ignored: ${decision.ignored} (only legacy or off is understood)`,
+    );
+  }
+  if (preview !== undefined) {
+    lines.push(`Previewing detail ${preview}: not necessarily what is sent.`);
+  }
+  return lines;
 }
