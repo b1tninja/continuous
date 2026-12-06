@@ -62,6 +62,11 @@ export function orderSession(session: Session): Session {
   if (session.idgafAreas?.length) {
     ordered.idgafAreas = session.idgafAreas;
   }
+  // The environment snapshot and its texts (core/util/environmentSession.ts):
+  // a resumed session sends the bytes it started with
+  if (session.environment) {
+    ordered.environment = session.environment;
+  }
   return ordered;
 }
 

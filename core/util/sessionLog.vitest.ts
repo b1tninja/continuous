@@ -365,6 +365,46 @@ describe("session log: deltas", () => {
     expect(listed).toMatchObject({ title: "Renamed", messageCount: 1 });
   });
 
+  it("keeps the session's environment, saved whole, by delta and in the .json (resume)", async () => {
+    const environment = {
+      snapshot: { version: 1, localDay: "2026-11-12" } as any,
+      detail: "standard" as const,
+      strings: {
+        systemLine: "<env>S0</env>",
+        toolSentence: "Runs in bash.",
+        firstMessageBlock: '<context name="environment">U1</context>',
+      },
+    };
+    const m = logManager();
+    const s = session([user("q")]);
+    const { rev } = m.save(s);
+    m.saveDelta({
+      sessionId: s.sessionId,
+      baseRev: rev!,
+      length: 1,
+      items: [],
+      meta: { title: "A title", workspaceDirectory: "/ws", environment },
+    });
+    await m.flush(s.sessionId);
+    expect(new HistoryManager().load(s.sessionId).environment).toEqual(
+      environment,
+    );
+    // Saved whole, in the log and in the .json format
+    const whole = session([user("q")], { environment });
+    m.save(whole);
+    await m.flush(whole.sessionId);
+    expect(new HistoryManager().load(whole.sessionId).environment).toEqual(
+      environment,
+    );
+    const json = new HistoryManager();
+    json.save({ ...whole, sessionId: uuidv4() });
+    const ids = json.list({}).map((x) => x.sessionId);
+    const plain = json.load(
+      ids.find((id) => id !== whole.sessionId && id !== s.sessionId)!,
+    );
+    expect(plain.environment).toEqual(environment);
+  });
+
   it("asks for the whole session when it cannot apply a delta", () => {
     const m = logManager();
     const s = session([user("q")]);
