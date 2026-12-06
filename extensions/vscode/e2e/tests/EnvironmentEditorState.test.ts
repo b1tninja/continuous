@@ -74,7 +74,11 @@ function selectedLines(text: string): [number, number] {
 /**
  * The request's "lines A-B selected" is the selection the real editor showed
  * when it was made: `shown` is the status bar's "Ln L, Col C (N selected)"
- * read then. The keys put the active end at the end of line L (Shift+End);
+ * read once the request is logged. Read right after the keys, it can show a
+ * selection the editor then leaves: one PR run read "Ln 12, Col 26 (568
+ * selected)" (an anchor on line 34) while the request, and the editor in the
+ * failure screenshot, had lines 10-12 (77 selected). Nothing touches the
+ * editor between the send and this read. The keys put the active end at the end of line L (Shift+End);
  * the anchor is somewhere on the other line of the range. N, counted in
  * src/server.ts with one character per newline, must fit an anchor on that
  * line, which pins A and B: every line is longer than the slack.
@@ -189,9 +193,10 @@ describe("The editor state and the running commands", function () {
     await Ed.openFile(path.join(repo, "src", "server.test.ts"));
     await Ed.command("View: Split Editor Right");
     await Ed.openFile(path.join(repo, "src", "server.ts"));
-    const shown = await Ed.selectLines(40, 52);
+    await Ed.selectLines(40, 52);
     view = await Chat.startSession(EDITOR_MODEL, "EDIT-E2E one");
     const [first] = await Ed.waitForRequests(EDITOR_LOG, 1);
+    const shown = await Ed.selectionShown();
 
     const newest = textOf(lastUser(first).content);
     expectLiveSelection(newest, shown);
@@ -221,10 +226,11 @@ describe("The editor state and the running commands", function () {
 
   it("a new selection adds exactly one block, and the earlier messages keep their bytes", async function () {
     this.timeout(DEFAULT_TIMEOUT.XL * 2);
-    const shown = await Ed.selectLines(10, 12);
+    await Ed.selectLines(10, 12);
     view = await Chat.enterChat();
     await Env.send(view, "EDIT-E2E three");
     const [, second, third] = await Ed.waitForRequests(EDITOR_LOG, 3);
+    const shown = await Ed.selectionShown();
     const newest = textOf(lastUser(third).content);
     expect(newest.startsWith("EDIT-E2E three"), newest).to.equal(true);
     expect(count(newest, EDITOR_BLOCK)).to.equal(1);

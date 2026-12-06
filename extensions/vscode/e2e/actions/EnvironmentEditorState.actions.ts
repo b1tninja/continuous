@@ -87,13 +87,12 @@ export class EnvironmentEditorStateActions {
    * cursor to the start of `start`, then Shift+Down and Shift+End. The
    * request the model receives says which lines were selected.
    *
-   * Returns the status bar's selection item as the live editor shows it
-   * ("Ln 52, Col 26 (363 selected)"): the keys do not always land the anchor
-   * on `start`, so the test checks the request against this, not the lines
-   * asked for.
+   * The keys do not always land the anchor on `start`, and the editor can
+   * still move the selection after the status bar first shows "Ln `end`":
+   * the test checks the request against `selectionShown` read once the
+   * request is logged, not against the lines asked for.
    */
-  static async selectLines(start: number, end: number): Promise<string> {
-    let shown = "";
+  static async selectLines(start: number, end: number) {
     const driver = VSBrowser.instance.driver;
     await driver.switchTo().defaultContent();
     // The keys go to the active group's editor, focused by a click on its
@@ -127,15 +126,21 @@ export class EnvironmentEditorStateActions {
         .sendKeys(...select)
         .keyUp(Key.SHIFT)
         .perform();
-      const status = await driver
-        .findElement(By.id("status.editor.selection"))
-        .getText();
+      const status = await EnvironmentEditorStateActions.selectionShown();
       if (!status.startsWith(`Ln ${end},`) || !status.includes("selected")) {
         throw new Error(`the selection is "${status}"`);
       }
-      shown = status;
     }, DEFAULT_TIMEOUT.MD);
-    return shown;
+  }
+
+  /**
+   * The status bar's selection item, as the editor last focused shows it
+   * ("Ln 52, Col 26 (363 selected)"); it stays while the chat has the focus.
+   */
+  static async selectionShown(): Promise<string> {
+    const driver = VSBrowser.instance.driver;
+    await driver.switchTo().defaultContent();
+    return driver.findElement(By.id("status.editor.selection")).getText();
   }
 
   static async closeEditors() {
