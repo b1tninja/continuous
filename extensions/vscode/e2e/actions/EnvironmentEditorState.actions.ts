@@ -90,22 +90,37 @@ export class EnvironmentEditorStateActions {
   static async selectLines(start: number, end: number) {
     const driver = VSBrowser.instance.driver;
     await driver.switchTo().defaultContent();
-    // The keys go to the active group's editor input, which sendKeys focuses
-    // (the chat may hold the keyboard). TextEditor.moveCursor would type into
-    // the first group's editor once the editor is split.
-    const toLine: string[] = [Key.chord(TestUtils.osControlKey, Key.HOME)];
-    for (let i = 1; i < start; i++) toLine.push(Key.DOWN);
+    // The keys go to the active group's editor, focused by a click on its
+    // text: the chat may hold the keyboard, and sendKeys on the editor's
+    // input does not take it back. TextEditor.moveCursor would type into the
+    // first group's editor once the editor is split.
+    const down: string[] = [];
+    for (let i = 1; i < start; i++) down.push(Key.DOWN);
     const select: string[] = [];
     for (let i = start; i < end; i++) select.push(Key.DOWN);
     select.push(Key.END);
     await TestUtils.waitForSuccess(async () => {
-      const input = await driver.findElement(
-        By.css(
-          ".editor-group-container.active .native-edit-context, .editor-group-container.active .inputarea",
-        ),
+      const lines = await driver.findElement(
+        By.css(".editor-group-container.active .monaco-editor .view-lines"),
       );
-      await input.sendKeys(...toLine);
-      await input.sendKeys(Key.chord(Key.SHIFT, ...select));
+      await lines.click();
+      await driver
+        .actions()
+        .keyDown(TestUtils.osControlKey)
+        .sendKeys(Key.HOME)
+        .keyUp(TestUtils.osControlKey)
+        .perform();
+      if (down.length)
+        await driver
+          .actions()
+          .sendKeys(...down)
+          .perform();
+      await driver
+        .actions()
+        .keyDown(Key.SHIFT)
+        .sendKeys(...select)
+        .keyUp(Key.SHIFT)
+        .perform();
       const status = await driver
         .findElement(By.id("status.editor.selection"))
         .getText();
