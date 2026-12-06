@@ -674,7 +674,7 @@ mcpEnvPassthrough: [HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE]
 
 What the agent is told about your machine and folder at the start of each session: the platform in the system message, the shell that runs its commands in the terminal tool, and the date, the folder and the git facts in the first message. They are read once per session and saved with it, so a resumed session sends the same bytes. Your account name, the host name, your git identity and your network addresses are never sent.
 
-- `detail`: `minimal` (the platform, the shell and the date), `standard` (also the folder with your home folder shown as `~`, the git branch, and in the terminal agent the git status), `full` (also the absolute folder, the OS release, the time zone, the locale and the origin as host/owner/repository), or `off`. Not set: `standard`.
+- `detail`: `minimal` (the platform, the shell and the date), `standard` (also the folder with your home folder shown as `~`, the git branch, in the terminal agent the git status, in the editor its name and version, and the per-message context below), `full` (also the absolute folder, the OS release, the time zone, the locale, the origin as host/owner/repository and the editor's open tabs), or `off`. Not set: `standard`.
 
 ```yaml title="config.yaml"
 environment:
@@ -684,6 +684,14 @@ environment:
 Your own `config.yaml`, `--env-detail` in the terminal agent and `continuous.environment.detail` in VS Code choose the level, in the order flag, editor setting, file. An assistant's or a project's config may lower it, never raise it.
 
 **Turning it off.** `off` sends the environment text from before this feature, byte for byte, and reads nothing for it. The environment variable `CONTINUOUS_ENV_DISCLOSURE=legacy` does the same and wins over every setting, so it can be turned off without a new release. `continuous doctor env` prints which is in force and the setting it came from.
+
+**On a message you type.** Later facts go at the end of the message you send, only when they changed since the agent was last told, and stay with that message, so the earlier part of the conversation keeps its bytes and its prompt cache. Nothing is added to a request that continues after a tool call. What each level adds:
+
+- `minimal`: nothing.
+- `standard`: in the editor, the active file and the line range you selected, and the other files on screen (at most 10), as paths relative to the workspace folder. Never a file's contents and never the selected text. A file outside the workspace, a secret-looking file such as `.env`, a file your `.continuousignore` or `.continueignore` lists, an editor `settings.json` and a rules file such as `AGENTS.md` are counted, not named. In the editor and the terminal agent, the commands the agent started that are still running, with their age and id (cut at 120 characters, never their output), and once, after the last one ends, that none are running.
+- `full`: also the editor's open tabs in this window (at most 20 named, counted the same way), when the set of tabs changed.
+
+The whole editor state is told again after the conversation is compacted and on the first message after a resume. `continuous doctor env --surface ide-agent` lists these fields for each level.
 
 **A session resumed elsewhere.** A session resumed in another folder, or after the terminal shell setting changed, keeps the bytes it started with and gets one notice on the next message, with the folder and git facts read again for the folder it goes on in, or the sentence for the shell that runs commands now. The editor runs the session's commands in the shell set now.
 
