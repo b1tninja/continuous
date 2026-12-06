@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { Key, VSBrowser, Workbench } from "vscode-extension-tester";
+import { By, Key, VSBrowser, Workbench } from "vscode-extension-tester";
 
 import { DEFAULT_TIMEOUT } from "../constants";
 import { TestUtils } from "../TestUtils";
@@ -89,29 +89,30 @@ export class EnvironmentEditorStateActions {
    */
   static async selectLines(start: number, end: number) {
     const driver = VSBrowser.instance.driver;
-    // The keyboard into the active editor (the chat may have it), then Go to
-    // Line: TextEditor.moveCursor looks for the first group's editor
-    await EnvironmentEditorStateActions.command(
-      "View: Focus Active Editor Group",
-    );
-    await driver
-      .actions()
-      .keyDown(TestUtils.osControlKey)
-      .sendKeys("g")
-      .keyUp(TestUtils.osControlKey)
-      .perform();
-    await TestUtils.waitForTimeout(500);
-    await driver.actions().sendKeys(String(start), Key.ENTER).perform();
-    await TestUtils.waitForTimeout(500);
-    const keys: string[] = [];
-    for (let i = start; i < end; i++) keys.push(Key.DOWN);
-    keys.push(Key.END);
-    await driver
-      .actions()
-      .keyDown(Key.SHIFT)
-      .sendKeys(...keys)
-      .keyUp(Key.SHIFT)
-      .perform();
+    await driver.switchTo().defaultContent();
+    // The keys go to the active group's editor input, which sendKeys focuses
+    // (the chat may hold the keyboard). TextEditor.moveCursor would type into
+    // the first group's editor once the editor is split.
+    const toLine: string[] = [Key.chord(TestUtils.osControlKey, Key.HOME)];
+    for (let i = 1; i < start; i++) toLine.push(Key.DOWN);
+    const select: string[] = [];
+    for (let i = start; i < end; i++) select.push(Key.DOWN);
+    select.push(Key.END);
+    await TestUtils.waitForSuccess(async () => {
+      const input = await driver.findElement(
+        By.css(
+          ".editor-group-container.active .native-edit-context, .editor-group-container.active .inputarea",
+        ),
+      );
+      await input.sendKeys(...toLine);
+      await input.sendKeys(Key.chord(Key.SHIFT, ...select));
+      const status = await driver
+        .findElement(By.id("status.editor.selection"))
+        .getText();
+      if (!status.startsWith(`Ln ${end},`) || !status.includes("selected")) {
+        throw new Error(`the selection is "${status}"`);
+      }
+    }, DEFAULT_TIMEOUT.MD);
   }
 
   static async closeEditors() {
