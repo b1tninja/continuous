@@ -1,4 +1,4 @@
-import { withNotices } from "core/util/environmentMessages";
+import { isDateNotice, withNotices } from "core/util/environmentMessages";
 import { localDayOf } from "core/util/environmentUpdate";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 import {
@@ -86,7 +86,7 @@ export function recordEnvironmentNotices(
   const env = environmentInUse(getState().session);
   if (!env?.snapshot?.localDay) return false;
   const before = env.notices ?? [];
-  const dated = before.filter((n) => n.kind !== "change");
+  const dated = before.filter(isDateNotice);
   const last = dated.length
     ? dated[dated.length - 1].localDay
     : env.snapshot.localDay;
