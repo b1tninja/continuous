@@ -118,7 +118,15 @@ describe("The environment disclosure", function () {
     expect(count(system, SYSTEM_POINTER), system).to.equal(1);
 
     const all = first.messages.map((m) => textOf(m.content)).join("\n");
-    expect(count(all, BLOCK), "environment blocks in the request").to.equal(1);
+    // The system line names the block (once, above); the block itself is in
+    // the first user message and nowhere else
+    const users = userMessages(first)
+      .map((m) => textOf(m.content))
+      .join("\n");
+    expect(count(users, BLOCK), "environment blocks in the messages").to.equal(
+      1,
+    );
+    expect(count(all, `${BLOCK}\nSession facts`)).to.equal(1);
     const block = textOf(firstUser(first).content);
     expect(block.startsWith(BLOCK), block).to.equal(true);
     expect(block).to.include("Workspace folder: acme-api (");
