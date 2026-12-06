@@ -42,6 +42,69 @@ const SELECTED_MARKER = "ZZ_SELECTED_TEXT_MARKER_45";
 /** In src/server.test.ts: file contents, never to be sent. */
 const CONTENT_MARKER = "ZZ_FILE_CONTENT_MARKER";
 const ENV_SECRET = "zz-env-secret-value-7f3e";
+/** src/server.ts, one entry per line (no trailing newline in the file). */
+const SERVER_LINES = Array.from({ length: 60 }, (_, i) =>
+  i + 1 === 45
+    ? `export const marker = "${SELECTED_MARKER}";`
+    : `export const line${i + 1} = ${i + 1};`,
+);
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The editor block of `text`, with the active file's selected lines A-B, as
+ * one contiguous block naming src/server.ts and src/server.test.ts.
+ */
+function selectedLines(text: string): [number, number] {
+  const block = new RegExp(
+    [
+      escape(EDITOR_BLOCK),
+      escape(HEADER),
+      "Active file: src/server\\.ts, lines (\\d+)-(\\d+) selected",
+      "Also visible: src/server\\.test\\.ts",
+      "</context>",
+    ].join("\\n"),
+  ).exec(text);
+  expect(block, `no editor block with a line range in:\n${text}`).not.to.equal(
+    null,
+  );
+  return [Number(block![1]), Number(block![2])];
+}
+
+/**
+ * The request's "lines A-B selected" is the selection the real editor showed
+ * when it was made: `shown` is the status bar's "Ln L, Col C (N selected)"
+ * read then. The keys put the active end at the end of line L (Shift+End);
+ * the anchor is somewhere on the other line of the range. N, counted in
+ * src/server.ts with one character per newline, must fit an anchor on that
+ * line, which pins A and B: every line is longer than the slack.
+ */
+function expectLiveSelection(text: string, shown: string) {
+  const [a, b] = selectedLines(text);
+  expect(a, `lines ${a}-${b}`).to.be.at.most(b);
+  const status = /^Ln (\d+), Col (\d+) \(([\d,]+) selected\)/.exec(shown);
+  expect(status, `the status bar read "${shown}"`).not.to.equal(null);
+  const ln = Number(status![1]);
+  const col = Number(status![2]);
+  const n = Number(status![3].replace(/,/g, ""));
+  const len = (line: number) => SERVER_LINES[line - 1].length;
+  const sum = (from: number, to: number) => {
+    let total = 0;
+    for (let i = from; i <= to; i++) total += len(i);
+    return total;
+  };
+  expect([a, b], `the status bar read "${shown}"`).to.include(ln);
+  expect(col, `the status bar read "${shown}"`).to.equal(len(ln) + 1);
+  // Downward: anchor (A, x) to (B, end); upward: (A, end) to anchor (B, x)
+  const [min, max] =
+    ln === b
+      ? [sum(a, b) + (b - a) - len(a), sum(a, b) + (b - a)]
+      : [sum(a + 1, b - 1) + (b - a), sum(a + 1, b) + (b - a)];
+  expect(
+    n,
+    `lines ${a}-${b} in the request, "${shown}" in the editor`,
+  ).to.be.within(Math.max(min, 1), max);
+}
 
 const lastUser = (r: LoggedRequest) => userMessages(r).at(-1)!;
 const allText = (r: LoggedRequest) =>
@@ -85,12 +148,10 @@ describe("The editor state and the running commands", function () {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "env-editor-e2e-"));
     repo = makeRepo(root, "editor-app", "main");
     fs.mkdirSync(path.join(repo, "src"), { recursive: true });
-    const lines = Array.from({ length: 60 }, (_, i) =>
-      i + 1 === 45
-        ? `export const marker = "${SELECTED_MARKER}";`
-        : `export const line${i + 1} = ${i + 1};`,
+    fs.writeFileSync(
+      path.join(repo, "src", "server.ts"),
+      SERVER_LINES.join("\n"),
     );
-    fs.writeFileSync(path.join(repo, "src", "server.ts"), lines.join("\n"));
     fs.writeFileSync(
       path.join(repo, "src", "server.test.ts"),
       `// ${CONTENT_MARKER}\nexport {};\n`,
@@ -128,20 +189,12 @@ describe("The editor state and the running commands", function () {
     await Ed.openFile(path.join(repo, "src", "server.test.ts"));
     await Ed.command("View: Split Editor Right");
     await Ed.openFile(path.join(repo, "src", "server.ts"));
-    await Ed.selectLines(40, 52);
+    const shown = await Ed.selectLines(40, 52);
     view = await Chat.startSession(EDITOR_MODEL, "EDIT-E2E one");
     const [first] = await Ed.waitForRequests(EDITOR_LOG, 1);
 
     const newest = textOf(lastUser(first).content);
-    expect(newest).to.include(
-      [
-        EDITOR_BLOCK,
-        HEADER,
-        "Active file: src/server.ts, lines 40-52 selected",
-        "Also visible: src/server.test.ts",
-        "</context>",
-      ].join("\n"),
-    );
+    expectLiveSelection(newest, shown);
     expect(count(userText(first), EDITOR_BLOCK)).to.equal(1);
     const all = JSON.stringify(first);
     expect(all).not.to.include(SELECTED_MARKER);
@@ -168,16 +221,14 @@ describe("The editor state and the running commands", function () {
 
   it("a new selection adds exactly one block, and the earlier messages keep their bytes", async function () {
     this.timeout(DEFAULT_TIMEOUT.XL * 2);
-    await Ed.selectLines(10, 12);
+    const shown = await Ed.selectLines(10, 12);
     view = await Chat.enterChat();
     await Env.send(view, "EDIT-E2E three");
     const [, second, third] = await Ed.waitForRequests(EDITOR_LOG, 3);
     const newest = textOf(lastUser(third).content);
     expect(newest.startsWith("EDIT-E2E three"), newest).to.equal(true);
     expect(count(newest, EDITOR_BLOCK)).to.equal(1);
-    expect(newest).to.include(
-      "Active file: src/server.ts, lines 10-12 selected",
-    );
+    expectLiveSelection(newest, shown);
     expect(count(userText(third), EDITOR_BLOCK)).to.equal(2);
     expect(JSON.stringify(userMessages(third).slice(0, 2))).to.equal(
       JSON.stringify(userMessages(second)),

@@ -86,8 +86,14 @@ export class EnvironmentEditorStateActions {
    * Selects lines `start` to `end` of the active editor (1-based): the
    * cursor to the start of `start`, then Shift+Down and Shift+End. The
    * request the model receives says which lines were selected.
+   *
+   * Returns the status bar's selection item as the live editor shows it
+   * ("Ln 52, Col 26 (363 selected)"): the keys do not always land the anchor
+   * on `start`, so the test checks the request against this, not the lines
+   * asked for.
    */
-  static async selectLines(start: number, end: number) {
+  static async selectLines(start: number, end: number): Promise<string> {
+    let shown = "";
     const driver = VSBrowser.instance.driver;
     await driver.switchTo().defaultContent();
     // The keys go to the active group's editor, focused by a click on its
@@ -127,7 +133,9 @@ export class EnvironmentEditorStateActions {
       if (!status.startsWith(`Ln ${end},`) || !status.includes("selected")) {
         throw new Error(`the selection is "${status}"`);
       }
+      shown = status;
     }, DEFAULT_TIMEOUT.MD);
+    return shown;
   }
 
   static async closeEditors() {
