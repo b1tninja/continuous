@@ -71,6 +71,7 @@ export const SESSION_META_ORDER: MetaKey[] = [
   "loopRequested",
   "forkedFrom",
   "idgafAreas",
+  "environment",
 ];
 
 /**
@@ -102,6 +103,9 @@ export function orderSessionForSave(session: Session): Session {
   if (session.loopRequested) ordered.loopRequested = true;
   if (session.forkedFrom) ordered.forkedFrom = session.forkedFrom;
   if (session.idgafAreas?.length) ordered.idgafAreas = session.idgafAreas;
+  // The environment snapshot and its texts (core/util/environmentSession.ts):
+  // a resumed session sends the bytes it started with
+  if (session.environment) ordered.environment = session.environment;
   return ordered;
 }
 

@@ -113,6 +113,11 @@ import { refuseRoleCalls } from "./refuseRoleCalls";
 import { refuseWithheldCalls } from "./refuseWithheldCalls";
 import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
 import { checkpointSession } from "./session";
+import {
+  ensureSessionEnvironment,
+  needsSessionEnvironment,
+  recordEnvironmentNotices,
+} from "./sessionEnvironment";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 
 /** While an answer streams, it is saved this often (STOR6 checkpoints)... */
@@ -140,6 +145,12 @@ export const streamNormalInput = createAsyncThunk<
       console.error(message, JSON.stringify(getState(), null, 2));
       throw new Error(message);
     }
+    // The session's environment, gathered once by core and frozen with the
+    // session (the system line, the shell sentence and the first-message block)
+    if (needsSessionEnvironment(getState())) {
+      await ensureSessionEnvironment(getState, dispatch, extra.ideMessenger);
+    }
+    recordEnvironmentNotices(getState, dispatch);
     const state = getState();
     const selectedChatModel = selectSelectedChatModel(state);
 

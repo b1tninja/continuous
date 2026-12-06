@@ -286,6 +286,19 @@ export const terminalSchema = z.object({
 });
 export type TerminalConfig = z.infer<typeof terminalSchema>;
 
+/**
+ * What the model is told about the machine and the workspace (ENV18):
+ * `minimal`, `standard` (default) or `full`; `off` turns the environment
+ * disclosure off, so the prompts carry the environment text from before it
+ * (the rollback switch, as `CONTINUOUS_ENV_DISCLOSURE=legacy`). Only the
+ * person's own config.yaml can raise it; an assistant or a project may only
+ * lower it.
+ */
+export const environmentSchema = z.object({
+  detail: z.enum(["off", "minimal", "standard", "full"]).optional(),
+});
+export type EnvironmentConfig = z.infer<typeof environmentSchema>;
+
 export const baseConfigYamlSchema = z.object({
   name: z.string(),
   version: z.string(),
@@ -312,6 +325,7 @@ export const baseConfigYamlSchema = z.object({
     .optional(),
   /** Hours before an automatic refresh replaces the list (default 24). */
   modelCatalogRefreshHours: z.number().positive().optional(),
+  environment: environmentSchema.optional(),
   env: envRecord.optional(),
   requestOptions: requestOptionsSchema.optional(),
   /**

@@ -83,6 +83,7 @@ class MessageTypes {
             "history/save",
             "history/saveDelta",
             "history/archive",
+            "environment/session",
             "history/loadRemote",
             "history/clear",
             "history/trash",

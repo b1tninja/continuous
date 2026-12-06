@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-// The git check behind "Is directory a git repo" used to run while the module
-// loaded, so `cn --version` and `cn --help` paid for a git process. It now
-// runs once, when the first prompt is built, against the folder the process
-// started in.
+// Building the preamble must not start a git process. The system line is the
+// renderer's platform sentence; the folder and the git state are gathered
+// later, with the session, for the first user message.
 const { execSync } = vi.hoisted(() => ({ execSync: vi.fn() }));
 vi.mock("child_process", async (importOriginal) => ({
   ...(await importOriginal<typeof import("child_process")>()),
@@ -25,7 +24,26 @@ describe("the system message's git check", () => {
     expect(gitCalls()).toHaveLength(0);
   });
 
-  it("runs once, in the starting folder, with a timeout", () => {
+  it("names the platform and no folder, and starts no git process", () => {
+    const first = getBaseSystemMessage();
+    const second = getBaseSystemMessage();
+    expect(second).toBe(first);
+    expect(gitCalls()).toHaveLength(0);
+    expect(first).toContain("<env>");
+    expect(first).toContain("Platform:");
+    expect(first).not.toContain("Working directory:");
+    expect(first).not.toContain("Is directory a git repo");
+    expect(first).toContain(
+      `The working folder, today's date and the git state are in a <context name="environment"> block in the first user message.`,
+    );
+  });
+});
+
+// The rollback switch: main's preamble, with main's git check (once, in the
+// folder the process started in, with a timeout)
+describe("the system message with the disclosure off", () => {
+  it("is main's: the starting folder and one git check", () => {
+    vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", "legacy");
     const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue("/somewhere/else");
     try {
       const first = getBaseSystemMessage();
@@ -37,11 +55,11 @@ describe("the system message's git check", () => {
           { stdio: "ignore", cwd: startCwd, timeout: GIT_CHECK_TIMEOUT_MS },
         ],
       ]);
-      // The folder named is the starting one, as when it was read at load
       expect(first).toContain(`Working directory: ${startCwd}\n`);
       expect(first).toContain("Is directory a git repo: true\n");
     } finally {
       cwdSpy.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 });

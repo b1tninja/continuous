@@ -16,6 +16,7 @@ import type { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
 import { runStoppedAfter, runStoppedBefore } from "../budget/runLimits.js";
 import { pruneLastMessage } from "../compaction.js";
+import { prepareRequestEnvironment } from "../environmentContext.js";
 import {
   endItemRunOverBudget,
   stopLoopItemOverBudget,
@@ -468,6 +469,9 @@ export async function processStreamingResponse(
   // The request: system message, validated history with the environment
   // block and the use's tail on the user messages, task list block last (see
   // buildChatRequestBody for why the order matters to the prompt cache).
+  // The block comes from the session's snapshot, gathered once and saved
+  // with the session; a later local day adds one date notice (ENV32).
+  await prepareRequestEnvironment(chatHistory, isCompacting);
   const requestBody = buildChatRequestBody({
     model,
     chatHistory,

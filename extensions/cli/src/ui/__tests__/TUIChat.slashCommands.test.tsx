@@ -121,23 +121,24 @@ describe("TUIChat - Slash Commands Tests", () => {
     async (mode) => {
       const { lastFrame, stdin } = renderInMode(mode);
 
+      // The input is listening once the UI has drawn; keys written before that are lost under load
+      await waitForCondition(
+        () => lastFrame()?.includes("Continuous") ?? false,
+      );
+
       // Type a complete command name first
       stdin.write("/title");
 
       let frameAfterCommand = lastFrame();
-      await waitForCondition(
-        () => {
-          frameAfterCommand = lastFrame();
+      await waitForCondition(() => {
+        frameAfterCommand = lastFrame();
 
-          return (
-            frameAfterCommand?.includes(
-              mode === "remote" ? "Remote Mode" : "/title",
-            ) ?? false
-          );
-        },
-        5000,
-        100,
-      );
+        return (
+          frameAfterCommand?.includes(
+            mode === "remote" ? "Remote Mode" : "/title",
+          ) ?? false
+        );
+      });
 
       if (mode === "remote") {
         // In remote mode, /title might not be a valid command, so just check we're in remote mode

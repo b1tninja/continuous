@@ -4,6 +4,7 @@
 import "./init.js";
 
 import { Command } from "commander";
+import { parseDetailSetting } from "core/util/environmentDetail.js";
 import { dismissCurrentNotice } from "core/util/retirementStartup.js";
 
 import { acp } from "./commands/acp.js";
@@ -27,6 +28,7 @@ import { sandboxCommand } from "./commands/sandbox.js";
 import { serve } from "./commands/serve.js";
 import { terminalEnvCommand } from "./commands/terminalEnv.js";
 import { testConnectionCommand } from "./commands/testConnection.js";
+import { setEnvironmentDetail } from "./environmentContext.js";
 import {
   handleValidationErrors,
   validateFlags,
@@ -259,6 +261,18 @@ addRootOptions(program)
       logger.debug("Verbose logging enabled");
     }
 
+    // --env-detail: how much the model is told about the machine (ENV18)
+    if (options.envDetail !== undefined) {
+      const detail = parseDetailSetting(options.envDetail);
+      if (!detail) {
+        safeStderr(
+          `--env-detail must be off, minimal, standard or full (got "${options.envDetail}")\n`,
+        );
+        process.exit(1);
+      }
+      setEnvironmentDetail(detail);
+    }
+
     // Handle piped input for headless mode (only if we haven't already read it)
     if (options.print && !stdinInput) {
       const headlessStdinInput = readStdinSync();
@@ -390,13 +404,22 @@ registerHooksCommand(program);
 program
   .command("doctor [topic] [urls...]")
   .description(
-    "Read-only diagnostics: doctor config (settings files and each control's value and source), doctor network [url...] (proxy and certificates)",
+    "Read-only diagnostics: doctor config (settings files and each control's value and source), doctor env (what the agent is told about this machine), doctor network [url...] (proxy and certificates)",
   )
-  .option("--json", "config: machine-readable output")
+  .option("--json", "config and env: machine-readable output")
+  .option(
+    "--surface <surface>",
+    "env: preview another surface (cli, ide-agent, subagent, ...)",
+  )
+  .option(
+    "--detail <level>",
+    "env: preview another detail level (minimal, standard, full)",
+  )
   .action(async (topic: string | undefined, urls: string[], options) => {
     const code = await doctorCommand(topic, urls, {
       json: options.json,
       flags: program.opts(),
+      env: { surface: options.surface, detail: options.detail },
     });
     await gracefulExit(code);
   });

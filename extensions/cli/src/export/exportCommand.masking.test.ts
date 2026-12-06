@@ -155,4 +155,25 @@ describe("/export --json payload (V13)", () => {
     expect(payload.session).toBe(s);
     expect(JSON.stringify(payload)).toContain(GITHUB);
   });
+
+  it("leaves the machine's environment snapshot out of the export", () => {
+    const s = {
+      ...session(),
+      environment: {
+        detail: "standard",
+        snapshot: {
+          workspace: { home: "/home/zzcanaryuser", user: "zzcanaryuser" },
+          neverSend: { hostName: "build-host-77", addresses: ["10.20.30.40"] },
+        },
+      },
+    } as unknown as Session;
+    const { payload } = sessionExportPayload(s);
+    const text = JSON.stringify(payload);
+    expect(payload.session.environment).toBeUndefined();
+    for (const never of ["zzcanaryuser", "build-host-77", "10.20.30.40"]) {
+      expect(text).not.toContain(never);
+    }
+    // The stored session keeps it
+    expect(s.environment).toBeDefined();
+  });
 });

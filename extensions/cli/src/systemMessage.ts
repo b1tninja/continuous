@@ -15,6 +15,11 @@ import {
   attributionInstructions,
   loadAttributionSettings,
 } from "./attribution.js";
+import {
+  ensureSessionEnvironment,
+  environmentDisclosure,
+  environmentLegacy,
+} from "./environmentContext.js";
 import { processRule } from "./hubLoader.js";
 import {
   AGENT_FILES,
@@ -56,16 +61,31 @@ function isGitRepo(cwd: string): boolean {
 // same as before.
 const startupCwd = process.cwd();
 let cachedBaseSystemMessage: string | undefined;
+let cachedRendererSystemMessage: string | undefined;
 
 // The CLI's preamble. The turn's own instructions (act or plan) are shared
 // with the IDE and appended by constructSystemMessage; see
 // core/llm/prompts/turns.ts and plans/policy-areas.md.
 //
-// Only facts that are the same for every run in this folder go here, so the
-// cached prefix matches across sessions. The date and the git status change
-// between runs and travel in the first user message of each request instead
-// (src/environmentContext.ts).
+// Only facts that are the same for every run in every folder go here, so the
+// cached prefix matches across folders and sessions: the renderer's system
+// line (the platform and where the session facts are). The working folder,
+// the date and the git state travel in the first user message of each
+// request instead (src/environmentContext.ts).
+//
+// With the environment disclosure off (environment.detail: off,
+// CONTINUOUS_ENV_DISCLOSURE=legacy) the preamble is main's, below, byte for
+// byte: the folder the process started in and a git check run once, when the
+// first prompt is built.
 export function getBaseSystemMessage(): string {
+  if (environmentLegacy()) return legacyBaseSystemMessage();
+  cachedRendererSystemMessage ??= `You are an agent in the Continuous CLI. Your replies are shown in a terminal: be concise and direct, and show file names and code only where they help.
+Here is useful information about the environment you are running in:
+${environmentDisclosure().systemLine}`;
+  return cachedRendererSystemMessage;
+}
+
+function legacyBaseSystemMessage(): string {
   cachedBaseSystemMessage ??= `You are an agent in the Continuous CLI. Your replies are shown in a terminal: be concise and direct, and show file names and code only where they help.
 Here is useful information about the environment you are running in:
 <env>
@@ -241,6 +261,7 @@ export async function constructSystemMessage(
   }
 
   // Construct the comprehensive system message
+  await ensureSessionEnvironment();
   let systemMessage = getBaseSystemMessage();
 
   // The turn's instructions: a plan turn in plan mode, an act turn otherwise.

@@ -28,6 +28,23 @@ describe("isOverSessionBudget", () => {
 });
 
 describe("serializeSession", () => {
+  it("keeps the environment, last, so a resumed session has its first bytes", () => {
+    const environment = {
+      snapshot: { version: 1 } as any,
+      detail: "standard" as const,
+    };
+    const text = serializeSession({
+      history: [],
+      workspaceDirectory: "w",
+      title: "t",
+      sessionId: "s",
+      environment,
+    });
+    const back = JSON.parse(text);
+    expect(back.environment).toEqual(environment);
+    expect(Object.keys(back).at(-1)).toBe("environment");
+  });
+
   it("writes the id, title and workspace first and leaves out empty parts", () => {
     const text = serializeSession({
       history: [],

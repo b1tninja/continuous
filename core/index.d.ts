@@ -13,6 +13,8 @@ import Parser from "web-tree-sitter";
 import { CodebaseIndexer } from "./indexing/CodebaseIndexer";
 import { LLMConfigurationStatuses } from "./llm/constants";
 import type { PriceSource } from "./llm/utils/calculateRequestCost";
+import type { EnvironmentNotice } from "./util/environmentMessages";
+import type { EnvironmentSnapshot } from "./util/environmentPrompt";
 import type {
   SubagentRunStatus,
   SubagentToolCallSummary,
@@ -457,6 +459,48 @@ export interface Session {
    * saved in permissions.yaml like any other level, in `cn` and in the IDE.
    */
   idgafAreas?: string[];
+  /**
+   * Optional: what the model was told about this machine and workspace, read
+   * once when the session started (core/util/environmentSnapshot.ts). Reused
+   * on resume so the prompt keeps the bytes it started with.
+   */
+  environment?: SessionEnvironment;
+}
+
+/** The session's frozen environment and the detail level it was rendered at. */
+export interface SessionEnvironment {
+  snapshot: EnvironmentSnapshot;
+  detail: "minimal" | "standard" | "full";
+  /**
+   * The three texts as first sent (the editor keeps them, so a later
+   * renderer cannot change a saved session's bytes).
+   */
+  strings?: {
+    systemLine: string;
+    toolSentence: string;
+    firstMessageBlock: string;
+  };
+  /** Notices already sent, each on the user message it was added to. */
+  notices?: EnvironmentNotice[];
+  /**
+   * The folder and terminal shell the model was last told about, when a
+   * resume found them changed (core/util/environmentResume.ts); absent while
+   * they are the snapshot's.
+   */
+  told?: { cwd?: string; roots?: string[]; shell?: string };
+  /** A change notice waiting for the next user message. */
+  pendingUpdate?: string;
+}
+
+/**
+ * The answer of `environment/session` when the environment disclosure is
+ * off (`environment.detail: off` or `CONTINUOUS_ENV_DISCLOSURE=legacy`): the
+ * prompts carry what they did before it, and nothing is gathered.
+ */
+export interface EnvironmentOff {
+  off: true;
+  /** The setting that turned it off. */
+  source: string;
 }
 
 /** Where one plan item is in Loop mode. The task list shows it too. */

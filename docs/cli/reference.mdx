@@ -52,6 +52,7 @@ Defined on `continuous` and on `continuous plan build`.
 | `--rule <rule>`    | Add a rule for this run: a file path, or the rule's text. Repeatable                                                                                                                            |
 | `--prompt <prompt>` | Text placed before the first message: a file path, or the text itself. Repeatable                                                                                                              |
 | `--agent <file>`   | Load an agent file. It must be a Markdown file (`.md` or `.markdown`)                                                                                                                           |
+| `--env-detail <level>` | How much the agent is told about this machine and folder: `off`, `minimal`, `standard` or `full`. See [`environment`](/reference#environment) |
 | `--verbose`        | Debug logging. An interactive session prints the log file's path                                                                                                                                |
 
 `--allow`, `--ask` and `--exclude` take a tool name, or a tool name with a pattern in brackets: `--allow "Bash(npm test)"`, `--exclude Write`. The names are the terminal agent's own tool names (`Read`, `List`, `Search`, `Fetch`, `Diff`, `Edit`, `MultiEdit`, `Write`, `Bash`). The same form is used by the `allow`, `ask` and `exclude` lists of [`permissions.yaml`](/reference/permissions-yaml). For a call in an area at IDGAF, `--ask`, `--exclude` and the `ask` and `exclude` lists are not read; `--allow` and the `allow` list still work. Plan mode keeps them.
@@ -242,6 +243,14 @@ Diagnose proxy and certificate problems. It prints the proxy and CA settings the
 
 ```bash
 continuous doctor network https://api.anthropic.com
+```
+
+### `doctor env`
+
+What the agent is told about this machine and folder, and why: whether the environment disclosure is on, at which level and from which setting (`CONTINUOUS_ENV_DISCLOSURE`, `--env-detail`, your `config.yaml`, or the default), then the three texts a request carries and every field with where it goes. `--json` prints the same as an object, and `--surface` and `--detail` preview another surface or level. With the disclosure off it gathers nothing unless a level is previewed. Nothing is sent to a model or the network.
+
+```bash
+continuous doctor env --json
 ```
 
 ### `test-connection`

@@ -175,6 +175,8 @@ import {
   describeListedLimits,
   limitsFromModelsBody,
 } from "./util/listedModelLimits";
+import { editorDisclosure } from "./util/environmentDetail";
+import { editorSessionEnvironment } from "./util/environmentSession";
 import { probeStatusFor } from "./util/measuredFacts";
 import { liveFromFetched } from "./util/modelRetirement";
 import { modelToolFetch } from "./util/modelToolFetch";
@@ -206,7 +208,7 @@ import {
 import { SESSION_LOG_STORAGE_DEFAULT } from "./util/sessionLog";
 import { searchSessions, titlesOf } from "./util/sessionSearch";
 import { runAuditedLoopCheck } from "./util/loopCheckRun";
-import { executionShell } from "./util/shell";
+import { executionShell, remoteNameOf } from "./util/shell";
 import {
   credentialUrlNames,
   getTerminalEnvironmentStatus,
@@ -576,6 +578,7 @@ export class Core {
       this.registerMcpElicitation();
       this.registerCompactionHandlers();
       this.registerMcpWizardHandlers();
+      this.registerEnvironmentHandlers();
     } catch (error) {
       Logger.error(error);
       throw error; // Re-throw to prevent partially initialized core
@@ -605,6 +608,23 @@ export class Core {
     this.messenger.on("mcp/elicit/answer", (msg) => {
       asker.answer(msg.data.requestId, msg.data.response);
     });
+  }
+
+  /**
+   * The session's environment (core/util/environmentSession.ts): gathered
+   * once for a new session, a saved one sent back on resume.
+   */
+  private registerEnvironmentHandlers() {
+    this.messenger.on("environment/session", async (msg) =>
+      editorSessionEnvironment({
+        saved: msg.data?.saved,
+        workspaceDirs: () => this.ide.getWorkspaceDirs(),
+        // A remote window: the system line says so, the shell is not known
+        // here and the local git is not read (ENV15)
+        remoteName: () => remoteNameOf(this.ide),
+        disclosure: editorDisclosure(),
+      }),
+    );
   }
 
   /** Subagent definitions, read fresh for each run (see core/subagents). */

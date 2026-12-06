@@ -19,6 +19,10 @@ import {
 } from "./compactAtToolRound";
 import { applyPreparedCompactionForTurn } from "./prepareCompaction";
 import { checkpointSession } from "./session";
+import {
+  ensureSessionEnvironment,
+  needsSessionEnvironment,
+} from "./sessionEnvironment";
 import { streamNormalInput } from "./streamNormalInput";
 import { streamThunkWrapper } from "./streamThunkWrapper";
 
@@ -81,6 +85,15 @@ export const streamResponseThunk = createAsyncThunk<
 
         if (!selectedChatModel) {
           throw new Error("No chat model selected");
+        }
+        // Before the turn's other work, so its order is the same with or
+        // without the environment (core gathers it once per session)
+        if (needsSessionEnvironment(getState())) {
+          await ensureSessionEnvironment(
+            getState,
+            dispatch,
+            extra.ideMessenger,
+          );
         }
         const { legacyCommandWithInput, selectedContextItems, selectedCode } =
           await addUserInputToHistory({

@@ -69,6 +69,27 @@
     },
     {
       "provider": "mock",
+      "title": "ENV ECHO LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "requestLog": "env-e2e-requests.jsonl",
+          "chatStream": [
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
       "title": "ELICIT LEGACY LLM",
       "model": "claude-sonnet-4-5",
       "capabilities": {

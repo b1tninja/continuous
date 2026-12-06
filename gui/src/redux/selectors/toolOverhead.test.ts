@@ -14,9 +14,11 @@ import {
 } from "core/tools/toolOverhead";
 import { MCP_FIXTURES } from "core/tools/toolOverheadFixtures";
 import { verifyToolOverheadGolden } from "core/tools/toolOverheadGoldenFile";
+import { withTerminalToolSentence } from "core/tools/definitions/terminalToolText";
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { applyToolSearch } from "../util/applyToolSearch";
+import { scenarioEnvironment } from "../util/segmentScenarios";
 import { selectActiveTools } from "./selectActiveTools";
 
 /**
@@ -28,18 +30,30 @@ import { selectActiveTools } from "./selectActiveTools";
 
 const ide = { getIdeInfo: async () => ({ ideType: "vscode" }) } as any;
 
+/**
+ * The terminal tool as a request sends it: with a session's shell sentence
+ * (the scenarios' fixed Linux bash session, as in the request goldens), not
+ * the sentence of the machine running the test, so the count is the same on
+ * every host.
+ */
+const SESSION = scenarioEnvironment();
+
 async function configTools(toolSearch?: "auto"): Promise<Tool[]> {
-  return [
-    ...getBaseToolDefinitions(),
-    ...(await getConfigDependentToolDefinitions({
-      rules: [],
-      enableExperimentalTools: false,
-      isRemote: false,
-      modelName: "claude-sonnet-4-5",
-      ide,
-      toolSearch,
-    })),
-  ];
+  return withTerminalToolSentence(
+    [
+      ...getBaseToolDefinitions(),
+      ...(await getConfigDependentToolDefinitions({
+        rules: [],
+        enableExperimentalTools: false,
+        isRemote: false,
+        modelName: "claude-sonnet-4-5",
+        ide,
+        toolSearch,
+      })),
+    ],
+    SESSION.strings!.toolSentence,
+    "posix",
+  );
 }
 
 function asTools(mcp: MeasuredTool[]): Tool[] {
