@@ -388,6 +388,11 @@ class IdeProtocolClient(
                         respond(currentFile)
                     }
 
+                    "getEditorState" -> {
+                        val editorState = ide.getEditorState()
+                        respond(editorState)
+                    }
+
                     "getPinnedFiles" -> {
                         val pinnedFiles = ide.getPinnedFiles()
                         respond(pinnedFiles)

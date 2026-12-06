@@ -2162,6 +2162,19 @@ export interface IdeInfo {
   isPrerelease: boolean;
 }
 
+/** `IDE.getEditorState`: URIs and 1-based line numbers, never contents. */
+export interface IdeEditorState {
+  active?: {
+    uri: string;
+    /** The primary selection's lines, inclusive; absent when nothing is selected. */
+    selection?: { startLine: number; endLine: number };
+  };
+  /** The editors on screen, the active one included. */
+  visible: { uri: string }[];
+  /** The open tabs of this window, in every tab group. */
+  tabs: { uri: string }[];
+}
+
 export interface BranchAndDir {
   branch: string;
   directory: string;
@@ -2256,6 +2269,14 @@ export interface IDE {
   showLines(fileUri: string, startLine: number, endLine: number): Promise<void>;
 
   getOpenFiles(): Promise<string[]>;
+
+  /**
+   * Which files the person has in front of them: the active editor with its
+   * selected line range, the other visible editors and the open tabs of this
+   * window. URIs and line numbers only, never contents. Empty where there is
+   * no editor (the terminal agent).
+   */
+  getEditorState(): Promise<IdeEditorState>;
 
   getCurrentFile(): Promise<
     | undefined

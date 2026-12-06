@@ -126,6 +126,7 @@ import { ConfigHandler } from "../config/ConfigHandler";
 import { ProcessedItem } from "../nextEdit/NextEditPrefetchQueue";
 import { NextEditOutcome } from "../nextEdit/types";
 import { ContinueErrorReason } from "../util/errors";
+import type { TurnContextAnswer } from "../util/environmentTurn";
 import type { ProbeStatus } from "../util/measuredFacts";
 import type { RetirementNotice } from "../util/modelRetirement";
 import type { OpenAICompatTestResult } from "../util/openaiCompatTest";
@@ -254,6 +255,16 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "environment/session": [
     { saved?: SessionEnvironment },
     SessionEnvironment | EnvironmentOff,
+  ];
+  /**
+   * The per-turn context for a message the person typed: the editor's state
+   * and the commands still running, rendered for the session's level
+   * (core/util/environmentEditor.ts). `attached`: the URIs of files whose
+   * contents the message carries.
+   */
+  "environment/turnContext": [
+    { environment: SessionEnvironment; attached?: string[] },
+    TurnContextAnswer,
   ];
   "history/share": [{ id: string; outputDir?: string }, void];
   "history/clear": [undefined, void];

@@ -96,6 +96,7 @@ describe("runTerminalCommand timeout functionality", () => {
       getBranch: vi.fn(),
       showDiff: vi.fn(),
       getOpenFiles: vi.fn(),
+      getEditorState: vi.fn(),
       showVirtualFile: vi.fn(),
       openFile: vi.fn(),
       getRepo: vi.fn(),

@@ -54,6 +54,8 @@ const SCENARIOS: Record<string, SessionGatherInput> = {
     cwd: "C:\\Users\\jdoe\\code\\acme-api",
     roots: ["file:///c%3A/Users/jdoe/code/acme-api"],
     machine: WIN,
+    // The editor names itself in the IDE's first message; the CLI has none
+    editor: { name: "Visual Studio Code", version: "1.146.0" },
   },
   "windows-wsl": {
     platform: "win32",
@@ -85,6 +87,7 @@ const SCENARIOS: Record<string, SessionGatherInput> = {
     cwd: "/Users/jdoe/acme-api",
     roots: ["file:///Users/jdoe/acme-api"],
     machine: MAC,
+    editor: { name: "IntelliJ IDEA", version: "2026.2.1" },
   },
   "linux-bash": {
     platform: "linux",
@@ -166,6 +169,18 @@ describe("ENV9: real-builder environment goldens per platform", () => {
       }
     });
   }
+
+  it("the editor's name is in the IDE's first message only, never in the system or tool text", () => {
+    const { out } = render("windows-powershell");
+    const ide = out["ide-agent"] as Record<string, string>;
+    const cli = out.cli as Record<string, string>;
+    expect(ide.firstMessageBlock).toContain(
+      "Editor: Visual Studio Code 1.146.0",
+    );
+    expect(cli.firstMessageBlock).not.toContain("Editor:");
+    expect(ide.systemLine).not.toContain("Visual Studio Code");
+    expect(ide.toolSentence).not.toContain("Visual Studio Code");
+  });
 
   it("the tools and system texts are the same in two folders of one machine", () => {
     const a = baseSnapshot({ ...SCENARIOS["linux-bash"], now: NOW });

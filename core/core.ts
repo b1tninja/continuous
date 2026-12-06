@@ -176,7 +176,12 @@ import {
   limitsFromModelsBody,
 } from "./util/listedModelLimits";
 import { editorDisclosure } from "./util/environmentDetail";
-import { editorSessionEnvironment } from "./util/environmentSession";
+import { editorFileFilter, turnContextOf } from "./util/environmentEditor";
+import {
+  EDITOR_SURFACE,
+  editorSessionEnvironment,
+} from "./util/environmentSession";
+import { listCommands } from "./util/commandOutputStore";
 import { probeStatusFor } from "./util/measuredFacts";
 import { liveFromFetched } from "./util/modelRetirement";
 import { modelToolFetch } from "./util/modelToolFetch";
@@ -622,9 +627,39 @@ export class Core {
         // A remote window: the system line says so, the shell is not known
         // here and the local git is not read (ENV15)
         remoteName: () => remoteNameOf(this.ide),
+        // The first-message block names the editor and its version (ENV row editorName)
+        editor: async () => {
+          const info = await this.ide.getIdeInfo();
+          return { name: info.name, version: info.version };
+        },
         disclosure: editorDisclosure(),
       }),
     );
+    // A message the person typed: the editor's state and the commands this
+    // window started that still run, for the session's level. Paths and line
+    // numbers only; the webview decides what changed and places the blocks.
+    this.messenger.on("environment/turnContext", async (msg) => {
+      const env = msg.data.environment;
+      // The rollback switch, turned on during the session: nothing more is told
+      if (editorDisclosure().mode === "legacy") return {};
+      const roots = env.told?.roots ?? env.snapshot.workspace.roots ?? [];
+      return turnContextOf({
+        env,
+        surface: EDITOR_SURFACE,
+        attached: msg.data.attached,
+        editorState: () => this.ide.getEditorState(),
+        hidden: () => editorFileFilter(this.ide, roots),
+        commands: () =>
+          listCommands()
+            .filter((c) => c.endedAt === undefined)
+            .map((c) => ({
+              id: c.id,
+              toolCallId: c.toolCallId,
+              command: c.command,
+              startedAt: c.startedAt,
+            })),
+      });
+    });
   }
 
   /** Subagent definitions, read fresh for each run (see core/subagents). */

@@ -66,6 +66,38 @@ describe("editorSessionEnvironment (ENV13, ENV14)", () => {
     );
   });
 
+  it("a new session names the editor and its version once, in the first-message block", async () => {
+    const env = on(
+      await editorSessionEnvironment({
+        workspaceDirs: async () => ["file:///home/zzcanaryuser/acme-api"],
+        editor: async () => ({
+          name: "Visual Studio Code",
+          version: "1.146.0",
+        }),
+        gather: { platform: "linux", env: {}, machine, skipGit: true },
+      }),
+    );
+    expect(env.snapshot.editor).toEqual({
+      name: "Visual Studio Code",
+      version: "1.146.0",
+    });
+    expect(env.strings?.firstMessageBlock).toContain(
+      "Editor: Visual Studio Code 1.146.0",
+    );
+    expect(env.strings?.systemLine).not.toContain("Visual Studio Code");
+    // An editor that cannot say: no line, and the session still starts
+    const without = on(
+      await editorSessionEnvironment({
+        workspaceDirs: async () => ["file:///home/zzcanaryuser/acme-api"],
+        editor: async () => {
+          throw new Error("no ide info");
+        },
+        gather: { platform: "linux", env: {}, machine, skipGit: true },
+      }),
+    );
+    expect(without.strings?.firstMessageBlock).not.toContain("Editor:");
+  });
+
   it("a saved session in the same folder with the same setting keeps its texts and its shell", async () => {
     setTerminalShellPreference({ kind: "wsl", distro: "archlinux" });
     const gather = {

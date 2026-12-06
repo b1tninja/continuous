@@ -104,6 +104,8 @@ export interface GatherInput {
    * synchronous half uses it when it cannot read `/proc/version`.
    */
   hostWsl?: boolean;
+  /** The editor's own name and version (`ideInfo`); absent in the terminal agent. */
+  editor?: EnvironmentSnapshot["editor"];
   /** The executor, from the shell module: see `ShellFactsSources`. */
   shell: Pick<
     ShellFactsSources,
@@ -339,6 +341,7 @@ function assemble(
       cwd: input.cwd,
       roots: input.roots ? [...input.roots] : undefined,
     },
+    ...(input.editor?.name ? { editor: { ...input.editor } } : {}),
     git: reads.git,
     neverSend: anyNeverSend ? neverSend : undefined,
   };
@@ -467,6 +470,8 @@ export interface SessionGatherInput extends ShellEnvironment {
   skipGit?: boolean;
   /** Whether `/proc/version` names WSL (the CLI inside a distribution). */
   hostWsl?: boolean;
+  /** The editor's own name and version; the terminal agent has none. */
+  editor?: { name: string; version?: string };
   /** For tests: the clock. */
   now?: Date;
   /** For tests: replaces the machine reads; Linux files then come from `files` only. */
@@ -583,6 +588,7 @@ function gatherInputOf(input: SessionGatherInput): GatherInput {
     skipGit: input.skipGit,
     remoteName: input.remoteName,
     hostWsl: input.hostWsl,
+    ...(input.editor ? { editor: input.editor } : {}),
     shell: sessionShellSources(input),
   };
 }

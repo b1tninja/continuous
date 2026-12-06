@@ -424,6 +424,9 @@ export class VsCodeMessenger {
     this.onWebviewOrCore("getOpenFiles", async (msg) => {
       return ide.getOpenFiles();
     });
+    this.onWebviewOrCore("getEditorState", async () => {
+      return ide.getEditorState();
+    });
     this.onWebviewOrCore("getCurrentFile", async () => {
       return ide.getCurrentFile();
     });

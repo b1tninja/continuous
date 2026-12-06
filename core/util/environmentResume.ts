@@ -101,7 +101,7 @@ function mergedNeverSend(
   };
 }
 
-const DROPPED = /^(Today's date|Time zone|Locale):/;
+const DROPPED = /^(Today's date|Time zone|Locale|Editor):/;
 
 /**
  * The notice for what changed, or `undefined` when nothing is left to say

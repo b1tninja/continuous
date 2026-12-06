@@ -24,6 +24,7 @@ import type {
   FileStatsMap,
   FileType,
   IDE,
+  IdeEditorState,
   IdeInfo,
   IdeSettings,
   IndexTag,
@@ -431,6 +432,10 @@ class VsCodeIde implements IDE {
 
   async getOpenFiles(): Promise<string[]> {
     return this.ideUtils.getOpenFiles().map((uri) => uri.toString());
+  }
+
+  async getEditorState(): Promise<IdeEditorState> {
+    return this.ideUtils.getEditorState();
   }
 
   async getCurrentFile() {
