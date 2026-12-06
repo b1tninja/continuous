@@ -70,6 +70,27 @@ models:
       - edit
       - apply
 
+  # The environment disclosure (e2e/tests/EnvironmentDisclosure.test.ts):
+  # every turn writes the request it received to env-e2e-requests.jsonl in
+  # this folder, and says so in the chat
+  - name: ENV ECHO LLM
+    provider: mock
+    model: claude-sonnet-4-5
+    requestOptions:
+      extraBodyProperties:
+        requestLog: env-e2e-requests.jsonl
+        chatStream:
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
   # MCP form elicitation (e2e/tests/McpElicitation.test.ts): each calls one
   # server's tool, then repeats the tool's result back
   - name: ELICIT LEGACY LLM
