@@ -25,9 +25,22 @@ export interface EnvironmentNotice {
   /**
    * `date` (absent in older sessions): the local day changed. `change`: the
    * session continues in another folder or with another terminal shell
-   * (core/util/environmentResume.ts).
+   * (core/util/environmentResume.ts). `editor` and `commands`: the editor's
+   * state and the commands still running when the person sent the message
+   * (core/util/environmentTurn.ts).
    */
-  kind?: "date" | "change";
+  kind?: "date" | "change" | "editor" | "commands";
+  /** `editor` and `commands`: what was told, to compare the next state with. */
+  key?: string;
+  /** `editor`: the open tabs told (detail `full`), when they were. */
+  tabsKey?: string;
+  /** `editor` and `commands`: the id of the message it was recorded for. */
+  messageId?: string;
+}
+
+/** A date notice (older sessions saved them without a kind). */
+export function isDateNotice(n: EnvironmentNotice): boolean {
+  return n.kind === undefined || n.kind === "date";
 }
 
 /**
@@ -54,7 +67,7 @@ export function withNotices(
   if (change) {
     add.push({ userTurn, localDay: today, text: change, kind: "change" });
   }
-  const dated = notices.filter((n) => n.kind !== "change");
+  const dated = notices.filter(isDateNotice);
   const last = dated.length
     ? dated[dated.length - 1].localDay
     : snapshot.localDay;

@@ -56,6 +56,8 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
   "history/saveDelta": { rev: null, needFull: true },
   // No environment by default, so a test's request carries no machine facts
   "environment/session": undefined as never,
+  // No editor state and no running commands
+  "environment/turnContext": {},
   "policy/save": undefined,
   "policy/preview": {
     before: "",

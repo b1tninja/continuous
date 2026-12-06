@@ -38,6 +38,8 @@ export interface EditorEnvironmentInput {
   saved?: SessionEnvironment;
   workspaceDirs: () => Promise<string[]>;
   remoteName?: () => Promise<string | undefined>;
+  /** The editor's name and version, for the first-message block (a new session only). */
+  editor?: () => Promise<{ name: string; version?: string } | undefined>;
   /** The decision in force (core/util/environmentDetail.ts); on, at standard, when absent. */
   disclosure?: Pick<DisclosureDecision, "mode" | "detail" | "source">;
   /** For tests: passed to the gatherer. */
@@ -84,9 +86,13 @@ export async function editorSessionEnvironment(
     setSessionTerminalShell(check.shell);
     return check.environment;
   }
+  const editor = input.editor
+    ? await input.editor().catch(() => undefined)
+    : undefined;
   const snapshot = await gatherSessionEnvironment({
     roots,
     remoteName,
+    ...(editor?.name ? { editor } : {}),
     ...input.gather,
   });
   setSessionTerminalShell(frozenTerminalShell(snapshot));

@@ -119,6 +119,7 @@ import {
   recordEnvironmentNotices,
 } from "./sessionEnvironment";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
+import { needsTurnContext, recordTurnContext } from "./turnContext";
 
 /** While an answer streams, it is saved this often (STOR6 checkpoints)... */
 export const CHECKPOINT_EVERY_MS = 3_000;
@@ -151,6 +152,11 @@ export const streamNormalInput = createAsyncThunk<
       await ensureSessionEnvironment(getState, dispatch, extra.ideMessenger);
     }
     recordEnvironmentNotices(getState, dispatch);
+    // On a message the person typed: the editor's state and the running
+    // commands, when they changed since they were last told
+    if (needsTurnContext(getState())) {
+      await recordTurnContext(getState, dispatch, extra.ideMessenger);
+    }
     const state = getState();
     const selectedChatModel = selectSelectedChatModel(state);
 

@@ -16,6 +16,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "history/save",
     "history/saveDelta",
     "environment/session",
+    "environment/turnContext",
     "history/clear",
     "history/trash",
     "history/restore",

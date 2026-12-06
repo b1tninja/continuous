@@ -225,6 +225,8 @@ interface IDE {
 
     suspend fun getCurrentFile(): Map<String, Any>?
 
+    suspend fun getEditorState(): Map<String, Any>
+
     suspend fun getPinnedFiles(): List<String>
 
     suspend fun getSearchResults(query: String, maxResults: Int?): String

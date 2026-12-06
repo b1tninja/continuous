@@ -140,6 +140,10 @@ export class ReverseMessageIde {
       return this.ide.getOpenFiles();
     });
 
+    this.on("getEditorState", () => {
+      return this.ide.getEditorState();
+    });
+
     this.on("getCurrentFile", () => {
       return this.ide.getCurrentFile();
     });

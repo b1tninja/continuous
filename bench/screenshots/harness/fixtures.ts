@@ -102,6 +102,8 @@ export function seedMessenger(messenger: MockIdeMessenger): void {
       reviews: 0,
     },
     getOpenFiles: [],
+    getEditorState: { visible: [], tabs: [] },
+    "environment/turnContext": {},
     "policy/load": parsePolicyFile(undefined),
     "config/getProviderSetup": {
       connections: [],

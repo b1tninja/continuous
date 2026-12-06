@@ -1,4 +1,8 @@
-import { renderInMode, testBothModes } from "./TUIChat.dualModeHelper.js";
+import {
+  renderInMode,
+  testBothModes,
+  type TestMode,
+} from "./TUIChat.dualModeHelper.js";
 import { waitForCondition } from "./TUIChat.testHelper.js";
 
 // ink 8 holds a lone ESC for ~20ms to tell it apart from the start of an
@@ -13,7 +17,17 @@ const pressEsc = async (stdin: { write: (data: string) => void }) => {
 const waitForSelector = (lastFrame: () => string | undefined, open: boolean) =>
   waitForCondition(
     () => Boolean(lastFrame()?.includes("No user messages to edit")) === open,
-    5000,
+  );
+
+/**
+ * The input is listening once the UI has drawn its status line ("Continuous",
+ * or "Remote Mode" in its place); keys written before that are lost under load.
+ */
+const waitForInput = (lastFrame: () => string | undefined, mode: TestMode) =>
+  waitForCondition(
+    () =>
+      lastFrame()?.includes(mode === "remote" ? "Remote Mode" : "Continuous") ??
+      false,
   );
 
 /**
@@ -29,6 +43,7 @@ const waitForSelector = (lastFrame: () => string | undefined, open: boolean) =>
 describe("TUIChat - Message Edit Feature", () => {
   testBothModes("double Esc should open edit selector", async (mode) => {
     const { lastFrame, stdin } = renderInMode(mode);
+    await waitForInput(lastFrame, mode);
 
     // Verify selector is not open initially
     let frame = lastFrame();
@@ -50,6 +65,7 @@ describe("TUIChat - Message Edit Feature", () => {
 
   testBothModes("edit selector should handle navigation", async (mode) => {
     const { lastFrame, stdin } = renderInMode(mode);
+    await waitForInput(lastFrame, mode);
 
     // Open edit selector (double Esc)
     await pressEsc(stdin);
@@ -76,6 +92,7 @@ describe("TUIChat - Message Edit Feature", () => {
 
   testBothModes("edit selector should exit with Esc", async (mode) => {
     const { lastFrame, stdin } = renderInMode(mode);
+    await waitForInput(lastFrame, mode);
 
     // Open edit selector
     await pressEsc(stdin);
@@ -130,6 +147,7 @@ describe("TUIChat - Message Edit Feature", () => {
     "should maintain UI stability during edit operations",
     async (mode) => {
       const { lastFrame, stdin } = renderInMode(mode);
+      await waitForInput(lastFrame, mode);
 
       // Perform various operations
       await pressEsc(stdin);

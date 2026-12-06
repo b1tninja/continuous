@@ -211,6 +211,10 @@ export class MessageIde implements IDE {
     return this.request("getOpenFiles", undefined);
   }
 
+  getEditorState() {
+    return this.request("getEditorState", undefined);
+  }
+
   getCurrentFile() {
     return this.request("getCurrentFile", undefined);
   }

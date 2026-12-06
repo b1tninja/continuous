@@ -66,6 +66,7 @@ class BinaryIdeHandler {
     h["getDiff"] = (d) => ide.getDiff(d.includeUnstaged);
     h["getTerminalContents"] = () => ide.getTerminalContents();
     h["getOpenFiles"] = () => ide.getOpenFiles();
+    h["getEditorState"] = () => ide.getEditorState();
     h["getCurrentFile"] = () => ide.getCurrentFile();
     h["getPinnedFiles"] = () => ide.getPinnedFiles();
     h["getSearchResults"] = (d) => ide.getSearchResults(d.query, d.maxResults);

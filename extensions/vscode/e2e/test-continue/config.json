@@ -90,6 +90,91 @@
     },
     {
       "provider": "mock",
+      "title": "ENV EDITOR LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "requestLog": "env-editor-requests.jsonl",
+          "chatStream": [
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
+      "title": "ENV COMMAND LLM",
+      "model": "claude-sonnet-4-5",
+      "capabilities": {
+        "tools": true
+      },
+      "requestOptions": {
+        "extraBodyProperties": {
+          "requestLog": "env-command-requests.jsonl",
+          "chatStream": [
+            [
+              {
+                "role": "assistant",
+                "content": "Starting the watcher:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "env_cmd_start",
+                    "type": "function",
+                    "function": {
+                      "name": "run_terminal_command",
+                      "arguments": "{\"command\":\"sleep 600\",\"waitForCompletion\":false}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            [
+              {
+                "role": "assistant",
+                "content": "Stopping it:"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "toolCalls": [
+                  {
+                    "id": "env_cmd_stop",
+                    "type": "function",
+                    "function": {
+                      "name": "stop_command",
+                      "arguments": "{}"
+                    }
+                  }
+                ]
+              }
+            ],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"],
+            ["LOG_REQUEST"]
+          ]
+        }
+      }
+    },
+    {
+      "provider": "mock",
       "title": "ELICIT LEGACY LLM",
       "model": "claude-sonnet-4-5",
       "capabilities": {

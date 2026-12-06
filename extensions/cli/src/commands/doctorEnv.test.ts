@@ -54,6 +54,23 @@ describe("continuous doctor env (ENV28)", () => {
     expect(out.fields).toEqual(d.fieldReport);
   });
 
+  it("lists what is appended to a later message at each level", async () => {
+    const cli = await run({ detail: "standard" });
+    expect(cli.text).toContain(
+      "Appended to a later message, only when it changes",
+    );
+    expect(cli.text).toMatch(/running commands\s+appended notice\s+sent/);
+    expect(cli.text).toMatch(/editor state\s+-\s+off/);
+    const ide = await run({ surface: "ide-agent", detail: "standard" });
+    expect(ide.text).toMatch(/editor state\s+appended notice\s+sent/);
+    expect(ide.text).toMatch(/open tabs\s+-\s+off\s+detail: full sends it/);
+    const full = await run({ surface: "ide-agent", detail: "full" });
+    expect(full.text).toMatch(/open tabs\s+appended notice\s+sent/);
+    const minimal = await run({ surface: "ide-agent", detail: "minimal" });
+    expect(minimal.text).toMatch(/editor state\s+-\s+off/);
+    expect(minimal.text).toMatch(/running commands\s+-\s+off/);
+  });
+
   it("previews another surface and refuses unknown values", async () => {
     const ide = await run({ json: true, surface: "ide-agent" });
     expect(JSON.parse(ide.text).systemLine).toContain("workspace folder");

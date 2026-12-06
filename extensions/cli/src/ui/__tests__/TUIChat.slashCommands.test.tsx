@@ -121,9 +121,13 @@ describe("TUIChat - Slash Commands Tests", () => {
     async (mode) => {
       const { lastFrame, stdin } = renderInMode(mode);
 
-      // The input is listening once the UI has drawn; keys written before that are lost under load
+      // The input is listening once the UI has drawn; keys written before that are lost under load.
+      // Remote mode draws "Remote Mode" where local mode draws "Continuous".
       await waitForCondition(
-        () => lastFrame()?.includes("Continuous") ?? false,
+        () =>
+          lastFrame()?.includes(
+            mode === "remote" ? "Remote Mode" : "Continuous",
+          ) ?? false,
       );
 
       // Type a complete command name first

@@ -4,6 +4,7 @@ import type {
   FileStatsMap,
   FileType,
   IDE,
+  IdeEditorState,
   IdeInfo,
   IdeSettings,
   IndexTag,
@@ -41,6 +42,7 @@ export type ToIdeFromWebviewOrCoreProtocol = {
   getProblems: [{ filepath: string }, Problem[]];
   waitForProblems: [{ filepath: string; timeoutMs: number }, Problem[]];
   getOpenFiles: [undefined, string[]];
+  getEditorState: [undefined, IdeEditorState];
   getCurrentFile: [
     undefined,
     (

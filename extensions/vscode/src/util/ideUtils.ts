@@ -16,7 +16,7 @@ import {
 
 import { getUniqueId, openEditorAndRevealRange } from "./vscode";
 
-import type { Range, Thread } from "core";
+import type { IdeEditorState, Range, Thread } from "core";
 
 const util = require("node:util");
 const asyncExec = util.promisify(require("node:child_process").exec);
@@ -298,6 +298,62 @@ export class VsCodeIdeUtils {
           this.documentIsCode((tab.input as vscode.TabInputText).uri),
       )
       .map((tab) => (tab.input as vscode.TabInputText).uri);
+  }
+
+  /**
+   * The active editor with its selected lines, the other visible editors and
+   * the open tabs of this window: URIs and line numbers, never contents. A
+   * notebook counts as its notebook file; an untitled editor is reported as
+   * the active one only (it has no path).
+   */
+  getEditorState(): IdeEditorState {
+    const notebook = vscode.window.activeNotebookEditor;
+    const editor = vscode.window.activeTextEditor;
+    let active: IdeEditorState["active"];
+    if (editor && editor.document.uri.scheme === "vscode-notebook-cell") {
+      if (notebook && this.documentIsCode(notebook.notebook.uri)) {
+        active = { uri: notebook.notebook.uri.toString() };
+      }
+    } else if (
+      editor &&
+      (this.documentIsCode(editor.document.uri) ||
+        editor.document.uri.scheme === "untitled")
+    ) {
+      const sel = editor.selection;
+      let endLine = sel.end.line;
+      // A selection that ends at the start of a line does not take that line
+      if (sel.end.character === 0 && endLine > sel.start.line) endLine--;
+      active = {
+        uri: editor.document.uri.toString(),
+        ...(sel.isEmpty
+          ? {}
+          : {
+              selection: {
+                startLine: sel.start.line + 1,
+                endLine: endLine + 1,
+              },
+            }),
+      };
+    }
+    const visible = [
+      ...vscode.window.visibleTextEditors
+        .map((e) => e.document.uri)
+        .filter((u) => this.documentIsCode(u)),
+      ...vscode.window.visibleNotebookEditors
+        .map((e) => e.notebook.uri)
+        .filter((u) => this.documentIsCode(u)),
+    ].map((u) => ({ uri: u.toString() }));
+    const tabs = vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .map((tab) =>
+        tab.input instanceof vscode.TabInputText ||
+        tab.input instanceof vscode.TabInputNotebook
+          ? tab.input.uri
+          : undefined,
+      )
+      .filter((u): u is vscode.Uri => !!u && this.documentIsCode(u))
+      .map((u) => ({ uri: u.toString() }));
+    return { ...(active ? { active } : {}), visible, tabs };
   }
 
   saveFile(uri: vscode.Uri) {

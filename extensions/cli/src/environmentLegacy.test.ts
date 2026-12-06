@@ -46,6 +46,8 @@ const legacy = await import("./environmentLegacy.js");
 const { runTerminalCommandTool } =
   await import("./tools/runTerminalCommand.js");
 const { getCurrentSession, startNewSession } = await import("./session.js");
+const { backgroundJobService } =
+  await import("./services/BackgroundJobService.js");
 
 beforeEach(() => {
   spies.execFile.mockClear();
@@ -63,10 +65,16 @@ describe("the rollback switch gathers nothing", () => {
     vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", "legacy");
     startNewSession();
     expect(await context.ensureSessionEnvironment()).toBeUndefined();
-    await context.prepareRequestEnvironment(
-      [{ message: { role: "user" } }],
-      false,
-    );
+    // A background job still running is not told either
+    const job = backgroundJobService.createJob("npm run dev")!;
+    try {
+      await context.prepareRequestEnvironment(
+        [{ message: { role: "user" } }],
+        false,
+      );
+    } finally {
+      backgroundJobService.cancelJob(job.id);
+    }
     const block = context.environmentContextBlock();
     expect(block).toBe(legacy.legacyEnvironmentContextBlock());
     expect(block).toContain(
@@ -109,6 +117,19 @@ describe("the rollback switch gathers nothing", () => {
     expect(await context.ensureSessionEnvironment()).toBeDefined();
     expect(spies.gather).toHaveBeenCalledTimes(1);
     expect(spies.execFile).toHaveBeenCalled();
+    // ...and a running background job is told on the person's message
+    const job = backgroundJobService.createJob("npm run dev")!;
+    try {
+      await context.prepareRequestEnvironment(
+        [{ message: { role: "user" } }],
+        false,
+      );
+    } finally {
+      backgroundJobService.cancelJob(job.id);
+    }
+    expect(context.environmentNotices().map((n) => n.kind)).toEqual([
+      "commands",
+    ]);
   });
 });
 

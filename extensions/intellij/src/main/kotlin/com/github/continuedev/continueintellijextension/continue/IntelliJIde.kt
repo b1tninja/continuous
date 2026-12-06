@@ -427,6 +427,43 @@ class IntelliJIDE(
             }
         }
 
+    /** URIs and 1-based line numbers of what is open, never contents (core's IDE.getEditorState). */
+    override suspend fun getEditorState(): Map<String, Any> =
+        withContext(Dispatchers.EDT) {
+            val manager = FileEditorManager.getInstance(project)
+            val editor = manager.selectedTextEditor
+            var active: Map<String, Any>? = null
+            if (editor != null) {
+                val document = editor.document
+                val uri = FileDocumentManager.getInstance().getFile(document)?.toUriOrNull()
+                val selection = editor.selectionModel
+                active = if (uri == null) {
+                    null
+                } else if (selection.hasSelection()) {
+                    val start = document.getLineNumber(selection.selectionStart)
+                    var end = document.getLineNumber(selection.selectionEnd)
+                    // A selection that ends at the start of a line does not take that line
+                    if (end > start && selection.selectionEnd == document.getLineStartOffset(end)) end--
+                    mapOf(
+                        "uri" to uri,
+                        "selection" to mapOf("startLine" to start + 1, "endLine" to end + 1)
+                    )
+                } else {
+                    mapOf("uri" to uri)
+                }
+            }
+            val visible = manager.selectedEditors
+                .mapNotNull { it.file?.toUriOrNull() }
+                .distinct()
+                .map { mapOf("uri" to it) }
+            val tabs = manager.openFiles
+                .mapNotNull { it.toUriOrNull() }
+                .map { mapOf("uri" to it) }
+            val state = mutableMapOf<String, Any>("visible" to visible, "tabs" to tabs)
+            if (active != null) state["active"] = active
+            state
+        }
+
     override suspend fun getPinnedFiles(): List<String> {
         // Returning open files for now as per existing code
         return getOpenFiles()

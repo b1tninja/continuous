@@ -32,6 +32,10 @@ import {
 import type { ChatCompletionMessageParam } from "openai/resources.mjs";
 
 import {
+  noteRunningCommands,
+  resetCommandsMemory,
+} from "./environmentCommands.js";
+import {
   legacyEnvironmentContextBlock,
   resetLegacyEnvironmentContextBlock,
 } from "./environmentLegacy.js";
@@ -270,6 +274,7 @@ export function resetEnvironmentContextBlock(): void {
   pending = undefined;
   rendered = undefined;
   resumeChecked = undefined;
+  resetCommandsMemory();
   resetLegacyEnvironmentContextBlock();
   inherited = undefined;
   detailSetting = undefined;
@@ -371,7 +376,10 @@ async function checkResume(): Promise<void> {
  * notices. With the disclosure off, nothing.
  */
 export async function prepareRequestEnvironment(
-  history: readonly { message: { role: string } }[],
+  history: readonly {
+    message: { role: string };
+    conversationSummary?: string;
+  }[],
   isCompacting: boolean,
 ): Promise<void> {
   if (!(await ensureSessionEnvironment())) return;
@@ -380,6 +388,16 @@ export async function prepareRequestEnvironment(
   noteEnvironmentNotices(
     history.filter((item) => item.message.role === "user").length,
   );
+  // The background jobs still running, on a message the person typed; a
+  // subagent tells its model only what the parent told its own
+  const session = currentSession();
+  const env = savedOf(session);
+  if (env && !inherited) {
+    noteRunningCommands(env, history, {
+      sessionId: session?.sessionId,
+      surface,
+    });
+  }
 }
 
 function withFirstBlock(

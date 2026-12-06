@@ -92,6 +92,8 @@ export interface EnvironmentSnapshot {
     /** File names (not paths) in the workspace root, for the project tools line (ENV39). */
     rootFileNames?: readonly string[];
   };
+  /** The editor this session runs in (`ideInfo`); absent in the terminal agent. */
+  editor?: { name: string; version?: string };
   git?: {
     isRepo: boolean;
     branch?: string;
@@ -600,6 +602,24 @@ function projectToolsLines(r: Renderer): string[] {
   return [line];
 }
 
+/** `Editor: Visual Studio Code 1.146.0`: the editor's own name and version. */
+function editorLine(r: Renderer): string | undefined {
+  const name = r.s.editor?.name?.trim();
+  if (!name || r.setting("editorName") === "off") return undefined;
+  const spec = ENV_FIELDS.find((f) => f.id === "editorName")!;
+  const version = token(r.s.editor?.version, 32);
+  r.place("editorName", "firstUser");
+  const text = r.value(
+    `${name}${version ? ` ${version}` : ""}`,
+    spec.capChars,
+    {
+      mask: false,
+      count: false,
+    },
+  );
+  return `Editor: ${text}`;
+}
+
 function capBody(lines: string[], cap: number): string[] {
   const out: string[] = [];
   let length = 0;
@@ -632,6 +652,8 @@ function firstMessageBlock(r: Renderer): string {
     r.place("locale", "firstUser");
     facts.push(`Locale: ${r.value(s.locale, 16)}`);
   }
+  const editor = editorLine(r);
+  if (editor) facts.push(editor);
   const workspace = [
     ...folderLines(r),
     ...gitLines(r),
@@ -681,19 +703,59 @@ export function changedBy(
   return [levels, spec.note].filter(Boolean).join("; ") || "-";
 }
 
+/** Rows that only ever go in an appended notice, sent when what they describe changes. */
+function appendedOnly(spec: EnvFieldSpec): boolean {
+  return spec.placement.length === 1 && spec.placement[0] === "update";
+}
+
 function fieldReport(r: Renderer): FieldReportRow[] {
   return ENV_FIELDS.map((spec) => {
     const placed = r.placements.filter((p) => p.id === spec.id);
-    const sent = r.sentAs.get(spec.id);
+    let sent = r.sentAs.get(spec.id);
+    let region: Region | "-" = placed.length ? placed[0].region : "-";
+    // An appended notice is not in the three texts: it is on at this level
+    // when its setting is, and goes out when what it describes changes
+    if (!sent && appendedOnly(spec) && r.setting(spec.id) !== "off") {
+      sent = "sent";
+      region = "update";
+    }
     return {
       id: spec.id,
       label: spec.label,
-      region: placed.length ? placed[0].region : "-",
+      region,
       stability: spec.stability,
       state: spec.never ? "never" : sent ? sent : "off",
       changedBy: changedBy(spec, r.o.detail, r.o.surface),
     };
   });
+}
+
+/**
+ * The renderer's sanitiser for names that go in an appended notice (an
+ * editor's file paths, a running command): hidden characters removed, the
+ * home folder and account masked, never-send values withheld, markup escaped
+ * and the length capped, exactly as the first-message block's names are.
+ * `place` is the contract gate for the field the names belong to.
+ */
+export interface NameRenderer {
+  value(raw: string, cap: number, opts?: { secrets?: boolean }): string;
+  place(id: EnvFieldId, region: Region): void;
+  /** Hidden or control characters removed so far. */
+  readonly removed: number;
+}
+
+export function nameRenderer(
+  snapshot: EnvironmentSnapshot,
+  options: RenderOptions,
+): NameRenderer {
+  const r = new Renderer(snapshot, options);
+  return {
+    value: (raw, cap, opts = {}) => r.value(raw, cap, opts),
+    place: (id, region) => r.place(id, region),
+    get removed() {
+      return r.removed;
+    },
+  };
 }
 
 function sha256(...parts: string[]): string {
@@ -789,6 +851,18 @@ export function formatDisclosureReport(
     "First message of each session",
     indent(d.firstMessageBlock),
     "",
+  );
+  const appended = d.fieldReport
+    .filter((row) => row.region === "update" && row.state !== "off")
+    .map((row) => row.label);
+  if (appended.length > 0) {
+    sections.push(
+      "Appended to a later message, only when it changes",
+      indent(appended.join("; ")),
+      "",
+    );
+  }
+  sections.push(
     formatFieldReport(d.fieldReport),
     "",
     `Hash of the shared part: ${d.hash.slice(0, 16)}`,

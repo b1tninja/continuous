@@ -84,6 +84,9 @@ export type EnvFieldId =
   | "dateUpdate"
   | "environmentChange"
   | "editorDelta"
+  | "openTabs"
+  | "runningCommands"
+  | "editorName"
   | "toolVersions"
   | "directoryListings"
   | "envVarNames"
@@ -387,15 +390,58 @@ export const ENV_FIELDS: readonly EnvFieldSpec[] = [
   },
   {
     id: "editorDelta",
-    label: "editor changes",
-    source: "active file, selection range, problem and tab counts",
+    label: "editor state",
+    source:
+      "the editor's active file, its selected line range and the other visible editors: workspace-relative paths, never contents",
     attackerControlled: true,
-    mask: ["home", "user", "invisible", "escape"],
-    capChars: 600,
+    mask: ["invisible", "escape", "secrets"],
+    capChars: 260,
+    capItems: 10,
     stability: "S3",
     placement: ["update"],
     defaultAt: OFF,
-    note: "not built yet (2.20.0)",
+    ideDefaultAt: FROM_STANDARD,
+    note: "on a message you type, only when it changed; files outside the workspace, secret-looking and ignored files are counted, not named",
+  },
+  {
+    id: "openTabs",
+    label: "open tabs",
+    source: "the editor tabs of this window: workspace-relative paths",
+    attackerControlled: true,
+    mask: ["invisible", "escape", "secrets"],
+    capChars: 260,
+    capItems: 20,
+    stability: "S3",
+    placement: ["update"],
+    defaultAt: OFF,
+    ideDefaultAt: FULL_ONLY,
+    note: "in the editor state, only when the set of tabs changed",
+  },
+  {
+    id: "runningCommands",
+    label: "running commands",
+    source:
+      "the commands the agent started in this session that are still running: the command, its age and id, never its output",
+    attackerControlled: true,
+    mask: ["home", "user", "invisible", "escape", "secrets"],
+    capChars: 120,
+    capItems: 10,
+    stability: "S3",
+    placement: ["update"],
+    defaultAt: FROM_STANDARD,
+    note: "on a message you type, only when the set of running commands changed",
+  },
+  {
+    id: "editorName",
+    label: "editor name and version",
+    source: "the editor's own name and version (ideInfo)",
+    attackerControlled: false,
+    mask: ["invisible", "escape"],
+    capChars: 80,
+    stability: "S1",
+    placement: ["firstUser"],
+    defaultAt: OFF,
+    ideDefaultAt: FROM_STANDARD,
   },
   {
     id: "toolVersions",

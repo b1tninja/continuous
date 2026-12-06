@@ -6,6 +6,7 @@ import {
   FileStatsMap,
   FileType,
   IDE,
+  IdeEditorState,
   IdeInfo,
   IdeSettings,
   IndexTag,
@@ -270,6 +271,11 @@ class FileSystemIde implements IDE {
 
   getOpenFiles(): Promise<string[]> {
     return Promise.resolve([]);
+  }
+
+  /** No editor here: nothing is open, so nothing is told. */
+  getEditorState(): Promise<IdeEditorState> {
+    return Promise.resolve({ visible: [], tabs: [] });
   }
 
   getPinnedFiles(): Promise<string[]> {
