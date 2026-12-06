@@ -1,13 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import {
-  By,
-  InputBox,
-  Key,
-  VSBrowser,
-  Workbench,
-} from "vscode-extension-tester";
+import { By, Key, VSBrowser, Workbench } from "vscode-extension-tester";
 
 import { DEFAULT_TIMEOUT } from "../constants";
 import { TestUtils } from "../TestUtils";
@@ -96,39 +90,42 @@ export class EnvironmentEditorStateActions {
   static async selectLines(start: number, end: number) {
     const driver = VSBrowser.instance.driver;
     await driver.switchTo().defaultContent();
-    const status = () =>
-      driver.findElement(By.id("status.editor.selection")).getText();
+    // The keys go to the active group's editor, focused by a click on its
+    // text: the chat may hold the keyboard, and sendKeys on the editor's
+    // input does not take it back. TextEditor.moveCursor would type into the
+    // first group's editor once the editor is split.
+    const down: string[] = [];
+    for (let i = 1; i < start; i++) down.push(Key.DOWN);
     const select: string[] = [];
     for (let i = start; i < end; i++) select.push(Key.DOWN);
     select.push(Key.END);
     await TestUtils.waitForSuccess(async () => {
-      // No key left held from an earlier action
-      await driver.actions().clear();
-      // Go to Line puts a collapsed cursor at the start of the line in the
-      // active group's editor and gives it the keyboard back from the chat.
-      // A click and Ctrl+Home kept the click's anchor in the selection, and
-      // TextEditor.moveCursor types into the first group's editor once the
-      // editor is split.
-      await new Workbench().executeCommand("Go to Line/Column...");
-      const input = await InputBox.create();
-      await input.setText(`:${start}`);
-      await input.confirm();
-      const at = await status();
-      if (at !== `Ln ${start}, Col 1`) {
-        throw new Error(`the cursor is at "${at}"`);
-      }
+      const lines = await driver.findElement(
+        By.css(".editor-group-container.active .monaco-editor .view-lines"),
+      );
+      await lines.click();
+      await driver
+        .actions()
+        .keyDown(TestUtils.osControlKey)
+        .sendKeys(Key.HOME)
+        .keyUp(TestUtils.osControlKey)
+        .perform();
+      if (down.length)
+        await driver
+          .actions()
+          .sendKeys(...down)
+          .perform();
       await driver
         .actions()
         .keyDown(Key.SHIFT)
         .sendKeys(...select)
         .keyUp(Key.SHIFT)
         .perform();
-      const selected = await status();
-      if (
-        !selected.startsWith(`Ln ${end},`) ||
-        !selected.includes("selected")
-      ) {
-        throw new Error(`the selection is "${selected}"`);
+      const status = await driver
+        .findElement(By.id("status.editor.selection"))
+        .getText();
+      if (!status.startsWith(`Ln ${end},`) || !status.includes("selected")) {
+        throw new Error(`the selection is "${status}"`);
       }
     }, DEFAULT_TIMEOUT.MD);
   }
