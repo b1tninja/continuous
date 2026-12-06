@@ -1,13 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import {
-  EditorView,
-  Key,
-  TextEditor,
-  VSBrowser,
-  Workbench,
-} from "vscode-extension-tester";
+import { Key, VSBrowser, Workbench } from "vscode-extension-tester";
 
 import { DEFAULT_TIMEOUT } from "../constants";
 import { TestUtils } from "../TestUtils";
@@ -63,15 +57,21 @@ export class EnvironmentEditorStateActions {
     );
   }
 
-  /** Opens a file in the active editor group and waits until it is active. */
+  /**
+   * Opens a file in the active editor group and waits until it is the active
+   * editor: the window title starts with its name (EditorView's active tab
+   * is the first group's, not the focused one's, once the editor is split).
+   */
   static async openFile(file: string) {
-    await VSBrowser.instance.driver.switchTo().defaultContent();
+    const driver = VSBrowser.instance.driver;
+    await driver.switchTo().defaultContent();
     await VSBrowser.instance.openResources(file);
     const title = path.basename(file);
     await TestUtils.waitForSuccess(async () => {
-      const active = await new EditorView().getActiveTab();
-      const label = await active?.getTitle();
-      if (label !== title) throw new Error(`active tab is ${label}`);
+      const window = await driver.getTitle();
+      if (!window.startsWith(`${title} - `)) {
+        throw new Error(`the window title is "${window}"`);
+      }
     }, DEFAULT_TIMEOUT.MD);
   }
 
@@ -89,11 +89,20 @@ export class EnvironmentEditorStateActions {
    */
   static async selectLines(start: number, end: number) {
     const driver = VSBrowser.instance.driver;
-    await driver.switchTo().defaultContent();
-    await TestUtils.waitForSuccess(async () => {
-      const editor = new TextEditor();
-      await editor.moveCursor(start, 1);
-    }, DEFAULT_TIMEOUT.MD);
+    // The keyboard into the active editor (the chat may have it), then Go to
+    // Line: TextEditor.moveCursor looks for the first group's editor
+    await EnvironmentEditorStateActions.command(
+      "View: Focus Active Editor Group",
+    );
+    await driver
+      .actions()
+      .keyDown(TestUtils.osControlKey)
+      .sendKeys("g")
+      .keyUp(TestUtils.osControlKey)
+      .perform();
+    await TestUtils.waitForTimeout(500);
+    await driver.actions().sendKeys(String(start), Key.ENTER).perform();
+    await TestUtils.waitForTimeout(500);
     const keys: string[] = [];
     for (let i = start; i < end; i++) keys.push(Key.DOWN);
     keys.push(Key.END);
@@ -106,8 +115,9 @@ export class EnvironmentEditorStateActions {
   }
 
   static async closeEditors() {
-    await VSBrowser.instance.driver.switchTo().defaultContent();
-    await new EditorView().closeAllEditors();
+    // The palette command: EditorView.closeAllEditors clicks tabs, which a
+    // split layout can leave not interactable
+    await EnvironmentEditorStateActions.command("View: Close All Editors");
     await EnvironmentEditorStateActions.command(
       "View: Single Column Editor Layout",
     );
