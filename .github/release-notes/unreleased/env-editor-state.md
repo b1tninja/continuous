@@ -1,7 +1,0 @@
-## New
-
-- The agent sees which file you are looking at. When you send a message, the end of it says which file is active, the lines you selected and which other files are on screen, as paths relative to the workspace folder, if that changed since your last message. The selected text and the file's contents are never sent. A file outside the workspace, a secret-looking file such as `.env`, a file your `.continuousignore` lists, an editor `settings.json` and a rules file such as `AGENTS.md` are counted, not named. On at the `standard` detail level (the default); `minimal` and `off` send none of it. See [What the agent sees of your editor](https://b1tninja.github.io/continuous/ide-extensions/agent/context-selection).
-- At the `full` detail level the open tabs of the window are added too, at most 20 by name, when the set of tabs changed.
-- The agent is told which commands it started are still running, with how long ago and their id, so it checks them before it starts a second dev server or watcher, and once, after the last one ends, that none are running. Never their output. In VS Code and in `cn`, from the `standard` level.
-- The first message of a new session in the editor names the editor and its version, for example `Editor: Visual Studio Code 1.146.0`.
-- `continuous doctor env` lists what is appended to a later message at the level in force, and the field table shows those rows as sent where they are.
