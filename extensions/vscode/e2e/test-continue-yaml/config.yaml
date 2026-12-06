@@ -91,6 +91,66 @@ models:
     capabilities:
       - tool_use
 
+  # The editor state and the running commands (e2e/tests/EnvironmentEditorState.test.ts)
+  - name: ENV EDITOR LLM
+    provider: mock
+    model: claude-sonnet-4-5
+    requestOptions:
+      extraBodyProperties:
+        requestLog: env-editor-requests.jsonl
+        chatStream:
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
+  - name: ENV COMMAND LLM
+    provider: mock
+    model: claude-sonnet-4-5
+    requestOptions:
+      extraBodyProperties:
+        requestLog: env-command-requests.jsonl
+        chatStream:
+          - - role: assistant
+              content: "Starting the watcher:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: env_cmd_start
+                  type: function
+                  function:
+                    name: run_terminal_command
+                    arguments: '{"command":"sleep 600","waitForCompletion":false}'
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - role: assistant
+              content: "Stopping it:"
+            - role: assistant
+              content: ""
+              toolCalls:
+                - id: env_cmd_stop
+                  type: function
+                  function:
+                    name: stop_command
+                    arguments: "{}"
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+          - - LOG_REQUEST
+    roles:
+      - chat
+    capabilities:
+      - tool_use
+
   # MCP form elicitation (e2e/tests/McpElicitation.test.ts): each calls one
   # server's tool, then repeats the tool's result back
   - name: ELICIT LEGACY LLM
