@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { ModelDescription } from "core";
 import type { ModelBlockInfo } from "core/config/modelEdit/modelBlockEdit";
+import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import { describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { EMPTY_CONFIG, updateConfig } from "../../redux/slices/configSlice";
@@ -67,7 +68,7 @@ const LOCAL_MODEL = {
   underlyingProviderName: "openai",
   model: "my-finetune",
   apiBase: "http://127.0.0.1:8080/v1/",
-  contextLength: 32_768,
+  contextLength: DEFAULT_CONTEXT_LENGTH,
   contextLengthSource: "unknown",
   completionOptions: { model: "my-finetune" },
   maxTokensSource: "none",
@@ -331,7 +332,9 @@ describe("the Overview tab", () => {
 describe("the Overview for a local server that reports nothing", () => {
   it("says the window is assumed and that the server decides the output limit", async () => {
     await open(LOCAL, LOCAL_MODEL);
-    expect(row("contextLength")).toHaveTextContent("32,768 tokens");
+    expect(row("contextLength")).toHaveTextContent(
+      `${DEFAULT_CONTEXT_LENGTH.toLocaleString("en-US")} tokens`,
+    );
     expect(row("contextLength")).toHaveAttribute("data-source", "assumed");
     expect(screen.getByTestId("assumed-window")).toHaveTextContent(
       "Set the real size, or ask the server.",

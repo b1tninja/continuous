@@ -1,17 +1,15 @@
 import type { ModelDescription } from "core";
 import type { ResolvedValue } from "core/config/modelEdit/valueState";
 import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
+import {
+  contextNotches,
+  formatNotch,
+  nearestNotchIndex,
+} from "core/llm/contextNotches";
 import { ValueState } from "./ValueState";
-
-const SLIDER_MIN = 4_096;
-const SLIDER_STEP = 1_024;
 
 const inputClass =
   "box-border w-full rounded-default border border-solid border-input-border bg-input px-2 py-1 text-xs text-input-foreground placeholder:text-input-placeholder focus:outline focus:outline-1 focus:outline-border-focus aria-[invalid=true]:border-error";
-
-function sliderCeiling(tokens: number): number {
-  return Math.max(2_000_000, tokens * 2);
-}
 
 function windowNote(
   source: ModelDescription["contextLengthSource"] | undefined,
@@ -64,7 +62,10 @@ export function ContextLengthControl({
   const fallback =
     published && published > 0 ? published : DEFAULT_CONTEXT_LENGTH;
   const shown = written ?? fallback;
-  const max = Math.max(sliderCeiling(fallback), shown);
+  // The slider stops at notches (8K, 32K, 128K, 1M ...), the model's own
+  // window and the value now; the number box takes any value
+  const notches = contextNotches({ published: fallback, current: shown });
+  const notchIndex = nearestNotchIndex(notches, shown);
   const usingDefault = written === undefined;
   return (
     <div className="flex flex-col gap-1">
@@ -81,13 +82,30 @@ export function ContextLengthControl({
         type="range"
         data-testid={testId}
         aria-label="Context length"
+        aria-valuetext={`${formatNotch(notches[notchIndex])} tokens`}
+        list={`${inputId}-notches`}
         className="h-4 w-full cursor-pointer accent-blue-400"
-        min={SLIDER_MIN}
-        max={max}
-        step={SLIDER_STEP}
-        value={Math.min(max, Math.max(SLIDER_MIN, shown))}
-        onChange={(e) => onChange(e.target.value)}
+        min={0}
+        max={notches.length - 1}
+        step={1}
+        value={notchIndex}
+        onChange={(e) => onChange(String(notches[Number(e.target.value)]))}
       />
+      <datalist id={`${inputId}-notches`}>
+        {notches.map((_, i) => (
+          <option key={i} value={i} />
+        ))}
+      </datalist>
+      <div
+        className="flex justify-between text-2xs text-description-muted tabular-nums"
+        aria-hidden="true"
+      >
+        <span>{formatNotch(notches[0])}</span>
+        <span data-testid={`${testId}-label`}>
+          {formatNotch(notches[notchIndex])}
+        </span>
+        <span>{formatNotch(notches[notches.length - 1])}</span>
+      </div>
       <div className="flex items-center gap-2">
         <input
           id={inputId}

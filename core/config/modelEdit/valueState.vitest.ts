@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CONTEXT_LENGTH } from "../../llm/constants";
 import {
   fieldFor,
   MODEL_EDIT_FIELDS,
@@ -325,21 +326,22 @@ describe("context length in each of its sources", () => {
     });
   });
 
-  it("not known: 32,768 assumed", () => {
+  it("not known: the default window is assumed", () => {
+    const assumed = DEFAULT_CONTEXT_LENGTH;
     expect(
       resolvedValue(
         field,
         plain({}),
         withFacts(
-          { contextLength: 32_768, contextLengthSource: "unknown" },
+          { contextLength: assumed, contextLengthSource: "unknown" },
           true,
         ),
       ),
     ).toMatchObject({
-      value: 32_768,
+      value: assumed,
       sourceKind: "assumed",
       source: "assumed",
-      sentence: "Not set: 32,768 assumed. Set the real size, or ask the server",
+      sentence: `Not set: ${assumed.toLocaleString("en-US")} assumed. Set the real size, or ask the server`,
     });
   });
 });

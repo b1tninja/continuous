@@ -43,11 +43,74 @@ export const Anthropic: ModelProvider = {
       regex: /claude-(?:5[.-]5-haiku|haiku-5[.-]5).*/i,
       recommendedFor: ["chat"],
     },
+    // Window and output limits for the rest of the 1M line are from
+    // https://platform.claude.com/docs/en/models/overview (read 2026-12-06):
+    // 1M tokens in, 128K out, for each of these. The Bedrock cards agree.
+    {
+      model: "claude-fable-5-2",
+      displayName: "Claude Fable 5.2",
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
+      description:
+        "Anthropic's model for demanding reasoning and long-horizon agentic work.",
+      regex: /claude-(?:5[.-]2-fable|fable-5[.-]2).*/i,
+      recommendedFor: ["chat"],
+    },
+    {
+      model: "claude-fable-5",
+      displayName: "Claude Fable 5",
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
+      description: "Previous generation Fable.",
+      // Not -5.1 or -5.2, which have their own entries
+      regex: /claude-fable-5(?![.-]\d).*/i,
+    },
+    {
+      model: "claude-mythos-5-2",
+      displayName: "Claude Mythos 5.x",
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
+      description:
+        "Limited availability: organizations verified through Anthropic's Cyber Verification Program.",
+      regex: /claude-(?:5[.-]\d-mythos|mythos-5).*/i,
+    },
+    {
+      model: "claude-opus-5",
+      displayName: "Claude Opus 5",
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
+      description: "Previous generation Opus.",
+      regex: /claude-opus-5(?![.-]\d).*/i,
+    },
+    {
+      model: "claude-sonnet-5",
+      displayName: "Claude Sonnet 5",
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
+      description: "Previous generation Sonnet.",
+      regex: /claude-sonnet-5(?![.-]\d).*/i,
+    },
+    {
+      model: "claude-opus-4-8",
+      displayName: "Claude Opus 4.8",
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
+      description: "Previous generation Opus.",
+      regex: /claude-(?:4[.-]8-opus|opus-4[.-]8).*/i,
+    },
+    {
+      model: "claude-opus-4-7",
+      displayName: "Claude Opus 4.7",
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
+      description: "Previous generation Opus.",
+      regex: /claude-(?:4[.-]7-opus|opus-4[.-]7).*/i,
+    },
     {
       model: "claude-sonnet-4-6",
       displayName: "Claude Sonnet 4.6",
-      contextLength: 200000,
-      maxCompletionTokens: 64000,
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
       description:
         "Anthropic's latest and most capable Sonnet model with exceptional coding, reasoning, and multilingual performance.",
       regex: /claude-(?:4[.-]6-sonnet|sonnet-4[.-]6).*/i,
@@ -56,8 +119,8 @@ export const Anthropic: ModelProvider = {
     {
       model: "claude-opus-4-6",
       displayName: "Claude Opus 4.6",
-      contextLength: 200000,
-      maxCompletionTokens: 64000,
+      contextLength: 1000000,
+      maxCompletionTokens: 128000,
       description:
         "Anthropic's most intelligent model with the highest level of capability for complex reasoning and agentic tasks.",
       regex: /claude-(?:4[.-]6-opus|opus-4[.-]6).*/i,

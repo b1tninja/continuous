@@ -13,6 +13,7 @@ import {
 } from "./cacheLedger";
 import { NOTICE_MIN_EXTRA_USD } from "./cacheSafeguards";
 import { formatUsd } from "./cacheNotices";
+import { contextWindowTip } from "./contextWindowTip";
 import { countFailures, type RequestFailure } from "./requestFailures";
 import {
   configEnablesPromptCaching,
@@ -182,6 +183,10 @@ export function cacheTips(
   if (silent) tips.push(silent);
 
   if (fromSession) tips.push(fromSession);
+  // Last: a saved window that no longer matches the model is advice about the
+  // config, not about this conversation
+  const window = contextWindowTip(model);
+  if (window) tips.push(window);
   return tips;
 }
 

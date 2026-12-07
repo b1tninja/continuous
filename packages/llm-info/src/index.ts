@@ -1,6 +1,8 @@
+import { bedrockCardFor, openWeightsWindow } from "./modelCards.js";
 import { Anthropic } from "./providers/anthropic.js";
 import { Azure } from "./providers/azure.js";
 import { Bedrock } from "./providers/bedrock.js";
+import { BEDROCK_MODEL_CARDS } from "./providers/bedrockModelCards.generated.js";
 import { Cohere } from "./providers/cohere.js";
 import { CometAPI } from "./providers/cometapi.js";
 import { Gemini } from "./providers/gemini.js";
@@ -69,20 +71,42 @@ export function findLlmInfo(
       };
     }
   }
+  // Bedrock and Mantle: the hand-written Bedrock list under either
+  // endpoint's id, then the model cards, before another provider's loose
+  // pattern (zAI's /glm-5/ would give Bedrock's GLM 5.3 GLM 5's window)
+  if (preferProviderId && MANTLE_LIKE_PROVIDERS.includes(preferProviderId)) {
+    const fromBedrock = bedrockInfoFor(model);
+    if (fromBedrock) return fromBedrock;
+  }
   const exact = allLlms.find((llm) =>
     llm.regex ? llm.regex.test(model) : llm.model === model,
   );
   if (exact) return exact;
-  // The same Bedrock model under its other endpoint's id
   if (preferProviderId && MANTLE_LIKE_PROVIDERS.includes(preferProviderId)) {
-    const stem = bedrockModelStem(model);
-    const bedrock = allModelProviders.find((p) => p.id === "bedrock");
-    const info = bedrock?.models.find(
-      (llm) => bedrockModelStem(llm.model) === stem,
-    );
-    if (info) return { ...info, provider: "bedrock" };
+    return undefined;
+  }
+  // An open-weight model on another hosted provider: the window its card
+  // publishes (modelCards.ts), never for a server on this machine
+  const window = openWeightsWindow(model, preferProviderId);
+  if (window !== undefined && preferProviderId) {
+    return { model, contextLength: window, provider: preferProviderId };
   }
   return undefined;
+}
+
+/** The same Bedrock model under its other endpoint's id, then its card. */
+function bedrockInfoFor(model: string): LlmInfoWithProvider | undefined {
+  const stem = bedrockModelStem(model);
+  const info = Bedrock.models.find(
+    (llm) =>
+      (llm.regex ? llm.regex.test(model) : llm.model === model) ||
+      bedrockModelStem(llm.model) === stem,
+  );
+  if (info) return { ...info, provider: "bedrock" };
+  const card =
+    bedrockCardFor(model) ??
+    BEDROCK_MODEL_CARDS.find((c) => bedrockModelStem(c.model) === stem);
+  return card ? { ...card, provider: "bedrock" } : undefined;
 }
 
 /** Models to suggest for a use case; a deprecated or retired model never is. */
@@ -92,5 +116,12 @@ export function getAllRecommendedFor(useCase: UseCase): LlmInfoWithProvider[] {
   );
 }
 
+export {
+  buildFamilyIndex,
+  cardFamilyKeys,
+  familyKey,
+  LOCAL_SERVER_PROVIDERS,
+  openWeightsWindow,
+} from "./modelCards.js";
 export * from "./promptCache.js";
 export * from "./providerErrors.js";

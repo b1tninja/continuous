@@ -1,5 +1,14 @@
 const DEFAULT_MAX_TOKENS = 4096;
-const DEFAULT_CONTEXT_LENGTH = 32_768;
+/**
+ * The window assumed for a model nobody configured, published or reported.
+ * 128,000 is the most common window on the Bedrock model cards
+ * (packages/llm-info/src/providers/bedrockModelCards.generated.ts): Llama
+ * 3.1 to 3.3, gpt-oss, Gemma 3, DeepSeek, Command R and most current open
+ * models. A model with less is corrected by its first refusal
+ * (llm/learnedLimits.ts). Ollama has its own, smaller default, because there
+ * the window is the `num_ctx` the request asks the server to load.
+ */
+const DEFAULT_CONTEXT_LENGTH = 128_000;
 const DEFAULT_PRUNING_LENGTH = 128000;
 const DEFAULT_REASONING_TOKENS = 2048;
 

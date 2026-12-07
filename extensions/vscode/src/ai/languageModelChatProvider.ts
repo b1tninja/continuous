@@ -1,4 +1,3 @@
-import type { ExternalAccount } from "core/config/providers/externalAccounts";
 import type {
   AssistantChatMessage,
   ChatMessage,
@@ -6,6 +5,8 @@ import type {
   Tool,
   ToolCallDelta,
 } from "core";
+import type { ExternalAccount } from "core/config/providers/externalAccounts";
+import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import { countTokens } from "core/llm/countTokens";
 import { modelSupportsNativeTools } from "core/llm/toolSupport";
 import { renderChatMessage } from "core/util/messageContent";
@@ -14,7 +15,6 @@ import * as vscode from "vscode";
 /** Must match contributes.languageModelChatProviders[].vendor in package.json. */
 export const LM_VENDOR = "continuous";
 
-const DEFAULT_CONTEXT_LENGTH = 32_768;
 const DEFAULT_MAX_TOKENS = 4_096;
 
 interface ContinuedModelInfo extends vscode.LanguageModelChatInformation {
