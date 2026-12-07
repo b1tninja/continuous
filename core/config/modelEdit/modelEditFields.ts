@@ -15,6 +15,7 @@ import {
   TOOL_DIALECT_VALUES,
   toolOverrideSchema,
 } from "@continuedev/config-yaml";
+import { DEFAULT_CONTEXT_LENGTH } from "../../llm/constants";
 import { isValidSecretName } from "../../util/unresolvedSecrets";
 
 export type ModelEditSection =
@@ -108,7 +109,7 @@ export interface NotSetContext {
 }
 
 /** The fallbacks named in the sentences, as the code has them. */
-export const DEFAULT_CONTEXT_WINDOW = 32_768; // core/llm/constants.ts DEFAULT_CONTEXT_LENGTH
+export const DEFAULT_CONTEXT_WINDOW = DEFAULT_CONTEXT_LENGTH;
 export const DEFAULT_REASONING_BUDGET = 2048; // core/llm/constants.ts DEFAULT_REASONING_TOKENS
 export const LOCAL_OUTPUT_CEILING = 131_072; // core/llm/outputLimit.ts LOCAL_MAX_OUTPUT_TOKENS
 
@@ -699,7 +700,7 @@ export const MODEL_EDIT_FIELDS: readonly ModelEditField[] = [
     notSet: contextLengthWhenNotSet,
     integer: true,
     min: 1,
-    help: "The prompt and the reply share this many tokens. The slider starts at the published window for the model. 32,768 is used only when no window is known.",
+    help: `The prompt and the reply share this many tokens. The slider starts at the published window for the model. ${DEFAULT_CONTEXT_WINDOW.toLocaleString("en-US")} is used only when no window is known.`,
   },
   // Expert: how much of the window is held back before the history is compacted
   {

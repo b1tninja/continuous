@@ -124,6 +124,12 @@ export interface ILLM
   readonly contextLengthSource?:
     "config" | "provider" | "published" | "unknown";
   /**
+   * The window detection found for this model (the provider's, else the
+   * published one), whatever the config set. Undefined when none is known.
+   * Compared with `contextLength` to tell a person their setting differs.
+   */
+  readonly detectedContextLength?: number;
+  /**
    * Where `completionOptions.maxTokens` came from. `none` means no output cap
    * is sent and the server decides (a local OpenAI-compatible server with no
    * known cap).
@@ -2750,6 +2756,8 @@ export interface ModelDescription {
    * because no config, provider, or published window was found.
    */
   contextLengthSource?: "config" | "provider" | "published" | "unknown";
+  /** The window detection found, whatever the config set (see ILLM). */
+  detectedContextLength?: number;
   /** Where `completionOptions.maxTokens` came from; `none`: no cap is sent. */
   maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
   maxStopWords?: number;

@@ -1,3 +1,4 @@
+import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import { useContext } from "react";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
@@ -10,7 +11,11 @@ function outOfContextDetail(
   message: InlineErrorMessageType | undefined,
 ): string | undefined {
   if (message === "out-of-context") {
-    return "This prompt does not fit the context window. Change the context length under Models → Configure → Context & cost. When no window is published for the model, 32,768 is used until you set one.";
+    return (
+      "This prompt does not fit the context window. Change the context length under Models → Configure → Context & cost. When no window is published for the model, " +
+      DEFAULT_CONTEXT_LENGTH.toLocaleString("en-US") +
+      " is used until you set one."
+    );
   }
   if (
     message !== undefined &&

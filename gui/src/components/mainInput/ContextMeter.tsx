@@ -38,6 +38,7 @@ import {
 } from "../../util/promptCache";
 import { useModelConfigDialog } from "../ModelConfig/useModelConfigDialog";
 import { Popover, PopoverButton, PopoverPanel } from "../ui";
+import { ContextWindowSlider } from "./ContextWindowSlider";
 import { HoverButton } from "./InputToolbar/HoverItem";
 import { useToolbarWidthTier } from "./InputToolbar/widthTier";
 import { SelectiveCompactDialog } from "./SelectiveCompactDialog";
@@ -330,6 +331,14 @@ function ContextPanel({
 
       <StackedBar breakdown={breakdown} />
       <LegendTable breakdown={breakdown} />
+
+      {model && (
+        <ContextWindowSlider
+          title={model.title}
+          window={model.contextLength ?? DEFAULT_CONTEXT_LENGTH}
+          unknown={model.contextLengthSource === "unknown"}
+        />
+      )}
 
       {model?.contextLengthSource === "unknown" && (
         <span className="text-warning" data-testid="context-window-unknown">

@@ -6,6 +6,7 @@ import {
   PlusIcon,
   ServerStackIcon,
 } from "@heroicons/react/24/outline";
+import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import type { RetirementNotice } from "core/util/modelRetirement";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -73,7 +74,7 @@ interface Option {
   missingSecret?: boolean;
   provider?: string;
   model?: string;
-  /** No window is set or published: 32,768 tokens is assumed. */
+  /** No window is set or published: the stand-in (DEFAULT_CONTEXT_LENGTH) is assumed. */
   contextUnknown?: boolean;
   /**
    * The window a local server reported for the model (Ollama: the one it
@@ -159,7 +160,7 @@ function ModelOption({
               <span
                 className="ml-1.5 text-[10px] text-warning italic"
                 data-testid="model-option-window-unknown"
-                title="No context window is known for this model, so 32,768 tokens is assumed. Open Configure to set it."
+                title={`No context window is known for this model, so ${DEFAULT_CONTEXT_LENGTH.toLocaleString("en-US")} tokens is assumed. Open Configure to set it.`}
               >
                 (Window unknown)
               </span>

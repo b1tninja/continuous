@@ -387,6 +387,7 @@ export abstract class BaseLLM implements ILLM {
       // What the model's own server said this session, for a model nobody
       // published a window for (core/llm/learnedLimits.ts)
       learnedFactsFor(this.limitsKey);
+    this.providerFacts = providerFacts;
     const limits = resolveModelLimits({
       ...this.limitInputs,
       ...(providerFacts ? { provider: providerFacts } : {}),
@@ -471,6 +472,21 @@ export abstract class BaseLLM implements ILLM {
 
   /** What the limits were resolved from, to apply a newer provider answer. */
   private limitInputs: LimitInputs;
+  /** What the provider's own models API (or the server) last said, if anything. */
+  private providerFacts?: { contextLength?: number; maxOutputTokens?: number };
+
+  /**
+   * The window detection finds for this model: the provider's, else the
+   * published one, whatever the config set. Undefined when none is known.
+   * A person's contextLength that differs from it is worth telling them.
+   */
+  get detectedContextLength(): number | undefined {
+    return resolveModelLimits({
+      ...this.limitInputs,
+      userContextLength: undefined,
+      ...(this.providerFacts ? { provider: this.providerFacts } : {}),
+    }).contextLength;
+  }
 
   /**
    * A newer answer from the provider's models API (the background refresh of
@@ -481,6 +497,7 @@ export abstract class BaseLLM implements ILLM {
     contextLength?: number;
     maxOutputTokens?: number;
   }): void {
+    this.providerFacts = facts;
     const limits = resolveModelLimits({ ...this.limitInputs, provider: facts });
     this._contextLength = limits.contextLength;
     this.contextLengthSource = limits.contextLengthSource;

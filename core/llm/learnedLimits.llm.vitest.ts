@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetLearned, rememberLearned } from "./learnedLimits";
+import { DEFAULT_CONTEXT_LENGTH } from "./constants";
+import { rememberLearned, resetLearned } from "./learnedLimits";
 import OpenAI from "./llms/OpenAI";
 
 beforeEach(resetLearned);
@@ -14,7 +15,8 @@ describe("a model whose window nobody published", () => {
   it("assumes the default until its server's answer is remembered", () => {
     const before = new OpenAI(options);
     expect(before.contextLengthSource).toBe("unknown");
-    expect(before.contextLength).toBe(32768);
+
+    expect(before.contextLength).toBe(DEFAULT_CONTEXT_LENGTH);
 
     rememberLearned(before.limitsKey, { contextLength: 131072 });
     const after = new OpenAI(options);
@@ -36,9 +38,9 @@ describe("a model whose window nobody published", () => {
     expect(
       new OpenAI({ ...options, apiBase: "http://127.0.0.1:10/v1" })
         .contextLength,
-    ).toBe(32768);
+    ).toBe(DEFAULT_CONTEXT_LENGTH);
     expect(new OpenAI({ ...options, model: "other-xyz" }).contextLength).toBe(
-      32768,
+      DEFAULT_CONTEXT_LENGTH,
     );
   });
 });

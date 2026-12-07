@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import strataMetrics from "core/llm/__fixtures__/strata/metrics-2026-11-15-live.trimmed.json";
+import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import { describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { EMPTY_CONFIG, updateConfig } from "../../redux/slices/configSlice";
@@ -224,7 +225,9 @@ describe("ContextMeter details", () => {
     await user.click(screen.getByTestId("context-meter"));
     const warning = await screen.findByTestId("context-window-unknown");
     expect(warning.textContent).toContain("No context window is known");
-    expect(warning.textContent).toContain("32,768");
+    expect(warning.textContent).toContain(
+      DEFAULT_CONTEXT_LENGTH.toLocaleString(),
+    );
     expect(screen.getByTestId("context-set-window")).toBeInTheDocument();
   });
 

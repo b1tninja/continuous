@@ -1410,7 +1410,7 @@ export const models: { [key: string]: ModelPackage } = {
       "Anthropic's latest and most capable Sonnet model with exceptional coding, reasoning, and multilingual performance.",
     params: {
       model: "claude-sonnet-4-6",
-      contextLength: 200_000,
+      contextLength: 1_000_000,
       title: "Claude Sonnet 4.6",
       apiKey: "",
     },
@@ -1424,7 +1424,7 @@ export const models: { [key: string]: ModelPackage } = {
       "Anthropic's most intelligent model with the highest level of capability for complex reasoning and agentic tasks.",
     params: {
       model: "claude-opus-4-6",
-      contextLength: 200_000,
+      contextLength: 1_000_000,
       title: "Claude Opus 4.6",
       apiKey: "",
     },
@@ -1530,7 +1530,7 @@ export const models: { [key: string]: ModelPackage } = {
       "Anthropic's balanced coding model, via Amazon Bedrock. Use Test connection to discover newer models available to your account.",
     params: {
       model: "anthropic.claude-sonnet-4-6",
-      contextLength: 200_000,
+      contextLength: 1_000_000,
       title: "Claude Sonnet 4.6 (Bedrock)",
     },
     providerOptions: ["bedrock"],
