@@ -3,9 +3,9 @@ import ignore, { Ignore } from "ignore";
 import type { FileType, IDE } from "..";
 
 import { joinPathsToUri } from "../util/uri";
+import { IGNORE_FILES } from "../util/workspaceDirs";
 import { getGlobalContinueIgArray } from "./continueignore";
 import { defaultIgnoreFileAndDir, gitIgArrayFromFile } from "./ignore";
-import { IGNORE_FILES } from "../util/workspaceDirs";
 
 export interface WalkerOptions {
   include?: "dirs" | "files" | "both";
@@ -72,6 +72,22 @@ class WalkDirCache {
 }
 export const walkDirCache = new WalkDirCache(); // TODO - singleton approach better?
 
+/**
+ * A folder that cannot be listed (a workspace folder that was moved or
+ * deleted, a directory removed mid-walk, no permission) has no files to walk.
+ * Throwing would fail every caller, including config loading.
+ */
+async function listDirOrEmpty(
+  ide: IDE,
+  uri: string,
+): Promise<[string, FileType][]> {
+  try {
+    return await ide.listDir(uri);
+  } catch {
+    return [];
+  }
+}
+
 class DFSWalker {
   constructor(
     private readonly uri: string,
@@ -132,7 +148,7 @@ class DFSWalker {
         entries = await cachedListdir.entries;
         listDirCacheHits++;
       } else {
-        const promise = this.ide.listDir(cur.walkableEntry.uri);
+        const promise = listDirOrEmpty(this.ide, cur.walkableEntry.uri);
         walkDirCache.dirListCache.set(cur.walkableEntry.uri, {
           time: Date.now(),
           entries: promise,
