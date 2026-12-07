@@ -9,13 +9,13 @@ import {
   walkDirs,
 } from "../indexing/walkDir";
 import { testIde } from "../test/fixtures";
-import { needsLink, tryLink } from "../tools/permissions/testLinks";
 import {
   addToTestDir,
   setUpTestDir,
   tearDownTestDir,
   TEST_DIR_PATH,
 } from "../test/testDir";
+import { needsLink, tryLink } from "../tools/permissions/testLinks";
 
 describe("walkDir functions", () => {
   beforeEach(async () => {
@@ -171,6 +171,19 @@ describe("walkDir functions", () => {
   });
 
   describe("walkDirs", () => {
+    it("should skip a workspace directory that does not exist", async () => {
+      addToTestDir([["real/file1.ts", "content1"]]);
+      const root = (await testIde.getWorkspaceDirs())[0];
+
+      const files = await walkDirs(testIde, undefined, [
+        root + "/missing",
+        root + "/real",
+      ]);
+
+      expect(files).toEqual([expect.stringContaining("real/file1.ts")]);
+      expect(await walkDir(root + "/missing", testIde)).toEqual([]);
+    });
+
     it("should walk multiple workspace directories", async () => {
       addToTestDir([
         "workspace1/src/",
