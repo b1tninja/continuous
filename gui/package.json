@@ -34,7 +34,7 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/suggestion": "^3.35.1",
     "@types/uuid": "^10.0.0",
-    "anser": "^2.3.2",
+    "anser": "^2.3.6",
     "clsx": "^2.1.1",
     "core": "file:../core",
     "diff": "^9.0.0",
