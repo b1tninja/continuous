@@ -15,6 +15,12 @@ import {
 
 import { getGlobalContextFilePath } from "./paths";
 
+/**
+ * Stored for a role whose model the person set to None. A stored null only
+ * means that nothing was picked, and the role takes its first model.
+ */
+export const NO_MODEL_SELECTED = "__none__";
+
 export type GlobalContextModelSelections = Partial<
   Record<ModelRole, string | null>
 >;
@@ -182,7 +188,10 @@ export class GlobalContext {
   ): GlobalContextModelSelections {
     const currentSelections = this.get("selectedModelsByProfileId") ?? {};
     const forProfile = currentSelections[profileId] ?? {};
-    const newSelections = { ...forProfile, [role]: title };
+    const newSelections = {
+      ...forProfile,
+      [role]: title ?? NO_MODEL_SELECTED,
+    };
 
     this.update("selectedModelsByProfileId", {
       ...currentSelections,

@@ -67,15 +67,11 @@ export function ModelsSection() {
   const connectionsRef = useSectionLink<HTMLDivElement>("connections");
 
   function handleRoleUpdate(role: ModelRole, model: ModelDescription | null) {
-    if (!model) {
-      return;
-    }
-
     void dispatch(
       updateSelectedModelByRole({
         role,
         selectedProfile,
-        modelTitle: model.title,
+        modelTitle: model?.title ?? null,
       }),
     );
   }
@@ -156,6 +152,7 @@ export function ModelsSection() {
           }
           models={config.modelsByRole.autocomplete}
           selectedModel={config.selectedModelByRole.autocomplete ?? undefined}
+          noneLabel="None (no autocomplete)"
           onSelect={(model) => handleRoleUpdate("autocomplete", model)}
           onConfigure={handleConfigureModel}
           setupURL={MODEL_DOCS_URLS.autocomplete.setup}
@@ -189,6 +186,7 @@ export function ModelsSection() {
               }
               models={config.modelsByRole.edit}
               selectedModel={config.selectedModelByRole.edit ?? undefined}
+              noneLabel="None (use the Chat model)"
               onSelect={(model) => handleRoleUpdate("edit", model)}
               onConfigure={handleConfigureModel}
               setupURL={MODEL_DOCS_URLS.edit.setup}
@@ -237,6 +235,7 @@ export function ModelsSection() {
                 description="Used to apply generated codeblocks to files"
                 models={config.modelsByRole.apply}
                 selectedModel={config.selectedModelByRole.apply ?? undefined}
+                noneLabel="None (use the Chat model)"
                 onSelect={(model) => handleRoleUpdate("apply", model)}
                 onConfigure={handleConfigureModel}
                 setupURL="https://b1tninja.github.io/continuous/customize/model-roles/apply"
@@ -250,6 +249,7 @@ export function ModelsSection() {
                 description="Used to generate and query embeddings for the @codebase and @docs context providers. No vectors are built unless you choose an embed model here. The bundled all-MiniLM-L6-v2 was trained on natural-language pairs and reads only the first 256 word pieces of each chunk, so it is weak on code"
                 models={config.modelsByRole.embed}
                 selectedModel={config.selectedModelByRole.embed ?? undefined}
+                noneLabel="None"
                 onSelect={(model) => handleRoleUpdate("embed", model)}
                 onConfigure={handleConfigureModel}
                 setupURL="https://b1tninja.github.io/continuous/customize/model-roles/embeddings"
@@ -263,6 +263,7 @@ export function ModelsSection() {
                 description="Used for reranking results from the @codebase and @docs context providers"
                 models={config.modelsByRole.rerank}
                 selectedModel={config.selectedModelByRole.rerank ?? undefined}
+                noneLabel="None"
                 onSelect={(model) => handleRoleUpdate("rerank", model)}
                 onConfigure={handleConfigureModel}
                 setupURL="https://b1tninja.github.io/continuous/customize/model-roles/reranking"

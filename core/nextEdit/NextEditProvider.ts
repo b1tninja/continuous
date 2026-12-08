@@ -20,6 +20,10 @@ import { HelperVars } from "../autocomplete/util/HelperVars.js";
 import { AutocompleteInput } from "../autocomplete/util/types.js";
 import { isSecurityConcern } from "../indexing/ignore.js";
 import { modelSupportsNextEdit } from "../llm/autodetect.js";
+import {
+  isUnavailableError,
+  modelAvailability,
+} from "../llm/modelAvailability.js";
 import { localPathOrUriToPath } from "../util/pathToUri.js";
 import { EditAggregator } from "./context/aggregateEdits.js";
 import { createDiff, DiffFormatType } from "./context/diffFormatting.js";
@@ -170,6 +174,10 @@ export class NextEditProvider {
     }
 
     console.warn("Error generating autocompletion: ", e);
+    // Reported by modelAvailability instead
+    if (isUnavailableError(e)) {
+      return;
+    }
     if (!this.errorsShown.has(e.message)) {
       this.errorsShown.add(e.message);
       this._onError(e);
@@ -477,13 +485,21 @@ export class NextEditProvider {
     // prompts[1] extracts the user prompt from the system-user prompt pair.
     // NOTE: Stream is currently set to false, but this should ideally be a per-model flag.
     // Mercury Coder currently does not support streaming.
-    const msg: ChatMessage = await llm.chat(
-      this.endpointType === "fineTuned" ? [prompts[1]] : prompts,
-      token,
-      {
-        stream: false,
-      },
-    );
+    if (modelAvailability.isPaused(llm)) return undefined;
+    let msg: ChatMessage;
+    try {
+      msg = await llm.chat(
+        this.endpointType === "fineTuned" ? [prompts[1]] : prompts,
+        token,
+        {
+          stream: false,
+        },
+      );
+    } catch (e) {
+      if (!token.aborted) modelAvailability.failed(llm, e);
+      throw e;
+    }
+    modelAvailability.succeeded(llm);
 
     if (typeof msg.content !== "string") {
       return undefined;

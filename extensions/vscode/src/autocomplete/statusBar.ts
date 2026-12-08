@@ -73,6 +73,10 @@ const statusBarItemText = (
       text = "Continuous";
   }
 
+  if (status === StatusBarStatus.Enabled && unavailableModel && !loading) {
+    text = "$(warning) Continuous";
+  }
+
   // Append Next Edit indicator if enabled.
   const config = vscode.workspace.getConfiguration(EXTENSION_NAME);
   const nextEditEnabled = config.get<boolean>("enableNextEdit") ?? false;
@@ -84,6 +88,9 @@ const statusBarItemText = (
 };
 
 const statusBarItemTooltip = (status: StatusBarStatus | undefined) => {
+  if (status === StatusBarStatus.Enabled && unavailableModel) {
+    return `Autocomplete model "${unavailableModel}" is not responding. Continuous retries it less often until it answers.`;
+  }
   switch (status) {
     case undefined:
     case StatusBarStatus.Disabled:
@@ -104,6 +111,16 @@ let statusBarItem: vscode.StatusBarItem | undefined = undefined;
 let statusBarFalseTimeout: NodeJS.Timeout | undefined = undefined;
 let statusBarError: boolean = false;
 let configListenerRegistered = false;
+let unavailableModel: string | undefined = undefined;
+
+/** Marks the status bar while the autocomplete model does not answer. */
+export function setAutocompleteUnavailable(title: string | undefined) {
+  if (title === unavailableModel) return;
+  unavailableModel = title;
+  if (statusBarStatus !== undefined) {
+    setupStatusBar(statusBarStatus);
+  }
+}
 
 export function stopStatusBarLoading() {
   statusBarFalseTimeout = setTimeout(() => {

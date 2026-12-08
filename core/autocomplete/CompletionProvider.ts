@@ -20,6 +20,10 @@ import AutocompleteLruCache from "./util/AutocompleteLruCache.js";
 import { HelperVars } from "./util/HelperVars.js";
 import { AutocompleteInput, AutocompleteOutcome } from "./util/types.js";
 import { markOwnRequest, serverBusyElsewhere } from "../llm/localServers.js";
+import {
+  isUnavailableError,
+  modelAvailability,
+} from "../llm/modelAvailability.js";
 
 const autocompleteCachePromise = AutocompleteLruCache.get();
 
@@ -107,6 +111,11 @@ export class CompletionProvider {
     }
 
     console.warn("Error generating autocompletion: ", e);
+    // A model that does not answer is reported by modelAvailability, once per
+    // outage and with something to do about it
+    if (isUnavailableError(e)) {
+      return;
+    }
     if (!this.errorsShown.has(e.message)) {
       this.errorsShown.add(e.message);
       this._onError(e);
@@ -228,6 +237,12 @@ export class CompletionProvider {
         cacheHit = true;
         completion = cachedCompletion;
       } else {
+        // The model did not answer a moment ago: wait before asking again,
+        // unless the person asked for this completion by hand
+        if (!force && modelAvailability.isPaused(llm)) {
+          return undefined;
+        }
+
         // A local server whose slots are all busy with other work (an agent
         // turn) would answer long after Tab gives up: skip this one
         if (await serverBusyElsewhere(llm.apiBase, llm.apiKey)) {

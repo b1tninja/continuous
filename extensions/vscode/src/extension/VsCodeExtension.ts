@@ -22,6 +22,7 @@ import {
   setupStatusBar,
   StatusBarStatus,
 } from "../autocomplete/statusBar";
+import { registerUnavailableModelNotice } from "../autocomplete/unavailableModelNotice";
 import {
   focusGUI,
   registerAllCommands,
@@ -335,6 +336,10 @@ export class VsCodeExtension {
       this.verticalDiffManager.refreshCodeLens =
         verticalDiffCodeLens.refresh.bind(verticalDiffCodeLens);
     });
+
+    context.subscriptions.push(
+      registerUnavailableModelNotice(this.configHandler),
+    );
 
     this.configHandler.onConfigUpdate(
       async ({ config: newConfig, configLoadInterrupted }) => {

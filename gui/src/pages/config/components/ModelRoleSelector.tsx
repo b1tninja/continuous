@@ -26,6 +26,8 @@ interface ModelRoleSelectorProps {
   description: string | ReactNode;
   setupURL: string;
   hideTitle?: boolean;
+  /** Offers "no model" for the role, under this name. */
+  noneLabel?: string;
 }
 
 /**
@@ -47,6 +49,7 @@ const ModelRoleSelector = ({
   description,
   setupURL,
   hideTitle = false,
+  noneLabel,
 }: ModelRoleSelectorProps) => {
   const ideMessenger = useContext(IdeMessengerContext);
 
@@ -77,7 +80,11 @@ const ModelRoleSelector = ({
         </div>
       )}
 
-      <Listbox value={selectedModel?.title ?? null} onChange={handleSelect}>
+      {/* "" stands for None: no model has an empty title */}
+      <Listbox
+        value={selectedModel?.title ?? (noneLabel ? "" : null)}
+        onChange={handleSelect}
+      >
         <div className="relative">
           {models.length === 0 ? (
             <ListboxButton
@@ -106,7 +113,9 @@ const ModelRoleSelector = ({
                     className="line-clamp-1"
                     style={{ fontSize: fontSize(-1) }}
                   >
-                    {selectedModel?.title ?? `Select ${displayName} model`}
+                    {selectedModel?.title ??
+                      noneLabel ??
+                      `Select ${displayName} model`}
                   </span>
                 )}
 
@@ -121,6 +130,16 @@ const ModelRoleSelector = ({
                   style={{ borderRadius: defaultBorderRadius }}
                   className="min-w-40"
                 >
+                  {noneLabel && (
+                    <ListboxOption value="">
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span style={{ fontSize: fontSize(-1) }}>
+                          {noneLabel}
+                        </span>
+                        {!selectedModel && <CheckIcon className="h-3 w-3" />}
+                      </div>
+                    </ListboxOption>
+                  )}
                   {[...models]
                     .sort((a, b) => a.title.localeCompare(b.title))
                     .map((option, idx) => {

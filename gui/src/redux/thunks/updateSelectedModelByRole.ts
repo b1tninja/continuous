@@ -8,7 +8,8 @@ export const updateSelectedModelByRole = createAsyncThunk<
   void,
   {
     role: ModelRole;
-    modelTitle: string;
+    /** null: no model for this role. */
+    modelTitle: string | null;
     selectedProfile: ProfileDescription | null;
   },
   ThunkApiType
@@ -28,11 +29,14 @@ export const updateSelectedModelByRole = createAsyncThunk<
       config: { config },
     } = state;
 
-    const model = state.config.config.modelsByRole[role]?.find(
-      (m) => m.title === modelTitle,
-    );
+    const model =
+      modelTitle === null
+        ? null
+        : state.config.config.modelsByRole[role]?.find(
+            (m) => m.title === modelTitle,
+          );
 
-    if (!model) {
+    if (model === undefined) {
       console.error(
         `Model with title "${modelTitle}" not found for role "${role}"`,
       );
