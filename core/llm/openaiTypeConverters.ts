@@ -120,6 +120,22 @@ function assistantTextParts(
   return parts.length > 0 ? parts : " ";
 }
 
+/**
+ * A past call's arguments as they may be sent again. A reply that was
+ * cancelled or cut off leaves half a JSON document in the history, and a
+ * server that parses it would refuse every later request of the session. The
+ * call's result already says that it failed.
+ */
+function replayableArguments(args: string | undefined): string {
+  if (!args) return "{}";
+  try {
+    JSON.parse(args);
+    return args;
+  } catch {
+    return "{}";
+  }
+}
+
 export function toChatMessage(
   message: ChatMessage,
   options: CompletionOptions,
@@ -177,7 +193,7 @@ export function toChatMessage(
         type: toolCall.type!,
         function: {
           name: toolCall.function!.name!,
-          arguments: toolCall.function?.arguments || "{}",
+          arguments: replayableArguments(toolCall.function?.arguments),
         },
       }));
     }
@@ -947,7 +963,7 @@ function emitFunctionCallsFromToolCalls(
       const functionCallItem: ResponseFunctionToolCall = {
         type: "function_call",
         name,
-        arguments: typeof args === "string" ? args : "{}",
+        arguments: replayableArguments(args),
         call_id,
         id: fcId,
       };

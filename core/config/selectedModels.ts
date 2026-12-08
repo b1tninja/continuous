@@ -5,6 +5,7 @@ import { LLMConfigurationStatuses } from "../llm/constants";
 import {
   GlobalContext,
   GlobalContextModelSelections,
+  NO_MODEL_SELECTED,
 } from "../util/GlobalContext";
 
 export function rectifySelectedModelsFromGlobalContext(
@@ -40,6 +41,12 @@ export function rectifySelectedModelsFromGlobalContext(
 
     let newModel: ILLM | null = null;
     const currentSelection = currentForProfile[role] ?? null;
+
+    // Chat cannot be turned off
+    if (role !== "chat" && currentSelection === NO_MODEL_SELECTED) {
+      configCopy.selectedModelByRole[role] = null;
+      continue;
+    }
 
     if (currentSelection) {
       const match = continueConfig.modelsByRole[role].find(
@@ -77,7 +84,9 @@ export function rectifySelectedModelsFromGlobalContext(
       [profileId]: Object.fromEntries(
         Object.entries(configCopy.selectedModelByRole).map(([key, value]) => [
           key,
-          value?.title ?? null,
+          currentForProfile[key as ModelRole] === NO_MODEL_SELECTED
+            ? NO_MODEL_SELECTED
+            : (value?.title ?? null),
         ]),
       ),
     });

@@ -528,4 +528,13 @@ describe("addToolCallDeltaToState", () => {
     expect(next.toolCallId).toBe("call_a");
     expect(next.toolCall.function.arguments).toBe('{"path":');
   });
+
+  it("keeps appending when a fragment ends on an inner brace", () => {
+    let state = addToolCallDeltaToState(
+      { id: "c", function: { name: "t", arguments: '{"a": [{"b": 1}' } },
+      undefined,
+    );
+    state = addToolCallDeltaToState({ function: { arguments: "]}" } }, state);
+    expect(state.toolCall.function.arguments).toBe('{"a": [{"b": 1}]}');
+  });
 });

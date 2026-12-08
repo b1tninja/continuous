@@ -13,6 +13,7 @@ const saved = vi.hoisted(() => ({
 }));
 
 vi.mock("../util/GlobalContext", () => ({
+  NO_MODEL_SELECTED: "__none__",
   GlobalContext: class {
     get() {
       return saved.value;

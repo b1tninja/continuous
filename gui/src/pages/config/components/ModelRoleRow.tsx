@@ -32,6 +32,8 @@ interface ModelRoleRowProps {
   onConfigure: (model: ModelDescription | null) => void;
   setupURL: string;
   shortcut?: ReactNode;
+  /** Offers "no model" for the role, under this name. */
+  noneLabel?: string;
 }
 
 export function ModelRoleRow({
@@ -44,6 +46,7 @@ export function ModelRoleRow({
   onConfigure,
   setupURL,
   shortcut,
+  noneLabel,
 }: ModelRoleRowProps) {
   const configError = useAppSelector((state) => state.config.configError);
   // Show the warning only when the model picked for this role is affected.
@@ -81,6 +84,7 @@ export function ModelRoleRow({
             onSelect={onSelect}
             setupURL={setupURL}
             hideTitle={true}
+            noneLabel={noneLabel}
           />
         </div>
         {selectedModel && (

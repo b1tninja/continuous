@@ -1,9 +1,32 @@
 import { CompletionOptions, ILLM } from "../..";
+import { modelAvailability } from "../../llm/modelAvailability";
 import { StreamTransformPipeline } from "../filtering/streamTransforms/StreamTransformPipeline";
 import { HelperVars } from "../util/HelperVars";
 
 import { GeneratorReuseManager } from "./GeneratorReuseManager";
 import { stopAfterMaxProcessingTime } from "./utils";
+
+/** Records whether the model answered; a cancelled request says nothing. */
+async function* trackAvailability(
+  llm: ILLM,
+  signal: AbortSignal,
+  source: AsyncGenerator<string>,
+): AsyncGenerator<string> {
+  try {
+    for await (const chunk of source) {
+      modelAvailability.succeeded(llm);
+      yield chunk;
+    }
+    if (!signal.aborted) {
+      modelAvailability.succeeded(llm);
+    }
+  } catch (e) {
+    if (!signal.aborted) {
+      modelAvailability.failed(llm, e);
+    }
+    throw e;
+  }
+}
 
 export class CompletionStreamer {
   private streamTransformPipeline = new StreamTransformPipeline();
@@ -31,12 +54,16 @@ export class CompletionStreamer {
     const generator = this.generatorReuseManager.getGenerator(
       prefix,
       (abortSignal: AbortSignal) => {
-        const generator = llm.supportsFim()
-          ? llm.streamFim(prefix, suffix, abortSignal, completionOptions)
-          : llm.streamComplete(prompt, abortSignal, {
-              ...completionOptions,
-              raw: true,
-            });
+        const generator = trackAvailability(
+          llm,
+          abortSignal,
+          llm.supportsFim()
+            ? llm.streamFim(prefix, suffix, abortSignal, completionOptions)
+            : llm.streamComplete(prompt, abortSignal, {
+                ...completionOptions,
+                raw: true,
+              }),
+        );
 
         /**
          * This transformer applies even on reused generator. We are deliberately
