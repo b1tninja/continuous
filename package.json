@@ -16,10 +16,10 @@
     "*.{js,jsx,ts,tsx,json,css,md}": "node scripts/ci/format.mjs --write"
   },
   "devDependencies": {
-    "concurrently": "^10.0.7",
+    "concurrently": "^10.1.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.3",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^7.0.2"
   }
