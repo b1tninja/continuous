@@ -42,6 +42,7 @@ import {
   Usage,
 } from "..";
 import { stripImages } from "../util/messageContent";
+import { replayableArguments } from "./toolArguments.js";
 
 function appendReasoningFieldsIfSupported(
   msg: ChatCompletionAssistantMessageParam & {
@@ -120,22 +121,6 @@ function assistantTextParts(
   return parts.length > 0 ? parts : " ";
 }
 
-/**
- * A past call's arguments as they may be sent again. A reply that was
- * cancelled or cut off leaves half a JSON document in the history, and a
- * server that parses it would refuse every later request of the session. The
- * call's result already says that it failed.
- */
-function replayableArguments(args: string | undefined): string {
-  if (!args) return "{}";
-  try {
-    JSON.parse(args);
-    return args;
-  } catch {
-    return "{}";
-  }
-}
-
 export function toChatMessage(
   message: ChatMessage,
   options: CompletionOptions,
@@ -193,7 +178,10 @@ export function toChatMessage(
         type: toolCall.type!,
         function: {
           name: toolCall.function!.name!,
-          arguments: replayableArguments(toolCall.function?.arguments),
+          arguments: replayableArguments(toolCall.function?.arguments, {
+            name: toolCall.function?.name,
+            id: toolCall.id,
+          }),
         },
       }));
     }
@@ -963,7 +951,7 @@ function emitFunctionCallsFromToolCalls(
       const functionCallItem: ResponseFunctionToolCall = {
         type: "function_call",
         name,
-        arguments: replayableArguments(args),
+        arguments: replayableArguments(args, { name, id: call_id }),
         call_id,
         id: fcId,
       };

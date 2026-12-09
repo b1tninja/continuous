@@ -67,12 +67,12 @@ describe("getAutoCompactThreshold", () => {
     expect(getAutoCompactThreshold(model)).toBe(400);
   });
 
-  it("throws when maxTokens leaves no input space", () => {
-    expect(() =>
+  it("keeps a quarter for the reply when maxTokens leaves no input space", () => {
+    expect(
       getAutoCompactThreshold(
         createModel(1000, 1000, { autoCompactRatio: 0.5 }),
       ),
-    ).toThrow("max_tokens is larger than context_length");
+    ).toBe(375);
   });
 
   it("drives shouldAutoCompact", () => {

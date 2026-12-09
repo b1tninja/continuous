@@ -42,6 +42,7 @@ import {
   BedrockMetadataTracker,
   withQuotaWarnings,
 } from "./llm/bedrockMetadata";
+import { countingSafetyBuffer, outputReserve } from "./llm/contextThresholds";
 import { ensureBedrockPriceList } from "./llm/bedrockPriceList";
 import type { CommunityCatalog } from "./llm/communityCatalog";
 import {
@@ -3285,7 +3286,12 @@ export class Core {
 
     const tokens = countTokens(item.content, llm.model);
 
-    if (tokens > llm.contextLength - llm.completionOptions!.maxTokens!) {
+    // The room chat keeps, not the whole maxTokens: that may exceed the window
+    const room =
+      llm.contextLength -
+      countingSafetyBuffer(llm.contextLength) -
+      outputReserve(llm.contextLength, llm.completionOptions?.maxTokens);
+    if (tokens > room) {
       return true;
     }
 

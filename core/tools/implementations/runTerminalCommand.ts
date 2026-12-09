@@ -94,6 +94,7 @@ import { getBooleanArg, getStringArg } from "../parseArgs";
 import { commandLintGate } from "../permissions/commandLint";
 import { builtinSwitchOff } from "../permissions/secretSwitch";
 import { missingBinaryGate } from "../permissions/missingBinaryGate";
+import { modelServerGate } from "../permissions/modelServerGate";
 
 /**
  * Where a call runs: the folder asked for with `cwd` when it is a workspace
@@ -335,7 +336,11 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
   const toolCallId = extras.toolCallId || "";
 
   // Mistakes in how the command is written, before the shell reports them
-  const lintMessage = commandBlocked(command, ideInfo.remoteName);
+  const lintMessage =
+    commandBlocked(command, ideInfo.remoteName) ??
+    (LOCAL_ONLY.includes(ideInfo.remoteName)
+      ? modelServerGate(command, getCommandExecutor(), extras.llm?.apiBase)
+      : undefined);
   if (lintMessage) {
     return commandNotRun(lintMessage);
   }

@@ -111,7 +111,9 @@ describe("LLM Pre-fetch", () => {
         method: "POST",
         headers: expect.any(Object),
         signal: expect.any(AbortSignal),
-        body: expect.stringContaining('"name":"say_name","arguments":"{}"'),
+        body: expect.stringContaining(
+          '"name":"say_name","arguments":"{\\"_parse_error\\"',
+        ),
       },
       expect.any(Object),
     );

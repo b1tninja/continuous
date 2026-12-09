@@ -53,6 +53,12 @@ export function validateConfigYaml(
     ];
   }
 
+  // One warning for every pair of limits, naming the models that have it
+  const tightWindows = new Map<
+    string,
+    { contextLength: number; maxTokens: number; names: string[] }
+  >();
+
   config.models?.forEach((model) => {
     if ("uses" in model) {
       return;
@@ -81,13 +87,15 @@ export function validateConfigYaml(
       model.contextLength ?? model.defaultCompletionOptions?.contextLength;
     const effectiveMaxTokens = model.defaultCompletionOptions?.maxTokens;
     if (effectiveContextLength && effectiveMaxTokens) {
-      const difference = effectiveContextLength - effectiveMaxTokens;
-
-      if (difference < 1000) {
-        errors.push({
-          fatal: false,
-          message: `Model "${model.name}" has a contextLength of ${effectiveContextLength} and a maxTokens of ${effectiveMaxTokens}. This leaves only ${difference} tokens for input context and will likely result in your inputs being truncated.`,
-        });
+      if (effectiveContextLength - effectiveMaxTokens < 1000) {
+        const key = `${effectiveContextLength}/${effectiveMaxTokens}`;
+        const group = tightWindows.get(key) ?? {
+          contextLength: effectiveContextLength,
+          maxTokens: effectiveMaxTokens,
+          names: [],
+        };
+        group.names.push(`"${model.name}"`);
+        tightWindows.set(key, group);
       }
     }
 
@@ -114,6 +122,15 @@ export function validateConfigYaml(
       }
     }
   });
+
+  for (const { contextLength, maxTokens, names } of tightWindows.values()) {
+    const who = `${names.length === 1 ? "Model" : "Models"} ${names.join(", ")}`;
+    const have = names.length === 1 ? "has" : "have";
+    errors.push({
+      fatal: false,
+      message: `${who} ${have} a maxTokens of ${maxTokens} and a context window of ${contextLength}, which leaves no room beside a full reply. Replies are cut to the room left. Lower maxTokens or raise contextLength.`,
+    });
+  }
 
   return errors;
 }

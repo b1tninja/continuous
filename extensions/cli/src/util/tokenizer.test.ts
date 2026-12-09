@@ -309,36 +309,23 @@ describe("tokenizer", () => {
       expect(shouldAutoCompact({ chatHistory, model })).toBe(false);
     });
 
-    it("should throw error when threshold becomes zero or negative", () => {
-      // With extremely high maxTokens relative to context, threshold can become <= 0
-      const model = createModel(1000, 800); // maxTokens is 80% of context
-      // ratioBuffer = ceil(0.2 * 200) = 40, safeBuffer = max(800, 40) = 800
-      // compactionBuffer = min(800, 15k) = 800
-      // Threshold: 1000 - 800 - 800 = -600 (negative!)
-      const chatHistory = createChatHistory(1); // Minimal input
-
-      expect(() => shouldAutoCompact({ chatHistory, model })).toThrow(
-        "max_tokens is larger than context_length, which should not be possible. Please check your configuration.",
-      );
-    });
-
-    it("should throw error when maxTokens equals contextLength", () => {
-      const model = createModel(1000, 1000); // maxTokens equals contextLength
-      const chatHistory = createChatHistory(1); // Minimal input
-
-      expect(() => shouldAutoCompact({ chatHistory, model })).toThrow(
-        "max_tokens is larger than context_length, which should not be possible. Please check your configuration.",
-      );
-    });
-
-    it("should throw error when maxTokens exceeds contextLength", () => {
-      const model = createModel(1000, 1200); // maxTokens exceeds contextLength
-      const chatHistory = createChatHistory(1); // Minimal input
-
-      expect(() => shouldAutoCompact({ chatHistory, model })).toThrow(
-        "max_tokens is larger than context_length, which should not be possible. Please check your configuration.",
-      );
-    });
+    it.each([
+      ["leaves too little", 800],
+      ["equals the window", 1000],
+      ["exceeds the window", 1200],
+    ])(
+      "keeps a quarter for the reply when maxTokens %s",
+      (_name, maxTokens) => {
+        // reserve 250, input space 750, buffer 250: threshold 500
+        const model = createModel(1000, maxTokens);
+        expect(
+          shouldAutoCompact({ chatHistory: createChatHistory(1), model }),
+        ).toBe(false);
+        expect(
+          shouldAutoCompact({ chatHistory: createChatHistory(600), model }),
+        ).toBe(true);
+      },
+    );
 
     it("should handle edge case with very small context limit", () => {
       const model = createModel(200, 50); // Small context
