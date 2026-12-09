@@ -18,7 +18,9 @@ export const DEFAULT_CONTEXT_LENGTH = 200_000;
  */
 export function getModelContextLimit(model: ModelConfig): number {
   return (
-    model.defaultCompletionOptions?.contextLength ?? DEFAULT_CONTEXT_LENGTH
+    model.contextLength ??
+    model.defaultCompletionOptions?.contextLength ??
+    DEFAULT_CONTEXT_LENGTH
   );
 }
 

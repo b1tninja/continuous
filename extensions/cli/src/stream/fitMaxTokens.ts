@@ -4,6 +4,7 @@ import { fitCompiledRequest } from "core/llm/requestFit.js";
 interface FitModel {
   model?: string;
   provider?: string;
+  contextLength?: number;
   defaultCompletionOptions?: { maxTokens?: number; contextLength?: number };
 }
 
@@ -41,7 +42,8 @@ export function fitSentCap(
 ): SentCap {
   const configured = model.defaultCompletionOptions?.maxTokens;
   if (configured === undefined || configured === null) return {};
-  const contextLength = model.defaultCompletionOptions?.contextLength;
+  const contextLength =
+    model.contextLength ?? model.defaultCompletionOptions?.contextLength;
   const fitted = fitCompiledRequest({
     model: model.model ?? "",
     provider: model.provider,

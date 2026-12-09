@@ -8,6 +8,7 @@ import {
 import { resolveRequestedCwd } from "core/tools/implementations/terminalCwd.js";
 import { commandLintGate } from "core/tools/permissions/commandLint.js";
 import { missingBinaryGate } from "core/tools/permissions/missingBinaryGate.js";
+import { modelServerGate } from "core/tools/permissions/modelServerGate.js";
 import { stripAnsi } from "core/util/ansi.js";
 import { getCommandExecutor } from "core/util/commandExecutor.js";
 import { decodeCommandOutput } from "core/util/commandOutput.js";
@@ -82,13 +83,23 @@ export function describeShell(): string {
   return environmentDisclosure().toolSentence;
 }
 
+// The API base of the model running this session, when the service is up
+function currentApiBase(): string | undefined {
+  try {
+    return services.model?.getState()?.model?.apiBase;
+  } catch {
+    return undefined;
+  }
+}
+
 // Why a command is not run: its place (WSL) is not there, or the lint
 function commandBlocked(command: string): string | undefined {
   const executor = getCommandExecutor();
   return (
     executor.unavailable ??
     commandLintGate(command, executor.shell.kind) ??
-    missingBinaryGate(command, executor)
+    missingBinaryGate(command, executor) ??
+    modelServerGate(command, executor, currentApiBase())
   );
 }
 

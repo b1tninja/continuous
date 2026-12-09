@@ -1,3 +1,4 @@
+import { ReplyToolCalls } from "./toolArguments.js";
 import {
   ModelRole,
   ToolDialectSetting,
@@ -1397,34 +1398,48 @@ export abstract class BaseLLM implements ILLM {
     // The reply's finish_reason arrives on a chunk before the usage chunk;
     // it goes onto the usage so an empty reply can say why it stopped
     let finishReason: string | undefined;
-    for await (const chunk of stream) {
-      if (!this.lastRequestId && typeof (chunk as any).id === "string") {
-        this.lastRequestId = (chunk as any).id;
-      }
-      const reason = chunk.choices?.[0]?.finish_reason;
-      if (reason) finishReason = reason;
-      const promptProgress = promptProgressOf(chunk);
-      if (promptProgress) {
-        yield { role: "assistant", content: "", promptProgress };
-        continue;
-      }
-      // llama.cpp, Strata and Ollama's OpenAI endpoint time the request; the
-      // timings arrive with the usage, or on an earlier chunk
-      if ((chunk as any).timings) timings = (chunk as any).timings;
-      for (const chatChunk of messagesFromChatCompletionChunk(chunk as any)) {
-        if (chatChunk.role === "assistant" && chatChunk.usage && timings) {
-          chatChunk.usage = withServerTimings(chatChunk.usage, timings);
+    const toolCalls = new ReplyToolCalls();
+    // `finally`: a cancelled or dropped stream is where calls get cut off
+    try {
+      for await (const chunk of stream) {
+        toolCalls.add((chunk as any).choices?.[0]?.delta?.tool_calls);
+        if (!this.lastRequestId && typeof (chunk as any).id === "string") {
+          this.lastRequestId = (chunk as any).id;
         }
-        if (chatChunk.role === "assistant" && chatChunk.usage && finishReason) {
-          chatChunk.usage = withResponseInfo(chatChunk.usage, {
-            stopReason: finishReason,
-          });
+        const reason = chunk.choices?.[0]?.finish_reason;
+        if (reason) finishReason = reason;
+        const promptProgress = promptProgressOf(chunk);
+        if (promptProgress) {
+          yield { role: "assistant", content: "", promptProgress };
+          continue;
         }
-        yield chatChunk;
+        // llama.cpp, Strata and Ollama's OpenAI endpoint time the request; the
+        // timings arrive with the usage, or on an earlier chunk
+        if ((chunk as any).timings) timings = (chunk as any).timings;
+        for (const chatChunk of messagesFromChatCompletionChunk(chunk as any)) {
+          if (chatChunk.role === "assistant" && chatChunk.usage && timings) {
+            chatChunk.usage = withServerTimings(chatChunk.usage, timings);
+          }
+          if (
+            chatChunk.role === "assistant" &&
+            chatChunk.usage &&
+            finishReason
+          ) {
+            chatChunk.usage = withResponseInfo(chatChunk.usage, {
+              stopReason: finishReason,
+            });
+          }
+          yield chatChunk;
+        }
+        if (
+          (chunk as any).citations &&
+          Array.isArray((chunk as any).citations)
+        ) {
+          onCitations((chunk as any).citations);
+        }
       }
-      if ((chunk as any).citations && Array.isArray((chunk as any).citations)) {
-        onCitations((chunk as any).citations);
-      }
+    } finally {
+      toolCalls.report(body.model, finishReason);
     }
   }
 
@@ -1440,6 +1455,9 @@ export abstract class BaseLLM implements ILLM {
     const messages = fromChatResponse(response as any);
     const timings = (response as any).timings;
     const finishReason = response.choices?.[0]?.finish_reason;
+    const toolCalls = new ReplyToolCalls();
+    toolCalls.add((response as any).choices?.[0]?.message?.tool_calls);
+    toolCalls.report(body.model, finishReason ?? undefined);
     for (const msg of messages) {
       if (msg.role === "assistant" && msg.usage && timings) {
         msg.usage = withServerTimings(msg.usage, timings);

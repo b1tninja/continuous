@@ -270,6 +270,28 @@ export function getAutoCompactMessage(model: ModelConfig): string {
 }
 
 /**
+ * The part of the window kept for the reply: `maxTokens`, unless that leaves
+ * nothing to compact into (it may be larger than the window). Then a quarter
+ * of the window; the request's own cap is fitted to the room left anyway.
+ */
+export function getReplyReserve(model: ModelConfig): number {
+  const contextLimit = getModelContextLimit(model);
+  const maxTokens = getModelMaxTokens(model);
+  const inputSpace = contextLimit - maxTokens;
+  const buffer =
+    model.contextManagement?.autoCompactRatio === undefined
+      ? Math.min(
+          Math.max(
+            maxTokens,
+            Math.ceil((1 - AUTO_COMPACT_BUFFER_RATIO) * inputSpace),
+          ),
+          AUTO_COMPACT_BUFFER_CAP,
+        )
+      : 0;
+  return inputSpace - buffer > 0 ? maxTokens : Math.floor(contextLimit / 4);
+}
+
+/**
  * Input token count at which auto-compaction triggers.
  *
  * By default this keeps a buffer of up to AUTO_COMPACT_BUFFER_CAP tokens below
@@ -281,7 +303,7 @@ export function getAutoCompactMessage(model: ModelConfig): string {
  */
 export function getAutoCompactThreshold(model: ModelConfig): number {
   const contextLimit = getModelContextLimit(model);
-  const maxTokens = getModelMaxTokens(model);
+  const maxTokens = getReplyReserve(model);
   const inputSpace = contextLimit - maxTokens;
   const { autoCompactRatio, autoCompactTokens } = model.contextManagement ?? {};
 
@@ -303,14 +325,7 @@ export function getAutoCompactThreshold(model: ModelConfig): number {
     threshold = Math.min(threshold, autoCompactTokens);
   }
 
-  // Ensure we have positive space available for input
-  if (inputSpace <= 0 || threshold <= 0) {
-    throw new Error(
-      `max_tokens is larger than context_length, which should not be possible. Please check your configuration.`,
-    );
-  }
-
-  return threshold;
+  return Math.max(0, threshold);
 }
 
 /**
@@ -329,7 +344,7 @@ export function shouldAutoCompact(params: AutoCompactParams): boolean {
     model,
   });
   const contextLimit = getModelContextLimit(model);
-  const maxTokens = getModelMaxTokens(model);
+  const maxTokens = getReplyReserve(model);
   const compactionThreshold = getAutoCompactThreshold(model);
 
   const toolTokens = tools ? countToolDefinitionTokens(tools) : 0;
