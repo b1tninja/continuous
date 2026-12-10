@@ -210,6 +210,23 @@ describe("the environment after a compaction", () => {
     expect(text(messages[2].content)).not.toContain(env.firstMessageBlock);
   });
 
+  it("carries a change of folder, not old editor or command notices", () => {
+    const state = compacted();
+    const at = { userTurn: 0, localDay: "2026-11-12" };
+    state.session.environment = {
+      ...environmentOf(),
+      notices: [
+        { ...at, text: "CHANGE-NOTICE", kind: "change" },
+        { ...at, text: "EDITOR-NOTICE", kind: "editor" },
+        { ...at, text: "COMMANDS-NOTICE", kind: "commands" },
+      ],
+    } as any;
+    const summary = text(buildChatRequest(state).messages[1].content);
+    expect(summary).toContain("CHANGE-NOTICE");
+    expect(summary).not.toContain("EDITOR-NOTICE");
+    expect(summary).not.toContain("COMMANDS-NOTICE");
+  });
+
   it("is the same bytes in the next request", () => {
     const first = buildChatRequest(compacted()).messages;
     const state = compacted();

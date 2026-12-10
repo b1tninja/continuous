@@ -32,7 +32,9 @@ export function restoreEnvironmentCheckpoint(
   if (at < 0) return messages;
   const lost = notices.filter((n) => n.userTurn < summarisedTurns);
   const lastDate = lost.filter(isDateNotice).at(-1);
-  const kept = lost.filter((n) => !isDateNotice(n) || n === lastDate);
+  // The editor's state and running commands are told again after a compaction,
+  // so the summarised turns' copies would arrive stale and twice
+  const kept = lost.filter((n) => n.kind === "change" || n === lastDate);
   if (!firstBlock && kept.length === 0) return messages;
   const summary = messages[at];
   const content = withTrailingText(
