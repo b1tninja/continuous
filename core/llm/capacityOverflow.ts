@@ -61,7 +61,7 @@ export function parseCapacityOverflow(
   if (!PATTERNS.some((re) => re.test(message))) return undefined;
   if (parseContextOverflow(message)) return undefined;
   const positions = toNumber(POSITIONS.exec(message)?.[1]);
-  return positions !== undefined ? { positions } : {};
+  return positions === undefined ? {} : { positions };
 }
 
 export function isCapacityOverflow(message: string | undefined): boolean {
