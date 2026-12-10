@@ -5,7 +5,7 @@ import {
   PromptLog,
   type StreamDiffLinesType,
 } from "..";
-import { DEFAULT_MAX_TOKENS } from "../llm/constants";
+import { runawayOutputLimit } from "../llm/outputLimit";
 import { countTokens } from "../llm/countTokens";
 import { renderChatMessage } from "../util/messageContent";
 import { APPLY_UNIQUE_TOKEN } from "./constants.js";
@@ -30,10 +30,26 @@ export async function* recursiveStream(
   currentBuffer = "",
   isContinuation = false,
 ): AsyncGenerator<string | ChatMessage> {
-  const maxTokens = llm.completionOptions?.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const maxTokens = runawayOutputLimit({
+    apiBase: llm.apiBase,
+    maxTokens: llm.completionOptions?.maxTokens,
+    contextLength: llm.contextLength,
+  });
   const safeTokens = maxTokens * INFINITE_STREAM_SAFETY;
-  let totalTokens = 0;
   let buffer = currentBuffer;
+  // The reply is counted as one text: counting each streamed piece on its own
+  // came to more than twice the real number. A token is at least a character,
+  // so nothing is counted until the text is that long, then every 1000 on.
+  let countAt = safeTokens;
+  const checkLength = () => {
+    if (buffer.length < countAt) return;
+    countAt = buffer.length + 1000;
+    if (countTokens(buffer) >= safeTokens) {
+      throw new Error(
+        "Token limit reached. File/range likely too large for this edit",
+      );
+    }
+  };
   // let whiteSpaceAtEndOfBuffer = buffer.match(/\s*$/)?.[0] ?? ""; // attempts at fixing whitespace bug with recursive boundaries
 
   const injectApplyToken = type === "apply" && shouldInjectApplyToken(llm);
@@ -49,28 +65,7 @@ export async function* recursiveStream(
     for await (const chunk of generator) {
       yield chunk;
       buffer += chunk;
-      totalTokens += countTokens(chunk);
-
-      if (totalTokens >= safeTokens) {
-        throw new Error(
-          "Token limit reached. File/range likely too large for this edit",
-        );
-        // const continuationPrompt = `${RECURSIVE_PROMPT}:\n\n${buffer}`;
-
-        // await generator.return(DUD_PROMPT_LOG); // kill the previous generator
-
-        // // TODO - Prediction capabilities lost because of partial input
-        // yield* recursiveStream(
-        //   llm,
-        //   abortController,
-        //   continuationPrompt,
-        //   undefined,
-        //   buffer,
-        //   true,
-        // ); // Recursively stream the continuation
-
-        // return;
-      }
+      checkLength();
     }
   } else {
     const promptMessages = injectApplyToken
@@ -87,35 +82,7 @@ export async function* recursiveStream(
       yield chunk;
       const rendered = renderChatMessage(chunk);
       buffer += rendered;
-      totalTokens += countTokens(chunk.content);
-
-      if (totalTokens >= safeTokens) {
-        throw new Error(
-          "Token limit reached. File/range likely too large for this edit",
-        );
-        // const continuationPrompt: ChatMessage[] = [
-        //   ...(isContinuation ? prompt.slice(0, -2) : prompt),
-        //   {
-        //     role: "assistant",
-        //     content: buffer,
-        //   },
-        //   {
-        //     role: "user",
-        //     content: RECURSIVE_PROMPT,
-        //   },
-        // ];
-
-        // await generator.return(DUD_PROMPT_LOG);
-        // yield* recursiveStream(
-        //   llm,
-        //   abortController,
-        //   continuationPrompt,
-        //   undefined,
-        //   buffer,
-        //   true,
-        // );
-        // return;
-      }
+      checkLength();
     }
   }
 }
