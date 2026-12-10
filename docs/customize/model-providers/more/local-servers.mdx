@@ -76,6 +76,21 @@ When a request still re-reads much more than the part that changed, the cache-mi
 
 The reused count comes from the response's `prompt_tokens_details.cached_tokens`, or llama.cpp's `timings.cache_n`. When the stream has neither and the server is Strata, Continuous reads Strata's `/metrics` once after the request for its `reused` count. Nothing is polled, and nothing is sent anywhere but the configured server.
 
+### When the server runs out of room
+
+A server can have less room for one conversation than the model's window. The room it holds a conversation in (the KV cache) is GPU memory, shared with every other request it is running: on 2026-12-09 a Basalt server stopped a conversation at about 625,000 tokens with the model configured for 1,048,576, so compaction at 70% and 85% of the window never came first. The request fails after part of the reply has streamed, with an error such as "the KV pool had no room for this conversation to grow".
+
+Continuous then:
+
+1. remembers the size the conversation had (prompt and reply, estimated) for that model on that server, in `measured-facts.json`. From then on compaction plans for the smaller of the model's window and that size less 10%, in the chat and in `cn`. It only ever lowers a window: a later failure at a larger size keeps the smaller one. It expires after 7 days, since the server may be restarted with more memory or run alone; another server or another model starts with none.
+2. drops the part of the reply that streamed, so nothing is shown twice and no tool call is left that never ran;
+3. compacts the conversation for the lowered window (in the chat, as an agent's tool round does; Stop stops it);
+4. sends the request again, once.
+
+A second failure in the same turn is not retried: the error is shown with a sentence saying what was tried. With `contextManagement.plannedCompaction: false`, or on a hosted provider, the chat does not compact and says so; the size is still remembered. `cn` has no setting that turns compaction off, so it always compacts. Each failure is kept in the session file under `requestFailures` (time, model, kind, sizes and what was done, never the message).
+
+The size shows under **Models → Configure → Context & cost**, where **Clear** forgets it, and in `continuous facts`, where `--clear-capacity` does. Compaction then plans for the model's window again.
+
 ### Planned compaction and the pre-warm
 
 Past 70% of the window, the summary of the older turns is made in the background while you are idle (`contextManagement.plannedCompaction`, on by default for local servers). A line above the input says when it is ready. On a local server it waits for you: **Compact now** applies it, keeping the newest turns word for word, and the next message reads the summary and those turns once (about 12 s for 58k tokens on Strata). If the conversation reaches 85% first, or the last request already dropped the oldest messages to fit, your message waits and **Compact now (summary ready), then send** applies it at once; **Continue anyway** drops the oldest block instead. Nothing is re-read without you choosing it.
