@@ -189,6 +189,7 @@ describe("a model object reads the limit", () => {
       expect(entry?.limit).toBe(562500);
       expect(llm.capacityLimit?.failedAt).toBe(625000);
       expect(llm.contextLength).toBe(562500);
+      expect(llm.uncappedContextLength).toBe(1048576);
       // A window already smaller than the limit is left alone
       const small = new MockLLM({
         model: MODEL.model,

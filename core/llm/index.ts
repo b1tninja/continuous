@@ -515,9 +515,12 @@ export abstract class BaseLLM implements ILLM {
   }
 
   get contextLength() {
-    return this.withCapacityLimit(
-      this._contextLength ?? DEFAULT_CONTEXT_LENGTH,
-    );
+    return this.withCapacityLimit(this.uncappedContextLength);
+  }
+
+  /** The window before the capacity limit: configured, reported or published. */
+  get uncappedContextLength(): number {
+    return this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
   }
 
   /**

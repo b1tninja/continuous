@@ -135,6 +135,8 @@ export interface ILLM
    * `limit`, never raised.
    */
   readonly capacityLimit?: import("./util/measuredCapacity").CapacityEntry;
+  /** `contextLength` before the capacity limit lowered it. */
+  readonly uncappedContextLength?: number;
   /**
    * Where `completionOptions.maxTokens` came from. `none` means no output cap
    * is sent and the server decides (a local OpenAI-compatible server with no
@@ -2813,6 +2815,8 @@ export interface ModelDescription {
    * its `limit`; this says why.
    */
   capacityLimit?: import("./util/measuredCapacity").CapacityEntry;
+  /** With `capacityLimit`: the window before it lowered `contextLength`. */
+  uncappedContextLength?: number;
   /** Where `completionOptions.maxTokens` came from; `none`: no cap is sent. */
   maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
   maxStopWords?: number;

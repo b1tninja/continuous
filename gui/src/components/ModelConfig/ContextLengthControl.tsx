@@ -6,6 +6,8 @@ import {
   formatNotch,
   nearestNotchIndex,
 } from "core/llm/contextNotches";
+import type { CapacityEntry } from "core/util/measuredCapacity";
+import { CapacityLimitNote } from "./CapacityLimitNote";
 import { ValueState } from "./ValueState";
 
 const inputClass =
@@ -41,6 +43,7 @@ export function ContextLengthControl({
   error,
   published,
   source,
+  capacity,
   inputId = "context-length-number",
   testId = "context-length-slider",
   state,
@@ -51,6 +54,8 @@ export function ContextLengthControl({
   error?: string;
   published?: number;
   source?: ModelDescription["contextLengthSource"];
+  /** The size the model's server ran out of room at, when it is remembered. */
+  capacity?: { entry: CapacityEntry; title?: string };
   inputId?: string;
   testId?: string;
   /** The window's value state: shown in place of the "default" texts, with Reset. */
@@ -77,6 +82,9 @@ export function ContextLengthControl({
         <span className="text-2xs text-description-muted">
           {windowNote(source, fallback)}
         </span>
+      )}
+      {capacity && (
+        <CapacityLimitNote entry={capacity.entry} title={capacity.title} />
       )}
       <input
         type="range"
