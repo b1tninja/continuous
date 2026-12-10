@@ -130,6 +130,14 @@ export interface ILLM
    */
   readonly detectedContextLength?: number;
   /**
+   * The size this model's server ran out of room at, when it did recently
+   * (core/util/measuredCapacity.ts): `contextLength` is lowered to its
+   * `limit`, never raised.
+   */
+  readonly capacityLimit?: import("./util/measuredCapacity").CapacityEntry;
+  /** `contextLength` before the capacity limit lowered it. */
+  readonly uncappedContextLength?: number;
+  /**
    * Where `completionOptions.maxTokens` came from. `none` means no output cap
    * is sent and the server decides (a local OpenAI-compatible server with no
    * known cap).
@@ -471,6 +479,49 @@ export interface Session {
    * on resume so the prompt keeps the bytes it started with.
    */
   environment?: SessionEnvironment;
+  /**
+   * Optional: requests that failed in this session, newest last, kept so a
+   * failure can be looked into later. Kinds, sizes and times only: never the
+   * message, a prompt or a key.
+   */
+  requestFailures?: SessionRequestFailure[];
+}
+
+/** A request that failed (the IDE's and `cn`'s record of it). */
+export interface SessionRequestFailure {
+  /** When the failure was seen (ms since epoch). */
+  at: number;
+  mode?: string;
+  provider: string;
+  model: string;
+  /**
+   * capacity: the server had no room for the conversation to grow
+   * (core/llm/capacityOverflow.ts).
+   */
+  kind: "throttled" | "overloaded" | "capacity" | "other";
+  /** HTTP status when the message carried one. */
+  status?: number;
+  /** Positions (prompt and reply tokens) at the failure, counted or estimated. */
+  positions?: number;
+  /** The window planned for before the failure. */
+  contextLength?: number;
+  /** The capacity limit remembered from it (core/util/measuredCapacity.ts). */
+  limit?: number;
+  /**
+   * What was done about it: compacted and sent again once; not compacted
+   * (compaction off, a cloud model, nothing to summarise, the summary
+   * failed); the one retry was already used; or the person stopped it.
+   */
+  recovery?:
+    | "compacted-retry"
+    | "compaction-off"
+    | "not-local"
+    | "nothing-to-compact"
+    | "compaction-failed"
+    | "already-retried"
+    | "stopped";
+  /** The conversation's size after the compaction, estimated. */
+  compactedTo?: number;
 }
 
 /** The session's frozen environment and the detail level it was rendered at. */
@@ -2758,6 +2809,14 @@ export interface ModelDescription {
   contextLengthSource?: "config" | "provider" | "published" | "unknown";
   /** The window detection found, whatever the config set (see ILLM). */
   detectedContextLength?: number;
+  /**
+   * The size this model's server ran out of room at, when it did recently
+   * (core/util/measuredCapacity.ts). `contextLength` is already lowered to
+   * its `limit`; this says why.
+   */
+  capacityLimit?: import("./util/measuredCapacity").CapacityEntry;
+  /** With `capacityLimit`: the window before it lowered `contextLength`. */
+  uncappedContextLength?: number;
   /** Where `completionOptions.maxTokens` came from; `none`: no cap is sent. */
   maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
   maxStopWords?: number;

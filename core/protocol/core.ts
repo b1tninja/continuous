@@ -759,6 +759,20 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     ProbeStatus,
   ];
   /**
+   * The selected chat model's server had no room for the conversation at
+   * `positions` (prompt and reply tokens, counted or estimated): remember it
+   * (core/util/measuredCapacity.ts) and reload the config so the model comes
+   * back with the lowered window. Answers the limit in force and the window
+   * compaction now plans for; `{}` when nothing was recorded (no model, or a
+   * model with no address). Never throws.
+   */
+  "llm/recordCapacityOverflow": [
+    { title?: string; positions: number },
+    { limit?: number; contextLength?: number },
+  ];
+  /** Forget the selected (or named) chat model's capacity limit. True when there was one. */
+  "llm/clearCapacityLimit": [{ title?: string }, boolean];
+  /**
    * The deprecation or retirement notice for a configured Anthropic model,
    * from the checked-in table and the lifecycle the user's own key last
    * returned (core/util/modelRetirement.ts). No network call.

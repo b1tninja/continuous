@@ -138,6 +138,8 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
     detail: "No server in tests",
   },
   "llm/strataMetrics": undefined,
+  "llm/recordCapacityOverflow": {},
+  "llm/clearCapacityLimit": false,
   "context/getContextItems": [
     {
       id: {

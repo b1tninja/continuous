@@ -1,6 +1,11 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import type { ChatHistoryItem } from "core/index.js";
 import { getAdjustedTokenCountFromModel } from "core/llm/getAdjustedTokenCount.js";
+import {
+  type CapacityEntry,
+  effectiveContextLength,
+  findCapacityLimit,
+} from "core/util/measuredCapacity.js";
 import { encode } from "gpt-tokenizer";
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions.mjs";
 
@@ -17,11 +22,27 @@ export const DEFAULT_CONTEXT_LENGTH = 200_000;
  * @returns The context length limit in tokens
  */
 export function getModelContextLimit(model: ModelConfig): number {
-  return (
+  const configured =
     model.contextLength ??
     model.defaultCompletionOptions?.contextLength ??
-    DEFAULT_CONTEXT_LENGTH
-  );
+    DEFAULT_CONTEXT_LENGTH;
+  // Lowered, never raised, to the size the model's server ran out of room
+  // at, while it is remembered (core/util/measuredCapacity.ts)
+  return effectiveContextLength(configured, capacityLimitOf(model));
+}
+
+/** The remembered capacity limit for a model's server, if any. */
+export function capacityLimitOf(model: ModelConfig): CapacityEntry | undefined {
+  if (!model.provider || !model.model) return undefined;
+  try {
+    return findCapacityLimit({
+      provider: model.provider,
+      apiBase: model.apiBase,
+      model: model.model,
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 export function getModelMaxTokens(model: ModelConfig): number {

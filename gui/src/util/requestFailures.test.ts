@@ -39,6 +39,15 @@ describe("classifyRequestFailure", () => {
     );
   });
 
+  it("calls a server with no room for the conversation capacity", () => {
+    expect(
+      classifyRequestFailure(
+        "Error streaming response: the KV pool had no room for this conversation to grow while every running request waited for room",
+      ),
+    ).toBe("capacity");
+    expect(classifyRequestFailure("KV cache is full")).toBe("capacity");
+  });
+
   it("does not count a request the user stopped", () => {
     expect(classifyRequestFailure("The operation was aborted")).toBeUndefined();
     expect(classifyRequestFailure("Request cancelled")).toBeUndefined();
@@ -64,10 +73,11 @@ describe("failure list", () => {
         failure("throttled"),
         failure("other"),
       ]),
-    ).toEqual({ throttled: 2, overloaded: 0, other: 1 });
+    ).toEqual({ throttled: 2, overloaded: 0, capacity: 0, other: 1 });
     expect(countFailures(undefined)).toEqual({
       throttled: 0,
       overloaded: 0,
+      capacity: 0,
       other: 0,
     });
   });

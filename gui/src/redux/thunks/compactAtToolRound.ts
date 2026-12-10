@@ -187,7 +187,7 @@ export async function compactAtToolRound(args: {
     const after = getState();
     if (
       after.session.id !== sessionId ||
-      currentCompactionPlan(after)?.id !== plan.id
+      currentCompactionPlan(after, plan.window)?.id !== plan.id
     ) {
       return "failed";
     }

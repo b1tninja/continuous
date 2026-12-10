@@ -1,4 +1,4 @@
-import { createAsyncThunk } from "@reduxjs/toolkit";
+import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
 
 import StreamErrorDialog from "../../pages/gui/StreamError";
 import { noteProviderFailure } from "../../util/chatDebugLog";
@@ -25,13 +25,16 @@ import {
 import { setDialogMessage, setShowDialog } from "../slices/uiSlice";
 import { ThunkApiType } from "../store";
 import { cancelStream } from "./cancelStream";
+import { recoverFromCapacityOverflow } from "./capacityRecovery";
 import { saveCurrentSession } from "./session";
+import { streamNormalInput } from "./streamNormalInput";
 
 export const streamThunkWrapper = createAsyncThunk<
   void,
   () => Promise<void>,
   ThunkApiType
->("chat/streamWrapper", async (runStream, { dispatch, getState }) => {
+>("chat/streamWrapper", async (firstRun, { dispatch, getState, extra }) => {
+  let runStream = firstRun;
   for (let attempt = 0; attempt <= OVERLOADED_RETRIES; attempt++) {
     try {
       await runStream();
@@ -57,6 +60,12 @@ export const streamThunkWrapper = createAsyncThunk<
       if (!isCompileChatError(e)) {
         noteProviderFailure(message);
       }
+      // The server had no room for the conversation: it is compacted and
+      // sent again, once per turn (capacityRecovery.ts)
+      const capacity =
+        kind === "capacity" && !isCompileChatError(e)
+          ? await recoverFromCapacityOverflow({ dispatch, getState, extra })
+          : undefined;
       if (kind && selectedModel) {
         dispatch(
           recordRequestFailure({
@@ -66,8 +75,29 @@ export const streamThunkWrapper = createAsyncThunk<
             model: selectedModel.model,
             kind,
             ...(statusCode !== undefined && { status: statusCode }),
+            ...capacity?.failure,
           }),
         );
+      }
+      if (capacity?.kind === "retry") {
+        // The compacted conversation goes out from the history as it now
+        // stands. The caller's own steps (adding the message, the tool
+        // result) already ran and must not run twice. Not counted against
+        // the overload retries; capacityRecovery allows one per turn.
+        runStream = async () => {
+          unwrapResult(await dispatch(streamNormalInput({})));
+        };
+        attempt--;
+        continue;
+      }
+      if (capacity?.kind === "stopped") {
+        // Stop during the compaction ended the turn as Stop does
+        if (!getState().session.isInEdit) {
+          await dispatch(
+            saveCurrentSession({ openNewSession: false, generateTitle: false }),
+          );
+        }
+        return;
       }
 
       // The same reading of the error as the failure record above: the
@@ -90,7 +120,14 @@ export const streamThunkWrapper = createAsyncThunk<
         dispatch(setSteeredMessages(steeredIds));
       } else {
         await dispatch(cancelStream({ loop: "error", detail: message }));
-        dispatch(setDialogMessage(<StreamErrorDialog error={e} />));
+        dispatch(
+          setDialogMessage(
+            <StreamErrorDialog
+              error={e}
+              {...(capacity?.kind === "show" && { detail: capacity.detail })}
+            />,
+          ),
+        );
         dispatch(setShowDialog(true));
 
         // A failed turn is saved too, so the request and whatever was

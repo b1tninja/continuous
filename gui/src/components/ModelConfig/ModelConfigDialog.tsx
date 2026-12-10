@@ -37,7 +37,15 @@ import { costOf } from "core/util/costOf";
 import { USER_PRICE_SOURCE, userPriceOf } from "core/util/modelPrice";
 import type { Suggestion } from "core/util/suggestedSettings";
 import { providerRecoversText } from "core/util/toolDialectLeak";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ContextLengthControl } from "./ContextLengthControl";
 import { notSetContext } from "./modelFacts";
 import { ModelOverview, restFields } from "./ModelOverview";
@@ -634,7 +642,10 @@ export function ModelConfigDialog({
               form={form}
               update={update}
               error={errors.contextLength}
-              published={loaded?.contextLength}
+              published={loaded?.uncappedContextLength ?? loaded?.contextLength}
+              capacity={
+                loaded?.capacityLimit && { entry: loaded.capacityLimit, title }
+              }
               source={loaded?.contextLengthSource}
               state={stateOf(CONTEXT_KEY)}
               onGo={goFor(stateOf(CONTEXT_KEY))}
@@ -785,7 +796,15 @@ export function ModelConfigDialog({
                     value={contextField(form)}
                     onChange={(value) => update(CONTEXT_KEY, value)}
                     error={errors.contextLength}
-                    published={loaded?.contextLength}
+                    published={
+                      loaded?.uncappedContextLength ?? loaded?.contextLength
+                    }
+                    capacity={
+                      loaded?.capacityLimit && {
+                        entry: loaded.capacityLimit,
+                        title,
+                      }
+                    }
                     source={loaded?.contextLengthSource}
                     state={stateOf(CONTEXT_KEY)}
                     onGo={goFor(stateOf(CONTEXT_KEY))}
@@ -953,6 +972,7 @@ function CatalogContext(props: {
   error?: string;
   published?: number;
   source?: ModelDescription["contextLengthSource"];
+  capacity?: ComponentProps<typeof ContextLengthControl>["capacity"];
   state?: ResolvedValue;
   onGo?: () => void;
 }) {
@@ -968,6 +988,7 @@ function CatalogContext(props: {
         onChange={(value) => props.update(CONTEXT_KEY, value)}
         error={props.error}
         published={props.published}
+        capacity={props.capacity}
         source={props.source}
         state={props.state}
         onGo={props.onGo}

@@ -50,6 +50,10 @@ import {
   validateContextLength,
 } from "../util/tokenizer.js";
 
+import {
+  newCapacityRetryState,
+  recoverFromCapacityOverflow,
+} from "./capacityRecovery.js";
 import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
 import {
@@ -842,6 +846,7 @@ async function runTurn(
   const nudges: TurnNudges = { sinceToolUse: 0, thisTurn: 0, leaked: 0 };
   const midReplyDrop = newMidReplyDropState();
   const emptyReply: EmptyReplyState = { retried: false };
+  const capacityRetry = newCapacityRetryState();
   resetTurnGuards(isCompacting);
   if (!isCompacting && !fixedUse && persistSession) announceIdgafAtTurnStart();
 
@@ -917,14 +922,7 @@ async function runTurn(
     // Get response from LLM ("Steer now" interrupts only while it streams;
     // Loop mode sends each run without the turns before it)
     callbacks?.onModelStreaming?.(true);
-    const {
-      content,
-      toolCalls,
-      shouldContinue,
-      usage,
-      reasoning,
-      finishReason,
-    } = await processStreamingResponse({
+    const response = await processStreamingResponse({
       isHeadless,
       // Reasoning minted under an earlier tool list is left out on the
       // models that refuse it (core thinkingCutAfterToolChange)
@@ -944,7 +942,41 @@ async function runTurn(
       isCompacting,
       turnTail,
       midReplyDrop,
-    }).finally(() => callbacks?.onModelStreaming?.(false));
+    })
+      .then((r) => ({ ok: true as const, ...r }))
+      .catch((error: unknown) => ({ ok: false as const, error }))
+      .finally(() => callbacks?.onModelStreaming?.(false));
+    if (!response.ok) {
+      // The server had no room for the conversation: compacted and sent
+      // again, once per turn (capacityRecovery.ts); anything else is thrown
+      const recovered = await recoverFromCapacityOverflow(
+        response.error,
+        chatHistory,
+        capacityRetry,
+        {
+          model,
+          llmApi,
+          isHeadless,
+          isCompacting,
+          callbacks,
+          systemMessage,
+          tools,
+          persistSession,
+        },
+      );
+      if (!recovered.retry) throw recovered.error;
+      if (abortController?.signal.aborted) return finalResponse || fullResponse;
+      chatHistory = recovered.chatHistory;
+      continue;
+    }
+    const {
+      content,
+      toolCalls,
+      shouldContinue,
+      usage,
+      reasoning,
+      finishReason,
+    } = response;
 
     options.onRequest?.();
     if (mainRequest && !isCompacting) noteHeldToolsUsage(model, usage);

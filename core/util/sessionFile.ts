@@ -67,6 +67,9 @@ export function orderSession(session: Session): Session {
   if (session.environment) {
     ordered.environment = session.environment;
   }
+  if (session.requestFailures?.length) {
+    ordered.requestFailures = session.requestFailures;
+  }
   return ordered;
 }
 
