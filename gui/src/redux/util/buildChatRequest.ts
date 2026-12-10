@@ -42,6 +42,7 @@ import { selectModelUse } from "../selectors/selectModelUse";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import type { RootState } from "../store";
 import { constructMessages, summaryIndexOf } from "./constructMessages";
+import { restoreEnvironmentCheckpoint } from "./environmentCheckpoint";
 import { environmentInUse } from "./environmentInUse";
 import { getBaseSystemMessage } from "./getBaseSystemMessage";
 
@@ -372,7 +373,7 @@ export function buildChatRequest(
     : withEnvironment;
 
   const {
-    messages,
+    messages: constructed,
     appliedRules,
     appliedRuleIndex: runRuleIndex,
   } = constructMessages(
@@ -386,6 +387,15 @@ export function buildChatRequest(
       : [],
     state.ui.ruleSettings,
     systemToolsFramework,
+  );
+  // A summary replaces the first message, which carried the environment
+  const messages = restoreEnvironmentCheckpoint(
+    constructed,
+    sentItems.filter(
+      (item, n) => sentIndex[n] <= summaryAt && item.message.role === "user",
+    ).length,
+    environmentStrings?.firstMessageBlock,
+    notices,
   );
 
   const appliedRuleIndex =

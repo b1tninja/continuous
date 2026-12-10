@@ -192,3 +192,34 @@ describe("the date notice in the IDE request (ENV32)", () => {
     expect(recordOn(stateWith("agent"), "2026-11-12").added).toBe(false);
   });
 });
+
+describe("the environment after a compaction", () => {
+  function compacted(): RootState {
+    const state = stateWith("agent");
+    const history = state.session.history as any[];
+    history[1] = { ...history[1], conversationSummary: "SUMMARY-OF-OLD-TURNS" };
+    return state;
+  }
+
+  it("leads the summary, so the checkpoint is still sent", () => {
+    const { messages } = buildChatRequest(compacted());
+    expect(messages.map((m) => m.role)).toEqual(["system", "user", "user"]);
+    const summary = text(messages[1].content);
+    expect(summary.startsWith(env.firstMessageBlock)).toBe(true);
+    expect(summary).toContain("SUMMARY-OF-OLD-TURNS");
+    expect(text(messages[2].content)).not.toContain(env.firstMessageBlock);
+  });
+
+  it("is the same bytes in the next request", () => {
+    const first = buildChatRequest(compacted()).messages;
+    const state = compacted();
+    state.session.history.push({
+      message: { id: "a2", role: "assistant", content: "Done." },
+      contextItems: [],
+    } as any);
+    const next = buildChatRequest(state).messages;
+    expect(next.slice(0, first.length).map((m) => text(m.content))).toEqual(
+      first.map((m) => text(m.content)),
+    );
+  });
+});
