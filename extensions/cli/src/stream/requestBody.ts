@@ -228,6 +228,8 @@ export function buildChatRequestBody(args: {
   turnTail?: string;
   /** The prompt's token count from `validateContextLength`, to fit `max_tokens`. */
   promptTokens?: number;
+  /** The person's turns before `chatHistory`, for the notices (sentHistory.ts). */
+  userTurnBase?: number;
 }): ChatCompletionCreateParamsStreaming {
   const { model, chatHistory, systemMessage, tools, taskListBlock } = args;
   // The history as a conversation every provider accepts: an aborted or
@@ -240,13 +242,18 @@ export function buildChatRequestBody(args: {
     requiresAlternation: providerRequiresAlternation(model.provider),
   }).messages;
   const messages = withTurnTail(
-    withEnvironmentBlock([
-      { role: "system", content: systemMessage },
-      ...convertWithReplayedReasoning(
-        model.provider,
-        withParseableArguments(conversation),
-      ),
-    ] as ChatCompletionMessageParam[]),
+    withEnvironmentBlock(
+      [
+        { role: "system", content: systemMessage },
+        ...convertWithReplayedReasoning(
+          model.provider,
+          withParseableArguments(conversation),
+        ),
+      ] as ChatCompletionMessageParam[],
+      undefined,
+      undefined,
+      args.userTurnBase,
+    ),
     args.turnTail,
   );
   const reasoningEffort = reasoningEffortForModel(model);

@@ -12,6 +12,7 @@ vi.mock("./stream/streamChatResponse.js", () => ({
 }));
 
 vi.mock("./util/tokenizer.js", () => ({
+  countChatHistoryItemTokens: vi.fn(() => 10),
   countChatHistoryTokens: vi.fn(),
   getModelContextLimit: vi.fn(),
   getModelMaxTokens: vi.fn(),

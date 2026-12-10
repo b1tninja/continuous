@@ -13,6 +13,7 @@ import {
   getModelContextLimit,
 } from "../util/tokenizer.js";
 
+import { fromCheckpoint } from "./checkpoint.js";
 import { handleAutoCompaction } from "./streamChatResponse.autoCompaction.js";
 import type { StreamCallbacks } from "./streamChatResponse.types.js";
 
@@ -94,7 +95,7 @@ export async function recoverFromCapacityOverflow(
   let positions: number | undefined;
   try {
     positions = countTotalInputTokens({
-      chatHistory,
+      chatHistory: fromCheckpoint(chatHistory),
       model,
       systemMessage,
       tools,
@@ -188,7 +189,7 @@ export async function recoverFromCapacityOverflow(
   let compactedTo: number | undefined;
   try {
     compactedTo = countTotalInputTokens({
-      chatHistory: next,
+      chatHistory: fromCheckpoint(next),
       model,
       systemMessage,
       tools,

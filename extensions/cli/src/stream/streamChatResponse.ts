@@ -23,7 +23,6 @@ import {
 } from "../loop/loopBudget.js";
 import {
   consumeLoopTurnEnd,
-  loopRequestHistory,
   currentModelUse,
   loopRunGoing,
 } from "../loop/loopSession.js";
@@ -54,6 +53,7 @@ import {
   newCapacityRetryState,
   recoverFromCapacityOverflow,
 } from "./capacityRecovery.js";
+import { fromCheckpoint } from "./checkpoint.js";
 import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
 import {
@@ -77,6 +77,7 @@ import { resetRefusalCount } from "./refusalCap.js";
 import { resetRepeatGuard } from "./repeatGuard.js";
 import { buildChatRequestBody } from "./requestBody.js";
 import { dumpPromptSegments } from "./segmentDump.js";
+import { sentHistory } from "./sentHistory.js";
 import { injectSteeringMessage } from "./steering.js";
 import {
   handleAutoContinuation,
@@ -248,6 +249,11 @@ interface ProcessStreamingResponseOptions {
    * (midReplyDrop.ts). Without it such a failure is thrown.
    */
   midReplyDrop?: MidReplyDropState;
+  /**
+   * The person's turns before `chatHistory` (sentHistory.ts): the notices are
+   * numbered over the whole history, which a compaction keeps.
+   */
+  userTurnBase?: number;
 }
 
 /** Bedrock's request ID or the provider's response ID, from the first chunk that has one. */
@@ -475,7 +481,11 @@ export async function processStreamingResponse(
   // buildChatRequestBody for why the order matters to the prompt cache).
   // The block comes from the session's snapshot, gathered once and saved
   // with the session; a later local day adds one date notice (ENV32).
-  await prepareRequestEnvironment(chatHistory, isCompacting);
+  await prepareRequestEnvironment(
+    chatHistory,
+    isCompacting,
+    options.userTurnBase,
+  );
   const requestBody = buildChatRequestBody({
     model,
     chatHistory,
@@ -485,6 +495,7 @@ export async function processStreamingResponse(
     isCompacting,
     turnTail,
     promptTokens: fit.validation.inputTokens,
+    userTurnBase: options.userTurnBase,
   });
   // llama.cpp and Strata say how far they are in a long prompt when asked;
   // asked only when someone will see it, and only of a server whose /props
@@ -913,7 +924,12 @@ async function runTurn(
     // Run limits: do not send a request the budget, turn or time limit forbids
     if (
       runStoppedBefore(isCompacting, () =>
-        countTotalInputTokens({ chatHistory, model, systemMessage, tools }),
+        countTotalInputTokens({
+          chatHistory: fromCheckpoint(chatHistory),
+          model,
+          systemMessage,
+          tools,
+        }),
       )
     ) {
       break;
@@ -922,17 +938,20 @@ async function runTurn(
     // Get response from LLM ("Steer now" interrupts only while it streams;
     // Loop mode sends each run without the turns before it)
     callbacks?.onModelStreaming?.(true);
+    // From the newest summary on (sentHistory.ts). Reasoning minted under an
+    // earlier tool list is left out on the models that refuse it (core
+    // thinkingCutAfterToolChange)
+    const sent = sentHistory(
+      historyForHeldTools(
+        chatHistory,
+        preCompactionResult.wasCompacted ? undefined : held.thinkingCut,
+      ),
+      isCompacting,
+    );
     const response = await processStreamingResponse({
       isHeadless,
-      // Reasoning minted under an earlier tool list is left out on the
-      // models that refuse it (core thinkingCutAfterToolChange)
-      chatHistory: loopRequestHistory(
-        historyForHeldTools(
-          chatHistory,
-          preCompactionResult.wasCompacted ? undefined : held.thinkingCut,
-        ),
-        isCompacting,
-      ),
+      chatHistory: sent.history,
+      userTurnBase: sent.userTurnBase,
       model,
       llmApi,
       abortController,

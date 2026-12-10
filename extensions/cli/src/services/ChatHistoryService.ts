@@ -2,6 +2,7 @@ import type { ChatHistoryItem, ToolStatus } from "core/index.js";
 import { createHistoryItem } from "core/util/messageConversion.js";
 
 import { loadSessionById, updateSessionHistory } from "../session.js";
+import { checkpointIndex } from "../stream/checkpoint.js";
 import { logger } from "../util/logger.js";
 
 import { BaseService } from "./BaseService.js";
@@ -465,9 +466,8 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
    * Find compaction index in history
    */
   private findCompactionIndex(history: ChatHistoryItem[]): number | null {
-    const idx = history.findIndex(
-      (item) => item.conversationSummary !== undefined,
-    );
+    // The newest: a second compaction continues from the first
+    const idx = checkpointIndex(history);
     return idx === -1 ? null : idx;
   }
 

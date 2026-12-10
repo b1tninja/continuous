@@ -2,6 +2,7 @@ import { ModelConfig } from "@continuedev/config-yaml";
 import type { ChatHistoryItem } from "core/index.js";
 import { useMemo } from "react";
 
+import { fromCheckpoint } from "../../stream/checkpoint.js";
 import {
   calculateContextUsagePercentage,
   countChatHistoryTokens,
@@ -28,7 +29,11 @@ export function useContextPercentage({
     }
 
     // Calculate token count and percentage
-    const tokenCount = countChatHistoryTokens(chatHistory, model);
+    // What is sent: from the newest summary on (sentHistory.ts)
+    const tokenCount = countChatHistoryTokens(
+      fromCheckpoint(chatHistory),
+      model,
+    );
     const percentage = calculateContextUsagePercentage(tokenCount, model);
 
     return {

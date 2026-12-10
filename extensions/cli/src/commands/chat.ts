@@ -32,6 +32,7 @@ import {
   setSessionPersistence,
   updateSessionHistory,
 } from "../session.js";
+import { fromCheckpoint } from "../stream/checkpoint.js";
 import { streamChatResponse } from "../stream/streamChatResponse.js";
 import { telemetryService } from "../telemetry/telemetryService.js";
 import { startTUIChat } from "../ui/index.js";
@@ -144,20 +145,17 @@ async function handleManualCompaction(
   }
 }
 
-// Helper function to get streaming response based on compaction state
+// Helper function to get the streaming response
 async function getStreamingResponse(
-  compactionIndex: number | null | undefined,
   model: ModelConfig,
   llmApi: BaseLlmApi,
 ): Promise<string> {
   const abortController = new AbortController();
   // --format stream-json: the stream hears each reply and finished request
   const { callbacks, options } = headless.streamJsonHooks();
-  // The service's history for the LLM after a compaction, else the full one
-  const history =
-    compactionIndex !== null && compactionIndex !== undefined
-      ? services.chatHistory.getHistoryForLLM(compactionIndex)
-      : services.chatHistory.getHistory();
+  // The whole history: a compaction keeps it, and the request starts at its
+  // summary (stream/sentHistory.ts), with the turns counted from the start
+  const history = services.chatHistory.getHistory();
   return await streamChatResponse(
     history,
     model,
@@ -211,7 +209,7 @@ async function handleAutoCompaction(
               contextUsage:
                 calculateContextUsagePercentage(
                   countChatHistoryTokens(
-                    services.chatHistory.getHistory(),
+                    fromCheckpoint(services.chatHistory.getHistory()),
                     model,
                   ),
                   model,
@@ -290,11 +288,9 @@ async function processMessage(
     isHeadless,
     format,
     silent,
-    compactionIndex: initialCompactionIndex,
     firstAssistantResponse = false,
   } = options;
   let userInput = typedInput;
-  let compactionIndex = initialCompactionIndex;
   // Check for slash commands in headless mode
   if (userInput.trim() === "/compact") {
     return handleManualCompaction(chatHistory, model, llmApi, isHeadless);
@@ -315,18 +311,10 @@ async function processMessage(
   userInput = promptHook.prompt;
 
   // Check if auto-compacting is needed BEFORE adding user message
-  // The handleAutoCompaction function decides whether compaction is actually needed
-  const autoCompactionResult = await handleAutoCompaction(
-    chatHistory,
-    model,
-    llmApi,
-    isHeadless,
-    format,
-  );
-  if (autoCompactionResult !== null) {
-    compactionIndex = autoCompactionResult;
-    // Service already updated in handleAutoCompaction via setHistory
-  }
+  // The handleAutoCompaction function decides whether compaction is actually
+  // needed; it updates the service's history (setHistory), and the request
+  // starts at the summary it adds (stream/sentHistory.ts)
+  await handleAutoCompaction(chatHistory, model, llmApi, isHeadless, format);
 
   // Add user message to history AFTER potential compaction
   services.chatHistory.addUserMessage(userInput);
@@ -344,11 +332,7 @@ async function processMessage(
     const finalResponse =
       (await runTurnWithStopHooks({
         runTurn: async () => {
-          const response = await getStreamingResponse(
-            compactionIndex,
-            model,
-            llmApi,
-          );
+          const response = await getStreamingResponse(model, llmApi);
           // Generate session title after first assistant response
           if (firstTurn && firstAssistantResponse && response?.trim()) {
             await handleTitleGeneration(response, llmApi, model);
