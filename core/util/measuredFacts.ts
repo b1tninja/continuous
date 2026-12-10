@@ -156,16 +156,41 @@ function isEntry(v: unknown): v is MeasuredEntry {
   );
 }
 
+/**
+ * The whole file as written, with keys other parts of the app keep there
+ * (`capacity`, measuredCapacity.ts); empty when it is missing or unreadable.
+ * A writer keeps the keys it does not own.
+ */
+export function readMeasuredFile(
+  file = measuredFactsPath(),
+): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Write the file owner-only, through a temporary file. Throws on failure. */
+export function writeMeasuredFile(
+  file: string,
+  body: Record<string, unknown>,
+): void {
+  ensurePrivateDir(path.dirname(file));
+  const tmp = `${file}.${process.pid}.tmp`;
+  writePrivate(tmp, `${JSON.stringify(body, null, 2)}\n`);
+  fs.renameSync(tmp, file);
+}
+
 /** Entries of the file; empty when it is missing or unreadable. */
 export function readMeasuredEntries(
   file = measuredFactsPath(),
 ): MeasuredEntry[] {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as MeasuredFile;
-    return Array.isArray(parsed.entries) ? parsed.entries.filter(isEntry) : [];
-  } catch {
-    return [];
-  }
+  const entries = (readMeasuredFile(file) as Partial<MeasuredFile>).entries;
+  return Array.isArray(entries) ? entries.filter(isEntry) : [];
 }
 
 /** Whether recording is on: `probes.record: false` in the user-level config.yaml turns it off. */
@@ -257,11 +282,9 @@ export function recordProbe(
     const next = [...entries.filter((e) => e !== prev), entry]
       .sort((a, b) => a.readOn.localeCompare(b.readOn))
       .slice(-MAX_ENTRIES);
+    // The other keys (the remembered capacity limits) are kept as they are
     const body: MeasuredFile = { schemaVersion: 1, entries: next };
-    ensurePrivateDir(path.dirname(file));
-    const tmp = `${file}.${process.pid}.tmp`;
-    writePrivate(tmp, `${JSON.stringify(body, null, 2)}\n`);
-    fs.renameSync(tmp, file);
+    writeMeasuredFile(file, { ...readMeasuredFile(file), ...body });
     return entry;
   } catch {
     return undefined;

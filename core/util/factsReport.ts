@@ -5,6 +5,11 @@
  * measured-facts file and sends no request.
  */
 
+import {
+  type CapacityEntry,
+  describeCapacityLimit,
+  findCapacityLimit,
+} from "./measuredCapacity.js";
 import { findMeasured, measuredFactsOf } from "./measuredFacts.js";
 import {
   FACT_NAMES,
@@ -41,6 +46,8 @@ export interface FactsReport {
   /** True when a local measured result for this exact endpoint was found. */
   measured: boolean;
   facts: ResolvedFact[];
+  /** The size the server ran out of room at, while it is remembered. */
+  capacity?: CapacityEntry;
 }
 
 export function buildFactsReport(input: FactsReportInput): FactsReport {
@@ -62,6 +69,11 @@ export function buildFactsReport(input: FactsReportInput): FactsReport {
     },
     input.measuredFile,
   );
+  const capacity = findCapacityLimit(
+    { provider: input.provider, apiBase: input.apiBase, model: input.model },
+    input.now,
+    input.measuredFile,
+  );
   const all = resolveSurfaceFacts({
     ...surface,
     ...(family ? { modelFamily: family } : {}),
@@ -77,6 +89,7 @@ export function buildFactsReport(input: FactsReportInput): FactsReport {
     ...(family ? { family } : {}),
     measured: !!entry,
     facts: FACT_NAMES.map((n) => all[n] as ResolvedFact),
+    ...(capacity ? { capacity } : {}),
   };
 }
 
@@ -108,6 +121,11 @@ export function formatFactsReport(r: FactsReport): string[] {
       : "No local test of this endpoint was found: run `continuous test-connection --model` to add one.",
   ];
   for (const f of r.facts) lines.push(`  ${describeFact(f)}`);
+  if (r.capacity) {
+    lines.push(
+      `  capacity: ${describeCapacityLimit(r.capacity)}. Clear it: continuous facts --model ${r.model} --clear-capacity`,
+    );
+  }
   lines.push(`What each level may change: ${FACTS_DOC}`);
   return lines;
 }

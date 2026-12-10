@@ -183,6 +183,10 @@ import {
   editorSessionEnvironment,
 } from "./util/environmentSession";
 import { listCommands } from "./util/commandOutputStore";
+import {
+  clearCapacityLimit,
+  recordCapacityFailure,
+} from "./util/measuredCapacity";
 import { probeStatusFor } from "./util/measuredFacts";
 import { liveFromFetched } from "./util/modelRetirement";
 import { modelToolFetch } from "./util/modelToolFetch";
@@ -1441,6 +1445,63 @@ export class Core {
         ?.selectedModelByRole.chat;
       return strataMetrics(llm?.apiBase, llm?.apiKey);
     });
+
+    // A server that had no room for the conversation (capacityOverflow.ts):
+    // the size is remembered and the model comes back with a lowered window
+    on("llm/recordCapacityOverflow", async (msg) => {
+      try {
+        const llm = await this.chatModelByTitle(msg.data.title);
+        if (!llm) return {};
+        const before = llm.contextLength;
+        const entry = recordCapacityFailure({
+          provider: llm.providerName,
+          apiBase: llm.apiBase,
+          model: llm.model,
+          failedAt: msg.data.positions,
+        });
+        if (!entry) return {};
+        const contextLength = Math.min(before, entry.limit);
+        if (contextLength < before) {
+          // advisory: the model object already reads the new limit
+          void this.configHandler
+            .reloadConfig("Capacity limit learned")
+            .catch(() => {});
+        }
+        return { limit: entry.limit, contextLength };
+      } catch {
+        return {};
+      }
+    });
+
+    on("llm/clearCapacityLimit", async (msg) => {
+      const llm = await this.chatModelByTitle(msg.data.title);
+      if (!llm) return false;
+      const cleared = clearCapacityLimit({
+        provider: llm.providerName,
+        apiBase: llm.apiBase,
+        model: llm.model,
+      });
+      if (cleared) {
+        void this.configHandler
+          .reloadConfig("Capacity limit cleared")
+          .catch(() => {});
+      }
+      return cleared;
+    });
+  }
+
+  /** The chat model with this title, else the selected one. */
+  private async chatModelByTitle(
+    title: string | undefined,
+  ): Promise<ILLM | undefined> {
+    const config = (await this.configHandler.loadConfig()).config;
+    return (
+      (title
+        ? config?.modelsByRole.chat.find((m) => m.title === title)
+        : undefined) ??
+      config?.selectedModelByRole.chat ??
+      undefined
+    );
   }
 
   /** Auto approval and the audit answer: the reviewer's decision is written to the audit trail. */

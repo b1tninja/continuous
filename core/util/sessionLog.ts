@@ -72,6 +72,7 @@ export const SESSION_META_ORDER: MetaKey[] = [
   "forkedFrom",
   "idgafAreas",
   "environment",
+  "requestFailures",
 ];
 
 /**
@@ -106,6 +107,9 @@ export function orderSessionForSave(session: Session): Session {
   // The environment snapshot and its texts (core/util/environmentSession.ts):
   // a resumed session sends the bytes it started with
   if (session.environment) ordered.environment = session.environment;
+  if (session.requestFailures?.length) {
+    ordered.requestFailures = session.requestFailures;
+  }
   return ordered;
 }
 
