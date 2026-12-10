@@ -136,6 +136,8 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "conversation/summarize",
     "llm/prewarm",
     "llm/strataMetrics",
+    "llm/recordCapacityOverflow",
+    "llm/clearCapacityLimit",
     "stats/getTokensPerDay",
     "stats/getTokensPerModel",
     // Codebase

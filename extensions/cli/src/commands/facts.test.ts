@@ -2,6 +2,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import {
+  recordCapacityFailure,
+  resetCapacityCache,
+} from "core/util/measuredCapacity.js";
 import { describe, expect, it } from "vitest";
 
 import { configuredModels, factsCommand, selectModels } from "./facts.js";
@@ -101,5 +105,35 @@ describe("factsCommand", () => {
     const r = await run({ provider: "no-such", model: "m" });
     expect(r.code).toBe(0);
     expect(r.text).toContain("toolsHonoured: unspecified");
+  });
+
+  it("shows a remembered capacity limit and clears it", async () => {
+    resetCapacityCache();
+    const measuredFile = tmpFile();
+    recordCapacityFailure(
+      {
+        provider: "ollama",
+        apiBase: "http://box.lan:11434/v1",
+        model: "qwen3-coder",
+        failedAt: 625000,
+      },
+      "2026-11-19",
+      measuredFile,
+    );
+    const shown = await run({ model: "Box", measuredFile });
+    expect(shown.text).toContain(
+      "capacity: the server had no room at 625,000 positions",
+    );
+    expect(shown.text).toContain("--clear-capacity");
+    const cleared = await run({
+      model: "Box",
+      measuredFile,
+      clearCapacity: true,
+    });
+    expect(cleared.text).toContain("Cleared the capacity limit of qwen3-coder");
+    expect(cleared.text).not.toContain("capacity: the server had no room");
+    expect((await run({ clearCapacity: true, measuredFile })).text).toContain(
+      "--clear-capacity needs --model",
+    );
   });
 });

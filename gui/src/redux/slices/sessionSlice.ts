@@ -1134,6 +1134,27 @@ export const sessionSlice = createSlice({
         state.history.pop();
       }
     },
+    /**
+     * A reply cut short because the server had no room (capacityRecovery.ts)
+     * is asked for again after a compaction: what it streamed goes, so it is
+     * neither shown twice nor left as a tool call that never ran. After the
+     * person's message an empty answer is put back for the retry to stream
+     * into, as a new message has.
+     */
+    discardPartialReply: (state) => {
+      const last = findLastIndex(
+        state.history,
+        (item) => item.message.role === "tool" || item.message.role === "user",
+      );
+      if (last === -1) return;
+      state.history = state.history.slice(0, last + 1);
+      if (state.history[last].message.role === "user") {
+        state.history.push({
+          message: { id: uuidv4(), role: "assistant", content: "" },
+          contextItems: [],
+        });
+      }
+    },
     abortStream: (state) => {
       state.streamAborter.abort();
       state.streamAborter = new AbortController();
@@ -1381,6 +1402,10 @@ export const sessionSlice = createSlice({
             escalated: true,
             escalatedBy: saved.escalatedBy,
           }),
+        }),
+        // The failures saved with it, so the record goes on from them
+        ...(payload?.requestFailures?.length && {
+          failures: payload.requestFailures,
         }),
       };
 
@@ -2133,6 +2158,7 @@ export const {
   setAppliedRulesAtIndex,
   setInactive,
   dropTrailingEmptyAssistant,
+  discardPartialReply,
   streamUpdate,
   newSession,
   updateSessionTitle,

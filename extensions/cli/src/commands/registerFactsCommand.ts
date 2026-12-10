@@ -15,6 +15,10 @@ export function registerFactsCommand(program: Command): void {
     .option("--provider <name>", "Look up a model by flags, not by config.yaml")
     .option("--api-base <url>", "API base URL, to find a local test result")
     .option("--json", "Machine-readable output")
+    .option(
+      "--clear-capacity",
+      "Forget the size the model's server ran out of room at (needs --model), so compaction plans for the configured window again",
+    )
     .action(async (options) => {
       await gracefulExit(await factsCommand(options));
     });

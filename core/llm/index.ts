@@ -106,6 +106,11 @@ import {
   learnTokenCalibration,
   parseContextOverflow,
 } from "./contextOverflow.js";
+import {
+  type CapacityEntry,
+  effectiveContextLength,
+  findCapacityLimit,
+} from "../util/measuredCapacity.js";
 import { contextClassFor } from "./contextThresholds.js";
 import {
   compileChatMessages,
@@ -510,7 +515,35 @@ export abstract class BaseLLM implements ILLM {
   }
 
   get contextLength() {
+    return this.withCapacityLimit(this.uncappedContextLength);
+  }
+
+  /** The window before the capacity limit: configured, reported or published. */
+  get uncappedContextLength(): number {
     return this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
+  }
+
+  /**
+   * The size this model's server ran out of room at, while it is remembered
+   * (core/util/measuredCapacity.ts). Read from the measured-facts file, which
+   * is cached by its modification time, so a limit recorded by the chat or by
+   * `cn` applies from the next request on.
+   */
+  get capacityLimit(): CapacityEntry | undefined {
+    try {
+      return findCapacityLimit({
+        provider: this.providerName,
+        apiBase: this.apiBase,
+        model: this.model,
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** A window lowered to the remembered capacity limit; never raised. */
+  protected withCapacityLimit(window: number): number {
+    return effectiveContextLength(window, this.capacityLimit);
   }
 
   getConfigurationStatus(): LLMConfigurationStatuses {
@@ -1203,6 +1236,10 @@ export abstract class BaseLLM implements ILLM {
   ) {
     let completion = "";
     for await (const message of this.streamChat(messages, signal, options)) {
+      // A thinking model's reasoning streams as "thinking" messages: it is
+      // not the answer. Joined in, it became a session's title ("The user
+      // wants a title...") and part of a compaction summary.
+      if (message.role !== "assistant") continue;
       completion += renderChatMessage(message);
     }
     return { role: "assistant" as const, content: completion };

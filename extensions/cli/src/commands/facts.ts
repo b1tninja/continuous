@@ -3,14 +3,16 @@
  * every provider fact resolved for a model, with the layer that answered it,
  * its level, source, date, stale flag and any drift note (core/util/factsReport.ts).
  * Reads the models in config.yaml and the local measured-facts file. Sends no
- * request and writes nothing. With no --model it reports every model in the
- * config.
+ * request and writes nothing, except `--clear-capacity`, which removes the
+ * model's remembered capacity limit (core/util/measuredCapacity.ts). With no
+ * --model it reports every model in the config.
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { buildFactsReport, formatFactsReport } from "core/util/factsReport.js";
+import { clearCapacityLimit } from "core/util/measuredCapacity.js";
 import { getContinueGlobalPath } from "core/util/paths.js";
 import * as YAML from "yaml";
 
@@ -19,6 +21,8 @@ export interface FactsOptions {
   provider?: string;
   apiBase?: string;
   json?: boolean;
+  /** Forget the model's remembered capacity limit, then report. */
+  clearCapacity?: boolean;
   /** For tests. */
   config?: unknown;
   measuredFile?: string;
@@ -110,6 +114,20 @@ export async function factsCommand(options: FactsOptions): Promise<number> {
         : "No models in config.yaml. Give --provider and --model to look one up.",
     );
     return 1;
+  }
+  if (options.clearCapacity) {
+    if (!options.model) {
+      out("--clear-capacity needs --model.");
+      return 1;
+    }
+    for (const m of picked) {
+      const cleared = clearCapacityLimit(m, options.measuredFile);
+      out(
+        cleared
+          ? `Cleared the capacity limit of ${m.model}: compaction plans for its configured window again.`
+          : `${m.model} had no capacity limit to clear.`,
+      );
+    }
   }
   const now = options.now ?? new Date().toISOString().slice(0, 10);
   const reports = picked.map((m) =>

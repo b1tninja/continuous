@@ -405,6 +405,47 @@ describe("session log: deltas", () => {
     expect(plain.environment).toEqual(environment);
   });
 
+  it("keeps the request failures, by delta, saved whole and in the .json", async () => {
+    const requestFailures = [
+      {
+        at: 1796000000000,
+        mode: "agent",
+        provider: "openai",
+        model: "local-model",
+        kind: "capacity" as const,
+        positions: 625000,
+        contextLength: 1048576,
+        limit: 562500,
+        recovery: "compacted-retry" as const,
+        compactedTo: 80000,
+      },
+    ];
+    const m = logManager();
+    const s = session([user("q")]);
+    const { rev } = m.save(s);
+    m.saveDelta({
+      sessionId: s.sessionId,
+      baseRev: rev!,
+      length: 1,
+      items: [],
+      meta: { title: "A title", workspaceDirectory: "/ws", requestFailures },
+    });
+    await m.flush(s.sessionId);
+    expect(new HistoryManager().load(s.sessionId).requestFailures).toEqual(
+      requestFailures,
+    );
+    const whole = session([user("q")], { requestFailures });
+    m.save(whole);
+    await m.flush(whole.sessionId);
+    expect(new HistoryManager().load(whole.sessionId).requestFailures).toEqual(
+      requestFailures,
+    );
+    const json = new HistoryManager();
+    const id = uuidv4();
+    json.save({ ...whole, sessionId: id });
+    expect(json.load(id).requestFailures).toEqual(requestFailures);
+  });
+
   it("asks for the whole session when it cannot apply a delta", () => {
     const m = logManager();
     const s = session([user("q")]);

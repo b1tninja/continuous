@@ -2,6 +2,7 @@ import { ILLM, LLMFullCompletionOptions } from "..";
 
 import { removeCodeBlocksAndTrim, removeQuotesAndEscapes } from ".";
 
+import { withThinkingOff } from "../llm/localServers";
 import type { FromCoreProtocol, ToCoreProtocol } from "../protocol";
 import type { IMessenger } from "../protocol/messenger";
 import { renderChatMessage } from "./messageContent";
@@ -14,6 +15,27 @@ import { convertFromUnifiedHistory } from "./messageConversion";
  * the source; `chatDescriber.noCache.vitest.ts` fails if the two differ.
  */
 export const NO_PROMPT_CACHE_FIELD = "x_continue_no_prompt_cache";
+
+/**
+ * The title in a model's reply, or undefined when the reply holds none.
+ * Reasoning is never a title: a `<think>` block is removed, a reply that
+ * stopped inside one (the cap is a few tokens) has none, and when the chat
+ * template opened the block itself only what follows `</think>` counts. The
+ * first line that is left is the title.
+ */
+export function titleFromReply(reply: string | undefined): string | undefined {
+  if (!reply) return undefined;
+  let text = reply.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const open = text.indexOf("<think>");
+  if (open !== -1) text = text.slice(0, open);
+  const close = text.lastIndexOf("</think>");
+  if (close !== -1) text = text.slice(close + "</think>".length);
+  const line = removeQuotesAndEscapes(text)
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l !== "");
+  return (line && removeQuotesAndEscapes(line)) || undefined;
+}
 
 export class ChatDescriber {
   static maxTokens = 16; // Increased from 12 to meet GPT-5 minimum requirement
@@ -38,6 +60,10 @@ export class ChatDescriber {
     }
 
     completionOptions.maxTokens = ChatDescriber.maxTokens;
+    // A thinking model spends the few tokens of a title on reasoning and is
+    // cut off before it answers. Reasoning off: a local server's template is
+    // told (`enable_thinking: false`), a provider's reasoning switch is off.
+    completionOptions.reasoning = false;
 
     // Prompt the user's current LLM for the title
     const titleResponse = await model.chat(
@@ -51,8 +77,8 @@ export class ChatDescriber {
       completionOptions,
     );
 
-    // Set the title
-    return removeQuotesAndEscapes(renderChatMessage(titleResponse));
+    // Set the title (chat() returns the answer only, never the reasoning)
+    return titleFromReply(renderChatMessage(titleResponse));
   }
 
   // CLI-specific method that works with BaseLlmApi
@@ -88,7 +114,7 @@ export class ChatDescriber {
       ]);
 
       // Set up completion options for non-streaming
-      const completionOptions = {
+      const body = {
         model: modelConfig.model,
         messages: openaiMessages,
         max_tokens: ChatDescriber.maxTokens,
@@ -103,6 +129,8 @@ export class ChatDescriber {
           ? { [NO_PROMPT_CACHE_FIELD]: true }
           : {}),
       };
+      // No reasoning for a title on a local server (see describe)
+      const completionOptions = withThinkingOff(body, modelConfig.apiBase);
 
       // Call the LLM
       const titleResponse = await llmApi.chatCompletionNonStream(
@@ -112,9 +140,10 @@ export class ChatDescriber {
 
       // Extract and clean up the response
       if (titleResponse.choices && titleResponse.choices.length > 0) {
+        // The answer only: `reasoning_content` and `reasoning` are not read
         const content = titleResponse.choices[0].message.content;
-        if (content) {
-          return removeQuotesAndEscapes(content);
+        if (typeof content === "string") {
+          return titleFromReply(content);
         }
       }
 

@@ -103,7 +103,12 @@ describe("buildCacheExport", () => {
     expect(x.exportedAt).toBe(123);
     expect(x.requests).toEqual(ledger);
     expect(x.failures).toEqual([failure("throttled")]);
-    expect(x.failureCounts).toEqual({ throttled: 1, overloaded: 0, other: 0 });
+    expect(x.failureCounts).toEqual({
+      throttled: 1,
+      overloaded: 0,
+      capacity: 0,
+      other: 0,
+    });
     expect(x.autoEscalateAtRequest).toBe(AUTO_ESCALATE_AT_REQUEST);
     expect(x.summary?.requests).toBe(1);
     expect(x.promptShape?.prompts).toBe(1);

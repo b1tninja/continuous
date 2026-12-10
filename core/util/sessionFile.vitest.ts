@@ -45,6 +45,36 @@ describe("serializeSession", () => {
     expect(Object.keys(back).at(-1)).toBe("environment");
   });
 
+  it("keeps the request failures, and leaves out an empty list", () => {
+    const requestFailures = [
+      {
+        at: 1796000000000,
+        provider: "openai",
+        model: "local-model",
+        kind: "capacity" as const,
+        positions: 625000,
+        recovery: "already-retried" as const,
+      },
+    ];
+    const base = {
+      history: [],
+      workspaceDirectory: "w",
+      title: "t",
+      sessionId: "s",
+    };
+    expect(
+      JSON.parse(serializeSession({ ...base, requestFailures }))
+        .requestFailures,
+    ).toEqual(requestFailures);
+    expect(orderSession({ ...base, requestFailures }).requestFailures).toEqual(
+      requestFailures,
+    );
+    expect(
+      "requestFailures" in
+        JSON.parse(serializeSession({ ...base, requestFailures: [] })),
+    ).toBe(false);
+  });
+
   it("writes the id, title and workspace first and leaves out empty parts", () => {
     const text = serializeSession({
       history: [],

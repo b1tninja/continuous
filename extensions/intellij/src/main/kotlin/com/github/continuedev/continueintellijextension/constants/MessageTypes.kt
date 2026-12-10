@@ -210,6 +210,8 @@ class MessageTypes {
             "conversation/summarize",
             "llm/prewarm",
             "llm/strataMetrics",
+            "llm/recordCapacityOverflow",
+            "llm/clearCapacityLimit",
             "stats/getTokensPerDay",
             "stats/getTokensPerModel",
             // Codebase

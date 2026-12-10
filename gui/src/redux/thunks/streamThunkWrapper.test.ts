@@ -144,4 +144,16 @@ describe("streamThunkWrapper saves the session", () => {
     await run(store, async () => {});
     expect(saves()).toHaveLength(1);
   });
+
+  it("with the request failures, kinds and times only, never the message", async () => {
+    const { store, saves } = withHistory();
+    await run(store, async () => {
+      throw new Error("500 Internal Server Error: secret-ish detail");
+    });
+    const saved = saves()[0][1] as any;
+    expect(saved.requestFailures).toEqual([
+      expect.objectContaining({ kind: "other", status: 500 }),
+    ]);
+    expect(JSON.stringify(saved.requestFailures)).not.toContain("detail");
+  });
 });
