@@ -41,3 +41,28 @@ export function localOutputLimit(input: {
     Math.min(outputTokensAvailable, LOCAL_MAX_OUTPUT_TOKENS),
   );
 }
+
+/**
+ * The point at which a reply that is being collected here (an edit's apply
+ * step) is taken to have run away. It is not a limit sent to the server.
+ *
+ * A configured limit stands. A local server with none is sent no limit at all,
+ * so the hosted default must not stand in for one: it comes from the window
+ * the person set, a quarter of it, up to the local ceiling.
+ */
+export function runawayOutputLimit(input: {
+  apiBase?: string;
+  maxTokens?: number;
+  contextLength?: number;
+}): number {
+  const { apiBase, maxTokens, contextLength } = input;
+  const configured =
+    maxTokens !== undefined && maxTokens !== DEFAULT_MAX_TOKENS;
+  if (configured || !apiBase || !isLocalApiBase(apiBase)) {
+    return maxTokens ?? DEFAULT_MAX_TOKENS;
+  }
+  return Math.max(
+    DEFAULT_MAX_TOKENS,
+    Math.min(Math.floor((contextLength ?? 0) / 4), LOCAL_MAX_OUTPUT_TOKENS),
+  );
+}

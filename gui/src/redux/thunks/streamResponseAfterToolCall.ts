@@ -48,6 +48,9 @@ function areAllToolsDoneStreaming(
   return completedToolCalls.length === assistantMessage.toolCallStates.length;
 }
 
+/** Calls whose result is being written and sent on at this moment */
+const answering = new Set<string>();
+
 export const streamResponseAfterToolCall = createAsyncThunk<
   void,
   /** endTurn: record the tool result but do not send it to the model yet */
@@ -56,7 +59,16 @@ export const streamResponseAfterToolCall = createAsyncThunk<
 >(
   "chat/streamAfterToolCall",
   async ({ toolCallId, depth = 0, endTurn }, { dispatch, extra, getState }) => {
-    await dispatch(
+    // One result and one next request per call. A failed apply is reported
+    // twice (the thunk's own "closed" and the editor's), and a second run here
+    // starts a second agent loop writing into the same replies.
+    const answered = getState().session.history.some(
+      (item) =>
+        item.message.role === "tool" && item.message.toolCallId === toolCallId,
+    );
+    if (answered || answering.has(toolCallId)) return;
+    answering.add(toolCallId);
+    const continuation = dispatch(
       streamThunkWrapper(async () => {
         const state = getState();
         const currentToolCalls = selectCurrentToolCalls(state);
@@ -175,5 +187,10 @@ export const streamResponseAfterToolCall = createAsyncThunk<
         }
       }),
     );
+    try {
+      await continuation;
+    } finally {
+      answering.delete(toolCallId);
+    }
   },
 );
