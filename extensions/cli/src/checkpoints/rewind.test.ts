@@ -100,6 +100,27 @@ describe("buildRewindEntries", () => {
     );
   });
 
+  it("a compaction that keeps the conversation leaves every prompt rewindable, and its summary is not one", () => {
+    const history: ChatHistoryItem[] = [
+      user("first"),
+      assistant("ok"),
+      {
+        message: {
+          role: "user",
+          content: "Previous conversation summary:\n\nS",
+        },
+        contextItems: [],
+        conversationSummary: "S",
+      },
+      user("second"),
+    ];
+    const entries = buildRewindEntries(history, store.turns());
+    expect(entries.map((e) => [e.label, e.historyIndex])).toEqual([
+      ["first", 0],
+      ["second", 3],
+    ]);
+  });
+
   it("matches the same prompt text sent twice to the right turns", () => {
     const a = path.join(work, "a.txt");
     fs.writeFileSync(a, "0");

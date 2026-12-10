@@ -151,6 +151,11 @@ function markdownOf(
   for (const item of session.history ?? []) {
     const role = item.message.role;
     if (role === "system" || role === "tool") continue;
+    // A compaction keeps the conversation; its summary is marked as one
+    if (item.conversationSummary !== undefined) {
+      out.push("", "## Summary", "", mask(item.conversationSummary).trim());
+      continue;
+    }
     if (role === "thinking") {
       if (options.includeReasoning) {
         out.push("", "### Reasoning", "", mask(textOf(item.message.content)));

@@ -53,7 +53,8 @@ export function buildRewindEntries(
   // compacted turn comes before the summary that replaced it
   let insertAt = 0;
   history.forEach((item, historyIndex) => {
-    if (item.message.role !== "user") return;
+    // A compaction's summary is a user message but not a prompt
+    if (item.message.role !== "user" || item.conversationSummary) return;
     const text = messageText(item.message.content);
     const hash = promptHash(text);
     const found = turns.findIndex((t, i) => i >= next && t.promptHash === hash);
