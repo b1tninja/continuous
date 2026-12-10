@@ -8,6 +8,7 @@ import {
   Tool,
 } from "../index.js";
 import { autodetectTemplateType } from "./autodetect.js";
+import { firstCheckpoint, withCarriedHead } from "./dropCarry.js";
 import {
   addSpaceToAnyEmptyMessages,
   isUserOrToolMsg,
@@ -688,12 +689,29 @@ function compileChatMessages({
   const summary = isSummaryMessage(historyWithTokens[0])
     ? historyWithTokens[0]
     : undefined;
-  const kept = dropOldestBlocks(
+  // Without one, the first checkpoint: the person's first request with the
+  // environment block, when small. What the dropped messages told once (rule
+  // notes, notices, a Loop run's plan) is added to the head (dropCarry.ts).
+  const head =
+    summary ??
+    firstCheckpoint(historyWithTokens, (text) => countTokens(text, modelName));
+  const kept = withCarriedHead(
     historyWithTokens,
-    blocks * limits.block,
-    new Set([protectedUser, summary].filter((m) => m !== undefined)),
+    dropOldestBlocks(
+      historyWithTokens,
+      blocks * limits.block,
+      new Set([protectedUser, head].filter((m) => m !== undefined)),
+    ),
+    head,
+    (message) => ({
+      ...message,
+      tokens: countChatMessageTokens(modelName, message),
+    }),
   );
-  if (kept.length < historyWithTokens.length) {
+  if (
+    kept.length !== historyWithTokens.length ||
+    kept.some((m, i) => m !== historyWithTokens[i])
+  ) {
     didPrune = true;
     currentTotal = kept.reduce((sum, m) => sum + m.tokens, 0);
   }
