@@ -1,0 +1,46 @@
+---
+title: "Repeated File Reads"
+---
+
+An agent reads the same file many times in a session: before an edit, after it, and again later to check something. Each read used to add the whole file to the conversation again, even when an identical copy was still in it. When the agent reads a file that the conversation already holds unchanged, the result is now a short note that points at that copy. When the file changed since, the result is the changes as a diff, if that is much shorter than the file.
+
+It is on by default in the extension and in the terminal agent.
+
+## What the model sees
+
+For a file it read before and that has not changed:
+
+```text
+[already in context] src/app.ts is unchanged since your read_file result (3 tool results ago), which holds all 212 lines. Use that copy. If you need the full text anyway, call read_file for src/app.ts again in your next step: a read right after this note returns it in full.
+```
+
+For a file the agent wrote whole itself (`create_new_file`, or `Write` in the terminal agent), the note says it is exactly what was written. For a file that changed, the note starts with `[changed since your read]`, names the copy it compares against, and gives the changes as unified diff hunks with line numbers. If the diff would be more than half the size of the file, the whole file is returned instead.
+
+## When the full text is returned
+
+A read returns the whole file, as before, when any of these is true:
+
+- No earlier copy is in what the next request sends. A copy that a compaction summarised, or that you took out with "Choose what to keep", does not count.
+- The read comes right after a note for the same file, in the next round of tool calls or the same one. This is how a model that cannot find the copy gets the text: by asking again. Two reads in a row always end with the full file, so the agent cannot loop on notes. A read much later, after other work, gets a note again if the copy is still there.
+- The file is shorter than 400 characters.
+- In the extension, the conversation is past 75% of the model's context window, where the oldest messages can be left out of a request, or [history ageing](/ide-extensions/agent/history-ageing) is on, because either could remove the copy a note points at.
+- The setting is off.
+
+The comparison is with the file as it is read now, not with a timestamp, so a change made outside the agent (in the editor, by a formatter, by another program) is always seen. Line endings, a byte order mark and trailing blank lines do not count as changes.
+
+A ranged read (`read_file_range`) gets a note when the lines it asks for are inside a copy already held, whole or ranged, and are unchanged. A ranged read is never answered with a diff. A read of the whole file is not answered from ranged copies.
+
+Subagents have their own conversations. A note never points into another conversation: a subagent's reads are compared with its own history only, and in the extension a subagent's reads are not changed at all.
+
+## Why it does not change earlier messages
+
+Only the new result is shortened. Nothing already sent is rewritten, so the [prompt cache](/customize/deep-dives/prompt-caching) that covers the earlier conversation stays valid. History ageing works the other way, by replacing old results, which rewrites the cached prefix in steps.
+
+## Turning it off
+
+- In the extension: Settings, "Point to a file already in the chat instead of reading it again". The default is on.
+- In the terminal agent: set `CONTINUE_DEDUP_READS=0` (`off`, `false` and `no` also work).
+
+## What it saved
+
+Replayed over the maintainer's 25 saved sessions (1,359 file reads), the rule turned 276 reads into notes and 235 into diffs. That is about 1.7 million fewer tokens of tool results, 31% of all file-read result tokens and 16% of all tool-result tokens. The replay assumes the model made the same calls it made without the notes; most of the reads that stayed whole were first reads (369) or re-reads of a file whose only copy had been summarised (344).

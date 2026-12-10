@@ -423,7 +423,13 @@ export async function handleToolCalls(
     callbacks,
     isHeadless,
     abortSignal,
-    sessionId,
+    {
+      sessionId,
+      // What the next request sends: the service's history after compaction,
+      // or a subagent's own, so a Read note never points into another context
+      heldHistory: () =>
+        useService ? chatHistorySvc.getHistoryForLLM() : chatHistory,
+    },
   );
 
   // A subagent keeps its own history and turns the service off, so the results

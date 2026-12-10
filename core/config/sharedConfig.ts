@@ -36,6 +36,7 @@ export const sharedConfigSchema = z
     continueAfterToolRejection: z.boolean(),
     sessionLogStorage: z.boolean(),
     nudgeLeakedToolCalls: z.boolean(),
+    dedupFileReads: z.boolean(),
     keepThinkingExpanded: z.boolean(),
     inlineMath: z.boolean(),
     permissionsIntroDismissed: z.boolean(),
@@ -172,6 +173,9 @@ export function modifyAnyConfigWithSharedConfig<
 
   if (sharedConfig.nudgeLeakedToolCalls !== undefined) {
     configCopy.ui.nudgeLeakedToolCalls = sharedConfig.nudgeLeakedToolCalls;
+  }
+  if (sharedConfig.dedupFileReads !== undefined) {
+    configCopy.ui.dedupFileReads = sharedConfig.dedupFileReads;
   }
   if (sharedConfig.keepThinkingExpanded !== undefined) {
     configCopy.ui.keepThinkingExpanded = sharedConfig.keepThinkingExpanded;

@@ -3100,6 +3100,12 @@ export interface ContinueUIConfig {
   sessionLogStorage?: boolean;
   /** Ask the model once to re-issue a tool call it wrote as text (H13). Default true. */
   nudgeLeakedToolCalls?: boolean;
+  /**
+   * A read of a file the conversation already holds unchanged returns a note
+   * that points at that copy, or a diff when it changed (core/tools/readDedup.ts).
+   * Default true.
+   */
+  dedupFileReads?: boolean;
   /** The first-run overview on Settings > Permissions was dismissed. Never shown again. */
   permissionsIntroDismissed?: boolean;
   /** Leave the model's thinking open after the answer starts, instead of folding it to "Thought for Ns". Default false. */

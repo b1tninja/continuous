@@ -2,7 +2,10 @@ import {
   SharedConfigSchema,
   modifyAnyConfigWithSharedConfig,
 } from "core/config/sharedConfig";
-import { SESSION_LOG_STORAGE_DEFAULT } from "core/util/constants";
+import {
+  DEDUP_FILE_READS_DEFAULT,
+  SESSION_LOG_STORAGE_DEFAULT,
+} from "core/util/constants";
 import { DEFAULT_AUTOCOMPLETE_OPTS } from "core/util/parameters";
 import { useContext, useEffect, useState } from "react";
 import { Card, Fold, Toggle, useFontSize } from "../../../components/ui";
@@ -57,6 +60,7 @@ export function UserSettingsSection() {
   const continueAfterToolRejection =
     config.ui?.continueAfterToolRejection ?? false;
   const nudgeLeakedToolCalls = config.ui?.nudgeLeakedToolCalls ?? true;
+  const dedupFileReads = config.ui?.dedupFileReads ?? DEDUP_FILE_READS_DEFAULT;
   const sessionLogStorage =
     config.ui?.sessionLogStorage ?? SESSION_LOG_STORAGE_DEFAULT;
   const codeWrap = config.ui?.codeWrap ?? false;
@@ -332,6 +336,15 @@ export function UserSettingsSection() {
                     value={nudgeLeakedToolCalls}
                     onChange={(value) =>
                       handleUpdate({ nudgeLeakedToolCalls: value })
+                    }
+                  />
+                  <UserSetting
+                    type="toggle"
+                    title="Point to a file already in the chat instead of reading it again"
+                    description={` when the agent reads a file the chat already holds unchanged, the result says where that copy is instead of repeating it; if the file changed, it gets only the changes. Reading the same file again right after gets the full text. Default: ${DEDUP_FILE_READS_DEFAULT ? "on" : "off"}.`}
+                    value={dedupFileReads}
+                    onChange={(value) =>
+                      handleUpdate({ dedupFileReads: value })
                     }
                   />
                   <UserSetting
