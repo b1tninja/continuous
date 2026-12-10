@@ -18,14 +18,20 @@ import { carriedText, withoutCarriedParts } from "../util/staticCarry.js";
  * run, the item prompt and its plan), and the request is what the work is
  * for. It is kept like the summary when the request, without those blocks,
  * is under the size the summary quotes a first request at
- * (compactionPlan.ts); a larger one is dropped and only its blocks carried.
+ * (compactionPlan.ts), and the whole message is at most half a block, so the
+ * drop still has room to work on a small window; a larger one is dropped and
+ * only its blocks carried.
  */
-export function firstCheckpoint<T extends ChatMessage>(
+export function firstCheckpoint<T extends ChatMessage & { tokens: number }>(
   history: readonly T[],
   countTokens: (text: string) => number,
+  /** The drop's block: the message may take at most half of one. */
+  block: number,
 ): T | undefined {
   const first = history[0];
   if (first?.role !== "user") return undefined;
+  // On a small window a kept first message would leave too little to drop
+  if (first.tokens > block / 2) return undefined;
   return countTokens(withoutCarriedParts(first)) < FIRST_USER_QUOTE_MAX_TOKENS
     ? first
     : undefined;

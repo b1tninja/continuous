@@ -694,7 +694,11 @@ function compileChatMessages({
   // notes, notices, a Loop run's plan) is added to the head (dropCarry.ts).
   const head =
     summary ??
-    firstCheckpoint(historyWithTokens, (text) => countTokens(text, modelName));
+    firstCheckpoint(
+      historyWithTokens,
+      (text) => countTokens(text, modelName),
+      limits.block,
+    );
   const kept = withCarriedHead(
     historyWithTokens,
     dropOldestBlocks(

@@ -155,19 +155,27 @@ describe("compileChatMessages prunes in steps", () => {
     ...Array.from({ length: turns }, (_, i) => turn(i)).flat(),
     { role: "user", content: "latest" },
   ];
-  const firstKept = (turns: number) =>
-    compileChatMessages({
+  // The first question is the head, the first checkpoint (dropCarry.ts), so
+  // the cut is the first message kept after it
+  const firstKept = (turns: number) => {
+    const sent = compileChatMessages({
       modelName: "gpt-4",
       msgs: conversation(turns),
       knownContextLength: 4000,
       maxTokens: 200,
       supportsImages: false,
-    }).compiledChatMessages[1];
+    }).compiledChatMessages;
+    expect(String(sent[1].content)).toMatch(/^question 0 /);
+    return sent[2];
+  };
 
   it("keeps the cut where it was while the conversation grows by less than a step", () => {
     // Find the first length that prunes, then add one turn at a time
     let turns = 1;
-    while (String(firstKept(turns).content).startsWith("question 0")) turns++;
+    while (String(firstKept(turns).content).startsWith("answer 0")) {
+      turns++;
+      expect(turns).toBeLessThan(200);
+    }
     const cut = firstKept(turns);
     expect(firstKept(turns + 1)).toEqual(cut);
     expect(firstKept(turns + 2)).toEqual(cut);
