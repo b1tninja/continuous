@@ -551,6 +551,8 @@ function sessionToSave(
     ...(session.forkedFrom && { forkedFrom: session.forkedFrom }),
     // Saving an empty list removes queued messages from the file
     queuedMessages: session.queuedMessages ?? [],
+    // Kinds, sizes and times of failed requests, for looking into one later
+    ...(cache?.failures?.length && { requestFailures: cache.failures }),
     // Enough for a resumed session to know its cache has expired and what
     // re-reading the conversation will cost.
     ...(cache?.lastRequestAt !== undefined && {

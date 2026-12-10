@@ -211,14 +211,21 @@ export function forceAtTokens(
   );
 }
 
-/** The plan for the session as it stands, keeping the stored boundary. */
+/**
+ * The plan for the session as it stands, keeping the stored boundary.
+ * `window` plans for a smaller window than the model's (a capacity limit the
+ * GUI has not received with the config yet, capacityRecovery.ts); it never
+ * raises one.
+ */
 export function currentCompactionPlan(
   state: RootState,
+  window?: number,
 ): CompactionPlan | undefined {
   const input = compactionPlanInput(state);
   if (!input) return undefined;
   const result = planCompaction({
     ...input,
+    ...(window !== undefined && { window: Math.min(input.window, window) }),
     previous: state.session.compactionPlan,
   });
   return isCompactionPlan(result) ? result : undefined;

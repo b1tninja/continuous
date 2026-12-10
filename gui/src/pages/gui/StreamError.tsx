@@ -37,6 +37,8 @@ import {
 
 interface StreamErrorProps {
   error: unknown;
+  /** What was already tried, in a sentence (capacityRecovery.ts). */
+  detail?: string;
 }
 
 /**
@@ -101,7 +103,7 @@ function RetryCountdown({
   );
 }
 
-const StreamErrorDialog = ({ error }: StreamErrorProps) => {
+const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
   const dispatch = useAppDispatch();
   const ideMessenger = useContext(IdeMessengerContext);
   const selectedModel = useAppSelector(selectSelectedChatModel);
@@ -441,6 +443,12 @@ const StreamErrorDialog = ({ error }: StreamErrorProps) => {
       </h3>
 
       {errorContent}
+
+      {detail && (
+        <span className="text-description" data-testid="stream-error-detail">
+          {detail}
+        </span>
+      )}
 
       {/* Expandable technical details using ToggleDiv */}
       {message && (
