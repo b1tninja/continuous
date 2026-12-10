@@ -34,6 +34,8 @@ interface AutoCompactionOptions {
   tools?: ChatCompletionFunctionTool[];
   /** Save the compacted history to the current session (default true) */
   persistSession?: boolean;
+  /** Compact whatever the threshold says (the server had no room, capacityRecovery.ts) */
+  force?: boolean;
 }
 
 /**
@@ -142,16 +144,18 @@ export async function handleAutoCompaction(
     systemMessage: providedSystemMessage,
     tools,
     persistSession = true,
+    force = false,
   } = options;
 
   if (
     !model ||
-    !shouldAutoCompact({
-      chatHistory,
-      model,
-      systemMessage: providedSystemMessage,
-      tools,
-    })
+    (!force &&
+      !shouldAutoCompact({
+        chatHistory,
+        model,
+        systemMessage: providedSystemMessage,
+        tools,
+      }))
   ) {
     return { chatHistory, compactionIndex: null, wasCompacted: false };
   }
