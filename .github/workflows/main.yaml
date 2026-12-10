@@ -58,6 +58,12 @@ jobs:
           cd extensions/vscode
           node scripts/versionCheck.js
 
+      # Never fails the release: the build downloads nothing, it only says
+      # when the open-weight model cards are older than two weeks
+      - name: Warn when the model cards are stale
+        continue-on-error: true
+        run: node scripts/check-model-cards-age.mjs
+
   build:
     needs: [check_release_name, check-version]
     if: (needs.check_release_name.outputs.should_run == 'true' || github.event_name == 'workflow_dispatch') && inputs.republish_run_id == ''
