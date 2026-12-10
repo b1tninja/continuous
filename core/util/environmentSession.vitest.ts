@@ -303,4 +303,34 @@ describe("placing the texts in messages", () => {
     expect(out[0]).toBe(msgs[0]);
     expect(msgs[1].content).toBe("one");
   });
+
+  it("a removed turn's block, changes and last date go on the next sent turn", () => {
+    const three = [
+      { role: "user", content: "zero", removed: true },
+      { role: "user", content: "one", removed: true },
+      { role: "user", content: "two" },
+    ];
+    const at = (userTurn: number, text: string, kind?: string) =>
+      ({ userTurn, localDay: "2026-11-13", text, kind }) as never;
+    const out = placeEnvironment(
+      three,
+      isUser,
+      (m, add) => ({
+        ...m,
+        content: [add.first, m.content, ...add.notices].join("|"),
+      }),
+      "BLOCK",
+      [
+        at(0, "OLD-DATE"),
+        at(0, "CHANGE", "change"),
+        at(1, "EDITOR", "editor"),
+        at(1, "NEW-DATE", "date"),
+        at(2, "MINE"),
+      ],
+      (m) => !!m.removed,
+    );
+    expect(out[0]).toBe(three[0]);
+    expect(out[1]).toBe(three[1]);
+    expect(out[2].content).toBe("BLOCK|two|CHANGE|NEW-DATE|MINE");
+  });
 });
