@@ -12,11 +12,17 @@
  * priced from it is labelled "community" with the date of the copy, and a
  * dollar budget is never held on it unless `--budget-allow-unpriced` is given.
  *
- * Only prices are kept: provider id, model id and per-million-token rates.
+ * Kept per priced model: provider id, model id, per-million-token rates, and
+ * since schema 2 the listed window and output limit and the abilities the
+ * listing names (reasoning, tool calls, image input). The limits are what that
+ * provider lists for its own service, kept for showing beside the price; they
+ * are checked for range and never set a local server's window.
  */
 
 export const MODELS_DEV_URL = "https://models.dev/api.json";
-export const COMMUNITY_CATALOG_SCHEMA_VERSION = 1;
+export const COMMUNITY_CATALOG_SCHEMA_VERSION = 2;
+/** The largest window or output limit taken as a listing, not a data error. */
+const MAX_LISTED_TOKENS = 16_777_216;
 /**
  * The largest answer accepted from the network. The whole catalogue was 6.1 MB
  * on 2026-11-13 (236 providers, 9,134 models); the limit leaves room to grow
@@ -91,6 +97,59 @@ export interface CommunityPrice extends CommunityRates {
   id: string;
   /** Context-size tiers, smallest first */
   tiers?: CommunityTier[];
+  /** The window this provider lists for the model (`limit.context`). */
+  contextLength?: number;
+  /** The output limit this provider lists (`limit.output`). */
+  maxOutputTokens?: number;
+  /** What the listing says the model does, when it says. */
+  /** A reasoning model (`reasoning: true`; `reasoning` here is a rate). */
+  reasoningModel?: boolean;
+  toolCall?: boolean;
+  images?: boolean;
+}
+
+function listedTokens(value: unknown): number | undefined {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_LISTED_TOKENS
+    ? value
+    : undefined;
+}
+
+/** The limits and abilities of one models.dev entry; absent ones stay absent. */
+function listingOf(
+  m: Record<string, unknown>,
+): Pick<
+  CommunityPrice,
+  "contextLength" | "maxOutputTokens" | "reasoningModel" | "toolCall" | "images"
+> {
+  const limit = (m.limit ?? {}) as Record<string, unknown>;
+  const input = (m.modalities as { input?: unknown } | undefined)?.input;
+  const contextLength = listedTokens(limit.context);
+  const maxOutputTokens = listedTokens(limit.output);
+  return {
+    ...(contextLength !== undefined ? { contextLength } : {}),
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+    ...(typeof m.reasoning === "boolean"
+      ? { reasoningModel: m.reasoning }
+      : {}),
+    ...(typeof m.tool_call === "boolean" ? { toolCall: m.tool_call } : {}),
+    ...(Array.isArray(input) ? { images: input.includes("image") } : {}),
+  };
+}
+
+function validListing(p: Record<string, unknown>): boolean {
+  const tokensOk = (v: unknown) =>
+    v === undefined || listedTokens(v) !== undefined;
+  const boolOk = (v: unknown) => v === undefined || typeof v === "boolean";
+  return (
+    tokensOk(p.contextLength) &&
+    tokensOk(p.maxOutputTokens) &&
+    boolOk(p.reasoningModel) &&
+    boolOk(p.toolCall) &&
+    boolOk(p.images)
+  );
 }
 
 export interface CommunityCatalog {
@@ -187,6 +246,7 @@ export function parseModelsDev(body: unknown): CommunityPrice[] {
         id,
         ...rates,
         ...(tiers.length > 0 ? { tiers } : {}),
+        ...listingOf(m),
       });
     }
   }
@@ -223,6 +283,7 @@ export function validateCommunityCatalog(
   for (const p of c.prices) {
     if (
       !validRates(p) ||
+      !validListing(p as unknown as Record<string, unknown>) ||
       typeof (p as CommunityPrice).provider !== "string" ||
       typeof (p as CommunityPrice).id !== "string"
     ) {
