@@ -1,6 +1,6 @@
 import { findLlmInfo } from "@continuedev/llm-info";
 import type { ChatMessage, Tool } from "../index.js";
-import { DEFAULT_MAX_TOKENS } from "./constants.js";
+import { unsentOutputAllowance } from "./outputLimit.js";
 import { estimatePromptTokens } from "./countTokens.js";
 import { correctedContextLength } from "./contextOverflow.js";
 import { fitRequestMaxTokens, type RequestBudget } from "./requestFit.js";
@@ -27,7 +27,9 @@ export function requestBudgetForModel(input: {
    */
   promptTokens?: number;
 }): RequestBudget & { asked: number; promptTokens: number } {
-  const asked = input.configured ?? DEFAULT_MAX_TOKENS;
+  // No cap configured: what the reply may take of the window (the server
+  // sizes it), never the hosted 4,096 default
+  const asked = input.configured ?? unsentOutputAllowance(input.contextLength);
   const info = findLlmInfo(input.model, input.provider);
   const promptTokens =
     input.promptTokens ??

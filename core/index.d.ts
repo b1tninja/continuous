@@ -118,7 +118,7 @@ export interface ILLM
   readonly routeNames?: string[];
 
   /**
-   * Where `contextLength` came from. `unknown` means the 32,768 stand-in
+   * Where `contextLength` came from. `unknown` means the 128,000 stand-in
    * (`DEFAULT_CONTEXT_LENGTH`), not a published window.
    */
   readonly contextLengthSource?:
@@ -2803,7 +2803,7 @@ export interface ModelDescription {
 
   contextLength?: number;
   /**
-   * Where `contextLength` came from. `unknown` means 32,768 is a stand-in
+   * Where `contextLength` came from. `unknown` means 128,000 is a stand-in
    * because no config, provider, or published window was found.
    */
   contextLengthSource?: "config" | "provider" | "published" | "unknown";

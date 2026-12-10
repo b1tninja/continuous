@@ -314,7 +314,12 @@ export const streamNormalInput = createAsyncThunk<
         completionOptions.maxTokens ??
         selectedChatModel.completionOptions?.maxTokens,
       outputTokensAvailable,
-      maxTokensSource: selectedChatModel.maxTokensSource,
+      // A limit for this request alone is the model's source no longer
+      maxTokensSource:
+        completionOptions.maxTokens !== undefined &&
+        selectedChatModel.maxTokensSource !== "none"
+          ? "config"
+          : selectedChatModel.maxTokensSource,
     });
     if (localMaxTokens) {
       completionOptions = { ...completionOptions, maxTokens: localMaxTokens };
@@ -346,6 +351,7 @@ export const streamNormalInput = createAsyncThunk<
       configured: askedMaxTokens,
       contextLength,
       promptTokens,
+      apiBase: selectedChatModel.apiBase,
       // Core does not shorten a reply for a guessed window; neither does
       // the record of what was sent
       contextLengthUnknown: windowIsStandIn(

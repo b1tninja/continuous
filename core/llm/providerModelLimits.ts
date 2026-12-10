@@ -31,7 +31,7 @@ export interface LimitInputs {
 
 /**
  * Where the window came from. `unknown` means nothing was set and nothing
- * is published: the LLM then uses `defaultContextLength` (32,768) and the
+ * is published: the LLM then uses `defaultContextLength` (128,000) and the
  * UI says so.
  */
 export type ContextLengthSource =

@@ -27,7 +27,7 @@ export interface FetchedModel {
   supportsImages?: boolean;
   /** Reasoning efforts the model takes (`reasoning_effort`), when the server says. */
   reasoningEfforts?: string[];
-  /** The server software that listed it, when it says (Strata). */
+  /** The server software that listed it, when it says (Strata, Basalt). */
   server?: string;
   /** ISO release date, when the provider reports one (used to rank by recency). */
   createdAt?: string;

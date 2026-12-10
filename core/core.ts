@@ -65,7 +65,12 @@ import BedrockMantle, { mantleRegionError } from "./llm/llms/BedrockMantle";
 import { zeroQuotaWarning } from "./llm/llms/bedrockQuotas";
 import Lemonade from "./llm/llms/Lemonade";
 import Ollama from "./llm/llms/Ollama";
-import { detectLocalServers, serverConcurrency } from "./llm/localServers";
+import {
+  detectLocalServers,
+  isLocalApiBase,
+  serverCapabilities,
+  serverConcurrency,
+} from "./llm/localServers";
 import {
   createOpenRouterRefresher,
   underTestRunner,
@@ -3378,11 +3383,13 @@ export class Core {
   private offeringPlaintextKeys = false;
 
   /**
-   * The selected model has no known context window (32,768 would be assumed):
-   * ask its own server once what it lists, keep the answer for this session,
-   * and reload the config so the model comes back with it. Only the model's
-   * own endpoint is asked, with its own key; nothing is asked with model
-   * information updates off. Never throws.
+   * The selected model has no known context window (128,000 would be
+   * assumed): ask its own server once what it lists, keep the answer for this
+   * session, and reload the config so the model comes back with it. A local
+   * server is also asked for `/props`, whose `n_ctx` is the window one
+   * conversation gets there (llama.cpp, Basalt); it wins over the list. Only
+   * the model's own endpoint is asked, with its own key; nothing is asked
+   * with model information updates off. Never throws.
    */
   private async learnUnknownWindow(llm: ILLM | undefined): Promise<void> {
     try {
@@ -3394,11 +3401,31 @@ export class Core {
       }
       if (readModelCatalogSettings().policy === "off") return;
       if (!firstAttempt(model.limitsKey)) return;
+      const local = !!model.apiBase && isLocalApiBase(model.apiBase);
+      const [listed, props] = await Promise.all([
+        model.openaiAdapter
+          .list()
+          .then((data) => limitsFromModelsBody({ data }, model.model))
+          .catch(() => undefined),
+        local && model.apiBase
+          ? serverCapabilities(
+              model.apiBase,
+              model.apiKey,
+              fetch,
+              3000,
+              model.requestOptions,
+            )
+          : Promise.resolve(undefined),
+      ]);
       const facts = usableLearnedFacts(
-        limitsFromModelsBody(
-          { data: await model.openaiAdapter.list() },
-          model.model,
-        ),
+        props?.contextLength
+          ? {
+              ...listed,
+              contextLength: props.contextLength,
+              kind: "loaded",
+              field: "default_generation_settings.n_ctx",
+            }
+          : listed,
       );
       if (!facts) return;
       // The reload that shows it follows from this (reloadConfigWhenLearned)

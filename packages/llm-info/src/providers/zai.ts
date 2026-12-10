@@ -7,7 +7,9 @@ export const zAI: ModelProvider = {
       displayName: "GLM-5",
       contextLength: 128000,
       recommendedFor: ["chat"],
-      regex: /glm-5/,
+      // Anchored: GLM-5 and its variants under Z.ai's or OpenRouter's id,
+      // not GLM 5.3 or any name that only contains "glm-5"
+      regex: /^(?:z-?ai\/)?glm-5(?![.\d])/i,
     },
     {
       model: "glm-4.7",

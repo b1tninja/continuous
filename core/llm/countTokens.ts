@@ -515,7 +515,7 @@ function compileChatMessages({
   modelName: string;
   msgs: ChatMessage[];
   knownContextLength: number | undefined;
-  /** The window is the 32,768 stand-in, not a published or configured limit. */
+  /** The window is the 128,000 stand-in, not a published or configured limit. */
   contextLengthUnknown?: boolean;
   maxTokens: number;
   supportsImages: boolean;

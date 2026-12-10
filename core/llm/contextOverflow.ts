@@ -58,6 +58,34 @@ const PATTERNS: { re: RegExp; actual?: number; max?: number }[] = [
     actual: 1,
     max: 2,
   },
+  // Basalt: "prompt (70201 tokens) leaves no room to answer in the context
+  // (65536)" and "prompt (60000 tokens) + max tokens (8192) exceeds the
+  // context (65536)" (serve/prompt.py)
+  {
+    re: /prompt\s*\(([\d,]+)\s*tokens?\)\s*(?:\+\s*max tokens\s*\([\d,]+\)\s*exceeds|leaves no room to answer in) the context\s*\(([\d,]+)\)/i,
+    actual: 1,
+    max: 2,
+  },
+  // llama.cpp: "request (70201 tokens) exceeds the available context size
+  // (65536 tokens), try increasing it", and "input (N tokens) is larger than
+  // the max context size (M tokens)"
+  {
+    re: /(?:request|input)\s*\(([\d,]+)\s*tokens?\)\s*(?:exceeds the available context size|is larger than the max context size)\s*\(([\d,]+)\s*tokens?\)/i,
+    actual: 1,
+    max: 2,
+  },
+  // llama.cpp's error body (`exceed_context_size_error`) also carries both
+  // numbers as fields, in either order
+  {
+    re: /"n_prompt_tokens"\s*:\s*(\d+)[\s\S]*?"n_ctx"\s*:\s*(\d+)/,
+    actual: 1,
+    max: 2,
+  },
+  {
+    re: /"n_ctx"\s*:\s*(\d+)[\s\S]*?"n_prompt_tokens"\s*:\s*(\d+)/,
+    max: 1,
+    actual: 2,
+  },
   // Bedrock Converse, other families: "Input is too long for requested model"
   {
     re: /input is too long|too many input tokens|context[_ ]length[_ ]exceeded|exceeds? (?:the )?(?:model'?s )?(?:maximum )?context (?:window|length)/i,

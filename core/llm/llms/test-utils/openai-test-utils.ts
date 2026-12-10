@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ILLM } from "../../../index.js";
+import { isLocalApiBase } from "../../localServers.js";
 import OpenAI from "../OpenAI.js";
 
 interface LlmTestCase {
@@ -143,6 +144,17 @@ export interface OpenAISubclassConfig {
   customBodyOptions?: any;
 }
 
+/**
+ * The cap a request carries for `gpt-4`: a quarter of its published window
+ * on a hosted endpoint. A server on this machine is sent none: a hosted
+ * model's figures that its name matches say nothing about it.
+ */
+function sentCap(config: OpenAISubclassConfig): { max_tokens?: number } {
+  return isLocalApiBase(config.defaultApiBase || "https://api.openai.com/v1/")
+    ? {}
+    : { max_tokens: 2048 };
+}
+
 function getExpectedUrl(
   config: OpenAISubclassConfig,
   endpoint: string,
@@ -204,7 +216,7 @@ export const createOpenAISubclassTests = (
             model: "gpt-4",
             messages: [{ role: "user", content: "hello" }],
             stream: true,
-            max_tokens: 2048,
+            ...sentCap(config),
             ...config.customBodyOptions,
           },
         },
@@ -241,7 +253,7 @@ export const createOpenAISubclassTests = (
             model: "gpt-4",
             messages: [{ role: "user", content: "hello" }],
             stream: true,
-            max_tokens: 2048,
+            ...sentCap(config),
             ...config.customBodyOptions,
           },
         },
@@ -280,14 +292,14 @@ export const createOpenAISubclassTests = (
                   model: "gpt-4",
                   prompt: "Hello",
                   stream: true,
-                  max_tokens: 2048,
+                  ...sentCap(config),
                   ...config.customBodyOptions,
                 }
               : {
                   model: "gpt-4",
                   messages: [{ role: "user", content: "Hello" }],
                   stream: true,
-                  max_tokens: 2048,
+                  ...sentCap(config),
                   ...config.customBodyOptions,
                 },
         },
@@ -321,7 +333,7 @@ export const createOpenAISubclassTests = (
             model: "gpt-4",
             messages: [{ role: "user", content: "Hello" }],
             stream: true,
-            max_tokens: 2048,
+            ...sentCap(config),
             ...config.customBodyOptions,
           },
         },
