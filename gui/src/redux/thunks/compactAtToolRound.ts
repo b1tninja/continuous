@@ -43,9 +43,12 @@ import { checkpointSession } from "./session";
  *
  *  - a summary ready for the current plan is saved at once, no request;
  *  - otherwise, on a local server, the summary is made now, as Compact now
- *    makes it, from the last request's own prompt, which the server still
- *    holds: no re-read, about 6k tokens of output. "Generating conversation
- *    summary" shows where it goes, and Stop stops it with the turn;
+ *    makes it: the last request's system message and tools (the head the
+ *    server already holds), then the span, deduplicated, to summarise
+ *    (core/util/compactionSummarizer.ts). The span is read once; a span too
+ *    large for one request is summarised in parts and merged. "Generating
+ *    conversation summary" shows where it goes, and Stop stops it with the
+ *    turn;
  *  - on a cloud provider, where the summary costs money, only a ready one is
  *    used (budgets are C114).
  *

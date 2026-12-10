@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ChatHistoryItem, Session } from "..";
 import {
   compactConversation,
-  spanNote,
   summarizeConversation,
+  summarySpan,
 } from "./conversationCompaction";
 
 /** Planned compaction (C105): a summary made ahead, then saved as it is. */
@@ -81,49 +81,62 @@ describe("planned compaction in core", () => {
       signal: controller.signal,
     });
 
-    expect(summary).toBe("the summary");
+    expect(summary.startsWith("the summary")).toBe(true);
     expect(historyManager.save).not.toHaveBeenCalled();
     const [messages, signal] = chat.mock.calls[0] as unknown as [
-      { content: string }[],
+      { role: string; content: string }[],
       AbortSignal,
     ];
     expect(signal).toBe(controller.signal);
-    // Without a prefix only the span is sent: items 0 and 1, then the prompt
-    expect(messages.map((m) => m.content).slice(0, 2)).toEqual([
-      "start",
-      "first reply",
-    ]);
-    expect(messages).toHaveLength(3);
+    // Only the span is sent, as one transcript: items 0 and 1
+    expect(messages).toHaveLength(1);
+    expect(messages[0].content).toContain("#1 USER:\nstart");
+    expect(messages[0].content).toContain("#2 ASSISTANT:\nfirst reply");
+    expect(messages[0].content).not.toContain("latest");
   });
 
-  it("with the whole conversation as prefix, says where the span ends", async () => {
+  it("with a conversation prefix, keeps its system message and tools as the head, not its history", async () => {
     const historyManager = { load: vi.fn(session), save: vi.fn() } as any;
     const chat = vi.fn(async () => ({ role: "assistant", content: "s" }));
     const prefix = [
       { role: "system" as const, content: "sys" },
       ...history().map((h) => h.message),
     ];
+    const tools = [{ function: { name: "read_file" } }] as any;
     await summarizeConversation({
       sessionId: "s1",
       index: 1,
       historyManager,
       currentModel: { chat } as any,
-      conversationPrefix: { messages: prefix, options: {} },
+      conversationPrefix: { messages: prefix, options: { tools } },
     });
-    const [messages] = chat.mock.calls[0] as unknown as [{ content: string }[]];
-    expect(messages).toHaveLength(prefix.length + 1);
-    expect(messages[messages.length - 1].content).toContain(
-      'Summarise only the conversation up to and including the message that begins "first reply".',
-    );
+    const [messages, , options] = chat.mock.calls[0] as unknown as [
+      { role: string; content: string }[],
+      AbortSignal,
+      any,
+    ];
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toEqual({ role: "system", content: "sys" });
+    expect(messages[1].content).not.toContain("latest");
+    expect(options.tools).toBe(tools);
+    expect(options.reasoning).toBe(false);
+    expect(options.maxTokens).toBeGreaterThanOrEqual(256);
   });
 
-  it.each([
-    { index: 3, note: "" },
-    { index: 1, note: 'begins "first reply"' },
-  ])("spanNote at $index", ({ index, note }) => {
-    const text = spanNote(history(), index);
-    if (note) expect(text).toContain(note);
-    else expect(text).toBe("");
+  it("keeps reasoning out of the summary when the model streams it", async () => {
+    const historyManager = { load: vi.fn(session), save: vi.fn() } as any;
+    async function* streamChat() {
+      yield { role: "thinking", content: "We need produce a summary" };
+      yield { role: "assistant", content: "## Goals and requests\nok" };
+    }
+    const summary = await summarizeConversation({
+      sessionId: "s1",
+      index: 3,
+      historyManager,
+      currentModel: { streamChat, chat: vi.fn() } as any,
+    });
+    expect(summary).toContain("## Goals and requests");
+    expect(summary).not.toContain("We need produce");
   });
 
   it("an aborted summary request rejects", async () => {
@@ -147,5 +160,60 @@ describe("planned compaction in core", () => {
     controller.abort();
     await expect(pending).rejects.toThrow("aborted");
     expect(historyManager.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("summarySpan", () => {
+  it("starts after the newest summary and carries it as the previous summary", () => {
+    const h: ChatHistoryItem[] = [
+      { message: { role: "user", content: "old" }, contextItems: [] },
+      {
+        message: { role: "assistant", content: "old answer" },
+        contextItems: [],
+        conversationSummary: "SUMMARY-1",
+      },
+      {
+        message: { role: "user", content: "new" },
+        contextItems: [
+          { name: "a.ts", description: "", content: "ATTACHED", id: {} as any },
+        ],
+      },
+      { message: { role: "thinking", content: "hmm" }, contextItems: [] },
+      {
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "c1",
+              type: "function",
+              function: { name: "read_file", arguments: "{}" },
+            },
+          ],
+        },
+        contextItems: [],
+        toolCallStates: [
+          {
+            toolCallId: "c1",
+            status: "done",
+            output: [{ name: "o", description: "", content: "STATE OUTPUT" }],
+          } as any,
+        ],
+      },
+      {
+        message: { role: "user", content: "gone" },
+        contextItems: [],
+        removedByUser: { turn: true },
+      },
+    ];
+    const span = summarySpan(h, 5);
+    expect(span.previousSummary).toBe("SUMMARY-1");
+    const text = JSON.stringify(span.messages);
+    expect(text).not.toContain("old answer");
+    expect(text).toContain("ATTACHED");
+    expect(text).toContain("STATE OUTPUT");
+    expect(text).not.toContain("hmm");
+    expect(text).not.toContain("gone");
+    expect(span.notes).toHaveLength(2);
   });
 });

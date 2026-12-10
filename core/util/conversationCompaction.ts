@@ -3,11 +3,18 @@ import {
   ChatMessage,
   ILLM,
   LLMFullCompletionOptions,
-  ToolResultChatMessage,
+  MessagePart,
 } from "..";
+import { DEFAULT_CONTEXT_LENGTH } from "../llm/constants";
+import { contextClassFor, contextLimits } from "../llm/contextThresholds";
+import { countTokens } from "../llm/countTokens";
+import {
+  type SummaryRequest,
+  summariseSpan,
+  type SummariseSpanResult,
+} from "./compactionSummarizer";
 import { HistoryManager } from "./history";
-import { stripImages } from "./messageContent";
-import { summaryMessageText } from "./summaryMessage";
+import { normalizeToMessageParts, stripImages } from "./messageContent";
 
 export interface CompactionParams {
   sessionId: string;
@@ -15,15 +22,13 @@ export interface CompactionParams {
   historyManager: HistoryManager;
   currentModel: ILLM;
   /**
-   * The conversation exactly as the chat last sent it: the compiled messages,
-   * system message first, and the completion options (tools, reasoning, cache
-   * settings). The summary request is these messages plus the summary prompt,
-   * so it starts with the same bytes as the conversation's last request and a
-   * warm prompt cache is read instead of the history being paid for again at
-   * full price. The chat window builds them (core cannot: it has no context
-   * items or tool results) and sends them only while the cache is warm. Left
-   * out, the request is what it always was: the saved history, no system
-   * message, no tools, no cache settings.
+   * The conversation as the chat last sent it: the compiled messages, system
+   * message first, and the completion options (tools, cache settings). Only
+   * its head is used: the summary request starts with the same system
+   * message and tools, the checkpoint a prompt cache already holds, and
+   * carries the deduplicated span after it instead of the conversation
+   * (compactionSummarizer.ts). Left out, the summary request has no system
+   * message and no tools.
    */
   conversationPrefix?: {
     messages: ChatMessage[];
@@ -40,14 +45,6 @@ export interface ApplyCompactionParams extends CompactionParams {
    */
   summary?: string;
 }
-
-/** Added when the tools are in the request, since they cannot be forbidden. */
-const TEXT_ONLY_NOTE =
-  "\n\nAnswer with the summary as plain text. Do not call any tool.";
-
-/** What the summary request asks for. */
-const COMPACTION_PROMPT =
-  "Create a comprehensive summary of this conversation that captures all essential information needed to continue the work seamlessly. Structure your response to preserve technical accuracy and context continuity.\n\nYour summary should include:\n\n1. **Conversation Overview**: Describe the main topic and progression of the discussion, including any shifts in focus or direction.\n\n2. **Active Development**: Detail what was being implemented, modified, or debugged most recently. Include specific technical approaches and methodologies used.\n\n3. **Technical Stack**: List all relevant technologies, frameworks, libraries, coding patterns, and architectural decisions discussed.\n\n4. **File Operations**: Document all files that were created, modified, or referenced, including their purposes and key changes. Include important code snippets and their locations.\n\n5. **Solutions & Troubleshooting**: Summarize problems encountered and how they were resolved, including any debugging steps or workarounds applied.\n\n6. **Outstanding Work**: Clearly identify any incomplete tasks, pending implementations, or next steps that were discussed. Include direct references to user requests and current progress.\n\nIf there's a previous summary in the conversation, integrate its relevant information while removing outdated details. Focus on technical precision and include specific identifiers (file paths, function names, class names, etc.) that would be essential for continuation. Write in third person and maintain an objective, technical tone.\n\nThe task list, if there is one, is kept separately and sent again after the summary, so do not restate its items; say only which item was being worked on at the end.";
 
 /**
  * Compacts conversation history up to a specified index by generating a summary.
@@ -88,138 +85,181 @@ export async function compactConversation(
   historyManager.save(updatedSession);
 }
 
+/** Share of the prune threshold one summary request may use: counting error. */
+const REQUEST_MARGIN = 0.9;
+
+/**
+ * The span a summary of the history up to and including `index` replaces:
+ * the newest summary before it (the checkpoint it continues from) and the
+ * messages after that, as the model sees them: attachments before the user's
+ * text, every tool result after its call, a cancelled call answered as such.
+ * Old turns removed with "Choose what to keep" are left out, as the chat
+ * leaves them out; reasoning is not summarised.
+ */
+export function summarySpan(
+  history: readonly ChatHistoryItem[],
+  index: number,
+): { previousSummary?: string; messages: ChatMessage[]; notes: string[] } {
+  const upTo = history.slice(0, index + 1);
+  // A summary already on the target is being replaced: start before it
+  let start = 0;
+  let previousSummary: string | undefined;
+  for (let i = upTo.length - 2; i >= 0; i--) {
+    const summary = upTo[i].conversationSummary;
+    if (summary) {
+      previousSummary = summary;
+      start = i + 1;
+      break;
+    }
+  }
+  const span = upTo.slice(start);
+  const answered = new Set(
+    span.flatMap((item) =>
+      item.message.role === "tool" ? [item.message.toolCallId] : [],
+    ),
+  );
+  const messages: ChatMessage[] = [];
+  let removed = 0;
+  let reasoning = 0;
+  for (const item of span) {
+    if (item.removedByUser?.turn) {
+      removed++;
+      continue;
+    }
+    const message = item.message;
+    if (message.role === "thinking") {
+      reasoning++;
+      continue;
+    }
+    if (message.role === "system") continue;
+    if (message.role === "user" && item.contextItems?.length) {
+      const attached: MessagePart[] = item.contextItems
+        .filter((c) => c.content.trim())
+        .map((c) => ({ type: "text", text: `${c.content}\n` }));
+      messages.push({
+        ...message,
+        content: [...attached, ...normalizeToMessageParts(message)],
+      });
+      continue;
+    }
+    messages.push(message);
+    if (message.role === "assistant") {
+      for (const call of message.toolCalls ?? []) {
+        if (call.id && !answered.has(call.id)) {
+          // The output on the call's state, when no tool message carries it
+          const output = item.toolCallStates
+            ?.find((s) => s.toolCallId === call.id)
+            ?.output?.map((o) => o.content)
+            .join("\n");
+          messages.push({
+            role: "tool",
+            content: output || "Tool cancelled",
+            toolCallId: call.id,
+          });
+        }
+      }
+    }
+  }
+  const notes: string[] = [];
+  if (removed) {
+    notes.push(
+      `${removed} messages removed with Choose what to keep were not summarised`,
+    );
+  }
+  if (reasoning) {
+    notes.push(`${reasoning} reasoning blocks were not summarised`);
+  }
+  return { previousSummary, messages, notes };
+}
+
+/**
+ * The model's answer only: reasoning chunks are left out, so they never
+ * become part of the summary (they did, through `chat`, which joins every
+ * streamed message). Falls back to `chat` for a model without `streamChat`.
+ */
+async function answerText(
+  model: ILLM,
+  messages: ChatMessage[],
+  signal: AbortSignal,
+  options: LLMFullCompletionOptions,
+): Promise<string> {
+  if (typeof model.streamChat !== "function") {
+    const reply = await model.chat(messages, signal, options);
+    return stripImages(reply.content);
+  }
+  let text = "";
+  for await (const chunk of model.streamChat(messages, signal, options)) {
+    if (chunk.role === "assistant") text += stripImages(chunk.content);
+  }
+  return text;
+}
+
 /**
  * The summary of the session's history up to and including `index`, without
  * saving anything: what "Compact" stores, and what a background summary
  * (planned compaction) prepares ahead of time.
  */
-export async function summarizeConversation({
+export async function summarizeConversation(
+  params: CompactionParams,
+): Promise<string> {
+  return (await summarizeConversationWithRecord(params)).summary;
+}
+
+/** As summarizeConversation, with what compaction did (the record). */
+export async function summarizeConversationWithRecord({
   sessionId,
   index,
   historyManager,
   currentModel,
   conversationPrefix,
   signal = new AbortController().signal,
-}: CompactionParams): Promise<string> {
-  // Get the current session
+}: CompactionParams): Promise<SummariseSpanResult> {
   const session = historyManager.load(sessionId);
-  const historyUpToIndex = session.history.slice(0, index + 1);
-
-  // Apply the same filtering logic as in constructMessages, but exclude the target message
-  // if it already has a summary (we're re-compacting)
-  let summaryContent = "";
-  let filteredHistory = historyUpToIndex;
-
-  // First, check if the target message already has a summary and ignore it
-  const targetMessageHasSummary = historyUpToIndex[index].conversationSummary;
-  const searchHistory = targetMessageHasSummary
-    ? historyUpToIndex.slice(0, index)
-    : historyUpToIndex;
-
-  // Find the most recent conversation summary (excluding target if it has one)
-  for (let i = searchHistory.length - 1; i >= 0; i--) {
-    const summary = searchHistory[i].conversationSummary;
-    if (summary) {
-      summaryContent = summary;
-      // Only include messages that come AFTER the message with the summary
-      filteredHistory = historyUpToIndex.slice(i + 1);
-      break;
-    }
+  if (!session.history[index]) {
+    throw new Error(`No message ${index} in this session to summarise`);
   }
+  const span = summarySpan(session.history, index);
 
-  const messages: ChatHistoryItem["message"][] = [];
+  // The checkpoint: the chat's own system message and tools, so the start of
+  // the request is what the provider's cache already holds
+  const system = conversationPrefix?.messages[0];
+  const head: ChatMessage[] = system?.role === "system" ? [system] : [];
+  const headOptions = conversationPrefix?.options ?? {};
+  const modelName = currentModel.model;
+  const count = (text: string) => countTokens(text, modelName);
+  const headTokens =
+    head.reduce((n, m) => n + count(stripImages(m.content)), 0) +
+    (headOptions.tools ? count(JSON.stringify(headOptions.tools)) : 0);
+  const window = currentModel.contextLength || DEFAULT_CONTEXT_LENGTH;
+  const limits = contextLimits(
+    window,
+    undefined,
+    contextClassFor(currentModel.apiBase),
+  );
+  // Below the prune threshold, so no block of the summary request is dropped
+  const requestTokens = Math.max(
+    1_024,
+    Math.floor(limits.forceAt * REQUEST_MARGIN) - headTokens,
+  );
 
-  // add cancelled chat messages explicitly for cancelled tool calls
-  filteredHistory.forEach((item) => {
-    // An old turn removed with "Choose what to keep" is not summarised
-    if (item.removedByUser?.turn) return;
-    messages.push(item.message);
-    // toolcalls only exist in an assistant message
-    if (item.message.role === "assistant" && item.message.toolCalls) {
-      // for every toolcall, if there is no tool message with a tool call id already, add a chat message saying that it is empty
-      item.message.toolCalls.forEach((toolCall) => {
-        if (
-          !filteredHistory.find(
-            (item) =>
-              item.message.role === "tool" &&
-              item.message.toolCallId === toolCall.id,
-          )
-        ) {
-          messages.push({
-            role: "tool",
-            content: "Tool cancelled",
-            toolCallId: toolCall.id,
-          } as ToolResultChatMessage);
-        }
-      });
-    }
-  });
-
-  // If there's a previous summary, include it as a user message at the
-  // beginning, as the chat sends it (gui constructMessages, C104)
-  if (summaryContent) {
-    messages.unshift({
-      role: "user",
-      content: summaryMessageText(summaryContent),
+  const complete = async (request: SummaryRequest) => {
+    const own = { maxTokens: request.maxTokens, reasoning: false };
+    const prompt: ChatMessage = { role: "user", content: request.prompt };
+    const text = await answerText(currentModel, [...head, prompt], signal, {
+      ...headOptions,
+      ...own,
     });
-  }
-
-  const compactionPrompt = {
-    role: "user" as const,
-    content: COMPACTION_PROMPT,
+    // A reply with no text (a tool call): ask again without the tools
+    if (text.trim() || (!head.length && !headOptions.tools)) return text;
+    return answerText(currentModel, [prompt], signal, own);
   };
 
-  let response;
-  if (conversationPrefix) {
-    // The tools stay in the request because they are part of the cached prefix,
-    // and nothing can forbid calling one (toolChoice can only force a named
-    // tool), so the prompt asks for text. A reply with no text is not a summary:
-    // fall back to the request as it was before.
-    response = await currentModel.chat(
-      [
-        ...conversationPrefix.messages,
-        {
-          ...compactionPrompt,
-          content:
-            COMPACTION_PROMPT +
-            TEXT_ONLY_NOTE +
-            spanNote(session.history, index),
-        },
-      ],
-      signal,
-      { ...conversationPrefix.options },
-    );
-    if (!stripImages(response.content).trim()) response = undefined;
-  }
-  response ??= await currentModel.chat(
-    [...messages, compactionPrompt],
-    signal,
-    {},
-  );
-
-  return stripImages(response.content);
-}
-
-/** How much of a quoted message the span note shows. */
-const SPAN_QUOTE_CHARS = 200;
-
-/**
- * For a summary of only the start of the conversation (planned compaction:
- * the prefix is the whole conversation, so its cache is read, but the newest
- * turns stay verbatim after the summary): where the summary ends. Empty when
- * the whole conversation is summarised.
- */
-export function spanNote(history: ChatHistoryItem[], index: number): string {
-  if (index >= history.length - 1) return "";
-  const last = stripImages(history[index].message.content)
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, SPAN_QUOTE_CHARS);
-  const where = last
-    ? `the message that begins "${last}"`
-    : `message ${index + 1} of the conversation`;
-  return (
-    `\n\nSummarise only the conversation up to and including ${where}. ` +
-    "The messages after it stay in the conversation word for word, after the summary, so leave them out of the summary."
-  );
+  return summariseSpan({
+    previousSummary: span.previousSummary,
+    messages: span.messages,
+    requestTokens,
+    countTokens: count,
+    complete,
+    notes: span.notes,
+  });
 }
