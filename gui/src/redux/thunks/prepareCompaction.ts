@@ -11,6 +11,7 @@ import {
   isCompactionPlan,
   planCompaction,
   type PlanCompactionInput,
+  withQuotedFirstRequest,
 } from "core/util/compactionPlan";
 import {
   type CompactionPlanSizes,
@@ -291,8 +292,8 @@ export function withQuotedRequest(
   if (plan.quoteFirstUser === undefined) return summary;
   const first = state.session.history[plan.quoteFirstUser];
   const text = first ? renderChatMessage(first.message).trim() : "";
-  if (!text) return summary;
-  return `The conversation began with this request, quoted word for word:\n\n${text}\n\n${summary}`;
+  // The same quote Compact and the CLI make (core/util/compactionPlan.ts)
+  return withQuotedFirstRequest(summary, text || undefined);
 }
 
 /**
