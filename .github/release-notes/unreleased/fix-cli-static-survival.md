@@ -1,0 +1,3 @@
+## Fixes
+
+- The command line (`cn`) no longer loses what it told the model at a compaction. `/compact` and the automatic compaction replaced the whole history with the summary: the first request, the date notice and, in a Loop run, the item's prompt and plan block (with the environment block and the task list) were gone from the next request. Now the session keeps every turn, the most recent turns stay word for word after the summary, a short first request is quoted at the top of every summary, the summary carries the environment block, the last date notice and any change of folder or shell, and a Loop run keeps its prompt and plan. The transcript, `/rewind` and `/export` still show the whole conversation. Sessions compacted by an earlier version still load.
