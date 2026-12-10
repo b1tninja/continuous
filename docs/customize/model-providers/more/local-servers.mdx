@@ -46,6 +46,14 @@ A model written by hand with `provider: openai` and a local `apiBase`, with no `
 
 The model's name is not used to guess the window or the output limit of a local server: a local model called `glm-5-next` or `gpt-4o` does not get the hosted model's figures. With no `maxTokens` in the config, no output limit is sent and the server fills the room left; Continuous plans for the reply with a share of the window (a tenth, at least 1,000 tokens), not a fixed 4,096. A `maxTokens` you set, 4,096 included, is sent as you wrote it.
 
+### Open-weight model cards
+
+Continuous ships a table of open-weight models with the maker's own figures: the trained window (`max_position_embeddings` in the model's Hugging Face `config.json`), the sampling defaults in its `generation_config.json`, and whether the maker lists it as a reasoning model that takes tool calls. A model is found by its whole name, so `Qwen/Qwen4-35B-A3B`, `qwen/qwen4-35b-a3b` and `qwen4-35b-a3b` are one card, and a fine-tune with a longer name is not that card.
+
+On a local server a card decides behaviour only: tool calls and the reasoning toggle for a model with `provider: openai`. It never sets the window or the output limit, which are the server's. For a hosted provider with no entry of its own, the card's window is used as the published one.
+
+The table is regenerated weekly from models.dev, OpenRouter and Hugging Face by a workflow that opens a pull request for review. Where resellers list different windows, the maker's file wins, then the maker's own listing; the smallest or first listing is never taken.
+
 ## Configuration
 
 ```yaml title="config.yaml"

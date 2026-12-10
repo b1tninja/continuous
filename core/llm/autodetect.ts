@@ -4,6 +4,7 @@ import {
   ModelDescription,
   TemplateType,
 } from "../index.js";
+import { openWeightCardFor } from "@continuedev/llm-info";
 import { NEXT_EDIT_MODELS } from "./constants.js";
 
 import {
@@ -227,8 +228,14 @@ function modelSupportsReasoning(
   if (model.model.includes("grok-4")) {
     return true;
   }
-
-  return false;
+  // An open-weight model its maker publishes as a reasoning model (the
+  // generated cards, matched by the whole family name), on an
+  // OpenAI-compatible server: the servers that take `reasoning_effort` as
+  // OpenAI does. Other providers keep their own rules.
+  return (
+    model.provider === "openai" &&
+    openWeightCardFor(model.model)?.reasoning === true
+  );
 }
 
 const PARALLEL_PROVIDERS: string[] = [

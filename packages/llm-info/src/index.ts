@@ -1,4 +1,9 @@
-import { bedrockCardFor, openWeightsWindow } from "./modelCards.js";
+import {
+  bedrockCardFor,
+  LOCAL_SERVER_PROVIDERS,
+  openWeightsWindow,
+} from "./modelCards.js";
+import { openWeightCardFor } from "./openWeightCards.js";
 import { Anthropic } from "./providers/anthropic.js";
 import { Azure } from "./providers/azure.js";
 import { Bedrock } from "./providers/bedrock.js";
@@ -91,6 +96,20 @@ export function findLlmInfo(
   if (window !== undefined && preferProviderId) {
     return { model, contextLength: window, provider: preferProviderId };
   }
+  // Then the maker's own figure (openWeightCards.ts): the window only, for
+  // the same hosted providers; never for a local server
+  const card = openWeightCardFor(model);
+  if (
+    card?.contextLength &&
+    preferProviderId &&
+    !LOCAL_SERVER_PROVIDERS.includes(preferProviderId)
+  ) {
+    return {
+      model,
+      contextLength: card.contextLength,
+      provider: preferProviderId,
+    };
+  }
   return undefined;
 }
 
@@ -123,5 +142,10 @@ export {
   LOCAL_SERVER_PROVIDERS,
   openWeightsWindow,
 } from "./modelCards.js";
+export {
+  openWeightCardFor,
+  openWeightCardsReadOn,
+  type OpenWeightCard,
+} from "./openWeightCards.js";
 export * from "./promptCache.js";
 export * from "./providerErrors.js";

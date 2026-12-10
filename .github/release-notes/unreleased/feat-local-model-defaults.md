@@ -2,6 +2,8 @@
 
 - Basalt is recognised as a local server: Detect names it, its window comes from `/props` and `/v1/models`, its slot count from `/v1/status`, and a model whose template takes a reasoning effort is offered the levels Basalt accepts (none, low, medium, high, max).
 
+- Open-weight models released recently are known by name: a table of the makers' own figures (trained window, sampling defaults, reasoning and tool calls), refreshed weekly by a reviewed pull request. On a local server it decides behaviour only, never the window or the output limit.
+
 ## Behaviour changes
 
 - A local model written into the config by hand with no `contextLength` now gets the window its server reports (`n_ctx` in `/props` or `meta.n_ctx` in `/v1/models`) instead of an assumed 128,000. A refusal from Basalt or llama.cpp that names the window teaches it too.
