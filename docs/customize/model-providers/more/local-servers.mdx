@@ -46,6 +46,32 @@ A model written by hand with `provider: openai` and a local `apiBase`, with no `
 
 The model's name is not used to guess the window or the output limit of a local server: a local model called `glm-5-next` or `gpt-4o` does not get the hosted model's figures. With no `maxTokens` in the config, no output limit is sent and the server fills the room left; Continuous plans for the reply with a share of the window (a tenth, at least 1,000 tokens), not a fixed 4,096. A `maxTokens` you set, 4,096 included, is sent as you wrote it.
 
+### What the server says
+
+For a model on a local server with `provider: openai`, Continuous asks the server what it runs each time the config loads or you switch to the model, in the background: `GET /v1/models`, `/props` and `/v1/status`, three seconds each, with the model's own key. Nothing is generated. The answer is kept in `server-facts.json` in your Continuous folder, by host, port and model, so a server that is down keeps the values last seen, marked with their date. A new build, model file, window or slot count replaces them. With model information updates off, nothing is asked.
+
+What the server says comes after your config and before anything published:
+
+1. what you configured;
+2. what the server reports;
+3. what was measured: a size the server ran out of room at only ever lowers the window;
+4. a hosted provider's own entry for the exact model id;
+5. a name match, for behaviour only;
+6. nothing: "unspecified", and nothing is sent.
+
+**Models → Configure** shows each value with its source, for example `1,048,576 from the server (/props n_ctx)`, `none sent; the server fills the room left (/props params.n_predict -1)`, or `not sent; the server's default is 1`. A sampling default the server reports is shown, never sent.
+
+Settings that disagree with the server are listed there, and the first one not dismissed shows as one line above the chat input. Each says what to change, in one sentence:
+
+- a `contextLength` larger than the server's: the server's window is used for requests, which would otherwise be refused;
+- a `contextLength` smaller than the server's;
+- a `contextLength` above the size the server ran out of room at;
+- a `maxTokens` larger than the window, smaller than 1% of it and 2,048, or sent at all to a server that fills the room by itself;
+- `tool_use` that the server's chat template does not have, or image input with no vision model loaded;
+- no window reported or configured.
+
+A dismissed line comes back only when one of the values it names changes. Your config file is never edited. A reply that stops at a `maxTokens` you set on a local server says so once, with the same advice.
+
 ### Open-weight model cards
 
 Continuous ships a table of open-weight models with the maker's own figures: the trained window (`max_position_embeddings` in the model's Hugging Face `config.json`), the sampling defaults in its `generation_config.json`, and whether the maker lists it as a reasoning model that takes tool calls. A model is found by its whole name, so `Qwen/Qwen4-35B-A3B`, `qwen/qwen4-35b-a3b` and `qwen4-35b-a3b` are one card, and a fine-tune with a longer name is not that card.

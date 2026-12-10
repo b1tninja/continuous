@@ -71,6 +71,7 @@ import {
   serverCapabilities,
   serverConcurrency,
 } from "./llm/localServers";
+import { refreshServerFacts } from "./llm/serverFactsStore";
 import {
   createOpenRouterRefresher,
   underTestRunner,
@@ -485,6 +486,7 @@ export class Core {
           refreshTargetOf(this.selectedChatModel),
         );
         void this.learnUnknownWindow(this.selectedChatModel);
+        void this.refreshLocalServerFacts(this.selectedChatModel);
         void (async () => {
           const serializedResult =
             await this.configHandler.getSerializedConfig();
@@ -3432,6 +3434,37 @@ export class Core {
       rememberLearned(model.limitsKey, facts);
     } catch {
       // advisory: the default window stays
+    }
+  }
+
+  private serverFactsAskedAt = new Map<string, number>();
+
+  /**
+   * The selected model is on a local OpenAI-compatible server: ask its status
+   * endpoints what it runs (serverFactsStore.ts), in the background, even
+   * when the config sets a window, so the two can be compared. A change
+   * reloads the config (reloadConfigWhenLearned). Asked at most once a
+   * minute per model, so the reload that follows does not ask again; nothing
+   * is asked with model information updates off. Never throws.
+   */
+  private async refreshLocalServerFacts(llm: ILLM | undefined): Promise<void> {
+    try {
+      const model = llm as BaseLLM | undefined;
+      if (!model?.apiBase || !isLocalApiBase(model.apiBase)) return;
+      if (!(model.constructor as typeof BaseLLM).openAICompatible) return;
+      if (readModelCatalogSettings().policy === "off") return;
+      const key = `${model.apiBase}\n${model.model}`;
+      const last = this.serverFactsAskedAt.get(key) ?? 0;
+      if (Date.now() - last < 60_000) return;
+      this.serverFactsAskedAt.set(key, Date.now());
+      await refreshServerFacts({
+        apiBase: model.apiBase,
+        apiKey: model.apiKey,
+        model: model.model,
+        requestOptions: model.requestOptions,
+      });
+    } catch {
+      // advisory: the facts last seen stay
     }
   }
 

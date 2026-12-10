@@ -51,6 +51,7 @@ import {
 import { ExtendedCommandOptions } from "./BaseCommandOptions.js";
 import { formatHeadlessAnswer } from "./chatOutput.js";
 import { handleTitleGeneration } from "./chatTitle.js";
+import { printModelConfigNotice } from "./modelConfigNotice.js";
 import { printRetirementNotice } from "./retirementNotice.js";
 
 export interface ChatOptions extends ExtendedCommandOptions {
@@ -572,6 +573,7 @@ export async function chat(prompt?: string, options: ChatOptions = {}) {
       });
 
       printRetirementNotice();
+      printModelConfigNotice();
       seedPlanBuild();
 
       const agentFileState = await serviceContainer.get<AgentFileServiceState>(

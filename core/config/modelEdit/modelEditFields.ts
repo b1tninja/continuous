@@ -16,6 +16,7 @@ import {
   toolOverrideSchema,
 } from "@continuedev/config-yaml";
 import { DEFAULT_CONTEXT_LENGTH } from "../../llm/constants";
+import type { StoredServerFacts } from "../../llm/serverFactsStore";
 import { isValidSecretName } from "../../util/unresolvedSecrets";
 
 export type ModelEditSection =
@@ -98,6 +99,62 @@ export interface ModelFacts {
   nativeTools?: boolean;
   /** `modelSupportsImages` with no capability written. */
   images?: boolean;
+  /** What a local server reported, with the field each value came from. */
+  server?: ServerFactsSummary;
+}
+
+/** `ModelDescription.serverFacts`, as the sentences need it. */
+export interface ServerFactsSummary {
+  /** "/props n_ctx" */
+  contextFrom?: string;
+  /** With no limit sent the server fills the room (`n_predict` -1). */
+  fillsOutput?: { from: string };
+  sampling?: {
+    temperature?: number;
+    topP?: number;
+    topK?: number;
+    from: string;
+  };
+  /** ISO date the server last answered; `stale` when the last ask failed. */
+  seenAt?: string;
+  stale?: boolean;
+}
+
+/** The parts of `ModelDescription.serverFacts` the sentences use. */
+export function summarizeServerFacts(
+  stored: StoredServerFacts | undefined,
+): ServerFactsSummary | undefined {
+  if (!stored) return undefined;
+  const f = stored.facts;
+  return {
+    ...(f.contextLength ? { contextFrom: f.contextLength.from } : {}),
+    ...(f.outputLimit?.value === "server-fills"
+      ? { fillsOutput: { from: f.outputLimit.from } }
+      : {}),
+    ...(f.sampling ? { sampling: f.sampling } : {}),
+    seenAt: stored.seenAt,
+    ...(stored.stale ? { stale: true } : {}),
+  };
+}
+
+/** " (/props n_ctx)", or " (/props n_ctx, last seen 2026-12-09)" when stale. */
+function serverSource(from: string | undefined, s?: ServerFactsSummary) {
+  if (!from) return "";
+  const seen =
+    s?.stale && s.seenAt ? `, last seen ${s.seenAt.slice(0, 10)}` : "";
+  return ` (${from}${seen})`;
+}
+
+/** "not sent; the server's default is 1 (/props ...)" for a sampling key. */
+function samplingWhenNotSet(
+  key: "temperature" | "topP" | "topK",
+  c: NotSetContext,
+  otherwise: string,
+): string {
+  const s = c.facts?.server?.sampling;
+  const v = s?.[key];
+  if (!c.local || !s || v === undefined) return otherwise;
+  return `not sent; the server's default is ${v}${serverSource(s.from, c.facts?.server)}`;
 }
 
 export interface NotSetContext {
@@ -135,6 +192,10 @@ function regionWhenNotSet(c: NotSetContext): string {
 /** core/llm/providerModelLimits.ts `resolveModelLimits`, by `maxTokensSource`. */
 function maxTokensWhenNotSet(c: NotSetContext): string {
   const { maxTokens, maxTokensSource: source } = c.facts ?? {};
+  const fills = c.facts?.server?.fillsOutput;
+  if (source === "none" && fills) {
+    return `none sent; the server fills the room left${serverSource(fills.from, c.facts?.server)}`;
+  }
   if (source === "none") return "the server decides";
   if (maxTokens === undefined || source === undefined) {
     return "the provider's or the published limit for the model, at most a quarter of the window; 4,096 when none is known";
@@ -174,7 +235,10 @@ function contextLengthWhenNotSet(c: NotSetContext): string {
     return `${count(DEFAULT_CONTEXT_WINDOW)} assumed. Set the real size, or ask the server`;
   }
   if (contextLength !== undefined && source === "provider") {
-    return `${count(contextLength)} from the ${c.local ? "server" : "provider"}`;
+    const server = c.facts?.server;
+    return c.local && server?.contextFrom
+      ? `${count(contextLength)} from the server${serverSource(server.contextFrom, server)}`
+      : `${count(contextLength)} from the ${c.local ? "server" : "provider"}`;
   }
   if (contextLength !== undefined && source === "published") {
     return `${count(contextLength)} published`;
@@ -537,7 +601,10 @@ export const MODEL_EDIT_FIELDS: readonly ModelEditField[] = [
     label: "Temperature",
     kind: "number",
     unset: "b",
-    notSet: (c) => (c.provider === "asksage" ? "0 is sent" : NOT_SENT),
+    notSet: (c) =>
+      c.provider === "asksage"
+        ? "0 is sent"
+        : samplingWhenNotSet("temperature", c, NOT_SENT),
     min: 0,
     max: 2,
   },
@@ -550,7 +617,7 @@ export const MODEL_EDIT_FIELDS: readonly ModelEditField[] = [
     notSet: (c) =>
       c.provider === "watsonx"
         ? "1 is sent when a temperature is set"
-        : NOT_SENT,
+        : samplingWhenNotSet("topP", c, NOT_SENT),
     min: 0,
     minExclusive: true,
     max: 1,
@@ -564,7 +631,7 @@ export const MODEL_EDIT_FIELDS: readonly ModelEditField[] = [
     notSet: (c) =>
       c.provider === "watsonx"
         ? "100 is sent when a temperature is set"
-        : NOT_SENT,
+        : samplingWhenNotSet("topK", c, NOT_SENT),
     integer: true,
     min: 1,
   },

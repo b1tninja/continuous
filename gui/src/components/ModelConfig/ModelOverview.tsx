@@ -8,6 +8,7 @@ import {
   type ResolvedValue,
 } from "core/config/modelEdit/valueState";
 import { budgetTokensToEffort } from "core/llm/llms/anthropicThinking";
+import type { ConfigCheck } from "core/llm/configChecks";
 import { useId, useState } from "react";
 import { Button } from "../ui";
 import { ValueAction, ValueState } from "./ValueState";
@@ -192,6 +193,7 @@ export function ModelOverview({
   source,
   rest,
   assumedWindow,
+  checks,
   children,
 }: {
   source: OverviewSource;
@@ -199,6 +201,8 @@ export function ModelOverview({
   rest: ModelEditField[];
   /** Shown under the window's row when its size is only assumed. */
   assumedWindow?: React.ReactNode;
+  /** Settings that disagree with the model's server (core/llm/configChecks.ts). */
+  checks?: ConfigCheck[];
   /** The connection test. */
   children?: React.ReactNode;
 }) {
@@ -217,6 +221,25 @@ export function ModelOverview({
       className="@container flex flex-col gap-3"
       data-testid="model-overview"
     >
+      {checks && checks.length > 0 && (
+        <ul
+          aria-label="Settings that disagree with the server"
+          data-testid="model-config-checks"
+          className="m-0 flex list-none flex-col gap-1 p-0 text-xs"
+        >
+          {checks.map((c) => (
+            <li
+              key={c.id}
+              data-severity={c.severity}
+              className={
+                c.severity === "info" ? "text-description" : "text-warning"
+              }
+            >
+              {c.text}
+            </li>
+          ))}
+        </ul>
+      )}
       <div
         role="table"
         aria-label="What this model will do"

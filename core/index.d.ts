@@ -143,6 +143,10 @@ export interface ILLM
    * known cap).
    */
   readonly maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
+  /** What the model's local server last said (core/llm/serverFactsStore.ts). */
+  readonly serverFacts?: import("./llm/serverFactsStore").StoredServerFacts;
+  /** Settings that disagree with the server (core/llm/configChecks.ts). */
+  readonly configChecks?: import("./llm/configChecks").ConfigCheck[];
 
   autocompleteOptions?: Partial<TabAutocompleteOptions>;
 
@@ -2819,6 +2823,13 @@ export interface ModelDescription {
   uncappedContextLength?: number;
   /** Where `completionOptions.maxTokens` came from; `none`: no cap is sent. */
   maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
+  /**
+   * What the model's local server last said about it, each value with the
+   * endpoint field it came from (core/llm/serverFactsStore.ts).
+   */
+  serverFacts?: import("./llm/serverFactsStore").StoredServerFacts;
+  /** Settings that disagree with the server (core/llm/configChecks.ts). */
+  configChecks?: import("./llm/configChecks").ConfigCheck[];
   maxStopWords?: number;
   template?: TemplateType;
   completionOptions?: BaseCompletionOptions;

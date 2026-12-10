@@ -10,6 +10,7 @@ import { encode } from "gpt-tokenizer";
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions.mjs";
 
 import { logger } from "./logger.js";
+import { serverFactsOf } from "./serverFactsChecks.js";
 
 const DEFAULT_MAX_TOKENS_RATIO = 0.35;
 const MAX_MAX_TOKENS = 64_000;
@@ -22,10 +23,15 @@ export const DEFAULT_CONTEXT_LENGTH = 200_000;
  * @returns The context length limit in tokens
  */
 export function getModelContextLimit(model: ModelConfig): number {
+  // A local server's own window when the config sets none, and never more
+  // than it: a larger one would have requests refused (serverFactsStore.ts)
+  const server = serverFactsOf(model)?.facts.contextLength?.value;
+  const written =
+    model.contextLength ?? model.defaultCompletionOptions?.contextLength;
   const configured =
-    model.contextLength ??
-    model.defaultCompletionOptions?.contextLength ??
-    DEFAULT_CONTEXT_LENGTH;
+    written !== undefined && server !== undefined
+      ? Math.min(written, server)
+      : (written ?? server ?? DEFAULT_CONTEXT_LENGTH);
   // Lowered, never raised, to the size the model's server ran out of room
   // at, while it is remembered (core/util/measuredCapacity.ts)
   return effectiveContextLength(configured, capacityLimitOf(model));

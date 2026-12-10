@@ -83,7 +83,9 @@ import { mainAuditAgent } from "core/tools/permissions/audit/identity";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
 
 import { countingSafetyBuffer } from "core/llm/contextThresholds";
+import { isLocalApiBase } from "core/llm/localServers";
 import { localOutputLimit } from "core/llm/outputLimit";
+import { noteSymptom, outputLimitSymptom } from "../../util/observedSymptoms";
 import { fitCompiledRequest, windowIsStandIn } from "core/llm/requestFit";
 import { allowOutsideWorkspaceOf } from "../../util/outsideEdits";
 import { withheldTools } from "../../util/toolListHold";
@@ -772,6 +774,18 @@ export const streamNormalInput = createAsyncThunk<
       selectPendingToolCalls(getState()),
       budget.maxTokens,
       lastStopReason,
+    );
+    // A local server stopped at a limit the person set: say so, once
+    noteSymptom(
+      outputLimitSymptom({
+        model: selectedChatModel.title,
+        stopReason: lastStopReason,
+        maxTokens: budget.maxTokens,
+        maxTokensSource: selectedChatModel.maxTokensSource,
+        local:
+          !!selectedChatModel.apiBase &&
+          isLocalApiBase(selectedChatModel.apiBase),
+      }),
     );
 
     // A turn that finishes with no answer and no tool call used to look like

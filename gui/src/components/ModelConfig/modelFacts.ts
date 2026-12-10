@@ -1,7 +1,8 @@
 import type { ModelDescription } from "core";
-import type {
-  ModelFacts,
-  NotSetContext,
+import {
+  summarizeServerFacts,
+  type ModelFacts,
+  type NotSetContext,
 } from "core/config/modelEdit/modelEditFields";
 import {
   autodetectTemplateType,
@@ -92,6 +93,9 @@ export function modelFacts(
         loaded.title,
         undefined,
       ),
+      ...(loaded.serverFacts
+        ? { server: summarizeServerFacts(loaded.serverFacts) }
+        : {}),
     },
   };
 }

@@ -117,6 +117,25 @@ import {
 } from "../util/measuredCapacity.js";
 import { contextClassFor, outputReserve } from "./contextThresholds.js";
 import { unsentOutputAllowance } from "./outputLimit.js";
+import { configChecks, type ConfigCheck } from "./configChecks.js";
+import {
+  serverEndpoint,
+  storedServerFacts,
+  type StoredServerFacts,
+} from "./serverFactsStore.js";
+
+/** The stored facts, or none when the file cannot be read. */
+function safeStoredServerFacts(
+  apiBase: string | undefined,
+  model: string | undefined,
+): StoredServerFacts | undefined {
+  if (!model) return undefined;
+  try {
+    return storedServerFacts(apiBase, model);
+  } catch {
+    return undefined;
+  }
+}
 import {
   compileChatMessages,
   countTokens,
@@ -392,12 +411,19 @@ export abstract class BaseLLM implements ILLM {
       options.apiBase,
       options.model,
     );
+    // What a local server last said about this model (serverFactsStore.ts):
+    // its window comes before anything learned or published
+    this.serverFacts = localOpenAIServer
+      ? safeStoredServerFacts(options.apiBase, options.model)
+      : undefined;
+    const serverWindow = this.serverFacts?.facts.contextLength?.value;
     const providerFacts =
       providerModelFactsFor(this.providerName, {
         apiBase: options.apiBase,
         apiKey: options.apiKey,
         model: options.model,
       }) ??
+      (serverWindow ? { contextLength: serverWindow } : undefined) ??
       // What the model's own server said this session, for a model nobody
       // published a window for (core/llm/learnedLimits.ts)
       learnedFactsFor(this.limitsKey);
@@ -528,7 +554,42 @@ export abstract class BaseLLM implements ILLM {
 
   /** The window before the capacity limit: configured, reported or published. */
   get uncappedContextLength(): number {
-    return this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
+    const window = this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
+    // A configured window larger than the server's would have requests
+    // refused: the server's is used, and configChecks says so
+    const server = this.serverFacts?.facts.contextLength?.value;
+    return server && window > server ? server : window;
+  }
+
+  /** What the model's local server last said about it, with sources. */
+  serverFacts?: StoredServerFacts;
+
+  /** Settings that disagree with the server or with what it was seen to do. */
+  get configChecks(): ConfigCheck[] {
+    // Local OpenAI-compatible servers only: they are the ones asked
+    if (!this.limitInputs.serverDecidesMaxTokens) return [];
+    try {
+      const caps = this._llmOptions.capabilities;
+      const capacity = this.capacityLimit;
+      return configChecks({
+        model: this.model,
+        endpoint: serverEndpoint(this.apiBase),
+        configured: {
+          contextLength: this._llmOptions.contextLength,
+          maxTokens: this._llmOptions.completionOptions?.maxTokens,
+          ...(caps?.tools === undefined ? {} : { tools: caps.tools }),
+          ...(caps?.uploadImage === undefined
+            ? {}
+            : { images: caps.uploadImage }),
+        },
+        server: this.serverFacts,
+        ...(capacity ? { capacity } : {}),
+        windowUnknown: this.contextLengthSource === "unknown",
+        contextLength: this.contextLength,
+      });
+    } catch {
+      return [];
+    }
   }
 
   /**
