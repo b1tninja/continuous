@@ -1,0 +1,3 @@
+## Fixes
+
+- What a conversation tells the model once now survives compaction, dropping the oldest messages and **Choose what to keep**. Compact quotes a short first request as the background summary does. Removing the first turns no longer changes the system message or loses the environment block, a removed or aged tool result keeps the rule it matched, and a Loop run's prompt and plan go with a summary that covers them. When the oldest messages are dropped, a short first request stays with its environment block, and the rules, folder changes, last date and Loop plan of the dropped messages are kept.
