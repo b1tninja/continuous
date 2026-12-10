@@ -1,4 +1,5 @@
 import { ToolCallState } from "core";
+import { multiEditTool } from "core/tools/definitions/multiEdit";
 import { describe, expect, it } from "vitest";
 import { AppThunkDispatch } from "../store";
 import { IIdeMessenger } from "../../context/IdeMessenger";
@@ -17,6 +18,7 @@ function call(id: string, args: string): ToolCallState {
     },
     status: "generated",
     parsedArgs: {},
+    tool: multiEditTool,
   };
 }
 
@@ -122,5 +124,30 @@ describe("preprocessToolCalls", () => {
     expect(
       actions.some((a) => a.type.endsWith("setRepairedToolCallArgs")),
     ).toBe(false);
+  });
+
+  it("a fragment's arguments are dropped and the result shows a correct call", async () => {
+    const actions = await run({
+      errorReason: "find_and_replace_missing_filepath",
+      errorMessage: "filepath (string) is required",
+    });
+    expect(
+      actions.find((a) => a.type.endsWith("clearToolCallArguments"))?.payload,
+    ).toEqual({ toolCallId: "a" });
+    const content = actions.find((a) => a.type.endsWith("updateToolCallOutput"))
+      ?.payload.contextItems[0].content;
+    expect(content).toContain("the arguments are not a valid edit");
+    expect(content).toContain('multi_edit takes {"filepath": string');
+    expect(content).toContain("For example: multi_edit(");
+  });
+
+  it("an edit that is valid but wrong keeps its arguments", async () => {
+    const actions = await run({
+      errorReason: "find_and_replace_old_string_not_found",
+      errorMessage: "string not found in file",
+    });
+    expect(actions.some((a) => a.type.endsWith("clearToolCallArguments"))).toBe(
+      false,
+    );
   });
 });

@@ -113,4 +113,47 @@ describe("create_new_file", () => {
     ).rejects.toThrow("does not exist yet");
     expect(files[URI]).toBeUndefined();
   });
+
+  test("the refusal says how to replace or edit the file, not to delete it", async () => {
+    const files = { [URI]: "kept" };
+    await expect(
+      createNewFileImpl(
+        { filepath: "report.md", contents: "x" },
+        extrasWith(files),
+      ),
+    ).rejects.toThrow(
+      /overwrite set to true.*find-and-replace tool.*Do not delete it/,
+    );
+  });
+
+  test("overwrite replaces all of an existing file", async () => {
+    const files = { [URI]: "old\n" };
+    const result = await createNewFileImpl(
+      { filepath: "report.md", contents: "new\n", overwrite: true },
+      extrasWith(files),
+    );
+    expect(files[URI]).toBe("new\n");
+    expect(result[0].content).toContain("File overwritten");
+  });
+
+  test("overwrite on a missing file creates it", async () => {
+    const files: Record<string, string> = {};
+    const result = await createNewFileImpl(
+      { filepath: "report.md", contents: "new\n", overwrite: true },
+      extrasWith(files),
+    );
+    expect(files[URI]).toBe("new\n");
+    expect(result[0].content).toBe("File created successfuly");
+  });
+
+  test("append and overwrite together are refused", async () => {
+    const files = { [URI]: "kept" };
+    await expect(
+      createNewFileImpl(
+        { filepath: "report.md", contents: "x", append: true, overwrite: true },
+        extrasWith(files),
+      ),
+    ).rejects.toThrow("cannot both be set");
+    expect(files[URI]).toBe("kept");
+  });
 });

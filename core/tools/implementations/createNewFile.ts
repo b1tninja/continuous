@@ -39,6 +39,17 @@ export function outsideAbsolutePath(
   return uri && dirs.length && isOutsideDirs(uri, dirs) ? uri : undefined;
 }
 
+/**
+ * Creating a file that exists. In the owner's sessions this was 110 of 1,779
+ * calls: 89 of the files were ones the agent had created earlier in the same
+ * session, and 70 times the next step was a shell command that deleted the
+ * file so the call could be sent again. Saying how to replace it stops that
+ * detour, which also skipped the checkpoint a tool write takes.
+ */
+export function fileExistsMessage(filepath: string): string {
+  return `File ${filepath} already exists, so nothing was written. To replace all of its content, call create_new_file again with overwrite set to true. To change part of it, use the find-and-replace tool. Do not delete it with a terminal command first.`;
+}
+
 export const createNewFileImpl: ToolImpl = async (args, extras) => {
   const filepath = getStringArg(args, "filepath");
   // Contents sent as a JSON value are the file: written indented, not on one line
@@ -47,6 +58,13 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
       ? JSON.stringify(args.contents, null, 2)
       : getStringArg(args, "contents", true);
   const append = getBooleanArg(args, "append") === true;
+  const overwrite = getBooleanArg(args, "overwrite") === true;
+  if (append && overwrite) {
+    throw new ContinueError(
+      ContinueErrorReason.Unspecified,
+      "append and overwrite cannot both be set: append adds to the end of the file, overwrite replaces all of it. Set one.",
+    );
+  }
 
   if (!extras.allowOutsideWorkspace) {
     const dirs =
@@ -70,10 +88,10 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
       throwIfFileIsSecurityConcern(getCleanUriPath(resolvedFileUri));
     }
     const exists = await extras.ide.fileExists(resolvedFileUri);
-    if (exists && !append) {
+    if (exists && !append && !overwrite) {
       throw new ContinueError(
         ContinueErrorReason.FileAlreadyExists,
-        `File ${filepath} already exists. Use the edit tool to edit this file`,
+        fileExistsMessage(filepath),
       );
     }
     if (append && !exists) {
@@ -103,7 +121,11 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
         name: getUriPathBasename(resolvedFileUri),
         description: getCleanUriPath(resolvedFileUri),
         content: [
-          append ? "Added to the file" : "File created successfuly",
+          append
+            ? "Added to the file"
+            : exists
+              ? "File overwritten: it now holds exactly the new contents"
+              : "File created successfuly",
           await outsideWriteNote(extras, resolvedFileUri),
         ]
           .filter(Boolean)

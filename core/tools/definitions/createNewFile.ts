@@ -19,7 +19,7 @@ export const createNewFileTool: Tool = {
   function: {
     name: BuiltInToolNames.CreateNewFile,
     description:
-      "Create a new file. Only use this when a file doesn't exist and should be created. For a long file (more than a few hundred lines), write it in parts: create it with the first part, then call this again with append set to true for each further part. A call cut off at the output limit writes nothing, so smaller parts lose less.",
+      "Create a new file. Only use this when a file doesn't exist and should be created, or with overwrite set to true to replace all of an existing file's content. For a long file (more than a few hundred lines), write it in parts: create it with the first part, then call this again with append set to true for each further part. A call cut off at the output limit writes nothing, so smaller parts lose less.",
     parameters: {
       type: "object",
       required: ["filepath", "contents"],
@@ -37,6 +37,11 @@ export const createNewFileTool: Tool = {
           type: "boolean",
           description:
             "Add contents to the end of a file you already created, instead of creating it.",
+        },
+        overwrite: {
+          type: "boolean",
+          description:
+            "Replace all of the content of a file that already exists. For a change to part of a file, use the find-and-replace tool instead.",
         },
       },
     },

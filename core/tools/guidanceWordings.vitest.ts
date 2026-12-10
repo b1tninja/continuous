@@ -115,11 +115,11 @@ describe("3.2 IDE-only wordings produced in core", () => {
   };
   const extras = { ide } as any;
 
-  test("#35 creating over an existing file says to use the edit tool", async () => {
+  test("#35 creating over an existing file says how to replace or edit it", async () => {
     await expect(
       createNewFileImpl({ filepath: "there.txt", contents: "y" }, extras),
     ).rejects.toThrow(
-      "File there.txt already exists. Use the edit tool to edit this file",
+      "File there.txt already exists, so nothing was written. To replace all of its content, call create_new_file again with overwrite set to true. To change part of it, use the find-and-replace tool. Do not delete it with a terminal command first.",
     );
   });
 
