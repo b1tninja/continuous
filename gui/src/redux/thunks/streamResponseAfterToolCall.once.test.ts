@@ -58,10 +58,10 @@ function storeWithFinishedCall() {
   return createMockStore(state);
 }
 
-const toolResults = (store: ReturnType<typeof createMockStore>) =>
+const toolResults = (store: any) =>
   store
     .getState()
-    .session.history.filter((item) => item.message.role === "tool").length;
+    .session.history.filter((item: any) => item.message.role === "tool").length;
 
 describe("answering one tool call", () => {
   // A failed apply is reported twice: by the apply thunk and by the editor.
