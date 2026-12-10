@@ -359,16 +359,14 @@ describe("compaction", () => {
         },
         contextItems: [],
       });
-      expect(result.compactedHistory[1]).toEqual({
-        message: {
-          role: "assistant",
-          content: mockContent,
-        },
-        contextItems: [],
-        conversationSummary: mockContent,
-      });
+      const summaryItem = result.compactedHistory[1];
+      expect(summaryItem.message.role).toBe("assistant");
+      // The summary, then the compaction record (core/util/compactionSummarizer.ts)
+      expect(result.compactionContent.startsWith(mockContent)).toBe(true);
+      expect(result.compactionContent).toContain("## Compaction record");
+      expect(summaryItem.message.content).toBe(result.compactionContent);
+      expect(summaryItem.conversationSummary).toBe(result.compactionContent);
       expect(result.compactionIndex).toBe(1);
-      expect(result.compactionContent).toBe(mockContent);
     });
 
     it("should handle callbacks correctly", async () => {
@@ -450,7 +448,7 @@ describe("compaction", () => {
       );
     });
 
-    it("should handle empty content from stream", async () => {
+    it("should refuse empty content from stream", async () => {
       const mockStreamResponse = vi.mocked(streamChatResponse);
 
       mockStreamResponse.mockImplementation(
@@ -465,10 +463,10 @@ describe("compaction", () => {
         { role: "user", content: "Hello" },
       ]);
 
-      const result = await compactChatHistory(history, mockModel, mockLlmApi);
-
-      expect(result.compactionContent).toBe("");
-      expect(result.compactedHistory[0].message.content).toBe("");
+      // An empty reply is not a summary: nothing is replaced
+      await expect(
+        compactChatHistory(history, mockModel, mockLlmApi),
+      ).rejects.toThrow("no summary");
     });
 
     it("should correctly construct prompt for compaction", async () => {
@@ -492,12 +490,14 @@ describe("compaction", () => {
 
       await compactChatHistory(history, mockModel, mockLlmApi);
 
-      // Should have original history plus the compaction prompt
-      expect(capturedHistory).toHaveLength(4);
-      expect(capturedHistory[3].message).toEqual({
-        role: "user",
-        content: expect.stringContaining("provide a concise summary"),
-      });
+      // The system message as the head, then one prompt carrying the span
+      expect(capturedHistory).toHaveLength(2);
+      expect(capturedHistory[0].message.role).toBe("system");
+      const prompt = capturedHistory[1].message.content as string;
+      expect(capturedHistory[1].message.role).toBe("user");
+      expect(prompt).toContain("Every topic");
+      expect(prompt).toContain("#1 USER:\nHello");
+      expect(prompt).toContain("#2 ASSISTANT:\nHi");
     });
 
     it("should handle history with tool calls and mixed message types", async () => {
@@ -523,7 +523,7 @@ describe("compaction", () => {
       const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
       expect(result.compactedHistory).toHaveLength(2);
-      expect(result.compactionContent).toBe(mockContent);
+      expect(result.compactionContent.startsWith(mockContent)).toBe(true);
     });
 
     it("should handle very long chat histories", async () => {

@@ -1,6 +1,11 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
-import type { ChatHistoryItem } from "core/index.js";
+import type { ChatHistoryItem, ChatMessage } from "core/index.js";
+import {
+  summariseSpan,
+  type SummaryRequest,
+} from "core/util/compactionSummarizer.js";
+import { chatMessagesFromUnifiedHistory } from "core/util/messageConversion.js";
 import { encode } from "gpt-tokenizer";
 import { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
@@ -41,13 +46,43 @@ export interface CompactionOptions {
   trigger?: "manual" | "auto";
 }
 
-const COMPACTION_PROMPT =
-  "Please provide a concise summary of our conversation so far, capturing the key context, decisions made, and current state. Format this as a single comprehensive message that preserves all important information needed to continue our work. You do not need to recap the system message, as this will remain. Make sure it is clear what the current stream of work was at the very end prior to compaction so that you can continue exactly where you left off without missing any information. The task list, if there is one, is kept separately and sent again after the summary, so do not restate its items; say only which item was being worked on at the end.";
-
-const COMPACTION_PROMPT_TOKENS = 190; // rough generous token count of ^
+/** Share of the room left after the reply one summary request may use. */
+const REQUEST_MARGIN = 0.9;
 
 /**
- * Compacts a chat history into a summarized form
+ * The span a compaction summarises: everything after the newest summary (the
+ * checkpoint), as the model sees it, and that summary to carry forward. The
+ * system message is the head and is never summarised; system notes the TUI
+ * adds to the history are not part of the conversation.
+ */
+export function compactionSpan(chatHistory: ChatHistoryItem[]): {
+  previousSummary?: string;
+  messages: ChatMessage[];
+} {
+  let start = 0;
+  let previousSummary: string | undefined;
+  for (let i = chatHistory.length - 1; i >= 0; i--) {
+    const summary = chatHistory[i].conversationSummary;
+    if (summary) {
+      previousSummary = summary;
+      start = i + 1;
+      break;
+    }
+  }
+  const span = chatHistory
+    .slice(start)
+    .filter((item) => item.message.role !== "system");
+  const messages = chatMessagesFromUnifiedHistory(span).messages.filter(
+    (m) => m.role !== "thinking",
+  );
+  return { previousSummary, messages };
+}
+
+/**
+ * Compacts a chat history into a summary (core/util/compactionSummarizer.ts):
+ * the span since the last summary is deduplicated and summarised whole,
+ * in parts merged afterwards when it does not fit one request. Nothing is
+ * pruned to make the request fit, and the previous summary is carried forward.
  * @param chatHistory The current chat history to compact
  * @param model The model configuration
  * @param llmApi The LLM API instance
@@ -67,90 +102,62 @@ export async function compactChatHistory(
     trigger = "manual",
   } = options || {};
   await runPreCompactHooks(trigger);
-  // Create a prompt to summarize the conversation
-  const compactionPrompt: ChatHistoryItem = {
-    message: {
-      role: "user" as const,
-      content: COMPACTION_PROMPT,
-    },
-    contextItems: [],
-  };
 
-  // Check if the history with compaction prompt is too long, prune if necessary
-  let historyToUse = chatHistory;
-  let historyForCompaction = [...historyToUse, compactionPrompt];
-
-  const contextLimit = getModelContextLimit(model);
-  const maxTokens = getModelMaxTokens(model);
-
-  // Check if system message is already in the history to avoid double-counting
-  const hasSystemMessageInHistory = chatHistory.some(
+  const systemMessage = chatHistory.find(
     (item) => item.message.role === "system",
   );
-
-  // Account for system message (if not already in history) AND compaction prompt
-  const systemMessageReservation = hasSystemMessageInHistory
-    ? 0
+  const head = systemMessage
+    ? countChatHistoryTokens([systemMessage], model)
     : systemMessageTokens;
-
-  const availableForInput =
-    contextLimit -
-    maxTokens -
-    systemMessageReservation -
-    COMPACTION_PROMPT_TOKENS;
-
-  // Check if we need to prune to fit within context
-  while (
-    countChatHistoryTokens(historyForCompaction, model) > availableForInput &&
-    historyToUse.length > 0
-  ) {
-    logger.debug("Compaction history too long, pruning last message", {
-      tokenCount: countChatHistoryTokens(historyForCompaction, model),
-      availableForInput,
-      historyLength: historyToUse.length,
-    });
-    const prunedHistory = pruneLastMessage(historyToUse);
-
-    // Break if pruning didn't change the history (prevents infinite loop)
-    if (prunedHistory.length === historyToUse.length) {
-      logger.warn(
-        "Cannot prune history further while maintaining valid conversation structure",
-      );
-      break;
-    }
-
-    historyToUse = prunedHistory;
-    historyForCompaction = [...historyToUse, compactionPrompt];
-  }
-
-  // Stream the compaction response (service drives updates; this collects content locally)
+  const contextLimit = getModelContextLimit(model);
+  // The request's own reply limit is the model's, so it is kept out as well
+  const requestTokens = Math.max(
+    1_024,
+    Math.floor(
+      (contextLimit - Math.min(getModelMaxTokens(model), contextLimit / 4)) *
+        REQUEST_MARGIN,
+    ) - head,
+  );
   const controller = abortController || new AbortController();
 
-  let compactionContent = "";
-  const streamCallbacks: StreamCallbacks = {
-    onContent: (content: string) => {
-      compactionContent += content;
-      callbacks?.onStreamContent?.(content);
-    },
-    onContentComplete: () => {
-      callbacks?.onStreamComplete?.();
-    },
-  };
-
-  try {
+  /** One summary request: the system message, then the prompt. */
+  const complete = async (request: SummaryRequest): Promise<string> => {
+    let text = "";
+    const streamCallbacks: StreamCallbacks = {
+      onContent: (content: string) => {
+        text += content;
+        callbacks?.onStreamContent?.(content);
+      },
+      onContentComplete: () => {
+        callbacks?.onStreamComplete?.();
+      },
+    };
     await streamChatResponse(
-      historyForCompaction,
+      [
+        ...(systemMessage ? [systemMessage] : []),
+        {
+          message: { role: "user", content: request.prompt },
+          contextItems: [],
+        },
+      ],
       model,
       llmApi,
       controller,
       streamCallbacks,
       true,
     );
+    return text;
+  };
 
-    // Create the compacted history with a special marker
-    const systemMessage = chatHistory.find(
-      (item) => item.message.role === "system",
-    );
+  try {
+    const span = compactionSpan(chatHistory);
+    const { summary: compactionContent } = await summariseSpan({
+      previousSummary: span.previousSummary,
+      messages: span.messages,
+      requestTokens,
+      countTokens: (text) => encode(text).length,
+      complete,
+    });
     const compactionMessage: ChatHistoryItem = {
       message: {
         role: "assistant",
