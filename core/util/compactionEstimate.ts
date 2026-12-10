@@ -8,8 +8,9 @@
  * the cache state and either the prices (cloud, dollars) or the server's
  * speeds (local, seconds), this estimates:
  *
- * - the summary request: the conversation plus the summary instruction, read
- *   from the cache when it is warm, then the summary written out;
+ * - the summary request: the head, read from the cache when it is warm, then
+ *   the span and the summary instruction, read once, then the summary
+ *   written out;
  * - the switch-over: the first request after the summary, which reads the
  *   summary and the tail once (the head is still cached); nothing in the
  *   foreground when a local server was pre-warmed while the person was away;
@@ -222,11 +223,14 @@ export function estimateCompaction(
   const conversation = head + span + tail;
   const afterHead = span + tail;
 
-  // The summary request: the conversation as last sent, then the instruction
+  // The summary request: the head (system message and tools, cached when
+  // warm), then the span, deduplicated, and the instruction, read once
+  // (compactionSummarizer.ts). The span is the upper bound: deduplication
+  // only makes it smaller.
   const summary = part(
     rates,
-    range(cache, conversation, 0),
-    range(cache, instruction, conversation + instruction),
+    range(cache, head, 0),
+    range(cache, span + instruction, head + span + instruction),
     summaryTokens,
   );
 
@@ -436,11 +440,11 @@ function turns(r: EstimateRange): string {
 
 /**
  * The one line the note proposes for Compact now. For example, on Opus 5.5:
- * "Compact now (estimate): about $0.20 for the summary and $0.29 to rewrite
+ * "Compact now (estimate): about $1.82 for the summary and $0.29 to rewrite
  * the cache. Each later turn is about $0.07 cheaper, so it pays for itself
- * after about 7 turns. Not compacting: the next forced drop rewrites about
+ * after about 32 turns. Not compacting: the next forced drop rewrites about
  * 391k tokens, about $1.96." On a local server: "Compact now (estimate):
- * about 87 s in the background, then about 13 s once (0 s if prepared while
+ * about 3 min in the background, then about 13 s once (0 s if prepared while
  * you are away). Not compacting: about 87 s on each forced re-read."
  */
 export function formatCompactionEstimate(e: CompactionEstimate): string {

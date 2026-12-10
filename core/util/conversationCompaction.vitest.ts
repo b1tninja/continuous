@@ -38,7 +38,7 @@ describe("compactConversation", () => {
     });
 
     const saved = historyManager.save.mock.calls[0][0] as Session;
-    expect(saved.history[1].conversationSummary).toBe("a summary");
+    expect(saved.history[1].conversationSummary).toMatch(/^a summary/);
     // Reasoning in turns kept after the summary was minted before it (C104)
     expect(saved.history[1].conversationSummaryHistoryLength).toBe(2);
     // The conversation is now short, so the old size and time would mislead
@@ -118,7 +118,7 @@ describe("compactConversation with the conversation prefix", () => {
     return historyManager.save.mock.calls[0][0] as Session;
   };
 
-  it("sends the conversation's messages, then the summary prompt, with its options", async () => {
+  it("sends the system message and tools as the head, then the span to summarise", async () => {
     const chat = vi.fn(async () => ({
       role: "assistant",
       content: "a summary",
@@ -126,13 +126,14 @@ describe("compactConversation with the conversation prefix", () => {
     const saved = await run(chat, true);
     expect(chat).toHaveBeenCalledTimes(1);
     const [messages, , options] = chat.mock.calls[0] as any[];
-    expect(messages.slice(0, 3)).toEqual(prefix.messages);
-    expect(messages).toHaveLength(4);
-    expect(messages[3].role).toBe("user");
-    expect(messages[3].content).toContain("Create a comprehensive summary");
-    expect(messages[3].content).toContain("Do not call any tool");
-    expect(options).toEqual(prefix.options);
-    expect(saved.history[1].conversationSummary).toBe("a summary");
+    expect(messages[0]).toEqual(prefix.messages[0]);
+    expect(messages).toHaveLength(2);
+    expect(messages[1].role).toBe("user");
+    expect(messages[1].content).toContain("Every topic");
+    expect(messages[1].content).toContain("Do not call any tool");
+    expect(messages[1].content).toContain("#2 ASSISTANT:\nhello");
+    expect(options).toMatchObject({ ...prefix.options, reasoning: false });
+    expect(saved.history[1].conversationSummary).toMatch(/^a summary/);
   });
 
   it("does not change the conversation's own messages", async () => {
@@ -142,7 +143,7 @@ describe("compactConversation with the conversation prefix", () => {
     expect(JSON.stringify(prefix)).toBe(before);
   });
 
-  it("falls back to the plain request when the reply has no text", async () => {
+  it("asks again without the tools when the reply has no text", async () => {
     const chat = vi
       .fn()
       .mockResolvedValueOnce({ role: "assistant", content: "  " })
@@ -150,19 +151,16 @@ describe("compactConversation with the conversation prefix", () => {
     const saved = await run(chat, true);
     expect(chat).toHaveBeenCalledTimes(2);
     const [messages, , options] = chat.mock.calls[1] as any[];
-    expect(options).toEqual({});
+    expect(options.tools).toBeUndefined();
     expect(messages.some((m: any) => m.role === "system")).toBe(false);
-    expect(saved.history[1].conversationSummary).toBe("plain summary");
+    expect(saved.history[1].conversationSummary).toMatch(/^plain summary/);
   });
 
-  it("is the old request exactly when no prefix is given", async () => {
+  it("has no system message and no tools when no prefix is given", async () => {
     const chat = vi.fn(async () => ({ role: "assistant", content: "s" }));
     await run(chat, false);
     const [messages, , options] = chat.mock.calls[0] as any[];
-    expect(options).toEqual({});
+    expect(options.tools).toBeUndefined();
     expect(messages.some((m: any) => m.role === "system")).toBe(false);
-    expect(messages[messages.length - 1].content).not.toContain(
-      "Do not call any tool",
-    );
   });
 });

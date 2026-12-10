@@ -253,11 +253,11 @@ export function usablePreparedCompaction(
 }
 
 /**
- * The summary request's prefix: the conversation's own last request, so the
- * server reads it from its prompt cache instead of the history being read
- * again. A local server caches any prefix; a cloud provider only while its
- * cache is warm, which compactionPrefix checks. Not sent after a pruned
- * request, whose messages differ from the history.
+ * The conversation's own last request. Core keeps only its head, the system
+ * message and tools, which the server reads from its prompt cache, and sends
+ * the deduplicated span after it (core/util/conversationCompaction.ts). A
+ * local server caches any prefix; a cloud provider only while its cache is
+ * warm, which compactionPrefix checks. Not sent after a pruned request.
  */
 function summaryPrefix(
   state: RootState,

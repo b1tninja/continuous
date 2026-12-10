@@ -57,9 +57,11 @@ describe("estimateCompaction on a cloud provider (dollars)", () => {
     });
     expect(e.unit).toBe("usd");
     expect(e.label).toBe("estimate");
-    // The summary reads 407k from the cache ($0.081) and writes 6k ($0.12)
-    within(e.summary.value.low, 0.2, 0.05);
-    expect(e.summary.cachedTokens.low).toBe(407_000);
+    // The summary reads the 16k head from the cache, the 339k span and the
+    // instruction fresh ($1.70), and writes 6k ($0.12)
+    within(e.summary.value.low, 1.82, 0.02);
+    expect(e.summary.cachedTokens.low).toBe(16_000);
+    expect(e.summary.freshTokens.low).toBe(339_500);
     expect(e.summary.outputTokens).toBe(6_000);
     // The switch writes the summary and the tail, 58k ($0.29)
     within(e.switchOver.value.low, 0.29, 0.03);
@@ -67,8 +69,8 @@ describe("estimateCompaction on a cloud provider (dollars)", () => {
     expect(e.switchOver.cachedTokens.low).toBe(16_000);
     // Each later turn reads 74k instead of 407k from the cache
     within(e.perTurnSaving!.low, 0.067, 0.02);
-    // (0.20 + 0.29) / 0.067: about 7 turns
-    expect(Math.round(e.breakEvenTurns!.low)).toBe(7);
+    // (1.82 + 0.29) / 0.067: about 32 turns
+    expect(Math.round(e.breakEvenTurns!.low)).toBe(32);
     // Doing nothing: a forced drop rewrites everything after the head
     expect(e.doNothing.freshTokens.low).toBe(391_000);
     within(e.doNothing.value.low, 1.98, 0.02);
@@ -82,9 +84,9 @@ describe("estimateCompaction on a cloud provider (dollars)", () => {
       cache: "warm",
       prices: prices("claude-sonnet-5-5"),
     });
-    within(e.compactNow.low, 0.25, 0.03);
+    within(e.compactNow.low, 1.06, 0.03);
     within(e.perTurnSaving!.low, 0.033, 0.02);
-    within(e.breakEvenTurns!.low, 7.5, 0.03);
+    within(e.breakEvenTurns!.low, 31.7, 0.03);
     within(e.doNothing.value.low, 0.99, 0.02);
   });
 
@@ -109,10 +111,13 @@ describe("estimateCompaction on a cloud provider (dollars)", () => {
       low: warm.compactNow.low,
       high: cold.compactNow.high,
     });
-    // Cold: the whole conversation is written for the summary request
-    expect(cold.summary.freshTokens.low).toBe(407_500);
+    // Cold: the head is written too; the span is read fresh either way
+    expect(cold.summary.freshTokens.low).toBe(355_500);
     expect(cold.summary.cachedTokens.low).toBe(0);
-    expect(unknown.summary.freshTokens).toEqual({ low: 500, high: 407_500 });
+    expect(unknown.summary.freshTokens).toEqual({
+      low: 339_500,
+      high: 355_500,
+    });
     expect(unknown.breakEvenTurns!.high).toBeGreaterThan(
       unknown.breakEvenTurns!.low,
     );
@@ -201,8 +206,12 @@ describe("estimateCompaction on a local server (seconds)", () => {
     expect(e.unit).toBe("seconds");
     expect(Math.abs(e.doNothing.value.low - 85)).toBeLessThanOrEqual(5);
     expect(Math.abs(e.switchOver.value.low - 12.5)).toBeLessThanOrEqual(1);
-    // The summary: the instruction read, 6k tokens written out at ~70/s
-    within(e.summary.value.low, 6_000 / speeds.decodeTokS, 0.02);
+    // The summary: the span and the instruction read, 6k tokens written out
+    within(
+      e.summary.value.low,
+      (394_717 - 52_000 + 500) / speeds.prefillTokS + 6_000 / speeds.decodeTokS,
+      0.02,
+    );
   });
 
   it("costs nothing in the foreground once pre-warmed", () => {
@@ -226,8 +235,8 @@ describe("estimateCompaction on a local server (seconds)", () => {
     });
     const reread = 391_000 / speeds.prefillTokS;
     within(e.perTurnSaving!.low, (8 / 12) * reread, 1e-9);
-    // About 100 s of compaction against about 57 s saved per turn: 2 turns
-    expect(Math.round(e.breakEvenTurns!.low)).toBe(2);
+    // About 172 s of compaction against about 57 s saved per turn: 3 turns
+    expect(Math.round(e.breakEvenTurns!.low)).toBe(3);
     // Without a re-read rate the seconds cannot be weighed
     expect(
       estimateCompaction({ plan: OWNER, cache: "warm", speeds }).breakEvenTurns,
@@ -277,8 +286,16 @@ describe("the estimate against what Strata recorded (fixture)", () => {
         instructionTokens: r.prompt_read,
         summaryTokens: r.output_tokens,
       });
-      expect(e.summary.freshTokens.low).toBe(r.prompt_read);
-      within(e.summary.value.low, (r.prompt_ms + r.decode_ms) / 1000, 0.15);
+      // These recordings are of the earlier summary request, the cached
+      // conversation plus the instruction; the span is now read fresh, so
+      // only the decode part is compared with them
+      const fresh = r.reused - 16_384 + r.prompt_read;
+      expect(e.summary.freshTokens.low).toBe(fresh);
+      within(
+        e.summary.value.low - fresh / speeds.prefillTokS,
+        r.decode_ms / 1000,
+        0.15,
+      );
     },
   );
 });
@@ -291,14 +308,14 @@ describe("formatCompactionEstimate", () => {
         estimateCompaction({ plan: OWNER, cache: "warm", prices: opus }),
       ),
     ).toBe(
-      "Compact now (estimate): about $0.20 for the summary and $0.29 to rewrite the cache. Each later turn is about $0.07 cheaper, so it pays for itself after about 7 turns. Not compacting: the next forced drop rewrites about 391k tokens, about $1.96.",
+      "Compact now (estimate): about $1.82 for the summary and $0.29 to rewrite the cache. Each later turn is about $0.07 cheaper, so it pays for itself after about 32 turns. Not compacting: the next forced drop rewrites about 391k tokens, about $1.96.",
     );
     expect(
       formatCompactionEstimate(
         estimateCompaction({ plan: OWNER, cache: "unknown", prices: opus }),
       ),
     ).toBe(
-      "Compact now (estimate): about $0.20 for the summary and $0.29 to rewrite the cache ($0.50 to $2.53 if the cache has expired). Each later turn is about $0.07 cheaper, so it pays for itself after about 7 to 38 turns. Not compacting: the next forced drop rewrites about 391k tokens, about $1.96.",
+      "Compact now (estimate): about $1.82 for the summary and $0.29 to rewrite the cache. Each later turn is about $0.07 cheaper, so it pays for itself after about 32 to 34 turns. Not compacting: the next forced drop rewrites about 391k tokens, about $1.96.",
     );
   });
 
@@ -309,7 +326,7 @@ describe("formatCompactionEstimate", () => {
         estimateCompaction({ plan: OWNER, cache: "warm", speeds }),
       ),
     ).toBe(
-      "Compact now (estimate): about 86 s in the background, then about 13 s once (0 s if prepared while you are away). Not compacting: about 85 s on each forced re-read.",
+      "Compact now (estimate): about 3 min in the background, then about 13 s once (0 s if prepared while you are away). Not compacting: about 85 s on each forced re-read.",
     );
     expect(
       formatCompactionEstimate(
@@ -322,7 +339,7 @@ describe("formatCompactionEstimate", () => {
         }),
       ),
     ).toBe(
-      "Compact now (estimate): about 86 s in the background, then nothing more at your next message (prepared while you were away). Not compacting: about 85 s on each forced re-read; compacting pays for itself after about 2 turns.",
+      "Compact now (estimate): about 3 min in the background, then nothing more at your next message (prepared while you were away). Not compacting: about 85 s on each forced re-read; compacting pays for itself after about 4 turns.",
     );
   });
 });
