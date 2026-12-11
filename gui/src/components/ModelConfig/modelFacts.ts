@@ -8,6 +8,7 @@ import {
   autodetectTemplateType,
   modelSupportsImages,
   modelSupportsReasoning,
+  modelThinksByDefault,
 } from "core/llm/autodetect";
 import { modelSupportsNativeTools } from "core/llm/toolSupport";
 import { costOf } from "core/util/costOf";
@@ -73,7 +74,8 @@ export function modelFacts(
             maxTokens: loaded.completionOptions?.maxTokens,
             maxTokensSource: loaded.maxTokensSource,
           }),
-      reasoningDetected: modelSupportsReasoning(bare),
+      reasoningDetected: modelThinksByDefault(bare),
+      reasoningAvailable: modelSupportsReasoning(bare),
       chatTemplate: autodetectTemplateType(loaded.model) ?? undefined,
       cache: {
         control,

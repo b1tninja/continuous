@@ -39,6 +39,20 @@ describe("sessionReasoningAfterConfig", () => {
     expect(sessionReasoningAfterConfig(base)).toBe(true);
   });
 
+  it("starts off for a model known to think only from its maker's card, and the bulb turns it on", () => {
+    // A hybrid (GLM, Qwen 3) may ship with thinking off: shown, not forced
+    expect(
+      sessionReasoningAfterConfig({ ...base, thinksByDefault: false }),
+    ).toBe(false);
+    expect(
+      sessionReasoningAfterConfig({
+        ...base,
+        thinksByDefault: false,
+        storedToggle: true,
+      }),
+    ).toBe(true);
+  });
+
   it("stays off for a model that does not think", () => {
     expect(
       sessionReasoningAfterConfig({ ...base, supportsReasoning: false }),

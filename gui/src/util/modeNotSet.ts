@@ -1,6 +1,6 @@
 import type { ModeModelsConfig, ModelDescription } from "core";
 import { DEFAULT_REASONING_BUDGET } from "core/config/modelEdit/modelEditFields";
-import { modelSupportsReasoning } from "core/llm/autodetect";
+import { modelThinksByDefault } from "core/llm/autodetect";
 import { budgetTokensToEffort } from "core/llm/llms/anthropicThinking";
 import { promptProfile } from "core/llm/prompts/turns";
 import {
@@ -133,7 +133,7 @@ export function modelSettingLabel(
   if (!model) return compact ? "Model" : "Model setting";
   const on =
     sessionReasoning ??
-    (modelSupportsReasoning(model) &&
+    (modelThinksByDefault(model) &&
       model.completionOptions?.reasoning !== false);
   if (!on) return label("off");
   // Ollama takes no budget, so there is no level to name

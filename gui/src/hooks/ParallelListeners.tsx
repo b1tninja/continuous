@@ -27,7 +27,10 @@ import {
 } from "../redux/slices/sessionSlice";
 import { setTTSActive } from "../redux/slices/uiSlice";
 
-import { modelSupportsReasoning } from "core/llm/autodetect";
+import {
+  modelSupportsReasoning,
+  modelThinksByDefault,
+} from "core/llm/autodetect";
 import { selectModelUse } from "../redux/selectors/selectModelUse";
 import { getModeReasoningEffort } from "../util/modeModels";
 import { sessionReasoningAfterConfig } from "../util/sessionReasoning";
@@ -158,6 +161,7 @@ function ParallelListeners() {
         setHasReasoningEnabled(
           sessionReasoningAfterConfig({
             supportsReasoning,
+            thinksByDefault: modelThinksByDefault(chatModel),
             reasoningDisabledOnModel:
               chatModel?.completionOptions?.reasoning === false,
             storedToggle: chatModel?.title

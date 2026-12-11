@@ -187,16 +187,11 @@ function modelSupportsImages(
   return false;
 }
 
-function modelSupportsReasoning(
-  model: ModelDescription | null | undefined,
-): boolean {
-  if (!model) {
-    return false;
-  }
-  if (model.completionOptions?.reasoning !== undefined) {
-    // Reasoning support is forced at the config level. Model might not necessarily support it though!
-    return model.completionOptions.reasoning;
-  }
+/**
+ * The models the hand-written rules know to think by default. Thinking is
+ * turned on in chat for these unless the person turns it off.
+ */
+function thinksByName(model: ModelDescription): boolean {
   // Seems our current way of disabling reasoning is not working for grok code so results in useless lightbulb
   // if (model.model.includes("grok-code")) {
   //   return true;
@@ -228,14 +223,48 @@ function modelSupportsReasoning(
   if (model.model.includes("grok-4")) {
     return true;
   }
-  // An open-weight model its maker publishes as a reasoning model (the
-  // generated cards, matched by the whole family name), on an
-  // OpenAI-compatible server: the servers that take `reasoning_effort` as
-  // OpenAI does. Other providers keep their own rules.
+  return false;
+}
+
+/**
+ * Whether the model can think, so the thinking controls are shown: the
+ * config first, then the hand-written rules, then the maker's own word in
+ * the generated open-weight cards (matched by the whole family name), which
+ * covers DeepSeek V3.1 and later, GLM 4.5 and later, Kimi K2.5 and later,
+ * MiniMax, gpt-oss, Gemma 4, Qwen 3 and the rest.
+ */
+function modelSupportsReasoning(
+  model: ModelDescription | null | undefined,
+): boolean {
+  if (!model) {
+    return false;
+  }
+  if (model.completionOptions?.reasoning !== undefined) {
+    // Reasoning support is forced at the config level. Model might not necessarily support it though!
+    return model.completionOptions.reasoning;
+  }
   return (
-    model.provider === "openai" &&
-    openWeightCardFor(model.model)?.reasoning === true
+    thinksByName(model) || openWeightCardFor(model.model)?.reasoning === true
   );
+}
+
+/**
+ * Whether thinking is on in chat before the person chooses. Only the config
+ * and the hand-written rules say so: a model known only from its card may
+ * be a hybrid that the maker ships with thinking off (GLM, Qwen 3, DeepSeek
+ * V3.1), so its controls are shown and thinking is left for the person to
+ * turn on.
+ */
+function modelThinksByDefault(
+  model: ModelDescription | null | undefined,
+): boolean {
+  if (!model) {
+    return false;
+  }
+  if (model.completionOptions?.reasoning !== undefined) {
+    return model.completionOptions.reasoning;
+  }
+  return thinksByName(model);
 }
 
 const PARALLEL_PROVIDERS: string[] = [
@@ -541,4 +570,5 @@ export {
   modelSupportsImages,
   modelSupportsNextEdit,
   modelSupportsReasoning,
+  modelThinksByDefault,
 };

@@ -14,6 +14,7 @@ import {
 const f = (key: string) => fieldFor(key.split("."))!;
 const stored = {
   endpoint: "127.0.0.1:8088",
+  base: "http://127.0.0.1:8088/v1",
   model: "qwen4-35b-a3b",
   seenAt: "2026-12-10T05:38:00.000Z",
   facts: parseServerFacts({ models, props, status }, "qwen4-35b-a3b"),
@@ -38,8 +39,15 @@ describe("model settings name the server field a value came from", () => {
     expect(notSetSentence(f("contextLength"), context())).toBe(
       "Not set: 1,048,576 from the server (/props n_ctx)",
     );
+    // Stale facts size nothing, so the window in use is not credited to them
     expect(notSetSentence(f("contextLength"), context(true))).toBe(
-      "Not set: 1,048,576 from the server (/props n_ctx, last seen 2026-12-10)",
+      "Not set: 1,048,576 from the server",
+    );
+    // A window the server did not report (learned from a refusal)
+    const learned = context();
+    learned.facts = { ...learned.facts, contextLength: 65_536 };
+    expect(notSetSentence(f("contextLength"), learned)).toBe(
+      "Not set: 65,536 from the server",
     );
   });
 

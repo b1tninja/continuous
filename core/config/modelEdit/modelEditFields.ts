@@ -80,8 +80,13 @@ export interface ModelFacts {
   /** `ModelDescription.maxTokensSource`. */
   maxTokensSource?:
     "config" | "provider" | "published" | "class" | "fallback" | "none";
-  /** `modelSupportsReasoning` for the model with no reasoning key written. */
+  /** `modelThinksByDefault` for the model with no reasoning key written. */
   reasoningDetected?: boolean;
+  /**
+   * `modelSupportsReasoning`: the model can think (its controls are shown),
+   * even when thinking starts off.
+   */
+  reasoningAvailable?: boolean;
   /** `autodetectTemplateType` for the model id, when it names a template. */
   chatTemplate?: string;
   /** The IDE's prompt cache rules for the model (gui/src/util/promptCache.ts). */
@@ -107,6 +112,8 @@ export interface ModelFacts {
 export interface ServerFactsSummary {
   /** "/props n_ctx" */
   contextFrom?: string;
+  /** The window the server reported, to credit it only for that value. */
+  contextValue?: number;
   /** With no limit sent the server fills the room (`n_predict` -1). */
   fillsOutput?: { from: string };
   sampling?: {
@@ -127,7 +134,12 @@ export function summarizeServerFacts(
   if (!stored) return undefined;
   const f = stored.facts;
   return {
-    ...(f.contextLength ? { contextFrom: f.contextLength.from } : {}),
+    ...(f.contextLength
+      ? {
+          contextFrom: f.contextLength.from,
+          contextValue: f.contextLength.value,
+        }
+      : {}),
     ...(f.outputLimit?.value === "server-fills"
       ? { fillsOutput: { from: f.outputLimit.from } }
       : {}),
@@ -222,6 +234,9 @@ function reasoningWhenNotSet(c: NotSetContext): string {
   if (detected === true) {
     return "on in chat, this model is detected as a reasoning model; the Thinking menu changes it per mode";
   }
+  if (detected === false && c.facts?.reasoningAvailable) {
+    return "off in chat until you turn it on; the model's maker lists it as able to think, and the Thinking menu turns it on per mode";
+  }
   if (detected === false) {
     return "nothing about reasoning is sent, the model decides";
   }
@@ -236,7 +251,12 @@ function contextLengthWhenNotSet(c: NotSetContext): string {
   }
   if (contextLength !== undefined && source === "provider") {
     const server = c.facts?.server;
-    return c.local && server?.contextFrom
+    // The server is credited only for the window it reported: one learned
+    // from its model list or a refusal names no field
+    return c.local &&
+      server?.contextFrom &&
+      server.contextValue === contextLength &&
+      !server.stale
       ? `${count(contextLength)} from the server${serverSource(server.contextFrom, server)}`
       : `${count(contextLength)} from the ${c.local ? "server" : "provider"}`;
   }

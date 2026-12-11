@@ -12,6 +12,12 @@ import type { ModeReasoningEffort } from "core";
  */
 export function sessionReasoningAfterConfig(input: {
   supportsReasoning: boolean;
+  /**
+   * Thinking is on before the person chooses (`modelThinksByDefault`). A
+   * model known to think only from its maker's card is shown the controls
+   * with thinking off. Defaults to `supportsReasoning`.
+   */
+  thinksByDefault?: boolean;
   /** `completionOptions.reasoning: false` on the model. */
   reasoningDisabledOnModel: boolean;
   /** Absent when the person has not clicked the bulb for this model. */
@@ -26,5 +32,8 @@ export function sessionReasoningAfterConfig(input: {
     );
   }
   if (input.modeEffort) return undefined;
-  return input.supportsReasoning && !input.reasoningDisabledOnModel;
+  return (
+    (input.thinksByDefault ?? input.supportsReasoning) &&
+    !input.reasoningDisabledOnModel
+  );
 }
