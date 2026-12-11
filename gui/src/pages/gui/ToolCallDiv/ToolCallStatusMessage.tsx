@@ -3,6 +3,7 @@ import { maskArgsForDisplay } from "core/tools/permissions/displayMask";
 import Mustache from "mustache";
 import { useMemo } from "react";
 import { DecisionChip } from "./DecisionChip";
+import { templateArgs } from "./templateArgs";
 import { getStatusIntro } from "./utils";
 
 interface ToolCallStatusMessageProps {
@@ -17,7 +18,8 @@ export function ToolCallStatusMessage({
   // The title is built from the arguments: a URL or a name in them can carry a
   // credential, so it is rendered from the masked copy
   const shownArgs = useMemo(
-    () => maskArgsForDisplay(toolCallState.parsedArgs),
+    // Flags sent as "true"/"false" strings read as the tool reads them
+    () => templateArgs(maskArgsForDisplay(toolCallState.parsedArgs)),
     [toolCallState.parsedArgs],
   );
   if (!tool) return "Agent tool use";

@@ -3,6 +3,10 @@ import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, ChatMessage } from "core/index.js";
 import { contextClassFor } from "core/llm/contextThresholds.js";
 import {
+  expandOrphanedReadNotes,
+  withReadNotesAsFull,
+} from "core/tools/readDedupWindow.js";
+import {
   COMPACTION_THRESHOLDS,
   firstAfterSummary,
   firstRequestToQuote,
@@ -113,7 +117,9 @@ export function tailStart(
     itemTokens: chatHistory.map((item, i) =>
       i < from || item.message.role === "system"
         ? 0
-        : countChatHistoryItemTokens(item, model),
+        : // A Read note is counted as its full text: once its copy is in
+          // the summarised span, the request sends that text instead
+          countChatHistoryItemTokens(withReadNotesAsFull(item), model),
     ),
     headTokens: 0,
     window,
@@ -417,6 +423,23 @@ export function getAutoCompactThreshold(model: ModelConfig): number {
 }
 
 /**
+ * The input tokens of the request built from the history: from the newest
+ * summary on (sentHistory.ts), with every Read note whose copy that part does
+ * not hold counted as the full text it is sent as (readDedupWindow.ts).
+ */
+export function requestInputTokens(params: {
+  chatHistory: ChatHistoryItem[];
+  model: ModelConfig;
+  systemMessage?: string;
+  tools?: ChatCompletionFunctionTool[];
+}): number {
+  return countTotalInputTokens({
+    ...params,
+    chatHistory: expandOrphanedReadNotes(fromCheckpoint(params.chatHistory)),
+  });
+}
+
+/**
  * Check if the chat history exceeds the auto-compact threshold.
  * Accounts for system message and tool definitions in the calculation.
  * @param params Object containing chatHistory, model, optional systemMessage, and optional tools
@@ -424,12 +447,8 @@ export function getAutoCompactThreshold(model: ModelConfig): number {
  */
 export function shouldAutoCompact(params: AutoCompactParams): boolean {
   const { model, systemMessage, tools } = params;
-  // What is sent: the history from the newest summary on, which a
-  // compaction keeps whole (sentHistory.ts)
-  const chatHistory = fromCheckpoint(params.chatHistory);
-
-  const inputTokens = countTotalInputTokens({
-    chatHistory,
+  const inputTokens = requestInputTokens({
+    chatHistory: params.chatHistory,
     systemMessage,
     tools,
     model,
@@ -460,7 +479,7 @@ export function shouldAutoCompact(params: AutoCompactParams): boolean {
 
   logger.debug("Context usage check", {
     inputTokens,
-    historyTokens: countChatHistoryTokens(chatHistory, model),
+    historyTokens: inputTokens - systemTokens - toolTokens,
     systemTokens,
     toolTokens,
     contextLimit,

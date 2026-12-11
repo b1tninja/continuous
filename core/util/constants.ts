@@ -11,3 +11,10 @@ export const DISCUSSIONS_LINK = "https://github.com/b1tninja/continuous/issues";
  * append-only log (core/util/sessionLog.ts). The CLI writes `.json` regardless.
  */
 export const SESSION_LOG_STORAGE_DEFAULT = true;
+
+/**
+ * The default for `ui.dedupFileReads` (the CLI: `CONTINUE_DEDUP_READS`): a
+ * read of a file the chat already holds unchanged points at that copy
+ * (core/tools/readDedup.ts).
+ */
+export const DEDUP_FILE_READS_DEFAULT = true;

@@ -42,6 +42,7 @@
                   "ide-extensions/agent/prompt-injection",
                   "ide-extensions/agent/tool-call-recovery",
                   "ide-extensions/agent/history-ageing",
+                  "ide-extensions/agent/repeated-reads",
                   "ide-extensions/agent/audit-trail",
                   "ide-extensions/agent/stuck-notes",
                   "ide-extensions/agent/secret-scanning",

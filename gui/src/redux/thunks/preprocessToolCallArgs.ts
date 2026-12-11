@@ -1,9 +1,12 @@
 import { ToolCallState } from "core";
 import {
+  editArgumentsAreFragment,
+  editArgumentsMissing,
   editFailureCauseOf,
   editFailureResult,
   isIdeEditTool,
 } from "core/edit/editFailure";
+import { toolCallUsage } from "core/tools/callUsage";
 import { ContinueErrorReason } from "core/util/errors";
 import {
   incompleteToolCallResult,
@@ -40,7 +43,7 @@ export function refuseTruncatedToolCalls(
   stopReason?: string,
 ): void {
   const cutOff = stoppedForLength(stopReason) !== false;
-  for (const { toolCall, toolCallId } of generatedToolCalls) {
+  for (const { toolCall, toolCallId, tool } of generatedToolCalls) {
     if (!isTruncatedJson(toolCall.function.arguments ?? "")) continue;
     dispatch(errorToolCall({ toolCallId }));
     dispatch(clearToolCallArguments({ toolCallId }));
@@ -63,13 +66,22 @@ export function refuseTruncatedToolCalls(
                 icon: "problems",
                 name: "Incomplete arguments",
                 description: "The arguments arrived incomplete; not run",
-                content: incompleteToolCallResult(toolCall.function.name),
+                content: withUsage(
+                  incompleteToolCallResult(toolCall.function.name),
+                  tool,
+                ),
                 hidden: false,
               },
         ],
       }),
     );
   }
+}
+
+/** A result with the tool's parameters and an example after it, when known. */
+function withUsage(text: string, tool: ToolCallState["tool"]): string {
+  const usage = toolCallUsage(tool);
+  return usage ? `${text}\n${usage}` : text;
 }
 
 export async function preprocessToolCalls(
@@ -113,6 +125,19 @@ export async function preprocessToolCalls(
             toolCallId: tcState.toolCallId,
           }),
         );
+        // A fragment is not sent back as the call: the result shows the
+        // correct shape instead. The call is the newest message, not yet
+        // sent, and keeps its id, so the cached prefix and the pairing hold.
+        if (
+          isIdeEditTool(toolName) &&
+          editArgumentsMissing(errorReason) &&
+          editArgumentsAreFragment(
+            tcState.toolCall.function.arguments,
+            tcState.parsedArgs,
+          )
+        ) {
+          dispatch(clearToolCallArguments({ toolCallId: tcState.toolCallId }));
+        }
         dispatch(
           updateToolCallOutput({
             toolCallId: tcState.toolCallId,
@@ -129,6 +154,7 @@ export async function preprocessToolCalls(
                       file: tcState.parsedArgs?.filepath,
                       cause: editFailureCauseOf(errorReason),
                       detail: errorMessage,
+                      usage: toolCallUsage(tcState.tool),
                     })
                   : errorReason === ContinueErrorReason.ToolNotFound &&
                       errorMessage

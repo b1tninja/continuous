@@ -10,16 +10,20 @@ import {
 export const createNewFileTool: Tool = {
   type: "function",
   displayTitle: "Create New File",
-  wouldLikeTo: "create {{{ filepath }}}",
-  isCurrently: "creating {{{ filepath }}}",
-  hasAlready: "created {{{ filepath }}}",
+  // An overwrite is named as one where the person approves and reads it
+  wouldLikeTo:
+    "{{#overwrite}}replace all of{{/overwrite}}{{^overwrite}}create{{/overwrite}} {{{ filepath }}}",
+  isCurrently:
+    "{{#overwrite}}replacing all of{{/overwrite}}{{^overwrite}}creating{{/overwrite}} {{{ filepath }}}",
+  hasAlready:
+    "{{#overwrite}}replaced all of{{/overwrite}}{{^overwrite}}created{{/overwrite}} {{{ filepath }}}",
   group: BUILT_IN_GROUP_NAME,
   readonly: false,
   isInstant: true,
   function: {
     name: BuiltInToolNames.CreateNewFile,
     description:
-      "Create a new file. Only use this when a file doesn't exist and should be created. For a long file (more than a few hundred lines), write it in parts: create it with the first part, then call this again with append set to true for each further part. A call cut off at the output limit writes nothing, so smaller parts lose less.",
+      "Create a new file. For a long file (more than a few hundred lines), create it with the first part, then add each further part with append set to true: a call cut off at the output limit writes nothing.",
     parameters: {
       type: "object",
       required: ["filepath", "contents"],
@@ -37,6 +41,11 @@ export const createNewFileTool: Tool = {
           type: "boolean",
           description:
             "Add contents to the end of a file you already created, instead of creating it.",
+        },
+        overwrite: {
+          type: "boolean",
+          description:
+            "Replace all of an existing file. For a change, prefer find and replace.",
         },
       },
     },

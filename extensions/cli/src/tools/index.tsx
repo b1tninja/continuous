@@ -1,3 +1,4 @@
+import { toolCallUsage } from "core/tools/callUsage.js";
 import { limitMcpTool } from "core/tools/mcpDescriptionLimits.js";
 import { assignMcpToolNames } from "core/tools/mcpToolName.js";
 import { effectiveWebLevel } from "core/tools/permissions/webPolicy.js";
@@ -433,8 +434,12 @@ export function validateToolCallArgsPresent(toolCall: ToolCall, tool: Tool) {
       toolCall.arguments[paramName] === undefined ||
       toolCall.arguments[paramName] === null
     ) {
+      // The shape of a correct call, so the next one has it to copy
+      const usage = toolCallUsage({
+        function: { name: tool.name, parameters: tool.parameters },
+      });
       throw new Error(
-        `Required parameter "${paramName}" missing for tool "${toolCall.name}"`,
+        `Required parameter "${paramName}" missing for tool "${toolCall.name}"${usage ? `\n${usage}` : ""}`,
       );
     }
   }

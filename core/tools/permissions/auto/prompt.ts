@@ -63,6 +63,22 @@ export function show(value: unknown): string {
   }
 }
 
+/**
+ * What a call does that its name does not say, as a line after its
+ * arguments: create_new_file with overwrite replaces an existing file.
+ */
+export function callEffect(toolName: string, args: unknown): string {
+  const overwrite = (args as { overwrite?: unknown } | null | undefined)
+    ?.overwrite;
+  if (
+    toolName === "create_new_file" &&
+    (overwrite === true || overwrite === "true")
+  ) {
+    return "\neffect: replaces all of an existing file's content (overwrite)";
+  }
+  return "";
+}
+
 /** Make a fixed-length token that cannot appear in the text it fences. */
 export function newNonce(): string {
   const bytes = new Uint8Array(8);
@@ -197,7 +213,7 @@ export function buildReviewMessages(input: ReviewPromptInput): ChatMessage[] {
     `Tool call to review:\n${fenced(
       "TOOL-CALL",
       nonce,
-      `tool: ${input.toolName}\narguments: ${clip(show(input.args), MAX_ARGS_CHARS)}`,
+      `tool: ${input.toolName}\narguments: ${clip(show(input.args), MAX_ARGS_CHARS)}${callEffect(input.toolName, input.args)}`,
     )}`,
     "Reply with the JSON object only.",
   ].join("\n\n");

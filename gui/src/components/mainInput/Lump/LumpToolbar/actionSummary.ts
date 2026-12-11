@@ -234,7 +234,11 @@ export function describeAction(
     case "create_new_file":
       file();
       return {
-        kind: "Write file",
+        // An overwrite replaces what is there: said so where it is approved
+        kind:
+          args.overwrite === true || args.overwrite === "true"
+            ? "Replace whole file"
+            : "Write file",
         fields,
         block: {
           label: "Contents",

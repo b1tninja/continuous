@@ -7,7 +7,13 @@ import { outsideWriteNote } from "./outsideNote";
 
 import { ToolImpl } from ".";
 import { throwIfFileIsSecurityConcern } from "../../indexing/ignore";
+import {
+  checkpointHoldsSecret,
+  MAX_CHECKPOINT_FILE_BYTES,
+  utf8ByteLength,
+} from "../../util/checkpoints";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
+import { BuiltInToolNames } from "../builtIn";
 import { getCleanUriPath, getUriPathBasename } from "../../util/uri";
 import { getBooleanArg, getStringArg } from "../parseArgs";
 import {
@@ -39,6 +45,42 @@ export function outsideAbsolutePath(
   return uri && dirs.length && isOutsideDirs(uri, dirs) ? uri : undefined;
 }
 
+/**
+ * Creating a file that exists. In the owner's sessions this was 110 of 1,779
+ * calls: 89 of the files were ones the agent had created earlier in the same
+ * session, and 70 times the next step was a shell command that deleted the
+ * file so the call could be sent again. Saying how to replace it stops that
+ * detour, which also skipped the checkpoint a tool write takes.
+ */
+export function fileExistsMessage(filepath: string): string {
+  return `File ${filepath} already exists, so nothing was written. To change part of it, use ${BuiltInToolNames.SingleFindAndReplace}, which is preferred. To replace all of its content, call ${BuiltInToolNames.CreateNewFile} again with overwrite set to true. Do not delete it with a terminal command first.`;
+}
+
+/**
+ * An overwrite is undone from the checkpoint the turn takes before it
+ * (callToolById's snapshotBeforeEdit). The checkpoint skips a file at or
+ * past its size limit and a secret-looking file (util/checkpoints.ts), so
+ * replacing one of those whole could not be undone: refused, with the way
+ * that can.
+ */
+async function throwIfOverwriteCannotBeUndone(
+  filepath: string,
+  uri: string,
+  extras: Parameters<ToolImpl>[1],
+): Promise<void> {
+  const why = checkpointHoldsSecret(uri)
+    ? "it looks like a secret file, which checkpoints do not copy"
+    : utf8ByteLength(await extras.ide.readFile(uri)) >=
+        MAX_CHECKPOINT_FILE_BYTES
+      ? `it is larger than the ${MAX_CHECKPOINT_FILE_BYTES} bytes a checkpoint holds`
+      : undefined;
+  if (!why) return;
+  throw new ContinueError(
+    ContinueErrorReason.Unspecified,
+    `Not overwritten: replacing all of ${filepath} could not be undone, because ${why}. Nothing was written. Change it with ${BuiltInToolNames.SingleFindAndReplace} instead.`,
+  );
+}
+
 export const createNewFileImpl: ToolImpl = async (args, extras) => {
   const filepath = getStringArg(args, "filepath");
   // Contents sent as a JSON value are the file: written indented, not on one line
@@ -47,6 +89,13 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
       ? JSON.stringify(args.contents, null, 2)
       : getStringArg(args, "contents", true);
   const append = getBooleanArg(args, "append") === true;
+  const overwrite = getBooleanArg(args, "overwrite") === true;
+  if (append && overwrite) {
+    throw new ContinueError(
+      ContinueErrorReason.Unspecified,
+      "append and overwrite cannot both be set: append adds to the end of the file, overwrite replaces all of it. Set one.",
+    );
+  }
 
   if (!extras.allowOutsideWorkspace) {
     const dirs =
@@ -70,10 +119,10 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
       throwIfFileIsSecurityConcern(getCleanUriPath(resolvedFileUri));
     }
     const exists = await extras.ide.fileExists(resolvedFileUri);
-    if (exists && !append) {
+    if (exists && !append && !overwrite) {
       throw new ContinueError(
         ContinueErrorReason.FileAlreadyExists,
-        `File ${filepath} already exists. Use the edit tool to edit this file`,
+        fileExistsMessage(filepath),
       );
     }
     if (append && !exists) {
@@ -81,6 +130,9 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
         ContinueErrorReason.FileNotFound,
         `File ${filepath} does not exist yet. Create it first, without append.`,
       );
+    }
+    if (exists && overwrite) {
+      await throwIfOverwriteCannotBeUndone(filepath, resolvedFileUri, extras);
     }
     const before = append ? await extras.ide.readFile(resolvedFileUri) : "";
     await extras.ide.writeFile(resolvedFileUri, before + contents);
@@ -103,7 +155,11 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
         name: getUriPathBasename(resolvedFileUri),
         description: getCleanUriPath(resolvedFileUri),
         content: [
-          append ? "Added to the file" : "File created successfuly",
+          append
+            ? "Added to the file"
+            : exists
+              ? "File overwritten: it now holds exactly the new contents"
+              : "File created successfuly",
           await outsideWriteNote(extras, resolvedFileUri),
         ]
           .filter(Boolean)

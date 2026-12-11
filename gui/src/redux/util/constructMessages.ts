@@ -1,6 +1,7 @@
 import {
   ChatHistoryItem,
   ChatMessage,
+  ContextItem,
   ContextItemWithId,
   RuleMetadata,
   RuleWithSource,
@@ -25,6 +26,7 @@ import {
 import { unfinishedToolCallOutput } from "core/tools/unfinishedCall";
 import { convertToolCallStatesToSystemCallsAndOutput } from "core/tools/systemMessageTools/convertSystemTools";
 import { SystemMessageToolsFramework } from "core/tools/systemMessageTools/types";
+import { readNoteMessageMetadata } from "core/tools/readDedupWindow";
 import { sendAttachmentsOnce } from "core/util/contextReferences";
 import { summaryMessageText } from "core/util/summaryMessage";
 import {
@@ -40,6 +42,14 @@ import {
   renderContextItemsWithStatus,
 } from "core/util/messageContent";
 import { toolCallStateToContextItems } from "../../pages/gui/ToolCallDiv/utils";
+
+/** `{ metadata }` for a tool message built from a read note, else nothing. */
+function withReadNoteMetadata(output: ContextItem[] | undefined): {
+  metadata?: Record<string, unknown>;
+} {
+  const metadata = readNoteMessageMetadata(output);
+  return metadata ? { metadata } : {};
+}
 
 /**
  * Whether the reasoning at `index` is followed, within its turn (before the
@@ -391,6 +401,10 @@ function historyToMessages(
               role: "tool",
               content,
               toolCallId: toolCall.id!,
+              // A read note says which call holds its copy, so a block drop
+              // or ageing that takes the copy also settles the note
+              // (core/tools/readDedupWindow.ts)
+              ...(status !== "canceled" && withReadNoteMetadata(output)),
             },
           });
         }

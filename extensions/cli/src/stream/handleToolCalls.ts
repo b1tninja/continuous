@@ -1,9 +1,15 @@
-import type { ChatHistoryItem, ToolStatus } from "core/index.js";
+import type { ModelConfig } from "@continuedev/config-yaml";
+import type {
+  ChatHistoryItem,
+  ReadDedupNoteMeta,
+  ToolStatus,
+} from "core/index.js";
 import {
   recordResult,
   resultSteer,
 } from "core/tools/permissions/repeatGuard.js";
 import { builtinSwitchOff } from "core/tools/permissions/secretSwitch.js";
+import { nearContextLimit } from "core/tools/readDedup.js";
 import { stripImages } from "core/util/messageContent.js";
 import { createHistoryItem } from "core/util/messageConversion.js";
 
@@ -33,7 +39,9 @@ import {
   Tool,
   ToolCall,
 } from "../tools/index.js";
+import { cliReadWindow } from "../tools/readDedup.js";
 import { logger } from "../util/logger.js";
+import { getModelContextLimit } from "../util/tokenizer.js";
 
 import type { StreamedReasoning } from "./reasoning.js";
 import { recordRefusals } from "./refusalCap.js";
@@ -48,6 +56,7 @@ import {
   preprocessStreamedToolCalls,
 } from "./streamChatResponse.helpers.js";
 import { StreamCallbacks } from "./streamChatResponse.types.js";
+import { modelIsLocal } from "./streamStall.js";
 import {
   auditRecordsOf,
   auditStepsOf,
@@ -67,6 +76,8 @@ interface HandleToolCallsOptions {
   abortSignal?: AbortSignal;
   /** The web content store's session, passed on to tool runs. */
   sessionId?: string;
+  /** The model the request went to: its window decides when reads stay whole. */
+  model?: ModelConfig;
 }
 
 /** Records a tool's result on the local history's assistant message. */
@@ -75,6 +86,7 @@ function setLocalToolResult(
   toolCallId: string,
   content: string,
   status: ToolStatus,
+  readDedup?: ReadDedupNoteMeta,
 ): void {
   const owner = chatHistory.findLast(
     (item) =>
@@ -87,7 +99,12 @@ function setLocalToolResult(
   if (toolState) {
     toolState.status = status;
     toolState.output = [
-      { content, name: `Tool Result`, description: "Tool execution result" },
+      {
+        content,
+        name: `Tool Result`,
+        description: "Tool execution result",
+        ...(readDedup && { readDedup }),
+      },
     ];
   }
 }
@@ -189,6 +206,7 @@ function noteRepeatedResults(
     tool_call_id: string;
     status: string;
     content?: unknown;
+    readDedup?: ReadDedupNoteMeta;
   }[],
   toRun: ToolCall[],
   ctx: {
@@ -215,9 +233,20 @@ function noteRepeatedResults(
     const text = `${entry.content}\n\n${note}`;
     const status = entry.status as ToolStatus;
     if (ctx.useService) {
-      ctx.chatHistorySvc.addToolResult(entry.tool_call_id, text, status);
+      ctx.chatHistorySvc.addToolResult(
+        entry.tool_call_id,
+        text,
+        status,
+        entry.readDedup,
+      );
     } else {
-      setLocalToolResult(ctx.chatHistory, entry.tool_call_id, text, status);
+      setLocalToolResult(
+        ctx.chatHistory,
+        entry.tool_call_id,
+        text,
+        status,
+        entry.readDedup,
+      );
     }
   }
 }
@@ -261,10 +290,22 @@ function noteStuckRound(
   const text = state?.output?.[0]?.content;
   if (typeof text !== "string") return;
   const status = last.status as ToolStatus;
+  const meta = state?.output?.[0]?.readDedup;
   if (ctx.useService) {
-    ctx.chatHistorySvc.addToolResult(last.tool_call_id, text + note, status);
+    ctx.chatHistorySvc.addToolResult(
+      last.tool_call_id,
+      text + note,
+      status,
+      meta,
+    );
   } else {
-    setLocalToolResult(ctx.chatHistory, last.tool_call_id, text + note, status);
+    setLocalToolResult(
+      ctx.chatHistory,
+      last.tool_call_id,
+      text + note,
+      status,
+      meta,
+    );
   }
 }
 
@@ -295,6 +336,7 @@ export async function handleToolCalls(
     reasoning,
     abortSignal,
     sessionId,
+    model,
   } = options;
   const itemReasoning = historyReasoning(reasoning);
   const chatHistorySvc = services.chatHistory;
@@ -423,7 +465,23 @@ export async function handleToolCalls(
     callbacks,
     isHeadless,
     abortSignal,
-    sessionId,
+    {
+      sessionId,
+      // Exactly what the next request is built from (sentHistory.ts): the
+      // newest summary on, a Loop run's own turns with a fresh context, or a
+      // subagent's own history, so a Read note never points at a copy the
+      // request does not send
+      heldHistory: () =>
+        cliReadWindow(useService ? chatHistorySvc.getHistory() : chatHistory),
+      ...(model && {
+        nearLimit: (history: readonly ChatHistoryItem[]) =>
+          nearContextLimit(
+            history,
+            getModelContextLimit(model),
+            modelIsLocal(model) ? "local" : "cloud",
+          ),
+      }),
+    },
   );
 
   // A subagent keeps its own history and turns the service off, so the results
@@ -435,6 +493,7 @@ export async function handleToolCalls(
         entry.tool_call_id,
         stripImages(entry.content) || "",
         entry.status,
+        entry.readDedup,
       );
     }
   }

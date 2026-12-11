@@ -94,6 +94,45 @@ export function editFailureCauseOf(
   }
 }
 
+/**
+ * A required argument is missing: what arrived is a fragment (a path cut at
+ * "{", no old_string), not an edit the model meant. Such a call's arguments
+ * are not worth sending back: the next call copies what is in front of it.
+ */
+export function editArgumentsMissing(
+  reason: ContinueErrorReason | undefined,
+): boolean {
+  return (
+    reason === ContinueErrorReason.FindAndReplaceMissingFilepath ||
+    reason === ContinueErrorReason.FindAndReplaceMissingOldString ||
+    reason === ContinueErrorReason.FindAndReplaceMissingNewString ||
+    reason === ContinueErrorReason.MultiEditEditsArrayRequired
+  );
+}
+
+/**
+ * The arguments are a fragment, not an edit with a mistake in it: they do
+ * not parse as a JSON object (the lenient parser filled in the rest), or the
+ * path carries JSON (`src/a.ts{`, `"old_string": ...`). An edit whose JSON is
+ * whole but misses a field, a multi_edit with one bad entry, or edits sent as
+ * a string are what the model meant, and stay in the conversation.
+ */
+export function editArgumentsAreFragment(
+  rawArguments: string | undefined,
+  parsedArgs: unknown,
+): boolean {
+  try {
+    const parsed = JSON.parse(rawArguments ?? "");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  const filepath = (parsedArgs as { filepath?: unknown } | undefined)?.filepath;
+  return typeof filepath === "string" && /[{}"\n\r]/.test(filepath);
+}
+
 export interface EditFailure {
   /** The tool as the model called it. */
   tool: string;
@@ -107,6 +146,11 @@ export interface EditFailure {
   detail?: string;
   /** For "apply-failed": the IDE's reason, when it gave one. */
   notApplied?: EditNotAppliedReason;
+  /**
+   * For "invalid-arguments": the tool's parameters and one example
+   * (core/tools/callUsage.ts), so the next call has a correct one to copy.
+   */
+  usage?: string;
 }
 
 const REREAD = (file: string) =>
@@ -159,6 +203,7 @@ export function editFailureResult(failure: EditFailure): string {
         `${lead}: the arguments are not a valid edit.`,
         detail,
         `${unchanged} Correct the arguments and send the call again.`,
+        failure.usage,
       );
     case "apply-failed": {
       const reason = failure.notApplied

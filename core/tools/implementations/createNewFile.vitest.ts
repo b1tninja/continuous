@@ -113,4 +113,71 @@ describe("create_new_file", () => {
     ).rejects.toThrow("does not exist yet");
     expect(files[URI]).toBeUndefined();
   });
+
+  test("the refusal says how to replace or edit the file, not to delete it", async () => {
+    const files = { [URI]: "kept" };
+    await expect(
+      createNewFileImpl(
+        { filepath: "report.md", contents: "x" },
+        extrasWith(files),
+      ),
+    ).rejects.toThrow(
+      /use single_find_and_replace, which is preferred.*overwrite set to true.*Do not delete it/,
+    );
+  });
+
+  test("overwrite replaces all of an existing file", async () => {
+    const files = { [URI]: "old\n" };
+    const result = await createNewFileImpl(
+      { filepath: "report.md", contents: "new\n", overwrite: true },
+      extrasWith(files),
+    );
+    expect(files[URI]).toBe("new\n");
+    expect(result[0].content).toContain("File overwritten");
+  });
+
+  test("overwrite on a missing file creates it", async () => {
+    const files: Record<string, string> = {};
+    const result = await createNewFileImpl(
+      { filepath: "report.md", contents: "new\n", overwrite: true },
+      extrasWith(files),
+    );
+    expect(files[URI]).toBe("new\n");
+    expect(result[0].content).toBe("File created successfuly");
+  });
+
+  test("an overwrite a checkpoint cannot undo is refused: a large file", async () => {
+    const big = "x".repeat(90_000);
+    const files = { [URI]: big };
+    await expect(
+      createNewFileImpl(
+        { filepath: "report.md", contents: "y", overwrite: true },
+        extrasWith(files),
+      ),
+    ).rejects.toThrow(/could not be undone.*larger than/);
+    expect(files[URI]).toBe(big);
+  });
+
+  test("an overwrite a checkpoint cannot undo is refused: a secret-looking file", async () => {
+    const uri = "file:///w/.env";
+    const files = { [uri]: "KEY=1" };
+    await expect(
+      createNewFileImpl(
+        { filepath: ".env", contents: "KEY=2", overwrite: true },
+        { ...extrasWith(files), allowSecretFiles: true },
+      ),
+    ).rejects.toThrow(/could not be undone.*secret/);
+    expect(files[uri]).toBe("KEY=1");
+  });
+
+  test("append and overwrite together are refused", async () => {
+    const files = { [URI]: "kept" };
+    await expect(
+      createNewFileImpl(
+        { filepath: "report.md", contents: "x", append: true, overwrite: true },
+        extrasWith(files),
+      ),
+    ).rejects.toThrow("cannot both be set");
+    expect(files[URI]).toBe("kept");
+  });
 });
