@@ -1,4 +1,5 @@
 import { bedrockCardFor, openWeightsWindow } from "./modelCards.js";
+import { cardMakerProvider, openWeightCardFor } from "./openWeightCards.js";
 import { Anthropic } from "./providers/anthropic.js";
 import { Azure } from "./providers/azure.js";
 import { Bedrock } from "./providers/bedrock.js";
@@ -91,6 +92,22 @@ export function findLlmInfo(
   if (window !== undefined && preferProviderId) {
     return { model, contextLength: window, provider: preferProviderId };
   }
+  // Then the maker's own figure (openWeightCards.ts), only on the maker's own
+  // API: a reseller may serve the model with less (qwen4-35b-a3b at 65,536
+  // to 1,048,576), and a trained window taken as published would keep its
+  // refusal from teaching the real one
+  const card = openWeightCardFor(model);
+  if (
+    card?.contextLength &&
+    preferProviderId &&
+    cardMakerProvider(card) === preferProviderId
+  ) {
+    return {
+      model,
+      contextLength: card.contextLength,
+      provider: preferProviderId,
+    };
+  }
   return undefined;
 }
 
@@ -123,5 +140,10 @@ export {
   LOCAL_SERVER_PROVIDERS,
   openWeightsWindow,
 } from "./modelCards.js";
+export {
+  openWeightCardFor,
+  openWeightCardsReadOn,
+  type OpenWeightCard,
+} from "./openWeightCards.js";
 export * from "./promptCache.js";
 export * from "./providerErrors.js";

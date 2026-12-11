@@ -118,7 +118,7 @@ export interface ILLM
   readonly routeNames?: string[];
 
   /**
-   * Where `contextLength` came from. `unknown` means the 32,768 stand-in
+   * Where `contextLength` came from. `unknown` means the 128,000 stand-in
    * (`DEFAULT_CONTEXT_LENGTH`), not a published window.
    */
   readonly contextLengthSource?:
@@ -143,6 +143,10 @@ export interface ILLM
    * known cap).
    */
   readonly maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
+  /** What the model's local server last said (core/llm/serverFactsStore.ts). */
+  readonly serverFacts?: import("./llm/serverFactsStore").StoredServerFacts;
+  /** Settings that disagree with the server (core/llm/configChecks.ts). */
+  readonly configChecks?: import("./llm/configChecks").ConfigCheck[];
 
   autocompleteOptions?: Partial<TabAutocompleteOptions>;
 
@@ -2803,7 +2807,7 @@ export interface ModelDescription {
 
   contextLength?: number;
   /**
-   * Where `contextLength` came from. `unknown` means 32,768 is a stand-in
+   * Where `contextLength` came from. `unknown` means 128,000 is a stand-in
    * because no config, provider, or published window was found.
    */
   contextLengthSource?: "config" | "provider" | "published" | "unknown";
@@ -2819,6 +2823,13 @@ export interface ModelDescription {
   uncappedContextLength?: number;
   /** Where `completionOptions.maxTokens` came from; `none`: no cap is sent. */
   maxTokensSource?: import("./llm/providerModelLimits").MaxTokensSource;
+  /**
+   * What the model's local server last said about it, each value with the
+   * endpoint field it came from (core/llm/serverFactsStore.ts).
+   */
+  serverFacts?: import("./llm/serverFactsStore").StoredServerFacts;
+  /** Settings that disagree with the server (core/llm/configChecks.ts). */
+  configChecks?: import("./llm/configChecks").ConfigCheck[];
   maxStopWords?: number;
   template?: TemplateType;
   completionOptions?: BaseCompletionOptions;

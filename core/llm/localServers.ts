@@ -1,5 +1,6 @@
 import type { RequestOptions } from "@continuedev/config-types";
 
+import { limitsOfEntry } from "../util/listedModelLimits.js";
 import type { FetchedModel } from "./fetchModels.js";
 
 /** An OpenAI-compatible server that usually runs on this machine. */
@@ -47,24 +48,13 @@ type FetchFn = typeof fetch;
 
 /**
  * The context window a server reports for one `/v1/models` entry. Each
- * server names it differently: llama.cpp and Strata `meta.n_ctx`, vLLM
- * `max_model_len`, LM Studio `max_context_length` (or the loaded
- * `loaded_context_length`), OpenRouter and others `context_length`.
+ * server names it differently: llama.cpp, Basalt and Strata `meta.n_ctx`,
+ * vLLM `max_model_len`, LM Studio `max_context_length` (or the loaded
+ * `loaded_context_length`), OpenRouter and others `context_length`. One
+ * parser reads them all (core/util/listedModelLimits.ts), runtime first.
  */
-export function contextLengthOf(entry: any): number | undefined {
-  const candidates = [
-    entry?.meta?.n_ctx,
-    entry?.max_model_len,
-    entry?.loaded_context_length,
-    entry?.max_context_length,
-    entry?.context_length,
-    entry?.meta?.n_ctx_train,
-  ];
-  for (const value of candidates) {
-    const n = typeof value === "string" ? Number.parseInt(value, 10) : value;
-    if (typeof n === "number" && Number.isFinite(n) && n > 0) return n;
-  }
-  return undefined;
+export function contextLengthOf(entry: unknown): number | undefined {
+  return limitsOfEntry(entry).contextLength;
 }
 
 /** False for entries that only produce something other than text (image models). */
@@ -99,13 +89,44 @@ export interface ServerCapabilities {
   /**
    * The reasoning efforts the chat template takes, when it says
    * (`chat_template_caps.supports_reasoning_effort` with
-   * `reasoning_effort_levels`, llama.cpp).
+   * `reasoning_effort_levels`, llama.cpp). On Basalt, which reports the flag
+   * with no list, the levels it accepts (`BASALT_REASONING_EFFORTS`).
    */
   reasoningEfforts?: string[];
+  /** `/props` is Basalt's (`isBasaltProps`). */
+  basalt?: boolean;
 }
 
 /** The levels Strata documents for `reasoning_effort` (docs/DETAILS.md). */
 export const STRATA_REASONING_EFFORTS = ["none", "low", "medium", "high"];
+
+/**
+ * The levels Basalt names when it refuses one ("use none, low, medium, high
+ * or max"). Its `/props` says only whether the template takes an effort
+ * (`supports_reasoning_effort`), with no list, so this set stands in until
+ * the server sends `reasoning_effort_levels`. A model may treat two of them
+ * alike (Qwen4 takes medium as high); the server does not say which.
+ */
+export const BASALT_REASONING_EFFORTS = [
+  "none",
+  "low",
+  "medium",
+  "high",
+  "max",
+];
+
+/**
+ * True when a `/props` body is Basalt's: its `build_info` reads "basalt
+ * <version>", or it carries Basalt's own `basalt` block.
+ */
+export function isBasaltProps(props: unknown): boolean {
+  const p = props as { build_info?: unknown; basalt?: unknown } | null;
+  if (!p || typeof p !== "object") return false;
+  if (typeof p.build_info === "string" && /^basalt\b/i.test(p.build_info)) {
+    return true;
+  }
+  return !!p.basalt && typeof p.basalt === "object";
+}
 
 /**
  * Read `/props` at the server's root, as llama.cpp's `llama-server` and
@@ -123,7 +144,7 @@ export function localServerEndpoint(apiBase: string, name: string): URL {
   return new URL(name, root);
 }
 
-function capsFromProps(props: any): ServerCapabilities {
+export function capsFromProps(props: any): ServerCapabilities {
   const caps = props?.chat_template_caps;
   const result: ServerCapabilities = {};
   if (caps && typeof caps === "object") {
@@ -133,9 +154,16 @@ function capsFromProps(props: any): ServerCapabilities {
     if (
       caps.supports_reasoning_effort === true &&
       Array.isArray(levels) &&
+      levels.length > 0 &&
       levels.every((l: unknown) => typeof l === "string")
     ) {
       result.reasoningEfforts = levels;
+    } else if (
+      caps.supports_reasoning_effort === true &&
+      isBasaltProps(props)
+    ) {
+      // The flag with no list: the levels Basalt itself accepts
+      result.reasoningEfforts = [...BASALT_REASONING_EFFORTS];
     }
   }
   if (typeof props?.modalities?.vision === "boolean") {
@@ -146,6 +174,7 @@ function capsFromProps(props: any): ServerCapabilities {
   if (props?.default_generation_settings || props?.total_slots) {
     result.llamaCppStyle = true;
   }
+  if (isBasaltProps(props)) result.basalt = true;
   return result;
 }
 
@@ -344,11 +373,13 @@ async function getModels(
 ): Promise<FetchedModel[]> {
   const listed = await getListedModels(apiBase, apiKey, fetchFn, timeoutMs);
   if (listed.length === 0) return listed;
-  const [caps, native, strata] = await Promise.all([
+  const [caps, native, service] = await Promise.all([
     serverCapabilities(apiBase, apiKey, fetchFn, timeoutMs),
     nativeModelInfo(apiBase, listed, fetchFn, timeoutMs),
-    isStrata(apiBase, fetchFn, timeoutMs ?? 3000),
+    statusService(apiBase, apiKey, fetchFn, timeoutMs ?? 3000),
   ]);
+  const strata = service === "strata";
+  const basalt = service === "basalt" || !!caps.basalt;
   // A variant per reasoning effort the server takes (C4)
   const efforts =
     caps.reasoningEfforts ?? (strata ? STRATA_REASONING_EFFORTS : undefined);
@@ -366,7 +397,7 @@ async function getModels(
         ? { supportsImages: true }
         : {}),
       ...(efforts && efforts.length > 0 ? { reasoningEfforts: efforts } : {}),
-      ...(strata ? { server: "Strata" } : {}),
+      ...(strata ? { server: "Strata" } : basalt ? { server: "Basalt" } : {}),
     };
   });
 }
@@ -513,23 +544,45 @@ export async function listOpenAICompatibleModels(
   return getModels(apiBase, apiKey, fetchFn);
 }
 
+/** The servers that name themselves in `/v1/status` (`service`). */
+export type StatusService = "strata" | "basalt";
+
+/**
+ * Which server answers `/v1/status` at this address, by the `service` it
+ * names: Strata or Basalt. Undefined for any other server or no answer.
+ * Basalt answers only with the key, so the key is sent when there is one.
+ */
+async function statusService(
+  apiBase: string,
+  apiKey: string | undefined,
+  fetchFn: FetchFn,
+  timeoutMs: number,
+): Promise<StatusService | undefined> {
+  const data = await getJson(
+    new URL("status", withSlash(apiBase)),
+    fetchFn,
+    timeoutMs,
+    apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {},
+  );
+  const service = data?.service;
+  return service === "strata" || service === "basalt" ? service : undefined;
+}
+
 /** True when the server at this address answers `/v1/status` as Strata. */
 async function isStrata(
   apiBase: string,
   fetchFn: FetchFn,
   timeoutMs: number,
 ): Promise<boolean> {
-  try {
-    const response = await fetchFn(new URL("status", withSlash(apiBase)), {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) return false;
-    const data = await response.json();
-    return data?.service === "strata";
-  } catch {
-    return false;
-  }
+  return (
+    (await statusService(apiBase, undefined, fetchFn, timeoutMs)) === "strata"
+  );
 }
+
+const SERVICE_TITLES: Record<StatusService, string> = {
+  strata: "Strata",
+  basalt: "Basalt",
+};
 
 async function probe(
   preset: LocalServerPreset,
@@ -543,8 +596,14 @@ async function probe(
       fetchFn,
       timeoutMs,
     );
-    const strata = await isStrata(preset.apiBase, fetchFn, timeoutMs);
-    return { ...preset, title: strata ? "Strata" : preset.title, models };
+    const service = await statusService(
+      preset.apiBase,
+      undefined,
+      fetchFn,
+      timeoutMs,
+    );
+    const title = service ? SERVICE_TITLES[service] : preset.title;
+    return { ...preset, title, models };
   } catch (e) {
     if (
       e instanceof LocalServerError &&
@@ -589,7 +648,7 @@ export async function detectLocalServers(
 
 /**
  * How many requests the server at this address serves at once, when it says:
- * Strata's `/v1/status` (`concurrency.serving`), else llama.cpp's `/props`
+ * Strata's or Basalt's `/v1/status` (`concurrency.serving`), else llama.cpp's `/props`
  * (`total_slots`). Requests past that wait in the server's queue, and on a
  * server whose cache holds one conversation per slot they also push each
  * other's prompts out of the cache. Undefined when the server does not say
@@ -611,7 +670,12 @@ export async function serverConcurrency(
     init,
   );
   const serving = Number(status?.concurrency?.serving);
-  if (status?.service === "strata" && serving > 0) return serving;
+  if (
+    (status?.service === "strata" || status?.service === "basalt") &&
+    serving > 0
+  ) {
+    return serving;
+  }
   const props = await getJson(
     localServerEndpoint(apiBase, "props"),
     fetchFn,

@@ -57,7 +57,11 @@ import {
   unresolvedSecretNamesOfLlm,
 } from "../util/unresolvedSecrets.js";
 import { withExponentialBackoff } from "../util/withExponentialBackoff.js";
-import { learnedFactsFor, learnedKey } from "./learnedLimits.js";
+import {
+  learnedFactsFor,
+  learnedKey,
+  rememberLearned,
+} from "./learnedLimits.js";
 import {
   connectionFailureKind,
   heldLocalServerError,
@@ -111,7 +115,28 @@ import {
   effectiveContextLength,
   findCapacityLimit,
 } from "../util/measuredCapacity.js";
-import { contextClassFor } from "./contextThresholds.js";
+import { contextClassFor, outputReserve } from "./contextThresholds.js";
+import { unsentOutputAllowance } from "./outputLimit.js";
+import { configChecks, type ConfigCheck } from "./configChecks.js";
+import {
+  serverEndpoint,
+  storedServerFacts,
+  usableServerFacts,
+  type StoredServerFacts,
+} from "./serverFactsStore.js";
+
+/** The stored facts, or none when the file cannot be read. */
+function safeStoredServerFacts(
+  apiBase: string | undefined,
+  model: string | undefined,
+): StoredServerFacts | undefined {
+  if (!model) return undefined;
+  try {
+    return storedServerFacts(apiBase, model);
+  } catch {
+    return undefined;
+  }
+}
 import {
   compileChatMessages,
   countTokens,
@@ -259,8 +284,8 @@ export abstract class BaseLLM implements ILLM {
   toolDialect?: ToolDialectSetting;
   _contextLength: number | undefined;
   /**
-   * Where `_contextLength` came from. `unknown` means the getter's 32,768
-   * is a stand-in, not a published window.
+   * Where `_contextLength` came from. `unknown` means the getter's
+   * `DEFAULT_CONTEXT_LENGTH` (128,000) is a stand-in, not a published window.
    */
   contextLengthSource: ContextLengthSource = "unknown";
   /** Where `completionOptions.maxTokens` came from; `none`: no cap is sent. */
@@ -362,6 +387,25 @@ export abstract class BaseLLM implements ILLM {
     // provider's own models API last said (Anthropic, OpenAI; cached, never
     // fetched here), then llm-info. The output cap stays at most a quarter
     // of the window so one reply cannot take the whole context.
+    // A server on this machine or network that takes OpenAI chat requests
+    // picks its own output limit when nobody knows a cap for the model.
+    const localOpenAIServer =
+      (this.constructor as typeof BaseLLM).openAICompatible &&
+      !!options.apiBase &&
+      isLocalApiBase(options.apiBase);
+    // What a local server last said about this model (serverFactsStore.ts):
+    // its window comes before anything learned or published
+    this.serverFacts = localOpenAIServer
+      ? safeStoredServerFacts(options.apiBase, options.model)
+      : undefined;
+    // An inference server (llama.cpp, Basalt, vLLM, LM Studio) runs the
+    // model with its own window: a model name that happens to match a
+    // hosted model (llm-info's patterns) says nothing about it. A gateway
+    // on the network (LiteLLM, Portkey) serving hosted models says nothing
+    // of the sort, so those keep the hosted model's figures, and so does a
+    // server not asked yet, until it answers.
+    this.serverOwnsLimits =
+      localOpenAIServer && !!this.serverFacts?.facts.inferenceServer;
     this.limitInputs = {
       userContextLength: _options.contextLength,
       userMaxTokens: _options.completionOptions?.maxTokens,
@@ -369,27 +413,27 @@ export abstract class BaseLLM implements ILLM {
         _options.completionOptions === undefined
           ? options.completionOptions?.maxTokens
           : undefined,
-      llmInfo,
+      llmInfo: this.serverOwnsLimits ? undefined : llmInfo,
       defaultContextLength: DEFAULT_CONTEXT_LENGTH,
       defaultMaxTokens: DEFAULT_MAX_TOKENS,
-      // A server on this machine or network that takes OpenAI chat requests
-      // picks its own output limit when nobody knows a cap for the model
-      serverDecidesMaxTokens:
-        (this.constructor as typeof BaseLLM).openAICompatible &&
-        !!options.apiBase &&
-        isLocalApiBase(options.apiBase),
+      serverDecidesMaxTokens: localOpenAIServer,
     };
     this.limitsKey = learnedKey(
       this.providerName,
       options.apiBase,
       options.model,
     );
+    // Facts from a server that did not answer the last time are shown with
+    // their date, never used to size requests
+    const serverWindow = usableServerFacts(this.serverFacts)?.facts
+      .contextLength?.value;
     const providerFacts =
       providerModelFactsFor(this.providerName, {
         apiBase: options.apiBase,
         apiKey: options.apiKey,
         model: options.model,
       }) ??
+      (serverWindow ? { contextLength: serverWindow } : undefined) ??
       // What the model's own server said this session, for a model nobody
       // published a window for (core/llm/learnedLimits.ts)
       learnedFactsFor(this.limitsKey);
@@ -520,7 +564,62 @@ export abstract class BaseLLM implements ILLM {
 
   /** The window before the capacity limit: configured, reported or published. */
   get uncappedContextLength(): number {
-    return this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
+    const window = this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
+    // A configured window larger than the server's would have requests
+    // refused: the server's is used, and configChecks says so
+    // Only what the server said the last time it answered: stale facts are
+    // shown, never used to lower a window
+    const server = usableServerFacts(this.serverFacts)?.facts.contextLength
+      ?.value;
+    return server && window > server ? server : window;
+  }
+
+  /** What the model's local server last said about it, with sources. */
+  serverFacts?: StoredServerFacts;
+  /**
+   * The model's local server said it is an inference server, so name-matched
+   * limits from llm-info do not apply to it.
+   */
+  serverOwnsLimits = false;
+
+  /** Settings that disagree with the server or with what it was seen to do. */
+  get configChecks(): ConfigCheck[] {
+    // Local OpenAI-compatible servers only: they are the ones asked
+    if (!this.limitInputs.serverDecidesMaxTokens) return [];
+    try {
+      const caps = this._llmOptions.capabilities;
+      const capacity = this.capacityLimit;
+      return configChecks({
+        model: this.model,
+        endpoint: serverEndpoint(this.apiBase),
+        configured: {
+          contextLength: this._llmOptions.contextLength,
+          maxTokens: this._llmOptions.completionOptions?.maxTokens,
+          ...(caps?.tools === undefined ? {} : { tools: caps.tools }),
+          ...(caps?.uploadImage === undefined
+            ? {}
+            : { images: caps.uploadImage }),
+        },
+        // Stale or old facts are shown, not used to judge the settings
+        server: usableServerFacts(this.serverFacts),
+        ...(capacity ? { capacity } : {}),
+        windowUnknown: this.contextLengthSource === "unknown",
+        contextLength: this.contextLength,
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The reply size pruning plans for. A request's limit when it has one;
+   * with none (the server sizes the reply) the reserve rule over what the
+   * reply may take of the window, never the hosted 4,096 default.
+   */
+  private replyTokens(maxTokens: number | undefined): number {
+    if (maxTokens !== undefined) return maxTokens;
+    const window = this.contextLength;
+    return outputReserve(window, unsentOutputAllowance(window));
   }
 
   /**
@@ -1011,7 +1110,7 @@ export abstract class BaseLLM implements ILLM {
       completionOptions.model,
       this.contextLength,
       _prompt,
-      completionOptions.maxTokens ?? DEFAULT_MAX_TOKENS,
+      this.replyTokens(completionOptions.maxTokens),
     );
 
     if (!raw) {
@@ -1145,7 +1244,7 @@ export abstract class BaseLLM implements ILLM {
       completionOptions.model,
       this.contextLength,
       _prompt,
-      completionOptions.maxTokens ?? DEFAULT_MAX_TOKENS,
+      this.replyTokens(completionOptions.maxTokens),
     );
 
     if (!raw) {
@@ -1276,6 +1375,11 @@ export abstract class BaseLLM implements ILLM {
       contextCorrectionFor(model),
     );
     if (factor !== undefined) learnContextCorrection(model, factor);
+    // The refusal named the window: a model nobody gave one to plans with it
+    // from the next request on (learnedLimits.ts reloads the config)
+    if (overflow.maxTokens && this.contextLengthSource === "unknown") {
+      rememberLearned(this.limitsKey, { contextLength: overflow.maxTokens });
+    }
   }
 
   /**
@@ -1323,7 +1427,7 @@ export abstract class BaseLLM implements ILLM {
         this.contextLengthSource,
         this.providerName,
       ),
-      maxTokens: completionOptions.maxTokens ?? DEFAULT_MAX_TOKENS,
+      maxTokens: this.replyTokens(completionOptions.maxTokens),
       supportsImages: this.supportsImages(),
       tools: options.tools,
       ageing: this._ageing(),
@@ -1668,7 +1772,7 @@ export abstract class BaseLLM implements ILLM {
           this.contextLengthSource,
           this.providerName,
         ),
-        maxTokens: completionOptions.maxTokens ?? DEFAULT_MAX_TOKENS,
+        maxTokens: this.replyTokens(completionOptions.maxTokens),
         supportsImages: this.supportsImages(),
         tools: optionsWithOverrides.tools,
         ageing: this._ageing(),
@@ -1691,7 +1795,8 @@ export abstract class BaseLLM implements ILLM {
       );
       const budget = fitRequestMaxTokens({
         configured: completionOptions.maxTokens,
-        modelMax: info?.maxCompletionTokens,
+        // A local server's cap is its own, not a name match's
+        modelMax: this.serverOwnsLimits ? undefined : info?.maxCompletionTokens,
         window: correctedContextLength(
           this.contextLength,
           completionOptions.model,

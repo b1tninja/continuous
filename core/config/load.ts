@@ -625,6 +625,8 @@ export function llmToSerializedModelDescription(llm: ILLM): ModelDescription {
       uncappedContextLength: llm.uncappedContextLength,
     }),
     maxTokensSource: llm.maxTokensSource,
+    ...(llm.serverFacts && { serverFacts: llm.serverFacts }),
+    ...(llm.configChecks?.length && { configChecks: llm.configChecks }),
     template: llm.template,
     completionOptions: llm.completionOptions,
     baseAgentSystemMessage: llm.baseAgentSystemMessage,

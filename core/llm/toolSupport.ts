@@ -1,4 +1,5 @@
 import type { ToolDialectSetting } from "@continuedev/config-yaml";
+import { openWeightCardFor } from "@continuedev/llm-info";
 import { ModelDescription } from "..";
 import { presetBedrockTools } from "../util/toolDialectPresets.js";
 
@@ -98,7 +99,9 @@ export const PROVIDER_TOOL_SUPPORT: Record<string, (model: string) => boolean> =
         }
       }
 
-      return false;
+      // An open-weight model its maker publishes as taking tools (the
+      // generated cards, matched by the whole family name): behaviour only
+      return openWeightCardFor(model)?.toolCall === true;
     },
     cohere: (model) => {
       const lower = model.toLowerCase();

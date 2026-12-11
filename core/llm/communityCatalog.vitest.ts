@@ -99,6 +99,64 @@ describe("parseModelsDev (trimmed real answer of 2026-11-13)", () => {
     });
   });
 
+  it("keeps the listed limits and abilities, and drops values out of range", () => {
+    const parsed = parseModelsDev({
+      alibaba: {
+        models: {
+          "qwen4-35b-a3b": {
+            cost: { input: 0.1, output: 0.4 },
+            limit: { context: 1000000, output: 262144 },
+            reasoning: true,
+            tool_call: true,
+            modalities: { input: ["text", "image"] },
+          },
+          "odd-model": {
+            cost: { input: 0.1, output: 0.4 },
+            limit: { context: "1M", output: 1e12 },
+            reasoning: "yes",
+          },
+        },
+      },
+    });
+    // alibaba is not a mapped provider: nothing is kept
+    expect(parsed).toEqual([]);
+    const mapped = parseModelsDev({
+      zai: {
+        models: {
+          "glm-5": {
+            cost: { input: 1, output: 3 },
+            limit: { context: 200000, output: 128000 },
+            reasoning: true,
+            tool_call: true,
+            modalities: { input: ["text"] },
+          },
+          "odd-model": {
+            cost: { input: 1, output: 3 },
+            limit: { context: "1M", output: 1e12 },
+            reasoning: "yes",
+          },
+        },
+      },
+    });
+    expect(mapped).toEqual([
+      expect.objectContaining({
+        id: "glm-5",
+        contextLength: 200000,
+        maxOutputTokens: 128000,
+        reasoningModel: true,
+        toolCall: true,
+        images: false,
+      }),
+      { provider: "zai", id: "odd-model", input: 1, output: 3 },
+    ]);
+  });
+
+  it("the trimmed real answer stays under the size kept on disk", () => {
+    expect(JSON.stringify(catalog()).length).toBeLessThan(
+      MAX_COMMUNITY_CATALOG_BYTES,
+    );
+  });
+
   it("returns nothing for an answer that is not a catalogue", () => {
     expect(parseModelsDev(null)).toEqual([]);
     expect(parseModelsDev([])).toEqual([]);

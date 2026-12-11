@@ -1,0 +1,56 @@
+{
+  "service": "basalt",
+  "model": "qwen4-35b-a3b",
+  "loaded": true,
+  "loading": false,
+  "load": null,
+  "asleep": false,
+  "auto_load": true,
+  "external_sleep": false,
+  "structured_output": {
+    "formats": ["json_object", "json_schema"],
+    "method": "grammar",
+    "constrained_decoding": true,
+    "stream_buffered": false
+  },
+  "engine": "0.6.2",
+  "started": 1796411085,
+  "uptime_s": 498838,
+  "cache_max_tokens": 1048576,
+  "context": {
+    "native": 1048576,
+    "max_positions": 1048576,
+    "elastic_kv_ceiling": 1989360
+  },
+  "concurrency": {
+    "serving": 64,
+    "requested": 64,
+    "running": 0,
+    "queued": 0,
+    "preempted": 0,
+    "preemptions": 0
+  },
+  "dialects": ["/v1/chat/completions", "/v1/messages", "/v1/responses"],
+  "vision": { "enabled": false, "available": false, "error": null },
+  "activity": {
+    "requests": 4553,
+    "in_flight": 0,
+    "last_request_at": 1796908613
+  },
+  "last_timings": {
+    "cache_n": 69957,
+    "prompt_n": 244,
+    "prompt_ms": 194.2,
+    "prompt_per_token_ms": 0.796,
+    "prompt_per_second": 1256.4,
+    "predicted_n": 86,
+    "predicted_ms": 231.1,
+    "predicted_per_token_ms": 2.687,
+    "predicted_per_second": 372.1,
+    "draft_n": 118,
+    "draft_n_accepted": 54,
+    "at": 1796908613
+  },
+  "swap": null,
+  "startup": { "state": "ready", "total": 1, "checked": 1, "failed": [] }
+}

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { LOCAL_MAX_OUTPUT_TOKENS, localOutputLimit } from "./outputLimit.js";
+import {
+  LOCAL_MAX_OUTPUT_TOKENS,
+  localOutputLimit,
+  runawayOutputLimit,
+  unsentOutputAllowance,
+} from "./outputLimit.js";
 
 const LOCAL = "http://127.0.0.1:8080/v1";
 
@@ -10,14 +15,50 @@ describe("localOutputLimit", () => {
     ).toBe(50_000);
   });
 
-  test("the 4096 default counts as not configured", () => {
+  test("the 4096 fallback counts as not configured", () => {
     expect(
       localOutputLimit({
         apiBase: LOCAL,
         maxTokens: 4096,
         outputTokensAvailable: 50_000,
+        maxTokensSource: "fallback",
       }),
     ).toBe(50_000);
+  });
+
+  test("a configured 4096 is a limit like any other", () => {
+    for (const maxTokensSource of ["config", undefined]) {
+      expect(
+        localOutputLimit({
+          apiBase: LOCAL,
+          maxTokens: 4096,
+          outputTokensAvailable: 50_000,
+          maxTokensSource,
+        }),
+      ).toBeUndefined();
+    }
+    expect(
+      runawayOutputLimit({
+        apiBase: LOCAL,
+        maxTokens: 4096,
+        contextLength: 1_048_576,
+        maxTokensSource: "config",
+      }),
+    ).toBe(4096);
+    expect(
+      runawayOutputLimit({
+        apiBase: LOCAL,
+        maxTokens: 4096,
+        contextLength: 1_048_576,
+        maxTokensSource: "fallback",
+      }),
+    ).toBe(LOCAL_MAX_OUTPUT_TOKENS);
+  });
+
+  test("the allowance for a reply that is sent no limit", () => {
+    expect(unsentOutputAllowance(1_048_576)).toBe(LOCAL_MAX_OUTPUT_TOKENS);
+    expect(unsentOutputAllowance(128_000)).toBe(32_000);
+    expect(unsentOutputAllowance(undefined)).toBe(LOCAL_MAX_OUTPUT_TOKENS);
   });
 
   test("the ceiling still ends a runaway reply", () => {

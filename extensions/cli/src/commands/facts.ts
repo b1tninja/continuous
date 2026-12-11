@@ -2,10 +2,13 @@
  * `continuous facts [--model name] [--provider P] [--api-base URL] [--json]`:
  * every provider fact resolved for a model, with the layer that answered it,
  * its level, source, date, stale flag and any drift note (core/util/factsReport.ts).
- * Reads the models in config.yaml and the local measured-facts file. Sends no
- * request and writes nothing, except `--clear-capacity`, which removes the
- * model's remembered capacity limit (core/util/measuredCapacity.ts). With no
- * --model it reports every model in the config.
+ * Reads the models in config.yaml, the local measured-facts file and what
+ * each local server last reported (core/llm/serverFactsStore.ts), with the
+ * settings that disagree with it. Sends no request and writes nothing,
+ * except `--clear-capacity`, which removes the model's remembered capacity
+ * limit (core/util/measuredCapacity.ts), and `--refresh`, which asks each
+ * local OpenAI-compatible server's status endpoints again (GETs only). With
+ * no --model it reports every model in the config.
  */
 
 import * as fs from "node:fs";
@@ -16,6 +19,12 @@ import { clearCapacityLimit } from "core/util/measuredCapacity.js";
 import { getContinueGlobalPath } from "core/util/paths.js";
 import * as YAML from "yaml";
 
+import {
+  formatServerSection,
+  refreshConfiguredServers,
+  serverSection,
+} from "./serverFactsReport.js";
+
 export interface FactsOptions {
   model?: string;
   provider?: string;
@@ -23,9 +32,12 @@ export interface FactsOptions {
   json?: boolean;
   /** Forget the model's remembered capacity limit, then report. */
   clearCapacity?: boolean;
+  /** Ask each local server's status endpoints again before reporting. */
+  refresh?: boolean;
   /** For tests. */
   config?: unknown;
   measuredFile?: string;
+  serverFactsFile?: string;
   now?: string;
   out?: (line: string) => void;
 }
@@ -35,6 +47,8 @@ export interface ConfiguredModel {
   provider: string;
   model: string;
   apiBase?: string;
+  /** The entry as written, for the server checks (serverFactsReport.ts). */
+  entry?: Record<string, unknown>;
 }
 
 function str(v: unknown): string | undefined {
@@ -58,6 +72,7 @@ export function configuredModels(config: unknown): ConfiguredModel[] {
       provider,
       model,
       ...(apiBase ? { apiBase } : {}),
+      entry: e,
     });
   }
   return out;
@@ -129,16 +144,20 @@ export async function factsCommand(options: FactsOptions): Promise<number> {
       );
     }
   }
+  if (options.refresh) {
+    await refreshConfiguredServers(picked, options.serverFactsFile);
+  }
   const now = options.now ?? new Date().toISOString().slice(0, 10);
-  const reports = picked.map((m) =>
-    buildFactsReport({
+  const reports = picked.map((m) => ({
+    ...buildFactsReport({
       provider: m.provider,
       model: m.model,
       apiBase: m.apiBase,
       now,
       measuredFile: options.measuredFile,
     }),
-  );
+    ...serverSection(m, options.serverFactsFile),
+  }));
   if (options.json) {
     out(JSON.stringify(reports, null, 2));
     return 0;
@@ -146,6 +165,7 @@ export async function factsCommand(options: FactsOptions): Promise<number> {
   reports.forEach((r, i) => {
     if (i > 0) out("");
     for (const line of formatFactsReport(r)) out(line);
+    for (const line of formatServerSection(r)) out(line);
   });
   return 0;
 }

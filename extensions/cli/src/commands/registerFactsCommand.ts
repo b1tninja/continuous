@@ -16,6 +16,10 @@ export function registerFactsCommand(program: Command): void {
     .option("--api-base <url>", "API base URL, to find a local test result")
     .option("--json", "Machine-readable output")
     .option(
+      "--refresh",
+      "Ask each local server's status endpoints again first (GET /v1/models, /props, /v1/status; nothing is generated)",
+    )
+    .option(
       "--clear-capacity",
       "Forget the size the model's server ran out of room at (needs --model), so compaction plans for the configured window again",
     )

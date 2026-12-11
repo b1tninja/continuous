@@ -55,7 +55,7 @@ export interface CompactionHoldDecision {
   contextLength: number;
   /** `totalTokens` as a percent of that window, rounded. */
   percent: number;
-  /** 32,768 is standing in: nothing published a window for this model. */
+  /** 128,000 is standing in: nothing published a window for this model. */
   contextLengthUnknown: boolean;
 }
 

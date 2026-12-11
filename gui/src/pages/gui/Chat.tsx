@@ -28,6 +28,7 @@ import { ToolDialectNotice } from "../../components/mainInput/ToolDialectNotice"
 import { ColdCacheNotice } from "../../components/mainInput/ColdCacheNotice";
 import { NoModelNotice } from "../../components/mainInput/NoModelNotice";
 import { SessionLoadNotice } from "../../components/mainInput/SessionLoadNotice";
+import { ModelConfigNotice } from "../../components/mainInput/ModelConfigNotice";
 import { SmallWindowNotice } from "../../components/mainInput/SmallWindowNotice";
 import { EditUndoLine } from "../../components/mainInput/EditUndoLine";
 import { IdgafNotice } from "../../components/mainInput/IdgafNotice";
@@ -681,6 +682,7 @@ export function Chat() {
           <CachingOffNotice />
           <PendingToolChangesNotice />
           <SmallWindowNotice />
+          <ModelConfigNotice />
           <LargeMessageNotice />
           {/* A loop shows its own plan in its panel */}
           {!hasLoop && <TaskListPanel />}

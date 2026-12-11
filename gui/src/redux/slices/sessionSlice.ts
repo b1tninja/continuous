@@ -287,7 +287,7 @@ export interface CompactionHoldState {
   contextLength?: number;
   /** The prompt, with the waiting message, as a percent of that window. */
   percent?: number;
-  /** 32,768 is standing in because no window is published for this model. */
+  /** 128,000 is standing in because no window is published for this model. */
   contextLengthUnknown?: boolean;
   editorState: JSONContent;
   modifiers: InputModifiers;

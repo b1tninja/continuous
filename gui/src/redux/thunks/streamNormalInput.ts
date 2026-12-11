@@ -83,7 +83,9 @@ import { mainAuditAgent } from "core/tools/permissions/audit/identity";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
 
 import { countingSafetyBuffer } from "core/llm/contextThresholds";
+import { isLocalApiBase } from "core/llm/localServers";
 import { localOutputLimit } from "core/llm/outputLimit";
+import { noteSymptom, outputLimitSymptom } from "../../util/observedSymptoms";
 import { fitCompiledRequest, windowIsStandIn } from "core/llm/requestFit";
 import { allowOutsideWorkspaceOf } from "../../util/outsideEdits";
 import { withheldTools } from "../../util/toolListHold";
@@ -314,7 +316,12 @@ export const streamNormalInput = createAsyncThunk<
         completionOptions.maxTokens ??
         selectedChatModel.completionOptions?.maxTokens,
       outputTokensAvailable,
-      maxTokensSource: selectedChatModel.maxTokensSource,
+      // A limit for this request alone is the model's source no longer
+      maxTokensSource:
+        completionOptions.maxTokens !== undefined &&
+        selectedChatModel.maxTokensSource !== "none"
+          ? "config"
+          : selectedChatModel.maxTokensSource,
     });
     if (localMaxTokens) {
       completionOptions = { ...completionOptions, maxTokens: localMaxTokens };
@@ -346,6 +353,8 @@ export const streamNormalInput = createAsyncThunk<
       configured: askedMaxTokens,
       contextLength,
       promptTokens,
+      localInferenceServer:
+        !!selectedChatModel.serverFacts?.facts.inferenceServer,
       // Core does not shorten a reply for a guessed window; neither does
       // the record of what was sent
       contextLengthUnknown: windowIsStandIn(
@@ -766,6 +775,19 @@ export const streamNormalInput = createAsyncThunk<
       selectPendingToolCalls(getState()),
       budget.maxTokens,
       lastStopReason,
+    );
+    // A local server stopped at a limit the person set: say so, once
+    noteSymptom(
+      outputLimitSymptom({
+        model: selectedChatModel.title,
+        stopReason: lastStopReason,
+        maxTokens: budget.maxTokens,
+        askedMaxTokens: budget.asked,
+        maxTokensSource: selectedChatModel.maxTokensSource,
+        local:
+          !!selectedChatModel.apiBase &&
+          isLocalApiBase(selectedChatModel.apiBase),
+      }),
     );
 
     // A turn that finishes with no answer and no tool call used to look like

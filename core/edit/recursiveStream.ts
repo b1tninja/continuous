@@ -34,6 +34,7 @@ export async function* recursiveStream(
     apiBase: llm.apiBase,
     maxTokens: llm.completionOptions?.maxTokens,
     contextLength: llm.contextLength,
+    maxTokensSource: llm.maxTokensSource,
   });
   const safeTokens = maxTokens * INFINITE_STREAM_SAFETY;
   let buffer = currentBuffer;

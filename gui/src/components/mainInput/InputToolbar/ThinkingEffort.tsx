@@ -1,4 +1,7 @@
-import { modelSupportsReasoning } from "core/llm/autodetect";
+import {
+  modelSupportsReasoning,
+  modelThinksByDefault,
+} from "core/llm/autodetect";
 import { useContext, useRef } from "react";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useWarmCacheNote } from "../../../hooks/useWarmCacheNote";
@@ -75,6 +78,7 @@ export function ThinkingEffort() {
     }
     const flag = sessionReasoningAfterConfig({
       supportsReasoning: modelSupportsReasoning(model),
+      thinksByDefault: modelThinksByDefault(model),
       reasoningDisabledOnModel: model?.completionOptions?.reasoning === false,
       storedToggle: undefined,
       modeEffort: effort,

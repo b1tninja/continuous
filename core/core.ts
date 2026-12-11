@@ -65,7 +65,13 @@ import BedrockMantle, { mantleRegionError } from "./llm/llms/BedrockMantle";
 import { zeroQuotaWarning } from "./llm/llms/bedrockQuotas";
 import Lemonade from "./llm/llms/Lemonade";
 import Ollama from "./llm/llms/Ollama";
-import { detectLocalServers, serverConcurrency } from "./llm/localServers";
+import {
+  detectLocalServers,
+  isLocalApiBase,
+  serverCapabilities,
+  serverConcurrency,
+} from "./llm/localServers";
+import { refreshServerFacts } from "./llm/serverFactsStore";
 import {
   createOpenRouterRefresher,
   underTestRunner,
@@ -480,6 +486,7 @@ export class Core {
           refreshTargetOf(this.selectedChatModel),
         );
         void this.learnUnknownWindow(this.selectedChatModel);
+        void this.refreshLocalServerFacts(this.selectedChatModel);
         void (async () => {
           const serializedResult =
             await this.configHandler.getSerializedConfig();
@@ -3378,11 +3385,13 @@ export class Core {
   private offeringPlaintextKeys = false;
 
   /**
-   * The selected model has no known context window (32,768 would be assumed):
-   * ask its own server once what it lists, keep the answer for this session,
-   * and reload the config so the model comes back with it. Only the model's
-   * own endpoint is asked, with its own key; nothing is asked with model
-   * information updates off. Never throws.
+   * The selected model has no known context window (128,000 would be
+   * assumed): ask its own server once what it lists, keep the answer for this
+   * session, and reload the config so the model comes back with it. A local
+   * server is also asked for `/props`, whose `n_ctx` is the window one
+   * conversation gets there (llama.cpp, Basalt); it wins over the list. Only
+   * the model's own endpoint is asked, with its own key; nothing is asked
+   * with model information updates off. Never throws.
    */
   private async learnUnknownWindow(llm: ILLM | undefined): Promise<void> {
     try {
@@ -3394,17 +3403,68 @@ export class Core {
       }
       if (readModelCatalogSettings().policy === "off") return;
       if (!firstAttempt(model.limitsKey)) return;
+      const local = !!model.apiBase && isLocalApiBase(model.apiBase);
+      const [listed, props] = await Promise.all([
+        model.openaiAdapter
+          .list()
+          .then((data) => limitsFromModelsBody({ data }, model.model))
+          .catch(() => undefined),
+        local && model.apiBase
+          ? serverCapabilities(
+              model.apiBase,
+              model.apiKey,
+              fetch,
+              3000,
+              model.requestOptions,
+            )
+          : Promise.resolve(undefined),
+      ]);
       const facts = usableLearnedFacts(
-        limitsFromModelsBody(
-          { data: await model.openaiAdapter.list() },
-          model.model,
-        ),
+        props?.contextLength
+          ? {
+              ...listed,
+              contextLength: props.contextLength,
+              kind: "loaded",
+              field: "default_generation_settings.n_ctx",
+            }
+          : listed,
       );
       if (!facts) return;
       // The reload that shows it follows from this (reloadConfigWhenLearned)
       rememberLearned(model.limitsKey, facts);
     } catch {
       // advisory: the default window stays
+    }
+  }
+
+  private serverFactsAskedAt = new Map<string, number>();
+
+  /**
+   * The selected model is on a local OpenAI-compatible server: ask its status
+   * endpoints what it runs (serverFactsStore.ts), in the background, even
+   * when the config sets a window, so the two can be compared. A change
+   * reloads the config (reloadConfigWhenLearned). Asked at most once a
+   * minute per model, so the reload that follows does not ask again; nothing
+   * is asked with model information updates off. Never throws.
+   */
+  private async refreshLocalServerFacts(llm: ILLM | undefined): Promise<void> {
+    try {
+      const model = llm as BaseLLM | undefined;
+      if (!model?.apiBase || !isLocalApiBase(model.apiBase)) return;
+      if (!(model.constructor as typeof BaseLLM).openAICompatible) return;
+      if (readModelCatalogSettings().policy === "off") return;
+      const key = `${model.apiBase}\n${model.model}`;
+      const last = this.serverFactsAskedAt.get(key) ?? 0;
+      if (Date.now() - last < 60_000) return;
+      this.serverFactsAskedAt.set(key, Date.now());
+      await refreshServerFacts({
+        apiBase: model.apiBase,
+        apiKey: model.apiKey,
+        model: model.model,
+        requestOptions: model.requestOptions,
+      });
+    } catch {
+      // advisory: the facts last seen stay
     }
   }
 

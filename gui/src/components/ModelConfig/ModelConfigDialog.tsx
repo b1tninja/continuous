@@ -663,6 +663,7 @@ export function ModelConfigDialog({
               }}
               rest={restFields(visible)}
               assumedWindow={assumedWindow}
+              checks={loaded?.configChecks}
             />
           </div>
         ) : (
@@ -724,6 +725,7 @@ export function ModelConfigDialog({
                   }}
                   rest={restFields(visible)}
                   assumedWindow={assumedWindow}
+                  checks={loaded?.configChecks}
                 >
                   <div className="flex flex-col gap-1">
                     <span className="text-xs font-medium">Test connection</span>

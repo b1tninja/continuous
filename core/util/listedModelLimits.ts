@@ -31,6 +31,8 @@ interface WindowField {
 const WINDOW_FIELDS: readonly WindowField[] = [
   { path: ["loaded_context_length"], kind: "loaded" }, // LM Studio
   { path: ["default_generation_settings", "n_ctx"], kind: "loaded" }, // llama.cpp /props
+  // llama.cpp, Basalt, Strata and TabbyAPI /v1/models: the runtime window
+  { path: ["meta", "n_ctx"], kind: "loaded" },
   { path: ["context_length"], kind: "max" }, // OpenRouter, Together, Fireworks
   { path: ["top_provider", "context_length"], kind: "max" }, // OpenRouter
   { path: ["max_model_len"], kind: "max" }, // vLLM

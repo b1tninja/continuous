@@ -19,6 +19,7 @@ The API key is optional: enter one only if your server was started with a key. I
 | Server | Address |
 | --- | --- |
 | Strata, llama.cpp (`llama-server`), llamafile, LocalAI | `http://127.0.0.1:8080/v1/` |
+| Basalt | the address it was started on, such as `http://127.0.0.1:8088/v1/` (8081-8089 are searched) |
 | vLLM | `http://127.0.0.1:8000/v1/` |
 | LM Studio | `http://127.0.0.1:1234/v1/` |
 | Ollama | `http://127.0.0.1:11434/v1/` |
@@ -32,11 +33,52 @@ The API key is optional: enter one only if your server was started with a key. I
 
 The model list fills in what the server reports, so a saved model needs no editing:
 
-- **Context window** (`contextLength`): `meta.n_ctx` (llama.cpp, Strata), `max_model_len` (vLLM), the loaded context from LM Studio's `/api/v0/models`, or `context_length`. For Ollama, only the context of a model that is loaded now (`/api/ps`): the trained maximum in `/api/show` is often larger than what Ollama runs with, and a larger window would have prompts cut short.
-- **Tool calls** (`capabilities: [tool_use]`, for agent mode): `chat_template_caps.supports_tools` in `/props` (llama.cpp, Strata), `capabilities` in Ollama's `/api/show`, or LM Studio's `tool_use`. A template that takes tools does not guarantee a model that uses them well.
+- **Context window** (`contextLength`): `n_ctx` in `/props` (llama.cpp, Basalt), `meta.n_ctx` in `/v1/models` (llama.cpp, Basalt, Strata), `max_model_len` (vLLM), the loaded context from LM Studio's `/api/v0/models`, or `context_length`. For Ollama, only the context of a model that is loaded now (`/api/ps`): the trained maximum in `/api/show` is often larger than what Ollama runs with, and a larger window would have prompts cut short.
+- **Tool calls** (`capabilities: [tool_use]`, for agent mode): `chat_template_caps.supports_tools` in `/props` (llama.cpp, Basalt, Strata), `capabilities` in Ollama's `/api/show`, or LM Studio's `tool_use`. A template that takes tools does not guarantee a model that uses them well.
 - **Images** (`image_input`): `modalities.vision` in `/props`, `architecture.input_modalities`, Ollama's `vision`, or LM Studio's `vlm` type.
+- **Reasoning efforts**: `chat_template_caps.reasoning_effort_levels` in `/props` when the server lists them. Basalt says only that the template takes an effort, so the levels Basalt accepts are offered: none, low, medium, high and max. Strata's documented levels are none, low, medium and high.
 
 When a server reports none of these, set them yourself.
+
+### A model you wrote into the config by hand
+
+A model written by hand with `provider: openai` and a local `apiBase`, with no `contextLength`, still gets the server's window: the first time it is selected, Continuous asks the server's `/v1/models` and, on llama.cpp and Basalt, `/props`. A refusal that names the window ("prompt (N tokens) leaves no room to answer in the context (M)" from Basalt, "exceeds the available context size" from llama.cpp) teaches it too.
+
+Once the server has answered as an inference server (it serves `/props` or `/v1/status`, or lists a runtime window such as `meta.n_ctx` or `max_model_len`), the model's name is not used to guess its window or output limit: a local model called `glm-5-next` or `gpt-4o` does not get the hosted model's figures. A gateway on your network that serves hosted models (LiteLLM, Portkey) answers none of those, so `gpt-4` behind it keeps the figures published for `gpt-4`; so does any server until it has answered. With no `maxTokens` in the config, no output limit is sent and the server fills the room left; Continuous plans for the reply with a share of the window (a tenth, at least 1,000 tokens), not a fixed 4,096. A `maxTokens` you set, 4,096 included, is sent as you wrote it.
+
+### What the server says
+
+For a model on a local server with `provider: openai` (or another provider that takes OpenAI chat requests, such as `lmstudio` or `vllm`), Continuous asks the server what it runs each time the config loads or you switch to the model, in the background: `GET /v1/models`, `/props` and `/v1/status`, three seconds each, with the model's own key. Nothing is generated. The answer is kept in `server-facts.json` in your Continuous folder, by the address (scheme, host, port and path) and model. A server that is down keeps the values last seen, shown with their date, but they no longer size requests; neither do values more than 7 days old. A new build, model file, window or slot count replaces them, and a window the server no longer reports is dropped. With model information updates off, nothing is asked.
+
+What the server says comes after your config and before anything published:
+
+1. what you configured;
+2. what the server reports;
+3. what was measured: a size the server ran out of room at only ever lowers the window;
+4. a hosted provider's own entry for the exact model id;
+5. a name match, for behaviour only;
+6. nothing: "unspecified", and nothing is sent.
+
+**Models → Configure** shows each value with its source, for example `1,048,576 from the server (/props n_ctx)`, `none sent; the server fills the room left (/props params.n_predict -1)`, or `not sent; the server's default is 1`. A sampling default the server reports is shown, never sent.
+
+Settings that disagree with the server are listed there, and the first one not dismissed shows as one line above the chat input. Each says what to change, in one sentence:
+
+- a `contextLength` larger than the server's: the server's window is used for requests, which would otherwise be refused;
+- a `contextLength` smaller than the server's;
+- a `contextLength` above the size the server ran out of room at;
+- a `maxTokens` larger than the window, smaller than 1% of it and 2,048, or sent at all to a server that fills the room by itself;
+- `tool_use` that the server's chat template does not have, or image input with no vision model loaded;
+- no window reported or configured.
+
+A dismissed line comes back only when one of the values it names changes. Your config file is never edited. A reply that stops at a `maxTokens` you set on a local server says so once, with the same advice.
+
+### Open-weight model cards
+
+Continuous ships a table of open-weight models with the maker's own figures: the trained window (`max_position_embeddings` in the model's Hugging Face `config.json`), the sampling defaults in its `generation_config.json`, and whether the maker lists it as a reasoning model that takes tool calls. A model is found by its whole name, so `Qwen/Qwen4-35B-A3B`, `qwen/qwen4-35b-a3b` and `qwen4-35b-a3b` are one card, and a fine-tune with a longer name is not that card.
+
+A card the maker lists as a reasoning model shows the thinking controls on any provider (DeepSeek V3.1 and later, GLM 4.5 and later, Kimi K2.5 and later, MiniMax, gpt-oss, Gemma 4, Qwen 3 and others). Thinking then starts off until you turn it on, because many of these ship with thinking off by default; models the built-in rules know to think (DeepSeek R1, Claude, the o-series) still start with it on. With `provider: openai`, a card also says whether the model takes tool calls. On a local server a card never sets the window or the output limit, which are the server's. On the maker's own API (DeepSeek's for a DeepSeek model, Mistral's for a Mistral model) with no entry of its own, the card's window is used as the published one. A reseller such as OpenRouter or Together is not given it: resellers serve one model with very different windows (65,536 to 1,048,576 for qwen4-35b-a3b), so there the provider's own list or its first refusal sets the window.
+
+The table is regenerated weekly from models.dev, OpenRouter and Hugging Face by a workflow that puts the change up for review: as a pull request when the repository gives it a token to open one, otherwise as a branch and an issue with a link to open the pull request. Where resellers list different windows, the maker's file wins, then the maker's own listing; the smallest or first listing is never taken.
 
 ## Configuration
 
