@@ -768,9 +768,11 @@ function compileChatMessages({
     ...(didAge && { didAge: true }),
     ...(repairs.length > 0 && { repairs }),
     contextPercentage,
+    // Whole tokens: the safety buffer is a share of the window, and a server
+    // refuses a fraction as its reply limit (issue #1082)
     outputTokensAvailable: Math.max(
       0,
-      contextLength - countingSafetyBuffer - inputTokens,
+      Math.floor(contextLength - countingSafetyBuffer - inputTokens),
     ),
   };
 }

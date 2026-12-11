@@ -211,6 +211,10 @@ function modelSupportsReasoning(
   if (model.model.includes("command-a-reasoning")) {
     return true;
   }
+  // Qwen 3.5 and later, and Qwen 4, think unless told not to (issue #1049)
+  if (/qwen[-_]?(3\.[5-9]|4)(?![0-9])/i.test(model.model)) {
+    return true;
+  }
   if (model.model.includes("deepseek-r")) {
     return true;
   }
