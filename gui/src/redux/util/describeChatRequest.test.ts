@@ -166,7 +166,11 @@ describe("IDE prefix stability (C62 a)", () => {
     const compacted = manifests["ide-compacted"];
     const before = manifests["ide-agent-claude"];
     // The tools and the system message are the same segments as before
-    expect(firstChangedVsPrev(compacted, before)).toBe("summary.compaction");
+    // The environment checkpoint leads the summary; both come after the head
+    expect(firstChangedVsPrev(compacted, before)).toBe("env.checkpoint");
+    expect(compacted.findIndex((x) => x.id === "env.checkpoint") + 1).toBe(
+      compacted.findIndex((x) => x.id === "summary.compaction"),
+    );
     const summary = compacted.find((x) => x.id === "summary.compaction");
     expect(summary).toMatchObject({
       region: "first-user",

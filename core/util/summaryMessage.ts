@@ -15,18 +15,31 @@ export function summaryMessageText(summary: string): string {
   return `${SUMMARY_MESSAGE_PREFIX}${summary}`;
 }
 
+/** The environment block that leads a summary in the IDE (environmentPrompt.ts). */
+const ENVIRONMENT_LEAD = '<context name="environment">';
+const CONTEXT_END = "\n</context>\n\n";
+
 /**
  * The user message that carries a compaction summary (C104): a user message
- * whose text starts with `SUMMARY_MESSAGE_PREFIX`. The prune keeps it with
- * the head (countTokens.ts), and the pre-warm pins Strata's checkpoint right
+ * whose text starts with `SUMMARY_MESSAGE_PREFIX`, after the environment
+ * block when the IDE put that first (the checkpoint keeps it,
+ * gui/src/redux/util/environmentCheckpoint.ts). The prune keeps it with the
+ * head (countTokens.ts), and the pre-warm pins Strata's checkpoint right
  * after it (llm/localPrewarm.ts), so both use this one test.
  */
 export function isSummaryMessage(message: ChatMessage | undefined): boolean {
   if (message?.role !== "user") return false;
   const content = message.content;
-  const text =
+  // A leading block in parts is a text part of its own (withLeadingText)
+  let text: string | undefined =
     typeof content === "string"
       ? content
-      : content.find((part) => part.type === "text")?.text;
+      : content
+          .flatMap((part) => (part.type === "text" ? [part.text] : []))
+          .join("\n\n");
+  if (text?.startsWith(ENVIRONMENT_LEAD)) {
+    const end = text.indexOf(CONTEXT_END);
+    text = end < 0 ? undefined : text.slice(end + CONTEXT_END.length);
+  }
   return !!text?.startsWith(SUMMARY_MESSAGE_PREFIX);
 }

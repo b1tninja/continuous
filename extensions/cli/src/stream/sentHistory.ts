@@ -1,0 +1,104 @@
+import type { ChatHistoryItem } from "core/index.js";
+import { withLoopPlanBlock } from "core/util/loopMode.js";
+import { renderChatMessage } from "core/util/messageContent.js";
+
+import {
+  getSessionLoop,
+  isMainHistory,
+  loopPlanBlockForRequest,
+  loopRequestHistory,
+} from "../loop/loopSession.js";
+import { updateSessionLoop } from "../session.js";
+
+import { checkpointIndex, userTurnsIn } from "./checkpoint.js";
+
+/**
+ * What a request is built from after a compaction (static survival). A
+ * compaction keeps the whole history and puts its summary in before the
+ * verbatim tail (compaction.ts); the request starts at the newest summary,
+ * the checkpoint, and everything that was sent once keeps being sent:
+ *
+ *  - the system message and the tools, which are built for every request;
+ *  - the environment block and the notices: `userTurnBase` numbers the user
+ *    turns of the whole history, so a notice stays on its message whatever
+ *    was summarised before it, and the change notices and the last date of
+ *    the summarised turns ride with the first message (environmentContext.ts);
+ *  - a short first request, quoted in every summary;
+ *  - a Loop item's prompt and plan block: when the summary covers the run's
+ *    prompt they go on the summary message, so the run keeps its item.
+ */
+
+/** The summary message with the run's prompt and plan block after it. */
+function withRunPrompt(
+  summary: ChatHistoryItem,
+  prompt: ChatHistoryItem | undefined,
+  block: string,
+): ChatHistoryItem {
+  if (!prompt) return summary;
+  const text = renderChatMessage({
+    role: "user",
+    content: withLoopPlanBlock(prompt.message.content, block),
+  });
+  return {
+    ...summary,
+    cachePin: true,
+    message: {
+      role: "user",
+      content: `${renderChatMessage(summary.message)}\n\n${text}`,
+    },
+  };
+}
+
+export interface SentHistory {
+  history: ChatHistoryItem[];
+  /** The person's turns before `history`'s first item. */
+  userTurnBase: number;
+}
+
+/** The history the request sends, and where its user turns are counted from. */
+export function sentHistory(
+  history: ChatHistoryItem[],
+  isCompacting = false,
+): SentHistory {
+  const at = checkpointIndex(history);
+  const loop = getSessionLoop();
+  const runs = !!loop?.current && isMainHistory(isCompacting);
+  const start = runs
+    ? Math.min(loop!.current!.historyIndex, history.length)
+    : 0;
+  const before = (n: number) => userTurnsIn(history.slice(0, n));
+
+  if (runs && at >= start) {
+    // The summary covers the run's prompt: it carries the prompt and the
+    // plan block, and the run goes on from the checkpoint
+    const block = loopPlanBlockForRequest(isCompacting);
+    return {
+      history: [
+        withRunPrompt(history[at], history[start], block),
+        ...history.slice(at + 1),
+      ],
+      userTurnBase: before(at),
+    };
+  }
+  const looped = runs ? loopRequestHistory(history, isCompacting) : history;
+  if (runs && loop!.freshContext !== false) {
+    return { history: looped, userTurnBase: before(start) };
+  }
+  if (at < 0) return { history: looped, userTurnBase: 0 };
+  return { history: looped.slice(at), userTurnBase: before(at) };
+}
+
+/**
+ * A compaction put its summary in at `at`: a Loop run whose prompt is there
+ * or later moves on by one, so it keeps its prompt. Only the main session's
+ * loop: a subagent's history is not the one the loop runs in.
+ */
+export function rebaseLoopRun(at: number): void {
+  const loop = getSessionLoop();
+  if (!loop?.current || !isMainHistory(false)) return;
+  if (loop.current.historyIndex < at) return;
+  updateSessionLoop({
+    ...loop,
+    current: { ...loop.current, historyIndex: loop.current.historyIndex + 1 },
+  });
+}

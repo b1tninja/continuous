@@ -8,6 +8,7 @@ import {
 import { DEFAULT_CONTEXT_LENGTH } from "../llm/constants";
 import { contextClassFor, contextLimits } from "../llm/contextThresholds";
 import { countTokens } from "../llm/countTokens";
+import { firstRequestToQuote, withQuotedFirstRequest } from "./compactionPlan";
 import {
   type SummaryRequest,
   summariseSpan,
@@ -58,11 +59,21 @@ export async function compactConversation(
   params: ApplyCompactionParams,
 ): Promise<void> {
   const { sessionId, index, historyManager } = params;
-  const summary = params.summary ?? (await summarizeConversation(params));
+  const made = params.summary ?? (await summarizeConversation(params));
   const session = historyManager.load(sessionId);
   if (!session.history[index]) {
     throw new Error(`No message ${index} in this session to compact at`);
   }
+  // A short first request is quoted word for word, as planned compaction
+  // does (compactionPlan.ts). A summary made earlier was quoted then.
+  const summary =
+    params.summary ??
+    withQuotedFirstRequest(
+      made,
+      firstRequestToQuote(session.history, index + 1, (text) =>
+        countTokens(text, params.currentModel.model),
+      ),
+    );
 
   // Update the target message with the conversation summary. Every message
   // stays in the session: the summary only changes what is sent.

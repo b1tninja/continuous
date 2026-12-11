@@ -191,6 +191,8 @@ export function replayHistory(
   const updates: Record<string, unknown>[] = [];
   history.forEach((item, index) => {
     const message = item.message;
+    // A compaction keeps the conversation: its summary is not a message
+    if (item.conversationSummary !== undefined) return;
     if (message.role === "user" || message.role === "assistant") {
       const text = textOf(message.content);
       if (text) {

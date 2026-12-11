@@ -13,7 +13,7 @@ A line is read as a command only when `/` is its first character. If the word af
 | `/help`          | Show the keyboard shortcuts                                                                                     |
 | `/info`          | Show the version, the config file and model in use, the session's title and id, and its token usage and cost    |
 | `/clear`         | Clear the chat history                                                                                          |
-| `/compact`       | Replace the history with a summary of it, to free context                                                       |
+| `/compact`       | Summarise the older turns to free context; the recent turns are kept word for word ([more](#compaction))       |
 | `/thinking <mode>` | How the model's reasoning shows: `fold`, `expanded` or `hide`. With no argument, prints the current mode       |
 | `/title <text>`  | Set the session's title                                                                                         |
 | `/rename <text>` | The same as `/title`                                                                                            |
@@ -22,6 +22,14 @@ A line is read as a command only when `/` is its first character. If the word af
 While the model thinks, its reasoning streams dimmed above the status line, newest lines only. When the reply is done the reasoning folds to one line above it, "∴ Thought for 4s". `/thinking expanded` keeps the reasoning under that line, and `/thinking hide` shows none of it; the choice holds for the session, and redraws the transcript. Start with a mode with `--thinking <mode>` or the `CONTINUE_CLI_THINKING` variable; without either, the IDE's **Keep Thinking Expanded** setting (`ui.keepThinkingExpanded`) starts the session in `expanded`. What a provider returns is often a summary of the model's thinking rather than all of it.
 
 The status line shows the model the next request goes to and its reasoning effort, as `• Claude Opus (high)`. When that changes without `/model` (a mode's or a Loop turn's `modeModels` entry, a Loop item's own `model:`), a line in the transcript says which model and effort now run and why, including when a model asked for is not configured and another runs instead. A subagent's output starts with the model it runs on. With `-p --format stream-json` the same changes are `model` lines ([headless output](/cli/headless-output)).
+
+## Compaction
+
+`/compact`, and the compaction that runs on its own near the end of the window, summarise the turns since the last summary and keep the most recent turns word for word, as many as fit in a tenth of the window (15% on a local server, at most 64k tokens). A short first request is quoted word for word at the top of every summary. Nothing is taken out of the session: the summary goes in before the kept turns, the transcript stays on screen with a line where the summary is, and `/rewind`, `/fork` and `/export` still see the whole conversation. From then on each request starts at the summary.
+
+What the model was told once is still told after a compaction: the system message with its rules and `AGENTS.md`, the tools, the environment block (it goes on the summary), a change of folder or shell and the last date notice of the summarised turns, and the task list. In a Loop run whose item prompt was summarised, the summary carries that prompt and the run's plan block.
+
+A session compacted by an earlier version, where the history was replaced by its summary, still loads and goes on from that summary.
 
 ## Sessions on disk
 

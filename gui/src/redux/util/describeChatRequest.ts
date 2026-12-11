@@ -185,7 +185,10 @@ function summaryMessageOf(request: ChatRequest): ChatMessage | undefined {
   const first = request.messages.find((m) => m.role !== "system");
   return first?.role === "user" &&
     typeof first.content === "string" &&
-    first.content.startsWith(SUMMARY_MESSAGE_PREFIX)
+    // The environment block leads the summary when the session has one
+    (first.content.startsWith(SUMMARY_MESSAGE_PREFIX) ||
+      (first.content.startsWith("<context ") &&
+        first.content.includes(`\n\n${SUMMARY_MESSAGE_PREFIX}`)))
     ? first
     : undefined;
 }
@@ -203,13 +206,31 @@ function conversationSegments(
   // changes only at the next compaction, and the system message before it
   // does not change at all
   if (summary) {
+    // The environment block that leads the summary is the session's fixed part
+    const summaryText = renderChatMessage(summary);
+    const checkpoint = summaryText.slice(
+      0,
+      summaryText.indexOf(SUMMARY_MESSAGE_PREFIX),
+    );
+    if (checkpoint) {
+      out.push(
+        makeSegment({
+          id: "env.checkpoint",
+          source: "environment",
+          stability: "session",
+          region: "first-user",
+          text: checkpoint,
+        }),
+      );
+    }
     out.push(
       makeSegment({
         id: "summary.compaction",
         source: "summary",
         stability: "session",
         region: "first-user",
-        text: renderChatMessage(summary),
+        // from the summary's own first words: the checkpoint is counted apart
+        text: summaryText.slice(summaryText.indexOf(SUMMARY_MESSAGE_PREFIX)),
       }),
     );
   }

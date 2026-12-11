@@ -615,7 +615,7 @@ export function consumeLoopTurnEnd(isCompacting = false): boolean {
  * The main session's history is what the service holds; a subagent's run
  * turns the service off for its own history, and compaction sends its own.
  */
-function isMainHistory(isCompacting: boolean): boolean {
+export function isMainHistory(isCompacting: boolean): boolean {
   if (isCompacting) return false;
   const svc = services.chatHistory;
   return typeof svc?.isReady === "function" && svc.isReady();

@@ -8,6 +8,7 @@ import { ToolCall } from "../tools/index.js";
 import { logger } from "../util/logger.js";
 import { validateContextLength } from "../util/tokenizer.js";
 
+import { fromCheckpoint } from "./checkpoint.js";
 import { handleAutoCompaction } from "./streamChatResponse.autoCompaction.js";
 import { StreamCallbacks } from "./streamChatResponse.types.js";
 
@@ -105,8 +106,9 @@ export async function handlePostToolValidation(
   }
 
   const SAFETY_BUFFER = 100;
+  // What is sent: from the newest summary on (sentHistory.ts)
   const postToolValidation = validateContextLength({
-    chatHistory,
+    chatHistory: fromCheckpoint(chatHistory),
     model,
     safetyBuffer: SAFETY_BUFFER,
     systemMessage,
@@ -145,7 +147,7 @@ export async function handlePostToolValidation(
 
       // Verify compaction brought us under the limit
       const postCompactionValidation = validateContextLength({
-        chatHistory,
+        chatHistory: fromCheckpoint(chatHistory),
         model,
         safetyBuffer: SAFETY_BUFFER,
         systemMessage,

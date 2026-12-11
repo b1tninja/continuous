@@ -4,6 +4,7 @@ import {
   type ContextClass,
   type ContextThresholdShares,
 } from "../llm/contextThresholds";
+import { renderChatMessage } from "./messageContent";
 
 /**
  * Planned compaction (plans/research/cache-friendly-context-trimming.md,
@@ -51,6 +52,42 @@ export const COMPACTION_THRESHOLDS: Readonly<
 
 /** The first user request is quoted verbatim in the summary below this size. */
 export const FIRST_USER_QUOTE_MAX_TOKENS = 2_000;
+
+/** What the quote of the first request opens with, at the top of a summary. */
+export const FIRST_REQUEST_QUOTE_LEAD =
+  "The conversation began with this request, quoted word for word:";
+
+/**
+ * The text of the first user request in `history[0, end)` when a summary of
+ * it quotes it: not removed with "Choose what to keep", and under
+ * `FIRST_USER_QUOTE_MAX_TOKENS` by `tokensOf`. Every path that makes a
+ * summary uses it (planned compaction, Compact, the CLI), so the first request
+ * survives every compaction, the second included: each summary quotes it again.
+ */
+export function firstRequestToQuote(
+  history: readonly ChatHistoryItem[],
+  end: number,
+  tokensOf: (text: string) => number,
+): string | undefined {
+  for (let i = 0; i < end && i < history.length; i++) {
+    const item = history[i];
+    if (item.message.role !== "user") continue;
+    if (item.removedByUser?.turn) return undefined;
+    const text = renderChatMessage(item.message).trim();
+    if (!text) return undefined;
+    return tokensOf(text) < FIRST_USER_QUOTE_MAX_TOKENS ? text : undefined;
+  }
+  return undefined;
+}
+
+/** `summary` with `request` quoted word for word at its top. */
+export function withQuotedFirstRequest(
+  summary: string,
+  request: string | undefined,
+): string {
+  if (!request || summary.startsWith(FIRST_REQUEST_QUOTE_LEAD)) return summary;
+  return `${FIRST_REQUEST_QUOTE_LEAD}\n\n${request}\n\n${summary}`;
+}
 
 export interface CompactionPlanTokens {
   head: number;

@@ -116,7 +116,17 @@ function simulate(
     const hasSummary =
       typeof head === "string" && head.startsWith(SUMMARY_MESSAGE_PREFIX);
     if (hasSummary) sim.summaryKept++;
-    const ids = compiledChatMessages.slice(hasSummary ? 2 : 1).map(idOf);
+    // Without a summary the first request (message 1, under 2,000 tokens) is
+    // the head, the first checkpoint (dropCarry.ts): never dropped, so the
+    // cut is measured after it as after the summary
+    const firstCheckpoint =
+      !hasSummary &&
+      idOf(compiledChatMessages[1] ?? { role: "user", content: "" }) === 1;
+    const ids = compiledChatMessages
+      .slice(hasSummary || firstCheckpoint ? 2 : 1)
+      .map(idOf);
+    // The first request is the head alone: nothing to measure a cut by
+    if (ids.length === 0) return;
     const size = estimatePromptTokens(MODEL, compiledChatMessages);
     sim.sent.push(size);
     sim.largest = Math.max(sim.largest, size);
@@ -210,7 +220,8 @@ describe("compileChatMessages drops whole blocks, never a few messages", () => {
 
   it("leaves a conversation under the force threshold alone", () => {
     const sim = simulate("local", 524_288, 4096, 20, 5);
-    expect(new Set(sim.firstKept)).toEqual(new Set([1]));
+    // Message 1 is the head; nothing after it is dropped
+    expect(new Set(sim.firstKept)).toEqual(new Set([2]));
     expect(sim.changedAt.every((at) => at === undefined)).toBe(true);
   });
 

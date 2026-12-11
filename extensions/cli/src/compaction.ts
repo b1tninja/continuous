@@ -1,20 +1,33 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, ChatMessage } from "core/index.js";
+import { contextClassFor } from "core/llm/contextThresholds.js";
+import {
+  COMPACTION_THRESHOLDS,
+  firstAfterSummary,
+  firstRequestToQuote,
+  isCompactionPlan,
+  planCompaction,
+  tailBudget,
+  withQuotedFirstRequest,
+} from "core/util/compactionPlan.js";
 import {
   summariseSpan,
   type SummaryRequest,
 } from "core/util/compactionSummarizer.js";
 import { chatMessagesFromUnifiedHistory } from "core/util/messageConversion.js";
+import { summaryMessageText } from "core/util/summaryMessage.js";
 import { encode } from "gpt-tokenizer";
 import { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
 import { runPreCompactHooks } from "./hooks/lifecycleHooks.js";
+import { fromCheckpoint } from "./stream/checkpoint.js";
 import { streamChatResponse } from "./stream/streamChatResponse.js";
 import { StreamCallbacks } from "./stream/streamChatResponse.types.js";
 import { resetCliToolListHold } from "./tools/toolListHold.js";
 import { logger } from "./util/logger.js";
 import {
+  countChatHistoryItemTokens,
   countChatHistoryTokens,
   countToolDefinitionTokens,
   countTotalInputTokens,
@@ -51,31 +64,76 @@ const REQUEST_MARGIN = 0.9;
 
 /**
  * The span a compaction summarises: everything after the newest summary (the
- * checkpoint), as the model sees it, and that summary to carry forward. The
- * system message is the head and is never summarised; system notes the TUI
- * adds to the history are not part of the conversation.
+ * checkpoint) up to `end`, as the model sees it, and that summary to carry
+ * forward. The system message is the head and is never summarised; system
+ * notes the TUI adds to the history are not part of the conversation.
  */
-export function compactionSpan(chatHistory: ChatHistoryItem[]): {
+export function compactionSpan(
+  chatHistory: ChatHistoryItem[],
+  end = chatHistory.length,
+): {
   previousSummary?: string;
   messages: ChatMessage[];
 } {
-  let start = 0;
-  let previousSummary: string | undefined;
-  for (let i = chatHistory.length - 1; i >= 0; i--) {
-    const summary = chatHistory[i].conversationSummary;
-    if (summary) {
-      previousSummary = summary;
-      start = i + 1;
-      break;
-    }
-  }
+  const start = firstAfterSummary(chatHistory);
+  const previousSummary =
+    start > 0 ? chatHistory[start - 1].conversationSummary : undefined;
   const span = chatHistory
-    .slice(start)
+    .slice(start, Math.max(start, end))
     .filter((item) => item.message.role !== "system");
   const messages = chatMessagesFromUnifiedHistory(span).messages.filter(
     (m) => m.role !== "thinking",
   );
   return { previousSummary, messages };
+}
+
+/**
+ * Where the verbatim tail starts: the planner's boundary (core's
+ * compactionPlan.ts, the IDE's), forced, so a compaction the CLI runs keeps
+ * the recent turns that fit in the tail's share of the window word for word.
+ * The end of the history (everything summarised, as before) when no boundary
+ * fits.
+ */
+export function tailStart(
+  chatHistory: ChatHistoryItem[],
+  model: ModelConfig,
+): number {
+  const window = getModelContextLimit(model);
+  const thresholds = {
+    ...COMPACTION_THRESHOLDS[contextClassFor(model.apiBase)],
+    prepare: 0,
+    force: 0,
+  };
+  const plan = planCompaction({
+    history: chatHistory,
+    itemTokens: chatHistory.map((item) =>
+      item.message.role === "system"
+        ? 0
+        : countChatHistoryItemTokens(item, model),
+    ),
+    headTokens: 0,
+    window,
+    thresholds,
+  });
+  if (!isCompactionPlan(plan)) return chatHistory.length;
+  // Over the budget the tail would not make room, and a span with no request
+  // of the person's has nothing to summarise: summarise everything instead
+  const asked = chatHistory
+    .slice(plan.spanStart, plan.spanEnd)
+    .some((item) => item.message.role === "user");
+  if (!asked || plan.tokens.tail > tailBudget({ window, thresholds })) {
+    return chatHistory.length;
+  }
+  return plan.spanEnd;
+}
+
+/** The summary as the request carries it: a user message, as in the IDE. */
+export function summaryItem(summary: string): ChatHistoryItem {
+  return {
+    message: { role: "user", content: summaryMessageText(summary) },
+    contextItems: [],
+    conversationSummary: summary,
+  };
 }
 
 /**
@@ -150,34 +208,43 @@ export async function compactChatHistory(
   };
 
   try {
-    const span = compactionSpan(chatHistory);
-    const { summary: compactionContent } = await summariseSpan({
+    // The recent turns stay word for word after the summary
+    const end = tailStart(chatHistory, model);
+    const span = compactionSpan(chatHistory, end);
+    const { summary } = await summariseSpan({
       previousSummary: span.previousSummary,
       messages: span.messages,
       requestTokens,
       countTokens: (text) => encode(text).length,
       complete,
     });
-    const compactionMessage: ChatHistoryItem = {
-      message: {
-        role: "assistant",
-        content: compactionContent,
-      },
-      contextItems: [],
-      conversationSummary: compactionContent,
-    };
+    // A short first request is quoted word for word (core's compactionPlan.ts,
+    // as Compact and planned compaction do in the IDE). Every summary quotes
+    // it again, so it survives a second compaction too.
+    const before = chatHistory
+      .slice(0, end)
+      .filter((h) => !h.conversationSummary);
+    const compactionContent = withQuotedFirstRequest(
+      summary,
+      firstRequestToQuote(before, before.length, (text) => encode(text).length),
+    );
 
-    const compactedHistory: ChatHistoryItem[] = systemMessage
-      ? [systemMessage, compactionMessage]
-      : [compactionMessage];
+    // Nothing is taken out of the history: the summary goes in before the
+    // tail, and the requests from now on start there (sentHistory.ts). The
+    // screen, a rewind and an export keep the whole conversation.
+    const compactedHistory: ChatHistoryItem[] = [
+      ...chatHistory.slice(0, end),
+      summaryItem(compactionContent),
+      ...chatHistory.slice(end),
+    ];
+    // A Loop run that starts in the tail keeps its prompt (loaded here: the
+    // loop's module reaches the services, which load this one)
+    const { rebaseLoopRun } = await import("./stream/sentHistory.js");
+    rebaseLoopRun(end);
 
     // The summary starts a new prompt: tool changes that waited apply now
     resetCliToolListHold();
-    return {
-      compactedHistory,
-      compactionContent,
-      compactionIndex: systemMessage ? 1 : 0,
-    };
+    return { compactedHistory, compactionContent, compactionIndex: end };
   } catch (error) {
     logger.error("Compaction failed", error);
     callbacks?.onError?.(error as Error);
@@ -193,10 +260,9 @@ export async function compactChatHistory(
 export function findCompactionIndex(
   chatHistory: ChatHistoryItem[],
 ): number | null {
-  const compactedIndex = chatHistory.findIndex(
-    (item) => item.conversationSummary !== undefined,
-  );
-  return compactedIndex === -1 ? null : compactedIndex;
+  // The newest: a second compaction continues from the first
+  const at = firstAfterSummary(chatHistory) - 1;
+  return at < 0 ? null : at;
 }
 
 /**
@@ -342,7 +408,10 @@ export function getAutoCompactThreshold(model: ModelConfig): number {
  * @returns Whether auto-compacting should be triggered
  */
 export function shouldAutoCompact(params: AutoCompactParams): boolean {
-  const { chatHistory, model, systemMessage, tools } = params;
+  const { model, systemMessage, tools } = params;
+  // What is sent: the history from the newest summary on, which a
+  // compaction keeps whole (sentHistory.ts)
+  const chatHistory = fromCheckpoint(params.chatHistory);
 
   const inputTokens = countTotalInputTokens({
     chatHistory,

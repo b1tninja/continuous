@@ -415,15 +415,22 @@ export function constructMessages(
     summaryAt >= 0 ? history.slice(summaryAt + 1) : history,
     useSystemToolsFramework,
   );
-  // What the summary replaced, as it was sent before the compaction: only
-  // the rules are decided from it
-  const span =
-    summaryAt >= 0
-      ? historyToMessages(
-          history.slice(0, summaryAt + 1),
-          useSystemToolsFramework,
-        ).msgs
-      : [];
+  // What the summary replaced and the old turns "Choose what to keep"
+  // removed, as they were sent before: only the rules are decided from them,
+  // so the system message stays the bytes it was (the first message is still
+  // the conversation's first)
+  const notSent = history.flatMap((item, i) =>
+    i <= summaryAt || item.removedByUser?.turn
+      ? [
+          item.removedByUser?.turn
+            ? { ...item, removedByUser: { ...item.removedByUser, turn: false } }
+            : item,
+        ]
+      : [],
+  );
+  const span = notSent.length
+    ? historyToMessages(notSent, useSystemToolsFramework).msgs
+    : [];
 
   // Rules (C62, and docs: "Why a turn re-reads the whole prompt"). The
   // system message carries the rules that always apply and those the first
@@ -442,6 +449,21 @@ export function constructMessages(
     rulePolicies,
     span,
   );
+
+  // Without a summary, the rules removed old turns were the first to match
+  // go with the first message that is sent
+  const firstSent = summaryContent
+    ? undefined
+    : msgs.find((m) => m.message.role === "user");
+  if (spanNotes && firstSent) {
+    firstSent.message = {
+      ...(firstSent.message as UserChatMessage),
+      content: [
+        ...normalizeToMessageParts(firstSent.message),
+        { type: "text", text: `\n\n${spanNotes}` } as TextMessagePart,
+      ],
+    };
+  }
 
   // The summary is the first message after the system message, never part
   // of it (C104, plans/research/cache-friendly-context-trimming.md D4): a

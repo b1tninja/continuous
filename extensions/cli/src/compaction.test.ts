@@ -2,6 +2,7 @@ import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
 import { convertToUnifiedHistory } from "core/util/messageConversion.js";
+import { summaryMessageText } from "core/util/summaryMessage.js";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -9,6 +10,7 @@ import {
   findCompactionIndex,
   getHistoryForLLM,
 } from "./compaction.js";
+import { fromCheckpoint } from "./stream/checkpoint.js";
 import { streamChatResponse } from "./stream/streamChatResponse.js";
 
 // Mock the streamChatResponse function
@@ -62,7 +64,7 @@ describe("compaction", () => {
       expect(index).toBeNull();
     });
 
-    it("should return first compaction marker when multiple exist", () => {
+    it("should return the newest compaction marker when multiple exist", () => {
       const history = convertToUnifiedHistory([
         { role: "system", content: "System message" },
         { role: "assistant", content: `\nFirst summary` },
@@ -74,8 +76,9 @@ describe("compaction", () => {
       history[1].conversationSummary = "First summary";
       history[3].conversationSummary = "Second summary";
 
+      // A second compaction continues from the first: the request starts there
       const index = findCompactionIndex(history);
-      expect(index).toBe(1);
+      expect(index).toBe(3);
     });
 
     it("should return null for empty chat history", () => {
@@ -351,22 +354,23 @@ describe("compaction", () => {
 
       const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
-      expect(result.compactedHistory).toHaveLength(2);
-      expect(result.compactedHistory[0]).toEqual({
-        message: {
-          role: "system",
-          content: "System message",
-        },
-        contextItems: [],
-      });
-      const summaryItem = result.compactedHistory[1];
-      expect(summaryItem.message.role).toBe("assistant");
-      // The summary, then the compaction record (core/util/compactionSummarizer.ts)
-      expect(result.compactionContent.startsWith(mockContent)).toBe(true);
+      // Nothing is taken out: the summary goes in after what it summarises
+      expect(result.compactedHistory).toHaveLength(4);
+      expect(result.compactedHistory.slice(0, 3)).toEqual(history);
+      const summaryItem = result.compactedHistory[3];
+      // A user message, as in the IDE (core/util/summaryMessage.ts)
+      expect(summaryItem.message.role).toBe("user");
+      // The first request quoted, the summary, then the compaction record
+      // (core/util/compactionSummarizer.ts)
+      expect(result.compactionContent).toMatch(
+        /^The conversation began with this request, quoted word for word:\n\nHello\n\nThis is a summary/,
+      );
       expect(result.compactionContent).toContain("## Compaction record");
-      expect(summaryItem.message.content).toBe(result.compactionContent);
+      expect(summaryItem.message.content).toBe(
+        summaryMessageText(result.compactionContent),
+      );
       expect(summaryItem.conversationSummary).toBe(result.compactionContent);
-      expect(result.compactionIndex).toBe(1);
+      expect(result.compactionIndex).toBe(3);
     });
 
     it("should handle callbacks correctly", async () => {
@@ -522,8 +526,8 @@ describe("compaction", () => {
 
       const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
-      expect(result.compactedHistory).toHaveLength(2);
-      expect(result.compactionContent.startsWith(mockContent)).toBe(true);
+      expect(result.compactedHistory).toHaveLength(history.length + 1);
+      expect(result.compactionContent).toContain(`\n\n${mockContent}`);
     });
 
     it("should handle very long chat histories", async () => {
@@ -555,8 +559,14 @@ describe("compaction", () => {
 
       const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
-      expect(result.compactedHistory).toHaveLength(2); // System + compaction
-      expect(result.compactionIndex).toBe(1);
+      // Every item stays; the summary goes in before the verbatim tail
+      expect(result.compactedHistory).toHaveLength(history.length + 1);
+      const at = result.compactionIndex;
+      expect(result.compactedHistory[at].conversationSummary).toBeDefined();
+      expect(result.compactedHistory.slice(0, at)).toEqual(
+        history.slice(0, at),
+      );
+      expect(result.compactedHistory.slice(at + 1)).toEqual(history.slice(at));
     });
 
     it("should handle history without system message", async () => {
@@ -578,9 +588,9 @@ describe("compaction", () => {
 
       const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
-      expect(result.compactedHistory).toHaveLength(1); // Only compaction
-      expect(result.compactedHistory[0].message.role).toBe("assistant");
-      expect(result.compactionIndex).toBe(0);
+      expect(result.compactedHistory).toHaveLength(3);
+      expect(result.compactedHistory[2].conversationSummary).toBeDefined();
+      expect(result.compactionIndex).toBe(2);
     });
   });
 
@@ -667,7 +677,7 @@ describe("compaction", () => {
       });
     });
 
-    it("compaction should always reduce message count for non-trivial histories", async () => {
+    it("compaction always shortens what is sent, and keeps every item", async () => {
       const mockStreamResponse = vi.mocked(streamChatResponse);
 
       mockStreamResponse.mockImplementation(
@@ -696,10 +706,10 @@ describe("compaction", () => {
       for (const history of testHistories) {
         const result = await compactChatHistory(history, mockModel, mockLlmApi);
 
-        // Compacted history should be shorter than original
-        // (system + compaction) or just compaction
-        expect(result.compactedHistory.length).toBeLessThanOrEqual(2);
-        expect(result.compactedHistory.length).toBeLessThan(history.length);
+        // The request starts at the summary (stream/sentHistory.ts)
+        const sent = fromCheckpoint(result.compactedHistory);
+        expect(sent.length).toBeLessThan(history.length);
+        expect(result.compactedHistory.length).toBe(history.length + 1);
       }
     });
   });
@@ -734,7 +744,7 @@ describe("compaction", () => {
         // The message at compactionIndex should have a conversationSummary
         const compactionMessage =
           result.compactedHistory[result.compactionIndex];
-        expect(compactionMessage.message.role).toBe("assistant");
+        expect(compactionMessage.message.role).toBe("user");
         expect(compactionMessage.conversationSummary).toBeDefined();
       }
     });

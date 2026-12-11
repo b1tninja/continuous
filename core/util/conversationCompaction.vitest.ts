@@ -38,7 +38,7 @@ describe("compactConversation", () => {
     });
 
     const saved = historyManager.save.mock.calls[0][0] as Session;
-    expect(saved.history[1].conversationSummary).toMatch(/^a summary/);
+    expect(saved.history[1].conversationSummary).toContain("\n\na summary");
     // Reasoning in turns kept after the summary was minted before it (C104)
     expect(saved.history[1].conversationSummaryHistoryLength).toBe(2);
     // The conversation is now short, so the old size and time would mislead
@@ -92,6 +92,55 @@ describe("compactConversation", () => {
   });
 });
 
+describe("compactConversation quotes the first request (B8)", () => {
+  const sessionWith = (first: string, removed = false): Session => ({
+    ...sessionWithCache(),
+    history: [
+      {
+        message: { role: "user", content: first },
+        contextItems: [],
+        ...(removed && { removedByUser: { turn: true } }),
+      },
+      { message: { role: "assistant", content: "ok" }, contextItems: [] },
+      { message: { role: "user", content: "next" }, contextItems: [] },
+      { message: { role: "assistant", content: "done" }, contextItems: [] },
+    ],
+  });
+  const compact = async (session: Session, summary?: string) => {
+    const historyManager = { load: () => session, save: vi.fn() } as any;
+    await compactConversation({
+      sessionId: "s1",
+      index: 3,
+      historyManager,
+      currentModel: {
+        model: "gpt-4",
+        chat: async () => ({ role: "assistant", content: "SUMMARY" }),
+      } as any,
+      ...(summary !== undefined && { summary }),
+    });
+    return (historyManager.save.mock.calls[0][0] as Session).history[3]
+      .conversationSummary;
+  };
+
+  it("quotes a short first request word for word, as the planned path does", async () => {
+    const summary = await compact(sessionWith("FIRST-REQUEST-SENTINEL"));
+    expect(summary).toMatch(
+      /^The conversation began with this request, quoted word for word:\n\nFIRST-REQUEST-SENTINEL\n\nSUMMARY/,
+    );
+  });
+
+  it("does not quote a first request over the cap, or one the person removed", async () => {
+    expect(await compact(sessionWith("word ".repeat(5_000)))).toMatch(
+      /^SUMMARY/,
+    );
+    expect(await compact(sessionWith("REMOVED", true))).toMatch(/^SUMMARY/);
+  });
+
+  it("saves a summary made earlier as it is: it was quoted when made", async () => {
+    expect(await compact(sessionWith("FIRST"), "PREPARED")).toBe("PREPARED");
+  });
+});
+
 describe("compactConversation with the conversation prefix", () => {
   const prefix = {
     messages: [
@@ -133,7 +182,7 @@ describe("compactConversation with the conversation prefix", () => {
     expect(messages[1].content).toContain("Do not call any tool");
     expect(messages[1].content).toContain("#2 ASSISTANT:\nhello");
     expect(options).toMatchObject({ ...prefix.options, reasoning: false });
-    expect(saved.history[1].conversationSummary).toMatch(/^a summary/);
+    expect(saved.history[1].conversationSummary).toContain("\n\na summary");
   });
 
   it("does not change the conversation's own messages", async () => {
@@ -153,7 +202,7 @@ describe("compactConversation with the conversation prefix", () => {
     const [messages, , options] = chat.mock.calls[1] as any[];
     expect(options.tools).toBeUndefined();
     expect(messages.some((m: any) => m.role === "system")).toBe(false);
-    expect(saved.history[1].conversationSummary).toMatch(/^plain summary/);
+    expect(saved.history[1].conversationSummary).toContain("\n\nplain summary");
   });
 
   it("has no system message and no tools when no prefix is given", async () => {

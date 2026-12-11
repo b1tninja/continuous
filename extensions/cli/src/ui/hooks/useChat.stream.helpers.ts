@@ -327,33 +327,16 @@ export async function executeStreaming({
   llmApi,
   controller,
   streamCallbacks,
-  currentCompactionIndex,
 }: ExecuteStreamingOptions): Promise<void> {
   const startedAt = Date.now();
-  const { getHistoryForLLM } = await import("../../compaction.js");
   const { streamChatResponse } =
     await import("../../stream/streamChatResponse.js");
 
   if (model && llmApi) {
     const runTurn = async (): Promise<string | undefined> => {
-      if (
-        currentCompactionIndex !== null &&
-        currentCompactionIndex !== undefined
-      ) {
-        const historyForLLM = getHistoryForLLM(
-          chatHistory,
-          currentCompactionIndex,
-        );
-
-        // Service-driven streaming; history updates occur via ChatHistoryService
-        return streamChatResponse(
-          historyForLLM,
-          model,
-          llmApi,
-          controller,
-          streamCallbacks,
-        );
-      }
+      // The whole history: a compaction keeps it, and the request starts at
+      // its summary (stream/sentHistory.ts). Service-driven streaming;
+      // history updates occur via ChatHistoryService
       return streamChatResponse(
         chatHistory,
         model,
