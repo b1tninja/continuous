@@ -13,7 +13,7 @@ name: Model cards refresh
 #   - with a MODEL_CARDS_TOKEN secret (a fine-grained token with Contents and
 #     Pull requests read/write on this repository), the change is opened or
 #     updated as one pull request, which starts CI like a person's;
-#   - without it, the branch is pushed, PR Checks are dispatched on it, and
+#   - without it, the branch is pushed, the merge gate is dispatched on it, and
 #     one issue is opened or updated with the summary and a compare link to
 #     open the pull request from.
 # The branch is only ever replaced when every commit on it is this
@@ -49,6 +49,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          # The push below uses this credential. A push with the workflow
+          # token starts no workflow, so an open pull request would get no
+          # `synchronize` run; with MODEL_CARDS_TOKEN it gets one, as a
+          # person's push does
+          token: ${{ secrets.MODEL_CARDS_TOKEN || github.token }}
 
       - name: Test the generator's rules
         run: node --test scripts/util/openWeightModelCards.test.mjs
@@ -86,11 +91,14 @@ jobs:
           git push --force-with-lease="$BRANCH:$remote" origin "$BRANCH"
           echo "blocked=false" >> "$GITHUB_OUTPUT"
 
-      - name: Dispatch PR Checks on the branch
+      # The merge gate reports the required `merge-gate` check on the
+      # branch's commit (it calls PR Checks and CLI PR Checks). A dispatch
+      # is the one event the workflow token may start a workflow with
+      - name: Dispatch the merge gate on the branch
         if: steps.push.outputs.changed == 'true' && steps.push.outputs.blocked == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pr-checks.yaml --ref "$BRANCH"
+        run: gh workflow run merge-gate.yml --ref "$BRANCH"
 
       - name: Open or update the pull request (with MODEL_CARDS_TOKEN)
         id: pr
@@ -124,7 +132,7 @@ jobs:
             else
               echo "The refreshed cards are on \`$BRANCH\`. Open the pull request: https://github.com/${{ github.repository }}/compare/main...$BRANCH?expand=1"
               echo
-              echo "PR Checks were dispatched on the branch. This workflow cannot open the pull request itself: GitHub Actions may not create pull requests in this repository. A \`MODEL_CARDS_TOKEN\` secret (fine-grained, Contents and Pull requests read/write) lets it."
+              echo "The merge gate was dispatched on the branch, so its commit carries the merge-gate check. This workflow cannot open the pull request itself: GitHub Actions may not create pull requests in this repository. A \`MODEL_CARDS_TOKEN\` secret (fine-grained, Contents and Pull requests read/write) lets it."
             fi
             echo
             cat "$RUNNER_TEMP/summary.md"
