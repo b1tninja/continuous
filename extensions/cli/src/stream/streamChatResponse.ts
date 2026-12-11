@@ -2,6 +2,7 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, ModelUse } from "core/index.js";
+import { expandOrphanedReadNotes } from "core/tools/readDedupWindow.js";
 import { isLeakedToolCall } from "core/util/toolDialectLeak.js";
 import {
   ACT_TURN_NUDGE,
@@ -950,7 +951,9 @@ async function runTurn(
     );
     const response = await processStreamingResponse({
       isHeadless,
-      chatHistory: sent.history,
+      // A Read note whose copy this request does not send goes as its full
+      // text (core/tools/readDedupWindow.ts)
+      chatHistory: expandOrphanedReadNotes(sent.history),
       userTurnBase: sent.userTurnBase,
       model,
       llmApi,
@@ -1043,6 +1046,7 @@ async function runTurn(
       reasoning,
       abortSignal: abortController.signal,
       ...(webSessionId ? { sessionId: webSessionId } : {}),
+      model,
     });
 
     if (shouldReturn) {

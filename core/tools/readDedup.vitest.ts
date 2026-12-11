@@ -6,13 +6,13 @@ import {
   compactDiff,
   dedupFileRead,
   fileKey,
-  heldWindow,
   nearContextLimit,
   normalizeFileText,
   READ_DIFF_TAG,
   READ_HELD_TAG,
 } from "./readDedup";
 import { dedupIdeReadOutput, describeIdeHeld } from "./readDedupIde";
+import { heldWindow } from "./readDedupWindow";
 
 const URI = "file:///d%3A/repo/src/a.ts";
 const lines = (n: number, tag = "line") =>
@@ -74,7 +74,7 @@ describe("read dedup at insertion", () => {
   it("an unchanged file read again points at the copy held", () => {
     const text = again([item(read())]);
     expect(text.startsWith(READ_HELD_TAG)).toBe(true);
-    expect(text).toContain("src/a.ts is unchanged since your read_file result");
+    expect(text).toContain("src/a.ts is identical to your read_file result");
     expect(text).toContain("the previous tool result");
     expect(text).toContain("all 60 lines");
     expect(text.length).toBeLessThan(FILE.length / 2);
@@ -221,7 +221,9 @@ describe("read dedup at insertion", () => {
       fresh(slice, { description: "src/a.ts (lines 10-40)" }),
       [item(read())],
     );
-    expect(out[0].content).toContain("Lines 10-40 of src/a.ts are unchanged");
+    expect(out[0].content).toContain(
+      "Lines 10-40 of src/a.ts are identical to",
+    );
     expect(out[0].content).toContain("all 60 lines");
   });
 
@@ -273,7 +275,7 @@ describe("read dedup at insertion", () => {
       fresh(fenced),
       [item(read())],
     );
-    expect(out[0].content).toContain("src/a.ts is unchanged");
+    expect(out[0].content).toContain("src/a.ts is identical to");
     expect(out[0].uri?.value).toBe(URI);
   });
 

@@ -1359,6 +1359,23 @@ export interface ToolCallDelta {
   };
 }
 
+/** See ContextItem.readDedup. */
+export interface ReadDedupNoteMeta {
+  /** The tool call whose result (or whole-file write) holds the copy. */
+  copyOf: string;
+  /** A read's result, or the arguments of the agent's whole-file write. */
+  copySource: "read" | "write";
+  /** The read's full result, as it would have been sent. */
+  full: string;
+  /** 1-based first line of `full` in the file. */
+  startLine: number;
+  /** `full` is the whole file. */
+  whole: boolean;
+  /** The path and the read tool, for the text that replaces an orphaned note. */
+  path: string;
+  tool: string;
+}
+
 export interface ToolResultChatMessage {
   role: "tool";
   content: string;
@@ -1623,6 +1640,12 @@ export interface ContextItem {
   content: string;
   name: string;
   description: string;
+  /**
+   * Set when `content` is a read note or diff of core/tools/readDedup.ts:
+   * which earlier tool call holds the copy it points at, and the full text,
+   * which a request sends instead when that copy is not in it.
+   */
+  readDedup?: ReadDedupNoteMeta;
   editing?: boolean;
   editable?: boolean;
   icon?: string;

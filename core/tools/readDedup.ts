@@ -1,6 +1,13 @@
 import { structuredPatch } from "diff";
 
-import type { ChatHistoryItem, ToolCallState } from "../index.js";
+import type { ChatHistoryItem, ReadDedupNoteMeta } from "../index.js";
+import {
+  CONTEXT_THRESHOLDS,
+  type ContextClass,
+} from "../llm/contextThresholds.js";
+import { DEFAULT_CONTEXT_LENGTH } from "../llm/constants.js";
+import { INJECTION_NOTICE_MARKER } from "./permissions/injection.js";
+import type { HeldCopy, HeldWindow } from "./readDedupWindow.js";
 
 /**
  * Reads the context already holds (plans/research: 44% of tool-result tokens
@@ -12,15 +19,20 @@ import type { ChatHistoryItem, ToolCallState } from "../index.js";
  * that copy; when the file changed, a compact diff against the copy. Nothing
  * already sent is rewritten, so the cached prompt prefix is untouched.
  *
+ * A note carries the full text (ContextItem.readDedup). When a request is
+ * assembled without the copy a note points at (a compaction, a block drop,
+ * "Choose what to keep", ageing), the note is sent as the full text, or as a
+ * short line that says to read again (readDedupWindow.ts). So no request
+ * holds a note whose copy is not in it.
+ *
  * The full text is always one request away: a read of the file in the round of
  * calls right after a note (or the same round) returns the whole text. That is
  * the sure way to get it for a model that does not follow the pointer, and it
  * cannot loop: two reads in a row always end with the full text. A read much
  * later, after other work, gets a note again when the copy is still held. A
- * parameter
- * was the alternative, but it changes every tool list sent (and its cache)
- * and needs a model that reads parameter descriptions, which the models that
- * need the fallback most are the least likely to do.
+ * parameter was the alternative, but it changes every tool list sent (and its
+ * cache) and needs a model that reads parameter descriptions, which the
+ * models that need the fallback most are the least likely to do.
  *
  * Plain TypeScript with no node imports: the GUI and the CLI share it.
  */
@@ -35,52 +47,6 @@ export const MIN_DEDUP_CHARS = 400;
 export const MAX_DIFF_SHARE = 0.5;
 /** Unchanged lines shown around each change in a diff. */
 export const DIFF_CONTEXT_LINES = 2;
-
-/** What one earlier tool call left in the conversation for a file. */
-export type HeldFact =
-  | {
-      kind: "copy";
-      key: string;
-      /** The text as the model saw it. */
-      text: string;
-      /** 1-based line of the file the text starts at. */
-      startLine: number;
-      /** The text is the whole file. */
-      whole: boolean;
-      /** A read, or the agent's own whole-file write. */
-      source: "read" | "write";
-      tool: string;
-    }
-  | { kind: "note"; key: string };
-
-export interface HeldCopy {
-  key: string;
-  lines: string[];
-  startLine: number;
-  whole: boolean;
-  source: "read" | "write";
-  tool: string;
-  /** Position among the tool results of the window, 0 first. */
-  position: number;
-}
-
-export interface HeldWindow {
-  /** Newest last. */
-  copies: HeldCopy[];
-  /**
-   * Files whose newest result is a note of this module, given in the round
-   * of tool calls before this one (or this one): the next read is full.
-   */
-  lastWasNote: Set<string>;
-  /** Tool results in the window. */
-  results: number;
-}
-
-/** Reads a fact from a finished tool call, or undefined when it holds none. */
-export type DescribeHeld = (
-  state: ToolCallState,
-  item: ChatHistoryItem,
-) => HeldFact | undefined;
 
 /** Line endings, a byte order mark and trailing newlines do not count. */
 export function normalizeFileText(text: string): string {
@@ -99,66 +65,18 @@ export function fileKey(uriOrPath: string): string {
   return s.replace(/\/+/g, "/");
 }
 
-/** True when a result text is one of this module's notes. */
-export function isReadDedupNote(content: string | undefined): boolean {
-  return (
-    typeof content === "string" &&
-    (content.startsWith(READ_HELD_TAG) || content.startsWith(READ_DIFF_TAG))
-  );
+/** The text without the injection notice a flagged result starts with. */
+export function withoutInjectionNotice(content: string): string {
+  if (!content.startsWith(INJECTION_NOTICE_MARKER)) return content;
+  const end = content.indexOf("]\n\n");
+  return end < 0 ? content : content.slice(end + 3);
 }
 
-/**
- * What `history` holds, as it will be sent. The caller passes only the part
- * after the newest summary (what a compaction replaced is not sent); items and
- * results the person took out with "Choose what to keep" are skipped here.
- */
-export function heldWindow(
-  history: readonly ChatHistoryItem[],
-  describe: DescribeHeld,
-): HeldWindow {
-  const copies: HeldCopy[] = [];
-  /** The item of each file's newest result, while that result is a note. */
-  const noteAt = new Map<string, number>();
-  const rounds: number[] = [];
-  let results = 0;
-  for (const [index, item] of history.entries()) {
-    if (item.toolCallStates?.length) rounds.push(index);
-    if (item.removedByUser?.turn) continue;
-    const removed = item.removedByUser?.toolResults ?? [];
-    for (const state of item.toolCallStates ?? []) {
-      if (state.status !== "done" && state.status !== "errored") continue;
-      if (!state.output?.length) continue;
-      const position = results++;
-      if (state.status !== "done" || removed.includes(state.toolCallId)) {
-        continue;
-      }
-      const fact = describe(state, item);
-      if (!fact) continue;
-      if (fact.kind === "note") {
-        noteAt.set(fact.key, index);
-        continue;
-      }
-      // A read of the file says what its newest result was; a write does not
-      // count as a read the model asked for
-      if (fact.source === "read") noteAt.delete(fact.key);
-      copies.push({
-        key: fact.key,
-        lines: normalizeFileText(fact.text).split("\n"),
-        startLine: fact.startLine,
-        whole: fact.whole,
-        source: fact.source,
-        tool: fact.tool,
-        position,
-      });
-    }
-  }
-  // The model asked again right after a note: in the round that holds this
-  // call or the one before it. A read much later gets a note again.
-  const recent = new Set(rounds.slice(-2));
-  const lastWasNote = new Set(
-    [...noteAt].filter(([, at]) => recent.has(at)).map(([key]) => key),
-  );
-  return { copies, lastWasNote, results };
+/** True when a result text is one of this module's notes, flagged or not. */
+export function isReadDedupNote(content: string | undefined): boolean {
+  if (typeof content !== "string") return false;
+  const text = withoutInjectionNotice(content);
+  return text.startsWith(READ_HELD_TAG) || text.startsWith(READ_DIFF_TAG);
 }
 
 export interface ReadRequest {
@@ -173,15 +91,20 @@ export interface ReadRequest {
 
 export type ReadDedupOutcome =
   | { kind: "full" }
-  | { kind: "held"; text: string }
-  | { kind: "diff"; text: string };
+  | {
+      kind: "held" | "diff";
+      text: string;
+      copyOf: string;
+      copySource: "read" | "write";
+    };
 
 export interface ReadDedupOptions {
   /** The setting; default true. */
   enabled?: boolean;
   /**
-   * The conversation is near the model's window, where the oldest messages
-   * can be left out of a request: an older copy may not be sent.
+   * The conversation is near the point where a compaction is planned or the
+   * oldest messages are dropped (nearContextLimit): a note would soon be
+   * sent as the full text again, so the full text is returned now.
    */
   nearLimit?: boolean;
 }
@@ -198,9 +121,11 @@ function heldSpan(copy: HeldCopy): string {
 
 function origin(window: HeldWindow, copy: HeldCopy): string {
   const when = ago(window, copy);
+  // "Identical to", not "unchanged since": the file may have changed and
+  // changed back between the two reads
   return copy.source === "write"
     ? `exactly what you wrote with ${copy.tool} (${when})`
-    : `unchanged since your ${copy.tool} result (${when})`;
+    : `identical to your ${copy.tool} result (${when})`;
 }
 
 /** The newest copy whose lines cover the request, compared with `fresh`. */
@@ -281,6 +206,8 @@ export function dedupFileRead(
       : `${request.path} is`;
     return {
       kind: "held",
+      copyOf: copy.toolCallId,
+      copySource: copy.source,
       text: `${READ_HELD_TAG} ${what} ${origin(window, copy)}, which holds ${heldSpan(copy)}. Use that copy. ${again}`,
     };
   }
@@ -295,11 +222,30 @@ export function dedupFileRead(
   }
   const since =
     base.source === "write"
-      ? `you wrote it with ${base.tool} (${ago(window, base)})`
+      ? `what you wrote with ${base.tool} (${ago(window, base)})`
       : `your ${base.tool} result (${ago(window, base)})`;
   return {
     kind: "diff",
-    text: `${READ_DIFF_TAG} ${request.path} changed since ${since}, which holds ${heldSpan(base)}. The changes against that copy, as a unified diff (@@ -old line,count +new line,count @@):\n${diff}\nEvery other line is as in that copy; the file now has ${freshLines.length} lines. ${again}`,
+    copyOf: base.toolCallId,
+    copySource: base.source,
+    text: `${READ_DIFF_TAG} ${request.path} differs from ${since}, which holds ${heldSpan(base)}. The changes against that copy, as a unified diff (@@ -old line,count +new line,count @@):\n${diff}\nEvery other line is as in that copy; the file now has ${freshLines.length} lines. ${again}`,
+  };
+}
+
+/** The metadata a note carries (ContextItem.readDedup). */
+export function noteMeta(
+  request: ReadRequest,
+  outcome: { copyOf: string; copySource: "read" | "write" },
+  full: string,
+): ReadDedupNoteMeta {
+  return {
+    copyOf: outcome.copyOf,
+    copySource: outcome.copySource,
+    full,
+    startLine: request.range?.start ?? 1,
+    whole: !request.range,
+    path: request.path,
+    tool: request.tool,
   };
 }
 
@@ -325,13 +271,21 @@ export function roughHistoryTokens(
   return Math.ceil(chars / 4);
 }
 
-/** Past this share of the window the oldest messages may be left out. */
-export const NEAR_LIMIT_SHARE = 0.75;
-
+/**
+ * Past the share of the window where a compaction is prepared (the same
+ * table core's pruning and compaction use, contextThresholds.ts), the copy a
+ * note points at may soon be summarised or dropped. An unknown window is the
+ * one core assumes for pruning.
+ */
 export function nearContextLimit(
   history: readonly ChatHistoryItem[],
   contextLength: number | undefined,
+  contextClass: ContextClass = "cloud",
 ): boolean {
-  if (!contextLength || contextLength <= 0) return false;
-  return roughHistoryTokens(history) > contextLength * NEAR_LIMIT_SHARE;
+  const window =
+    contextLength && contextLength > 0 ? contextLength : DEFAULT_CONTEXT_LENGTH;
+  return (
+    roughHistoryTokens(history) >
+    window * CONTEXT_THRESHOLDS[contextClass].prepare
+  );
 }

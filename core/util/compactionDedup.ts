@@ -4,6 +4,7 @@ import type {
   ToolCallDelta,
   ToolResultChatMessage,
 } from "../index.js";
+import { isReadDedupNote } from "../tools/readDedup.js";
 
 /**
  * Deterministic deduplication of the messages a compaction summarises, before
@@ -217,7 +218,11 @@ export function dedupeForSummary(
     if (m.role === "tool") {
       const info = infoOf(m);
       const text = m.content ?? "";
-      if (info?.kind === "read") {
+      // A read note or diff (tools/readDedup.ts) holds no file: it is never
+      // the latest read or a whole view that an earlier full copy defers to,
+      // or the summariser would lose the only full copy
+      const note = isReadDedupNote(text);
+      if (info?.kind === "read" && !note) {
         const later = latestRead.get(info.key);
         const replacedBy = info.path
           ? laterWholeWrite.get(info.path)

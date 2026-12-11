@@ -3,7 +3,12 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { ChatHistoryItem, ToolStatus, Usage } from "core/index.js";
+import type {
+  ChatHistoryItem,
+  ReadDedupNoteMeta,
+  ToolStatus,
+  Usage,
+} from "core/index.js";
 import { totalInputTokens } from "core/llm/utils/cacheStats.js";
 import {
   calculateRequestCost,
@@ -105,7 +110,7 @@ import {
   TOOL_ALIASES,
   validateToolCallArgsPresent,
 } from "../tools/index.js";
-import { dedupCliReadResult } from "../tools/readDedup.js";
+import { type CliReadResult, dedupCliReadResult } from "../tools/readDedup.js";
 import { cliRoleRefusal, cliToolRole } from "../tools/roleGate.js";
 import { cliWithheldRefusal } from "../tools/toolListHold.js";
 import { PreprocessedToolCall, ToolCall } from "../tools/types.js";
@@ -140,19 +145,57 @@ export function flagToolResult(
 function dedupReadResult(
   call: { name: string; arguments: Record<string, unknown> },
   result: string,
-  heldHistory: (() => readonly ChatHistoryItem[]) | undefined,
-): string {
-  if (typeof result !== "string" || !heldHistory) return result;
+  run: ToolRun,
+): CliReadResult {
+  if (typeof result !== "string" || !run.heldHistory) {
+    return { content: result };
+  }
   try {
-    return dedupCliReadResult(call, result, heldHistory());
+    const history = run.heldHistory();
+    return dedupCliReadResult(call, result, history, {
+      nearLimit: run.nearLimit?.(history),
+    });
   } catch (error) {
     logger.debug("Read dedup failed; the full text is kept", { error });
-    return result;
+    return { content: result };
   }
+}
+
+/**
+ * A result with the injection notice when it reads like instructions; a
+ * Read whose text is not flagged may become a note or diff, which is checked
+ * again (its lines are file text). A flagged read stays whole.
+ */
+function checkedResult(
+  call: PreprocessedToolCall,
+  raw: string,
+  run: ToolRun,
+): CliReadResult {
+  const flagged = flagToolResult(raw, call);
+  if (flagged !== raw) return { content: flagged };
+  const read = dedupReadResult(call, raw, run);
+  return read.readDedup
+    ? { ...read, content: flagToolResult(read.content, call) }
+    : read;
+}
+
+/** What a batch of tool runs shares (executeStreamedToolCalls). */
+export interface ToolRun {
+  /** The web content store's session for these calls (ToolRunContext). */
+  sessionId?: string;
+  /**
+   * The history the next request is built from, read when a result arrives:
+   * a Read of a file it holds unchanged returns a note (tools/readDedup.ts).
+   */
+  heldHistory?: () => readonly ChatHistoryItem[];
+  /** Whether that history is near the model's compaction threshold. */
+  nearLimit?: (history: readonly ChatHistoryItem[]) => boolean;
 }
 
 export interface ToolResultWithStatus extends ChatCompletionToolMessageParam {
   status: ToolStatus;
+  /** The result is a read note or diff (ContextItem.readDedup). */
+  readDedup?: ReadDedupNoteMeta;
 }
 
 /**
@@ -1553,15 +1596,7 @@ export async function executeStreamedToolCalls(
   isHeadless?: boolean,
   /** The turn's signal, handed to each tool run so it can stop on cancel. */
   abortSignal?: AbortSignal,
-  run: {
-    /** The web content store's session for these calls (ToolRunContext). */
-    sessionId?: string;
-    /**
-     * The history the next request sends, read when a result arrives: a
-     * Read of a file it holds unchanged returns a note (tools/readDedup.ts).
-     */
-    heldHistory?: () => readonly ChatHistoryItem[];
-  } = {},
+  run: ToolRun = {},
 ): Promise<{
   hasRejection: boolean;
   chatHistoryEntries: ToolResultWithStatus[];
@@ -1730,12 +1765,11 @@ export async function executeStreamedToolCalls(
             });
             // Output that reads like instructions to the agent gets the same
             // notice the IDE puts in front of it (plans/prompt-injection.md P5).
+            // A Read the history already holds may become a note or diff.
+            const checked = checkedResult(approvedCall, rawResult, run);
             const toolResult = await runPostToolUseHooks(
               approvedCall,
-              flagToolResult(
-                dedupReadResult(approvedCall, rawResult, run.heldHistory),
-                approvedCall,
-              ),
+              checked.content,
             );
             noteCliToolResult(approvedCall, approvedCall.tool?.mcpServer);
             // A command that exited non-zero with nothing on stderr returns
@@ -1769,6 +1803,7 @@ export async function executeStreamedToolCalls(
               tool_call_id: approvedCall.id,
               content: toolResult,
               status: "done",
+              readDedup: checked.readDedup,
             };
             entriesByIndex.set(index, entry);
             callbacks?.onToolResult?.(
@@ -1783,6 +1818,7 @@ export async function executeStreamedToolCalls(
                 approvedCall.id,
                 String(toolResult),
                 "done",
+                checked.readDedup,
               );
             } catch {}
           } catch (error) {

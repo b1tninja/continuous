@@ -21,6 +21,7 @@ import { isSummaryMessage } from "../util/summaryMessage.js";
 import { isTaskPlanBlockText } from "../util/taskPlan.js";
 import { AsyncEncoder, LlamaAsyncEncoder } from "./asyncEncoder.js";
 import { ageRequest, type AgeingState } from "../util/contextAgeing.js";
+import { settleOrphanedNoteMessages } from "../tools/readDedupWindow.js";
 import { DEFAULT_CONTEXT_LENGTH, DEFAULT_PRUNING_LENGTH } from "./constants.js";
 import {
   blocksToDrop,
@@ -735,7 +736,9 @@ function compileChatMessages({
   if (systemMsg) {
     reassembled.push(systemMsg);
   }
-  reassembled.push(...conversation.messages);
+  // A read note whose copy the drop or ageing took becomes one line that says
+  // to read the file again: never longer, so the count above still holds
+  reassembled.push(...settleOrphanedNoteMessages(conversation.messages));
 
   const inputTokens =
     currentTotal + systemMsgTokens + toolTokens + lastMessagesTokens;

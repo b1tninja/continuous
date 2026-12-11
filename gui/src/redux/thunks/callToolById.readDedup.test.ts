@@ -51,6 +51,7 @@ const assistant = (id: string, ...states: ToolCallState[]) =>
 async function readAgain(
   earlier: ChatHistoryItem[],
   ui: { dedupFileReads?: boolean } = {},
+  loopFrom?: number,
 ) {
   const state = getEmptyRootState();
   state.config.config.selectedModelByRole.chat = {
@@ -66,6 +67,13 @@ async function readAgain(
     ...earlier,
     assistant("a2", readCall("read-2", "generated")),
   ] as RootState["session"]["history"];
+  if (loopFrom !== undefined) {
+    // A Loop run with a fresh context (the default) sends its own turns only
+    state.session.loop = {
+      status: "running",
+      current: { kind: "item", historyIndex: loopFrom },
+    } as any;
+  }
   // Stop: the result is recorded and no request follows it
   state.session.streamAborter.abort();
   const store = createMockStore(state);
@@ -90,7 +98,7 @@ describe("a read of a file the chat already holds", () => {
       assistant("a1", readCall("read-1", "done", FILE)),
     ]);
     expect(content.startsWith(READ_HELD_TAG)).toBe(true);
-    expect(content).toContain("src/a.ts is unchanged since your read_file");
+    expect(content).toContain("src/a.ts is identical to your read_file");
   });
 
   it("is full when the setting is off", async () => {
@@ -112,5 +120,32 @@ describe("a read of a file the chat already holds", () => {
       summarised,
     ]);
     expect(content).toBe(FILE);
+  });
+
+  it("is full in a Loop run whose fresh context starts after the copy", async () => {
+    // history: [user, a1(read-1), loop prompt, a2(read-2)]
+    const prompt = {
+      message: { id: "p", role: "user", content: "item prompt" },
+      contextItems: [],
+    } as ChatHistoryItem;
+    const content = await readAgain(
+      [assistant("a1", readCall("read-1", "done", FILE)), prompt],
+      {},
+      2,
+    );
+    expect(content).toBe(FILE);
+  });
+
+  it("is a note in a Loop run whose own turns hold the copy", async () => {
+    const prompt = {
+      message: { id: "p", role: "user", content: "item prompt" },
+      contextItems: [],
+    } as ChatHistoryItem;
+    const content = await readAgain(
+      [prompt, assistant("a1", readCall("read-1", "done", FILE))],
+      {},
+      1,
+    );
+    expect(content.startsWith(READ_HELD_TAG)).toBe(true);
   });
 });

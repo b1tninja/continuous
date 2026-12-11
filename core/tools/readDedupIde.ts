@@ -5,12 +5,16 @@ import { isFlaggedOutput } from "./permissions/injection.js";
 import {
   dedupFileRead,
   fileKey,
-  heldWindow,
   isReadDedupNote,
-  type HeldFact,
+  noteMeta,
   type ReadDedupOptions,
   type ReadRequest,
 } from "./readDedup.js";
+import {
+  afterNewestSummary,
+  heldWindow,
+  type HeldFact,
+} from "./readDedupWindow.js";
 
 /**
  * The IDE's side of readDedup.ts: which of its tools read or wrote a whole
@@ -41,9 +45,11 @@ export function describeIdeHeld(state: ToolCallState): HeldFact | undefined {
   const uri = out?.uri?.type === "file" ? out.uri.value : undefined;
   if (!out || !uri) return undefined;
   const key = fileKey(uri);
+  // A note, flagged or not: its metadata says so even with a notice in front
+  if (out.readDedup) return { kind: "note", key, meta: out.readDedup };
+  if (isReadDedupNote(out.content)) return { kind: "note", key };
   // A result flagged as instruction-like has a notice in front of the text
   if (isFlaggedOutput(out.content)) return undefined;
-  if (isReadDedupNote(out.content)) return { kind: "note", key };
   switch (tool) {
     case BuiltInToolNames.ReadFile:
       return {
@@ -141,7 +147,11 @@ function ideRequest(
 
 /**
  * The output a read stores: unchanged, or with its text replaced by a note or
- * a diff when `history` (the part that will be sent) already holds the file.
+ * a diff when `history` already holds the file. `history` is exactly what the
+ * next request is built from (in a Loop run with a fresh context, from the
+ * run's prompt on); the part after its newest summary is what is sent.
+ * Call it before the injection check: a flagged read is kept whole, and the
+ * note or diff is checked like any other result.
  */
 export function dedupIdeReadOutput(
   toolName: string,
@@ -156,8 +166,17 @@ export function dedupIdeReadOutput(
   if (options.enabled === false) return output;
   const asked = ideRequest(toolName, args, output[0]);
   if (!asked) return output;
-  const window = heldWindow(history, describeIdeHeld);
+  // Text that would be flagged is never matched against a copy (flagged
+  // copies are not used), so it is returned whole
+  if (isFlaggedOutput(output[0].content)) return output;
+  const window = heldWindow(afterNewestSummary(history), describeIdeHeld);
   const outcome = dedupFileRead(asked.request, asked.fresh, window, options);
   if (outcome.kind === "full") return output;
-  return [{ ...output[0], content: outcome.text }];
+  return [
+    {
+      ...output[0],
+      content: outcome.text,
+      readDedup: noteMeta(asked.request, outcome, output[0].content),
+    },
+  ];
 }

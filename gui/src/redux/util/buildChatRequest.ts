@@ -22,6 +22,7 @@ import {
 } from "core/util/environmentMessages";
 import { loopRunPlanBlock, withLoopPlanBlock } from "core/util/loopMode";
 import { renderChatMessage } from "core/util/messageContent";
+import { expandOrphanedReadNotes } from "core/tools/readDedupWindow";
 import { taskPlanTailMessage } from "core/util/taskPlan";
 import {
   getModeReasoningEffort,
@@ -133,6 +134,24 @@ export interface ChatRequest {
  * freshContext): the request carries only the turns since that run started,
  * while the chat still shows everything.
  */
+/**
+ * Where the history a request is built from starts: a Loop run with a fresh
+ * context (the default) starts at its prompt, anything else at the start.
+ * Shared with the read dedup (callToolById), so a note only ever points at
+ * a copy the next request sends.
+ */
+export function requestContextStart(
+  state: RootState,
+  history: RootState["session"]["history"] = state.session.history,
+): number {
+  const loop = state.session.loop;
+  return history === state.session.history &&
+    loop?.current &&
+    loop.freshContext !== false
+    ? Math.min(loop.current.historyIndex, history.length)
+    : 0;
+}
+
 export function buildChatRequest(
   state: RootState,
   history = state.session.history,
@@ -256,12 +275,7 @@ export function buildChatRequest(
     : baseSystemMessage;
 
   const loop = state.session.loop;
-  const contextStart =
-    history === state.session.history &&
-    loop?.current &&
-    loop.freshContext !== false
-      ? Math.min(loop.current.historyIndex, history.length)
-      : 0;
+  const contextStart = requestContextStart(state, history);
 
   // Loop mode: an item's run gets the plan block (its slots, the notes and
   // the person's standing instructions) after its prompt, fixed for the run,
@@ -381,7 +395,9 @@ export function buildChatRequest(
     appliedRules,
     appliedRuleIndex: runRuleIndex,
   } = constructMessages(
-    withTail as any,
+    // A read note whose copy this request does not hold goes as the full
+    // text it carries (core/tools/readDedupWindow.ts)
+    expandOrphanedReadNotes(withTail) as any,
     systemMessage,
     // The per-use global rules switch (rulesByMode): off for this use means
     // no rules are matched at all. A Loop item follows Agent, a re-plan Plan,

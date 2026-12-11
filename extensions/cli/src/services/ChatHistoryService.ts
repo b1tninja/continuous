@@ -1,4 +1,8 @@
-import type { ChatHistoryItem, ToolStatus } from "core/index.js";
+import type {
+  ChatHistoryItem,
+  ReadDedupNoteMeta,
+  ToolStatus,
+} from "core/index.js";
 import { createHistoryItem } from "core/util/messageConversion.js";
 
 import { loadSessionById, updateSessionHistory } from "../session.js";
@@ -316,6 +320,8 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
     toolCallId: string,
     result: string,
     status: ToolStatus = "done",
+    /** Set when `result` is a read note or diff (core/tools/readDedup.ts). */
+    readDedup?: ReadDedupNoteMeta,
   ): void {
     // Find the last assistant message with this tool call
     let targetIndex = -1;
@@ -340,6 +346,7 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
             content: result,
             name: "Tool Result",
             description: "Tool execution result",
+            ...(readDedup && { readDedup }),
           },
         ],
       });

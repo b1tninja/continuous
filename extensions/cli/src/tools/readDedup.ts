@@ -1,22 +1,34 @@
 import * as path from "path";
 
-import type { ChatHistoryItem, ToolCallState } from "core/index.js";
+import type {
+  ChatHistoryItem,
+  ReadDedupNoteMeta,
+  ToolCallState,
+} from "core/index.js";
 import { isFlaggedOutput } from "core/tools/permissions/injection.js";
 import {
   dedupFileRead,
   fileKey,
-  heldWindow,
   isReadDedupNote,
-  type HeldFact,
+  noteMeta,
+  type ReadRequest,
 } from "core/tools/readDedup.js";
+import {
+  afterNewestSummary,
+  heldWindow,
+  type HeldFact,
+} from "core/tools/readDedupWindow.js";
 import { DEDUP_FILE_READS_DEFAULT } from "core/util/constants.js";
+
+import { sentHistory } from "../stream/sentHistory.js";
 
 /**
  * The CLI's side of core/tools/readDedup.ts: a Read of a file the history
  * already holds unchanged (an earlier Read, or the agent's own Write) returns
  * a note that points at that copy, or a diff when the file changed. The
- * history is the one the request sends: the service's after its compaction,
- * or a subagent's own, so a note never points into another context.
+ * history is exactly the one the next request is built from (sentHistory.ts:
+ * the newest summary on, a Loop run's own turns, or a subagent's own
+ * history), so a note never points into another context.
  * `CONTINUE_DEDUP_READS=0` (or off, false, no) turns it off.
  */
 export const DEDUP_READS_ENV = "CONTINUE_DEDUP_READS";
@@ -42,12 +54,16 @@ export function describeCliHeld(state: ToolCallState): HeldFact | undefined {
   const tool = state.toolCall?.function?.name;
   if (tool !== READ_TOOL && tool !== WRITE_TOOL) return undefined;
   const key = keyOf(state.parsedArgs?.filepath);
-  const content = state.output?.[0]?.content;
+  const out = state.output?.[0];
+  const content = out?.content;
   if (!key || typeof content !== "string") return undefined;
-  if (isFlaggedOutput(content)) return undefined;
   if (tool === READ_TOOL) {
+    // A note, flagged or not: its metadata says so even with a notice
+    if (out?.readDedup) return { kind: "note", key, meta: out.readDedup };
     if (isReadDedupNote(content)) return { kind: "note", key };
-    if (!READ_PREFIX.test(content)) return undefined;
+    if (isFlaggedOutput(content) || !READ_PREFIX.test(content)) {
+      return undefined;
+    }
     return {
       kind: "copy",
       key,
@@ -71,37 +87,53 @@ export function describeCliHeld(state: ToolCallState): HeldFact | undefined {
   };
 }
 
-/** The part of `history` after its newest summary: what a request sends. */
-function afterSummary(history: readonly ChatHistoryItem[]) {
-  for (let i = history.length - 1; i >= 0; i--) {
-    if (history[i].conversationSummary !== undefined) {
-      return history.slice(i + 1);
-    }
-  }
-  return history;
+/**
+ * What a Read is compared with: exactly the history the next request is
+ * built from (the newest summary on, a Loop run's own turns with a fresh
+ * context), never the whole session.
+ */
+export function cliReadWindow(
+  history: ChatHistoryItem[],
+): readonly ChatHistoryItem[] {
+  return sentHistory(history).history;
+}
+
+export interface CliReadResult {
+  content: string;
+  /** Set when `content` is a note or a diff (ContextItem.readDedup). */
+  readDedup?: ReadDedupNoteMeta;
 }
 
 /**
  * The result a Read call stores: `result` unchanged, or a note or diff when
- * `history` already holds the file.
+ * `history` (what the next request is built from) already holds the file.
+ * Call it with the unflagged result; a result that would be flagged is
+ * passed whole by the caller.
  */
 export function dedupCliReadResult(
   call: { name: string; arguments: Record<string, unknown> },
   result: string,
   history: readonly ChatHistoryItem[] | undefined,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+  options: { env?: NodeJS.ProcessEnv; nearLimit?: boolean } = {},
+): CliReadResult {
+  const env = options.env ?? process.env;
   if (call.name !== READ_TOOL || !history || !readDedupEnabled(env)) {
-    return result;
+    return { content: result };
   }
   const filepath = call.arguments?.filepath;
   const key = keyOf(filepath);
-  if (!key || !READ_PREFIX.test(result)) return result;
-  const window = heldWindow(afterSummary(history), describeCliHeld);
+  if (!key || !READ_PREFIX.test(result)) return { content: result };
+  const window = heldWindow(afterNewestSummary(history), describeCliHeld);
+  const request: ReadRequest = { key, path: String(filepath), tool: READ_TOOL };
   const outcome = dedupFileRead(
-    { key, path: String(filepath), tool: READ_TOOL },
+    request,
     result.replace(READ_PREFIX, ""),
     window,
+    { nearLimit: options.nearLimit },
   );
-  return outcome.kind === "full" ? result : outcome.text;
+  if (outcome.kind === "full") return { content: result };
+  return {
+    content: outcome.text,
+    readDedup: noteMeta(request, outcome, result),
+  };
 }

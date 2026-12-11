@@ -15,7 +15,9 @@ import {
   resolveCheckpointTargets,
   snapshotFile,
 } from "core/util/checkpoints";
+import { contextClassFor } from "core/llm/contextThresholds";
 import { nearContextLimit } from "core/tools/readDedup";
+import { afterNewestSummary } from "core/tools/readDedupWindow";
 import { dedupIdeReadOutput } from "core/tools/readDedupIde";
 import { DEDUP_FILE_READS_DEFAULT } from "core/util/constants";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
@@ -37,7 +39,7 @@ import {
 } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { findToolCallById, logToolUsage } from "../util";
-import { summaryIndexOf } from "../util/constructMessages";
+import { requestContextStart } from "../util/buildChatRequest";
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 
 export const callToolById = createAsyncThunk<
@@ -185,19 +187,27 @@ export const callToolById = createAsyncThunk<
       }),
     );
   } else if (output?.length) {
-    // A read of a file the conversation already holds unchanged returns a
-    // note that points at that copy, or a diff against it (readDedup.ts)
-    output = dedupReadOutput(toolCallState, output, getState());
     // Client-side injection hint (plan 7.4): tool output that reads like
     // instructions gets a reminder in front of it, so the model treats it as
     // data. The text is otherwise unchanged, except that an MCP result or a
     // file read flagged for hidden characters has them removed.
-    const { items: checked } = flagToolOutput(output, {
+    const flagOptions = {
       stripHidden: stripsHiddenCharacters(
         toolCallState.toolCall.function.name,
         toolCallState.tool?.uri,
       ),
-    });
+    };
+    const first = flagToolOutput(output, flagOptions);
+    // A read of a file the conversation already holds returns a note that
+    // points at that copy, or a diff against it (readDedup.ts). A flagged
+    // read stays whole; a diff is checked again, since its lines are file
+    // text.
+    const checked = first.flagged
+      ? first.items
+      : flagToolOutput(
+          dedupReadOutput(toolCallState, output, getState()),
+          flagOptions,
+        ).items;
     output = checked;
     dispatch(
       updateToolCallOutput({
@@ -249,8 +259,10 @@ export const callToolById = createAsyncThunk<
 });
 
 /**
- * The read's output as it will be stored: what follows the newest summary is
- * what the next request sends, so only a copy there can be pointed at.
+ * The read's output as it will be stored. The window is exactly the history
+ * the next request is built from (buildChatRequest's `requestContextStart`:
+ * a Loop run with a fresh context starts at its prompt), and of that, what
+ * follows the newest summary, so only a copy that is sent can be pointed at.
  */
 function dedupReadOutput(
   toolCallState: ToolCallState,
@@ -265,18 +277,20 @@ function dedupReadOutput(
     );
     if (ageing) return output;
     const history = state.session.history;
-    const window = history.slice(summaryIndexOf(history) + 1);
+    const requestHistory = history.slice(requestContextStart(state, history));
+    const model = selectSelectedChatModel(state);
     return dedupIdeReadOutput(
       toolCallState.toolCall.function.name,
       toolCallState.parsedArgs,
       output,
-      window,
+      requestHistory,
       {
         enabled:
           state.config?.config?.ui?.dedupFileReads ?? DEDUP_FILE_READS_DEFAULT,
         nearLimit: nearContextLimit(
-          window,
-          selectSelectedChatModel(state)?.contextLength,
+          afterNewestSummary(requestHistory),
+          model?.contextLength,
+          contextClassFor(model?.apiBase),
         ),
       },
     );
