@@ -194,7 +194,7 @@ test("the rendered module reads back, and changes are listed and flagged", () =>
   ]);
   const body = describeChanges(diff, "2026-12-10");
   assert.match(body, /Check these/);
-  assert.match(body, /`qwen4-35b-a3b` contextLength: 1048576 -> 131072/);
+  assert.match(body, /`qwen4-35b-a3b` `contextLength`: `1048576` -> `131072`/);
   assert.match(
     describeChanges(compareCards([card], [card]), "x"),
     /No changes/,
@@ -210,6 +210,34 @@ test("the rendered module reads back, and changes are listed and flagged", () =>
     [{ model: "a", contextLength: 16384 }],
   );
   assert.equal(small.flagged.length, 0);
+});
+
+test("downloaded names cannot break out of the Markdown body", () => {
+  const evil = "x` ![img](http://e/) <script>";
+  const body = describeChanges(
+    {
+      added: [evil],
+      removed: [],
+      flagged: [],
+      changed: [{ model: "a", field: "displayName", from: "A", to: evil }],
+    },
+    "2026-12-10",
+  );
+  assert.doesNotMatch(body, /x` /);
+  assert.doesNotMatch(body, /<script>/);
+  // Markup stays inside the inline code it was put in
+  assert.match(body, /- `x\? !\[img\]\(http:\/\/e\/\) \?script\?`/);
+  // A display name keeps letters, digits and plain punctuation only
+  const card = buildCard({
+    repo: "Lab/Model-7B",
+    openRouter: { name: "Lab: Model `7B` <b>" },
+  });
+  assert.equal(card.displayName, undefined);
+  const ok = buildCard({
+    repo: "Lab/Model-7B",
+    openRouter: { name: "Lab: Model 7B (v2.1)" },
+  });
+  assert.equal(ok.displayName, "Model 7B (v2.1)");
 });
 
 test("the release warns only when the cards are older than 14 days", () => {

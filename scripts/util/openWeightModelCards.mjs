@@ -106,13 +106,25 @@ export function repoId(value) {
     : undefined;
 }
 
+/** A display name: letters, digits and plain punctuation only. */
 function name(value) {
   return typeof value === "string" &&
     value.length > 0 &&
     value.length <= MAX_NAME &&
-    !/[\u0000-\u001f"\\]/.test(value)
+    /^[\p{L}\p{N} .,:;()+/_-]+$/u.test(value)
     ? value
     : undefined;
+}
+
+/**
+ * Downloaded text as inline code in the pull request or issue body: no
+ * backtick, angle bracket or line break can close it or start markup.
+ */
+export function code(value) {
+  const text = String(value ?? "none")
+    .replace(/[`<>\r\n\u0000-\u001f]/g, "?")
+    .slice(0, MAX_NAME);
+  return `\`${text}\``;
 }
 
 /** The trained window in a `config.json`, or undefined. */
@@ -369,27 +381,27 @@ export function describeChanges(diff, today) {
   if (diff.flagged.length > 0) {
     lines.push("## Check these: a window shrank or moved more than 4x", "");
     for (const f of diff.flagged) {
-      lines.push(`- \`${f.model}\`: ${f.from} -> ${f.to}`);
+      lines.push(`- ${code(f.model)}: ${code(f.from)} -> ${code(f.to)}`);
     }
     lines.push("");
   }
   if (diff.added.length > 0) {
     lines.push(`## New models (${diff.added.length})`, "");
-    for (const m of diff.added) lines.push(`- \`${m}\``);
+    for (const m of diff.added) lines.push(`- ${code(m)}`);
     lines.push("");
   }
   if (diff.changed.length > 0) {
     lines.push(`## Changed figures (${diff.changed.length})`, "");
     for (const c of diff.changed) {
       lines.push(
-        `- \`${c.model}\` ${c.field}: ${JSON.stringify(c.from) ?? "none"} -> ${JSON.stringify(c.to) ?? "none"}`,
+        `- ${code(c.model)} ${code(c.field)}: ${code(c.from)} -> ${code(c.to)}`,
       );
     }
     lines.push("");
   }
   if (diff.removed.length > 0) {
     lines.push(`## Removed (${diff.removed.length})`, "");
-    for (const m of diff.removed) lines.push(`- \`${m}\``);
+    for (const m of diff.removed) lines.push(`- ${code(m)}`);
     lines.push("");
   }
   if (diff.added.length + diff.changed.length + diff.removed.length === 0) {
