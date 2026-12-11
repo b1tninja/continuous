@@ -65,6 +65,8 @@ export function noteRunningCommands(
     surface?: Parameters<typeof runningCommandInfos>[2];
     jobs?: readonly RunningJob[];
     now?: number;
+    /** The person's turns before `history` (sentHistory.ts). */
+    userTurnBase?: number;
   } = {},
 ): boolean {
   if (!isFreshUserTurn(history)) return false;
@@ -81,10 +83,20 @@ export function noteRunningCommands(
     surface,
   );
   if (!commands) return false;
-  const userTurn = history.filter((h) => h.message.role === "user").length - 1;
+  const base = options.userTurnBase;
+  // Numbered as the notices are: the person's turns of the whole history
+  const userTurn =
+    base === undefined
+      ? history.filter((h) => h.message.role === "user").length - 1
+      : base +
+        history.filter(
+          (h) =>
+            h.message.role === "user" && h.conversationSummary === undefined,
+        ).length -
+        1;
   const key = options.sessionId ?? "";
   const fromTurn = toldThisProcess.has(key)
-    ? summarisedTurns(history)
+    ? (base ?? summarisedTurns(history))
     : userTurn;
   toldThisProcess.add(key);
   const before: readonly EnvironmentNotice[] = env.notices ?? [];

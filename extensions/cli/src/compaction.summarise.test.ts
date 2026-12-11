@@ -53,9 +53,18 @@ describe("CLI compaction summarises everything since the checkpoint", () => {
 
     expect(prompts.length).toBeGreaterThan(2);
     const seen = prompts.join("\n");
+    // The newest turns that fit the tail's share stay word for word after
+    // the summary; every other topic is summarised
+    const tail = JSON.stringify(
+      result.compactedHistory.slice(result.compactionIndex + 1),
+    );
+    expect(tail).toContain("TOPIC-59");
     for (let t = 0; t < 60; t++) {
-      expect(seen).toContain(`TOPIC-${t}`);
-      expect(result.compactionContent).toContain(`TOPIC-${t}`);
+      const kept = tail.includes(`TOPIC-${t} `);
+      expect(kept || seen.includes(`TOPIC-${t}`)).toBe(true);
+      expect(kept || result.compactionContent.includes(`TOPIC-${t}`)).toBe(
+        true,
+      );
     }
     expect(result.compactionContent).toMatch(/in \d+ parts, then merged/);
   });
@@ -81,6 +90,7 @@ describe("CLI compaction summarises everything since the checkpoint", () => {
     const prompts: string[] = [];
     echo(prompts);
     const result = await compactChatHistory(history, model, {} as BaseLlmApi);
+    // One turn since the checkpoint: nothing is left for a tail
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain("<previous_summary>\nOLD-1 summary");
     expect(result.compactionContent).toContain("OLD-1");

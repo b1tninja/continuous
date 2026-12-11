@@ -1,6 +1,6 @@
 import fs from "fs";
 
-import type { Session, SessionEnvironment } from "core/index.js";
+import type { ChatMessage, Session, SessionEnvironment } from "core/index.js";
 import {
   readUserEnvironmentDetail,
   resolveDisclosure,
@@ -8,6 +8,7 @@ import {
   type DisclosureDecision,
 } from "core/util/environmentDetail.js";
 import {
+  isDateNotice,
   placeEnvironment,
   withNotices,
   withTrailingText,
@@ -29,6 +30,7 @@ import {
   localDayOf,
   type SessionGatherInput,
 } from "core/util/environmentSnapshot.js";
+import { isSummaryMessage } from "core/util/summaryMessage.js";
 import type { ChatCompletionMessageParam } from "openai/resources.mjs";
 
 import {
@@ -40,6 +42,7 @@ import {
   resetLegacyEnvironmentContextBlock,
 } from "./environmentLegacy.js";
 import { getCurrentSession } from "./session.js";
+import { userTurnsIn } from "./stream/checkpoint.js";
 
 /**
  * What the CLI tells the model about this machine and folder, from one
@@ -288,14 +291,27 @@ export function resetEnvironmentContextBlock(): void {
  * request time, like the task list block, and built from the session's saved
  * snapshot, so a resumed session carries the bytes it started with. Messages
  * without a user message are returned as they are.
+ *
+ * Notices are numbered by the person's turns in the whole history; the
+ * request's first user turn is `userTurnBase` (sentHistory.ts). A compaction
+ * summary that opens the request is not a turn of the person's: it carries
+ * the change notices and the last date notice of the turns before the
+ * request, which are not sent, and so does the first message of a Loop run.
  */
 export function withEnvironmentBlock(
   messages: ChatCompletionMessageParam[],
   environmentBlock: string = environmentContextBlock(),
   notices: readonly EnvironmentNotice[] = environmentNotices(),
+  userTurnBase = 0,
 ): ChatCompletionMessageParam[] {
   const withBlock = withFirstBlock(messages, environmentBlock);
   if (notices.length === 0 || withBlock === messages) return withBlock;
+  const first = messages.find((m) => m.role === "user");
+  const placed = noticesFromTurn(
+    notices,
+    userTurnBase,
+    isSummaryMessage(first as ChatMessage | undefined),
+  );
   // Each date notice stays on the user message it was first added to
   return placeEnvironment(
     withBlock,
@@ -306,8 +322,30 @@ export function withEnvironmentBlock(
         content: withTrailingText(m.content, add.notices.join("\n\n")),
       }) as ChatCompletionMessageParam,
     undefined,
-    notices,
+    placed,
   );
+}
+
+/**
+ * The notices renumbered for a request whose first user turn is `base`, the
+ * first message a summary when `summaryFirst`. A change notice and the last
+ * date notice before `base` go on the first message; an editor or commands
+ * notice of a turn not sent is told again when it still holds.
+ */
+export function noticesFromTurn(
+  notices: readonly EnvironmentNotice[],
+  base: number,
+  summaryFirst: boolean,
+): EnvironmentNotice[] {
+  const shift = summaryFirst ? 1 : 0;
+  if (base === 0 && shift === 0) return [...notices];
+  const earlier = notices.filter((n) => n.userTurn < base);
+  const lastDate = earlier.filter(isDateNotice).at(-1);
+  return notices.flatMap((n) => {
+    if (n.userTurn >= base)
+      return [{ ...n, userTurn: n.userTurn - base + shift }];
+    return n.kind === "change" || n === lastDate ? [{ ...n, userTurn: 0 }] : [];
+  });
 }
 
 /** The notices this session has sent, each on its user message. */
@@ -381,13 +419,13 @@ export async function prepareRequestEnvironment(
     conversationSummary?: string;
   }[],
   isCompacting: boolean,
+  /** The person's turns before `history` (sentHistory.ts). */
+  userTurnBase = 0,
 ): Promise<void> {
   if (!(await ensureSessionEnvironment())) return;
   await checkResume();
   if (isCompacting) return;
-  noteEnvironmentNotices(
-    history.filter((item) => item.message.role === "user").length,
-  );
+  noteEnvironmentNotices(userTurnBase + userTurnsIn(history));
   // The background jobs still running, on a message the person typed; a
   // subagent tells its model only what the parent told its own
   const session = currentSession();
@@ -396,6 +434,7 @@ export async function prepareRequestEnvironment(
     noteRunningCommands(env, history, {
       sessionId: session?.sessionId,
       surface,
+      userTurnBase,
     });
   }
 }

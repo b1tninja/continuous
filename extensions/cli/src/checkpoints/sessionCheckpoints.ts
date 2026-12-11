@@ -58,7 +58,8 @@ export function checkpointStoreFor(sessionId: string): CheckpointStore {
 export function turnRefFromHistory(history: ChatHistoryItem[]): TurnRef {
   for (let i = history.length - 1; i >= 0; i--) {
     const message = history[i].message;
-    if (message.role === "user") {
+    // A compaction's summary is a user message but not a prompt
+    if (message.role === "user" && !history[i].conversationSummary) {
       const text = messageText(message.content);
       return {
         label: promptLabel(text) || "(empty prompt)",

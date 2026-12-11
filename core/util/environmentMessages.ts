@@ -97,6 +97,12 @@ export function withDateNotice(
  * Adds `firstBlock` to the first user message and each notice to its user
  * message, through `edit`, which returns a new message (the input is not
  * changed). `edit` decides where the text goes (before or after the content).
+ *
+ * `removed` is a user message that is not sent (an old turn removed with
+ * "Choose what to keep"): it still counts as a turn, so the notices keep
+ * their places, but what it would carry goes to the next user message that is
+ * sent: the first-message block, each change notice and the last date notice.
+ * Its editor and command notices are not carried: they are told again.
  */
 export function placeEnvironment<M>(
   messages: readonly M[],
@@ -104,14 +110,33 @@ export function placeEnvironment<M>(
   edit: (m: M, add: { first?: string; notices: string[] }) => M,
   firstBlock: string | undefined,
   notices: readonly EnvironmentNotice[] = [],
+  removed: (m: M) => boolean = () => false,
 ): M[] {
   let turn = -1;
+  let carried: { first?: string; notices: EnvironmentNotice[] } = {
+    notices: [],
+  };
   return messages.map((m) => {
     if (!isUser(m)) return m;
     turn++;
-    const first = turn === 0 && firstBlock ? firstBlock : undefined;
-    const here = notices.filter((n) => n.userTurn === turn).map((n) => n.text);
-    return first || here.length ? edit(m, { first, notices: here }) : m;
+    const first =
+      carried.first ?? (turn === 0 && firstBlock ? firstBlock : undefined);
+    const here = [
+      ...carried.notices,
+      ...notices.filter((n) => n.userTurn === turn),
+    ];
+    if (removed(m)) {
+      const lastDate = here.filter(isDateNotice).at(-1);
+      carried = {
+        first,
+        notices: here.filter((n) => n.kind === "change" || n === lastDate),
+      };
+      return m;
+    }
+    carried = { notices: [] };
+    return first || here.length
+      ? edit(m, { first, notices: here.map((n) => n.text) })
+      : m;
   });
 }
 

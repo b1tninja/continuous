@@ -21,6 +21,7 @@ import {
   withTrailingText,
 } from "core/util/environmentMessages";
 import { loopRunPlanBlock, withLoopPlanBlock } from "core/util/loopMode";
+import { renderChatMessage } from "core/util/messageContent";
 import { taskPlanTailMessage } from "core/util/taskPlan";
 import {
   getModeReasoningEffort,
@@ -42,6 +43,7 @@ import { selectModelUse } from "../selectors/selectModelUse";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import type { RootState } from "../store";
 import { constructMessages, summaryIndexOf } from "./constructMessages";
+import { restoreEnvironmentCheckpoint } from "./environmentCheckpoint";
 import { environmentInUse } from "./environmentInUse";
 import { getBaseSystemMessage } from "./getBaseSystemMessage";
 
@@ -357,6 +359,9 @@ export function buildChatRequest(
           }),
           environmentStrings?.firstMessageBlock,
           notices,
+          // An old turn removed with Choose what to keep is not sent: the
+          // block and the notices it carried go on the first turn that is
+          (item) => !!item.removedByUser?.turn,
         )
       : sentItems;
   const userTurns = sentItems.filter(
@@ -372,7 +377,7 @@ export function buildChatRequest(
     : withEnvironment;
 
   const {
-    messages,
+    messages: constructed,
     appliedRules,
     appliedRuleIndex: runRuleIndex,
   } = constructMessages(
@@ -386,6 +391,21 @@ export function buildChatRequest(
       : [],
     state.ui.ruleSettings,
     systemToolsFramework,
+  );
+  // A summary replaces the first message, which carried the environment, and
+  // in a Loop run the item prompt with its plan block: they go with it
+  const summarisedPrompt =
+    promptIndex !== undefined && summaryAt >= promptIndex
+      ? withoutMessageIds[promptIndex - contextStart]?.message
+      : undefined;
+  const messages = restoreEnvironmentCheckpoint(
+    constructed,
+    sentItems.filter(
+      (item, n) => sentIndex[n] <= summaryAt && item.message.role === "user",
+    ).length,
+    environmentStrings?.firstMessageBlock,
+    notices,
+    summarisedPrompt ? renderChatMessage(summarisedPrompt) : undefined,
   );
 
   const appliedRuleIndex =

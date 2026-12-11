@@ -1,4 +1,5 @@
 import type { ChatMessage, ToolResultChatMessage } from "..";
+import { stubKeepingRuleNotes } from "./staticCarry";
 
 /**
  * Masking of old tool results (plans/memory-ageing.md, row VA1).
@@ -178,9 +179,14 @@ export function maskOldToolResults(
       return;
     }
     const handle = recallHandle(m.toolCallId, m.content);
-    const content = options.stub
-      ? options.stub(m, toolName, chars, handle)
-      : stubText(handle, toolName, chars);
+    // A rule this result was the first to match rides on it (the GUI's
+    // constructMessages): it stays after the stub, so the rule is still told
+    const content = stubKeepingRuleNotes(
+      options.stub
+        ? options.stub(m, toolName, chars, handle)
+        : stubText(handle, toolName, chars),
+      m.content,
+    );
     out.push({
       ...m,
       content,

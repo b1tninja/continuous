@@ -23,9 +23,15 @@ export function EditMessageSelector({
 }: EditMessageSelectorProps) {
   // Filter to only show user messages
   const userMessages = useMemo(() => {
-    return chatHistory
-      .map((item, originalIndex) => ({ item, originalIndex }))
-      .filter(({ item }) => item.message.role === "user");
+    return (
+      chatHistory
+        .map((item, originalIndex) => ({ item, originalIndex }))
+        // A compaction's summary is a user message the person did not write
+        .filter(
+          ({ item }) =>
+            item.message.role === "user" && !item.conversationSummary,
+        )
+    );
   }, [chatHistory]);
 
   const [selectedIndex, setSelectedIndex] = useState(
