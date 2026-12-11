@@ -144,6 +144,29 @@ describe("the block drop falls back to the first checkpoint", () => {
     expect(head).toContain(NOTE);
   });
 
+  it("puts what it carries on the first kept message, never a second user message beside it", () => {
+    // Every window: the cut falls before an answer or before a request
+    for (const window of [7_000, 7_500, 8_000, 8_500, 9_000]) {
+      const msgs = history();
+      msgs[1] = { role: "user", content: `${ENV}\n\n${FILLER.repeat(3)}` };
+      const { compiledChatMessages } = compileChatMessages({
+        modelName: "gpt-4",
+        msgs,
+        knownContextLength: window,
+        maxTokens: 500,
+        supportsImages: false,
+      });
+      const roles = compiledChatMessages.map((m) => m.role);
+      const twice = roles.findIndex(
+        (r, i) => r === "user" && roles[i + 1] === "user",
+      );
+      expect({ window, twice }).toEqual({ window, twice: -1 });
+      expect(String(compiledChatMessages[1].content).startsWith(ENV)).toBe(
+        true,
+      );
+    }
+  });
+
   it("does not change a request that fits", () => {
     const msgs = history().slice(0, 4);
     const { compiledChatMessages, didPrune } = compile(msgs);

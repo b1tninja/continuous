@@ -1,6 +1,9 @@
 import type { ChatMessage } from "../index.js";
 import { FIRST_USER_QUOTE_MAX_TOKENS } from "../util/compactionPlan.js";
-import { withTrailingText } from "../util/environmentMessages.js";
+import {
+  withLeadingText,
+  withTrailingText,
+} from "../util/environmentMessages.js";
 import { renderChatMessage } from "../util/messageContent.js";
 import { carriedText, withoutCarriedParts } from "../util/staticCarry.js";
 
@@ -40,7 +43,8 @@ export function firstCheckpoint<T extends ChatMessage & { tokens: number }>(
 /**
  * `kept` with what the dropped messages carried added to the head (the
  * summary, or the first checkpoint): after its content, or as a user message
- * of its own at the start when the head was dropped too. Each part once.
+ * of its own at the start when the head was dropped too (before the first
+ * kept message, when that is a user message). Each part once.
  * `withTokens` gives the new message its size.
  */
 export function withCarriedHead<T extends ChatMessage>(
@@ -56,6 +60,19 @@ export function withCarriedHead<T extends ChatMessage>(
   const text = carriedText(dropped, headKept ? renderChatMessage(head) : "");
   if (!text) return [...kept];
   if (!headKept) {
+    // Before the first kept message when it is the person's, so no provider
+    // gets two user messages in a row; that message changed anyway, since
+    // everything before it was dropped
+    const [next, ...rest] = kept;
+    if (next?.role === "user") {
+      return [
+        withTokens({
+          ...next,
+          content: withLeadingText(next.content, text),
+        } as ChatMessage),
+        ...rest,
+      ];
+    }
     return [withTokens({ role: "user", content: text }), ...kept];
   }
   return kept.map((m) =>
