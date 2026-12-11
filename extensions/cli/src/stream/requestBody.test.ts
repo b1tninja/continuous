@@ -181,7 +181,9 @@ describe("buildChatRequestBody normalises the history (core/llm/normalizeTurns.t
       systemMessage: "sys",
     });
     expect(strict.messages.map((m: any) => m.role)).toEqual(["system", "user"]);
-    expect(strict.messages[1].content).toContain("q\n\nq again");
+    // The environment block went on the first message before the merge
+    // (requestBody.ts): it sits between the two, where it was placed
+    expect(strict.messages[1].content).toMatch(/^q\n\n[\s\S]*\n\nq again$/);
   });
 
   it("answers a tool call whose state has no result", () => {

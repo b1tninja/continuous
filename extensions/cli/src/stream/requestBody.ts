@@ -238,22 +238,33 @@ export function buildChatRequestBody(args: {
   // request is byte-identical and the prompt cache keeps hitting.
   const history = chatMessagesFromUnifiedHistory(chatHistory);
   markReasoningSources(model.provider, chatHistory, history);
-  const conversation = normalizeTurns(history.messages, {
-    requiresAlternation: providerRequiresAlternation(model.provider),
-  }).messages;
-  const messages = withTurnTail(
+  // A provider that wants turns to alternate gets the summary and the next
+  // user turn merged into one message: the environment block and the notices
+  // go on the person's messages before that, since counted after the merge
+  // every notice lands one message late (the newest on no message at all).
+  // Elsewhere nothing is merged, and they go on the converted messages as
+  // before, so those requests keep their bytes.
+  const strict = providerRequiresAlternation(model.provider);
+  const place = <M>(messages: M[]): M[] =>
     withEnvironmentBlock(
-      [
-        { role: "system", content: systemMessage },
-        ...convertWithReplayedReasoning(
-          model.provider,
-          withParseableArguments(conversation),
-        ),
-      ] as ChatCompletionMessageParam[],
+      messages as unknown as ChatCompletionMessageParam[],
       undefined,
       undefined,
       args.userTurnBase,
+    ) as unknown as M[];
+  const conversation = normalizeTurns(
+    strict ? place(history.messages) : history.messages,
+    { requiresAlternation: strict },
+  ).messages;
+  const converted = [
+    { role: "system", content: systemMessage },
+    ...convertWithReplayedReasoning(
+      model.provider,
+      withParseableArguments(conversation),
     ),
+  ] as ChatCompletionMessageParam[];
+  const messages = withTurnTail(
+    strict ? converted : place(converted),
     args.turnTail,
   );
   const reasoningEffort = reasoningEffortForModel(model);

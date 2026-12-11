@@ -104,10 +104,14 @@ export function tailStart(
     prepare: 0,
     force: 0,
   };
+  // The planner reads sizes only from the item after the newest summary: the
+  // turns before it are kept for the screen and a rewind, and counting them
+  // on every compaction would grow with the whole session
+  const from = firstAfterSummary(chatHistory);
   const plan = planCompaction({
     history: chatHistory,
-    itemTokens: chatHistory.map((item) =>
-      item.message.role === "system"
+    itemTokens: chatHistory.map((item, i) =>
+      i < from || item.message.role === "system"
         ? 0
         : countChatHistoryItemTokens(item, model),
     ),
@@ -127,12 +131,23 @@ export function tailStart(
   return plan.spanEnd;
 }
 
-/** The summary as the request carries it: a user message, as in the IDE. */
-export function summaryItem(summary: string): ChatHistoryItem {
+/**
+ * The summary as the request carries it: a user message, as in the IDE.
+ * `historyLength` is the history's length once it is in: the items before
+ * that index were made before the compaction, so their signed reasoning is
+ * not sent again on a model with the prefix check (sentHistory.ts).
+ */
+export function summaryItem(
+  summary: string,
+  historyLength?: number,
+): ChatHistoryItem {
   return {
     message: { role: "user", content: summaryMessageText(summary) },
     contextItems: [],
     conversationSummary: summary,
+    ...(historyLength !== undefined && {
+      conversationSummaryHistoryLength: historyLength,
+    }),
   };
 }
 
@@ -234,7 +249,7 @@ export async function compactChatHistory(
     // screen, a rewind and an export keep the whole conversation.
     const compactedHistory: ChatHistoryItem[] = [
       ...chatHistory.slice(0, end),
-      summaryItem(compactionContent),
+      summaryItem(compactionContent, chatHistory.length + 1),
       ...chatHistory.slice(end),
     ];
     // A Loop run that starts in the tail keeps its prompt (loaded here: the
