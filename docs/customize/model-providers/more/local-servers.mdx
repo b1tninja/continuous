@@ -94,6 +94,20 @@ models:
 
 `<MODEL_ID>` is an `id` from the server's `/v1/models`. Add `capabilities: [tool_use]` when the model supports tool calls, for agent mode.
 
+## Thinking on a local server
+
+The **Thinking** menu next to the model selector shows for a model Continuous knows can think: by the built-in rules (Qwen 3.5 and later, Qwen 4, DeepSeek R1 and others), by its [open-weight card](#open-weight-model-cards), or because its config sets `defaultCompletionOptions.reasoning: true`. It does not depend on how the model was added: a model written into `config.yaml` by hand gets it as one added with **Detect** does. `reasoning: false` hides it.
+
+What each choice sends to a local server:
+
+- **Off**: `chat_template_kwargs: {enable_thinking: false}`, which llama.cpp, vLLM, SGLang and Strata pass to the chat template, and `reasoning_effort: none` when the server lists `none`.
+- **Low**, **Medium** and **High**: `reasoning_effort` with that level, when the server takes one: Strata (found by its `/v1/status`; its documented levels are none, low, medium and high), or a server whose `/props` lists `chat_template_caps.reasoning_effort_levels`. A level the server does not list is sent as the nearest one it does. A server that says neither is sent nothing for these, and the model thinks as its chat template does by default.
+- **Model setting**: what the model's own config says, or nothing.
+
+A `reasoning_effort` in the model's `requestOptions.extraBodyProperties`, such as the one in each `Name#low` variant **Detect** adds, wins over the menu. Nothing here is sent to a hosted provider.
+
+A model with no thinking controls is not told to stop thinking on a local server: the server's chat template decides. The thinking shows when the server returns it as `reasoning_content` or `reasoning`, or in `<think>` tags in the reply ([The model's thinking](/ide-extensions/chat/how-it-works#the-models-thinking)).
+
 ## Why a turn re-reads the whole prompt
 
 A local server keeps the previous request's prompt and answer in its cache and reuses the longest prefix the next request shares with it. A request that only adds messages reads just the new part: on a 400k-token session, about 23 s. A request that changes anything earlier makes the server read everything after the change again: at 400k tokens that is four to five minutes.

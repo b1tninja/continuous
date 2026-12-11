@@ -68,6 +68,7 @@ import {
   localServerAddress,
   localServerError,
 } from "./localServerError.js";
+import { withLocalReasoningEffort } from "./localReasoning.js";
 import {
   isLocalApiBase,
   promptProgressOf,
@@ -1877,6 +1878,12 @@ export abstract class BaseLLM implements ILLM {
             // Edit and Apply ask for none; a local server's template needs telling
             body = withThinkingOff(body, this.apiBase);
           }
+          // The Thinking menu's level, to a local server that takes one
+          body = await withLocalReasoningEffort(body, completionOptions, {
+            apiBase: this.apiBase,
+            apiKey: this.apiKey,
+            requestOptions: this.requestOptions,
+          });
           // llama.cpp and Strata report how far they are in a long prompt
           if (
             completionOptions.stream !== false &&

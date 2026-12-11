@@ -5,6 +5,7 @@ import {
 import {
   DEDUP_FILE_READS_DEFAULT,
   SESSION_LOG_STORAGE_DEFAULT,
+  SHOW_MESSAGE_TIMES_DEFAULT,
 } from "core/util/constants";
 import { DEFAULT_AUTOCOMPLETE_OPTS } from "core/util/parameters";
 import { useContext, useEffect, useState } from "react";
@@ -66,6 +67,8 @@ export function UserSettingsSection() {
   const codeWrap = config.ui?.codeWrap ?? false;
   const showChatScrollbar = config.ui?.showChatScrollbar ?? false;
   const keepThinkingExpanded = config.ui?.keepThinkingExpanded ?? false;
+  const showMessageTimes =
+    config.ui?.showMessageTimes ?? SHOW_MESSAGE_TIMES_DEFAULT;
   const inlineMath = config.ui?.inlineMath ?? true;
   const readResponseTTS = config.experimental?.readResponseTTS ?? false;
   const displayRawMarkdown = config.ui?.displayRawMarkdown ?? false;
@@ -144,10 +147,19 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Keep Thinking Expanded"
-                  description="The model's thinking streams open while it thinks and folds to one line when the answer starts. On: it stays open."
+                  description={`The model's thinking streams open while it thinks and folds to one line, "Thought for 4.2s", when the answer starts; click that line to read it again. Default: off. On: it stays open.`}
                   value={keepThinkingExpanded}
                   onChange={(value) =>
                     handleUpdate({ keepThinkingExpanded: value })
+                  }
+                />
+                <UserSetting
+                  type="toggle"
+                  title="Show Message Times"
+                  description="Shows when each message and tool call happened, and how long a tool call ran; hover for the full date. Default: on. Off hides them; they are still saved with the session and are never sent to the model."
+                  value={showMessageTimes}
+                  onChange={(value) =>
+                    handleUpdate({ showMessageTimes: value })
                   }
                 />
                 <UserSetting

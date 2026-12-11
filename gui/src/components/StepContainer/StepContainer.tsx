@@ -10,6 +10,7 @@ import StyledMarkdownPreview from "../StyledMarkdownPreview";
 import ConversationSummary from "./ConversationSummary";
 import ResponseActions from "./ResponseActions";
 import ThinkingIndicator from "./ThinkingIndicator";
+import { MessageTime } from "./MessageTime";
 import { TurnModelLine } from "./TurnModelLine";
 
 interface StepContainerProps {
@@ -80,29 +81,34 @@ export default function StepContainer(props: StepContainerProps) {
       <div
         className={`bg-background p-1 px-1.5 ${isBeforeLatestSummary ? "opacity-35" : ""}`}
       >
+        {renderChatMessage(props.item.message).trim() && (
+          <MessageTime
+            at={props.item.createdAt}
+            className="block px-1 text-right"
+          />
+        )}
+        {/* Thinking from <think> tags is not in the message text, so it is
+            shown with raw markdown too */}
+        {props.item.reasoning?.text?.trim() && (
+          <ThinkingBlockPeek
+            content={props.item.reasoning.text}
+            index={props.index}
+            prevItem={props.index > 0 ? props.item : null}
+            inProgress={!props.item.reasoning?.endAt}
+            startAt={props.item.reasoning.startAt}
+            endAt={props.item.reasoning.endAt}
+          />
+        )}
         {uiConfig?.displayRawMarkdown ? (
           <pre className="max-w-full overflow-x-auto p-4 text-2xs break-words whitespace-pre-wrap">
             {renderChatMessage(props.item.message)}
           </pre>
         ) : (
-          <>
-            {props.item.reasoning?.text?.trim() && (
-              <ThinkingBlockPeek
-                content={props.item.reasoning.text}
-                index={props.index}
-                prevItem={props.index > 0 ? props.item : null}
-                inProgress={!props.item.reasoning?.endAt}
-                startAt={props.item.reasoning.startAt}
-                endAt={props.item.reasoning.endAt}
-              />
-            )}
-
-            <StyledMarkdownPreview
-              isRenderingInStepContainer
-              source={stripImages(props.item.message.content)}
-              itemIndex={props.index}
-            />
-          </>
+          <StyledMarkdownPreview
+            isRenderingInStepContainer
+            source={stripImages(props.item.message.content)}
+            itemIndex={props.index}
+          />
         )}
         {props.isLast && <ThinkingIndicator historyItem={props.item} />}
       </div>
