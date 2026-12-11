@@ -147,7 +147,7 @@ export function UserSettingsSection() {
                 <UserSetting
                   type="toggle"
                   title="Keep Thinking Expanded"
-                  description="The model's thinking streams open while it thinks and folds to one line when the answer starts. On: it stays open."
+                  description={`The model's thinking streams open while it thinks and folds to one line, "Thought for 4.2s", when the answer starts; click that line to read it again. Default: off. On: it stays open.`}
                   value={keepThinkingExpanded}
                   onChange={(value) =>
                     handleUpdate({ keepThinkingExpanded: value })

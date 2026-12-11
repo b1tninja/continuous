@@ -1,5 +1,7 @@
 import type { LLMFullCompletionOptions, ModelDescription, Tool } from "core";
 import type { ChatMessage, RuleMetadata } from "core";
+import { modelSupportsReasoning } from "core/llm/autodetect";
+import { isLocalApiBase } from "core/llm/localServers";
 import { modelSupportsNativeTools } from "core/llm/toolSupport";
 import {
   promptChoiceFor,
@@ -67,6 +69,18 @@ export function buildReasoningCompletionOptions(
   model: ModelDescription,
 ): LLMFullCompletionOptions {
   if (hasReasoningEnabled === undefined) {
+    return baseOptions;
+  }
+  // A local model the rules do not know to think has no thinking controls,
+  // so "off" here is no one's choice. Saying nothing leaves the server's own
+  // default: telling it off sent `enable_thinking: false`, and a thinking
+  // model it did not recognise never showed any thinking (issue #1072).
+  if (
+    !hasReasoningEnabled &&
+    !modelSupportsReasoning(model) &&
+    model.apiBase &&
+    isLocalApiBase(model.apiBase)
+  ) {
     return baseOptions;
   }
 

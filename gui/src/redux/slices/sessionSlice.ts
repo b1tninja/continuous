@@ -78,6 +78,7 @@ import { historyKey } from "../../util/selectiveCompaction";
 import { interruptSubagentRuns } from "../../util/subagents/interrupt";
 import { abortLoopWorkers } from "../../util/subagents/loopWorkers";
 import { addToolCallDeltaToState, isEditTool } from "../../util/toolCallState";
+import { liftUnopenedThinking } from "../../util/unopenedThinking";
 import { RootState } from "../store";
 import { streamResponseThunk } from "../thunks/streamResponse";
 import { findChatHistoryItemByToolCallId, findToolCallById } from "../util";
@@ -1282,9 +1283,23 @@ export const sessionSlice = createSlice({
                 lastItem.reasoning.text += messageContent;
               }
             } else {
-              // Note this only works because new message above
-              // was already rendered from parts to string
-              if (
+              const lifted =
+                message.role === "assistant" &&
+                !lastItem.reasoning &&
+                typeof lastMessage.content === "string"
+                  ? liftUnopenedThinking(lastMessage.content, messageContent)
+                  : undefined;
+              if (lifted) {
+                lastItem.reasoning = {
+                  text: lifted.reasoning,
+                  startAt: lastItem.createdAt ?? Date.now(),
+                  endAt: Date.now(),
+                  active: false,
+                };
+                lastMessage.content = lifted.answer;
+              } else if (
+                // Note this only works because new message above
+                // was already rendered from parts to string
                 lastMessage.content.length > 0 ||
                 messageContent.trim().length > 0
               ) {
