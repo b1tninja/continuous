@@ -304,6 +304,27 @@ describe("static survival in the IDE request", () => {
     }
   });
 
+  it("removing a middle turn leaves the system message and the first message as they were", () => {
+    const [at] = turnBoundaries(baseState());
+    for (const state of [baseState(), compactAt(baseState(), at)]) {
+      // Turn 2 ("request 2" and its answer), after the summary when there is one
+      const middle = state.session.history.findIndex(
+        (item) => item.message.content === "request 2",
+      );
+      const h = state.session.history.map((item, i) =>
+        i === middle || i === middle + 1
+          ? { ...item, removedByUser: { turn: true } }
+          : item,
+      );
+      const removed = withSession(state, { history: h });
+      const before = buildChatRequest(state).messages;
+      const after = buildChatRequest(removed).messages;
+      expect(after[0]).toEqual(before[0]);
+      expect(after[1]).toEqual(before[1]);
+      expect(missing(sent(removed), ALL)).toEqual([]);
+    }
+  });
+
   it("survives Choose what to keep removing the tool result that matched a rule", () => {
     const state = baseState();
     const h = state.session.history.map((item) =>

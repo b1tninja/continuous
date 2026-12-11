@@ -123,24 +123,26 @@ export function compareRules(a: RuleWithSource, b: RuleWithSource): number {
 
 /**
  * Which rules go in the system message and which with a message. Mutates
- * `msgs`: a rule a later user or tool message is the first to match is
- * appended to that message (a text part, or a paragraph of a tool result).
- * The result is a function of the messages alone, so a message's bytes are
- * the same in every request that carries it.
+ * the sent messages: a rule a later user or tool message is the first to
+ * match is appended to that message (a text part, or a paragraph of a tool
+ * result). The result is a function of the messages alone, so a message's
+ * bytes are the same in every request that carries it.
+ *
+ * `all` is the whole conversation in history order, `sent` marks what this
+ * request sends. The rules are decided over all of it, so the system message
+ * and the sent messages are the same bytes as before a compaction or a
+ * removal: the first message is the conversation's first, sent or not. A
+ * rule a summarised message was the first to match is returned in
+ * `spanNotes`, to travel with the summary; one a removed turn matched first
+ * goes on the next message sent after it.
  */
 function rulesForMessages(
-  msgs: MessageWithContextItems[],
+  all: MessageWithContextItems[],
+  sent: ReadonlySet<MessageWithContextItems>,
+  summaryAt: number,
   baseSystemMessage: string | undefined,
   configRules: RuleWithSource[],
   rulePolicies: RulePolicies,
-  /**
-   * The messages a compaction summarised, in front of `msgs`. The rules are
-   * decided over the whole conversation, so the system message and the kept
-   * messages are the same bytes as before the compaction. A rule that a
-   * summarised message was the first to match is returned in `spanNotes`, to
-   * travel with the summary.
-   */
-  span: MessageWithContextItems[] = [],
 ): {
   systemMessage: string;
   appliedRules: RuleMetadata[];
@@ -151,7 +153,6 @@ function rulesForMessages(
   // list until the next full scan), and two rules that swap places leave the
   // prompt the same length but different after the tools
   const availableRules = [...configRules].sort(compareRules);
-  const all = [...span, ...msgs];
   const firstIndex = all.findIndex((m) => m.message.role === "user");
   const first = firstIndex >= 0 ? all[firstIndex] : undefined;
   const system = getSystemMessageWithRules({
@@ -172,51 +173,63 @@ function rulesForMessages(
   );
   const later: RuleMetadata[] = [];
   const spanNotes: string[] = [];
+  // Notes of a removed turn, waiting for the next message that is sent
+  let pending: string[] = [];
   all.forEach((item, index) => {
-    if (index <= firstIndex) return;
     const role = item.message.role;
     if (role !== "user" && role !== "tool") return;
-    const matched = getApplicableRules(
-      item.message as UserChatMessage | ToolResultChatMessage,
-      availableRules,
-      item.ctxItems,
-      rulePolicies,
-    ).filter((rule) => !seen.has(rule));
-    if (!matched.length) return;
+    const isSent = sent.has(item);
+    const matched =
+      index <= firstIndex
+        ? []
+        : getApplicableRules(
+            item.message as UserChatMessage | ToolResultChatMessage,
+            availableRules,
+            item.ctxItems,
+            rulePolicies,
+          ).filter((rule) => !seen.has(rule));
     for (const rule of matched) {
       seen.add(rule);
       const { rule: _text, ...meta } = rule;
       later.push(meta);
     }
     const notes = matched.map(ruleNoteText).join("\n\n");
-    if (index < span.length) {
-      spanNotes.push(notes);
+    if (!isSent) {
+      if (!notes) return;
+      if (item.at <= summaryAt) spanNotes.push(notes);
+      else pending.push(notes);
       return;
     }
+    const here = [...pending, ...(notes ? [notes] : [])].join("\n\n");
+    pending = [];
+    if (!here) return;
     item.message =
       role === "tool"
         ? {
             ...(item.message as ToolResultChatMessage),
-            content: `${renderChatMessage(item.message)}\n\n${notes}`,
+            content: `${renderChatMessage(item.message)}\n\n${here}`,
           }
         : {
             ...(item.message as UserChatMessage),
             content: [
               ...normalizeToMessageParts(item.message),
-              { type: "text", text: `\n\n${notes}` } as TextMessagePart,
+              { type: "text", text: `\n\n${here}` } as TextMessagePart,
             ],
           };
   });
   return {
     systemMessage: system.systemMessage,
     appliedRules: [...system.appliedRules, ...later],
-    spanNotes: spanNotes.join("\n\n"),
+    // A removed turn with nothing sent after it: its notes go with the head
+    spanNotes: [...spanNotes, ...pending].join("\n\n"),
   };
 }
 
 interface MessageWithContextItems {
   ctxItems: ContextItemWithId[];
   message: ChatMessage;
+  /** The history index of the item it came from. */
+  at: number;
 }
 
 /** The newest item that carries a conversation summary, or -1. */
@@ -235,6 +248,8 @@ export function summaryIndexOf(history: ChatHistoryItem[]): number {
 function historyToMessages(
   history: ChatHistoryItem[],
   useSystemToolsFramework: SystemMessageToolsFramework | undefined,
+  /** The history index of `history[0]`. */
+  offset = 0,
 ): {
   msgs: MessageWithContextItems[];
   appliedRuleIndex: number;
@@ -255,6 +270,8 @@ function historyToMessages(
   const msgs: MessageWithContextItems[] = [];
   let appliedRuleIndex = -1;
   let index = -1;
+  const push = (m: Omit<MessageWithContextItems, "at">) =>
+    msgs.push({ ...m, at: index + offset });
   for (const original of historyCopy) {
     index++;
     const item = withoutIncompleteToolCalls(original);
@@ -283,7 +300,7 @@ function historyToMessages(
         .filter((part) => !!part.text.trim());
 
       content = [...ctxItemParts, ...content];
-      msgs.push({
+      push({
         ctxItems: item.contextItems,
         message: {
           ...item.message,
@@ -295,7 +312,7 @@ function historyToMessages(
       // screen but is not sent: alone it would be an assistant turn holding
       // only reasoning, which providers reject or turn into an empty turn
       if (!hasAnswerAfter(historyCopy, index)) continue;
-      msgs.push({
+      push({
         ctxItems: item.contextItems,
         message: item.message,
       });
@@ -322,18 +339,18 @@ function historyToMessages(
             }),
             useSystemToolsFramework,
           );
-        msgs.push({
+        push({
           message: assistantMessage,
           ctxItems: [],
         });
-        msgs.push({
+        push({
           message: userMessage,
           ctxItems: [],
         });
         continue;
       }
 
-      msgs.push({
+      push({
         ctxItems: item.contextItems,
         message: item.message,
       });
@@ -368,7 +385,7 @@ function historyToMessages(
             content = unfinishedToolCallOutput(toolCallState.status);
           }
 
-          msgs.push({
+          push({
             ctxItems: toolCallStateToContextItems(toolCallState),
             message: {
               role: "tool",
@@ -414,23 +431,24 @@ export function constructMessages(
   const { msgs, appliedRuleIndex, removedToolResults } = historyToMessages(
     summaryAt >= 0 ? history.slice(summaryAt + 1) : history,
     useSystemToolsFramework,
+    summaryAt + 1,
   );
-  // What the summary replaced and the old turns "Choose what to keep"
-  // removed, as they were sent before: only the rules are decided from them,
-  // so the system message stays the bytes it was (the first message is still
-  // the conversation's first)
-  const notSent = history.flatMap((item, i) =>
-    i <= summaryAt || item.removedByUser?.turn
-      ? [
-          item.removedByUser?.turn
+  // What the summary replaced and the turns "Choose what to keep" removed,
+  // as they were sent before: only the rules are decided from them, in
+  // history order with what is sent, so the system message stays the bytes
+  // it was (the first message is still the conversation's first)
+  const removedTurn = (item: ChatHistoryItem) => !!item.removedByUser?.turn;
+  const notSent = history.some((item, i) => i <= summaryAt || removedTurn(item))
+    ? historyToMessages(
+        history.map((item) =>
+          removedTurn(item)
             ? { ...item, removedByUser: { ...item.removedByUser, turn: false } }
             : item,
-        ]
-      : [],
-  );
-  const span = notSent.length
-    ? historyToMessages(notSent, useSystemToolsFramework).msgs
+        ),
+        useSystemToolsFramework,
+      ).msgs.filter((m) => m.at <= summaryAt || removedTurn(history[m.at]))
     : [];
+  const all = [...notSent, ...msgs].sort((a, b) => a.at - b.at);
 
   // Rules (C62, and docs: "Why a turn re-reads the whole prompt"). The
   // system message carries the rules that always apply and those the first
@@ -443,15 +461,16 @@ export function constructMessages(
   // message is still the conversation's first, so the system message does
   // not change; a rule a summarised message matched goes with the summary.
   const { systemMessage, appliedRules, spanNotes } = rulesForMessages(
-    msgs,
+    all,
+    new Set(msgs),
+    summaryAt,
     baseSystemMessage,
     availableRules,
     rulePolicies,
-    span,
   );
 
-  // Without a summary, the rules removed old turns were the first to match
-  // go with the first message that is sent
+  // Without a summary, notes left over from removed turns go with the first
+  // message that is sent
   const firstSent = summaryContent
     ? undefined
     : msgs.find((m) => m.message.role === "user");
@@ -474,6 +493,7 @@ export function constructMessages(
   if (summaryContent) {
     msgs.unshift({
       ctxItems: [],
+      at: summaryAt,
       message: {
         role: "user",
         content: summaryMessageText(
@@ -486,6 +506,7 @@ export function constructMessages(
   if (systemMessage.trim()) {
     msgs.unshift({
       ctxItems: [],
+      at: -1,
       message: {
         role: "system",
         content: systemMessage,
