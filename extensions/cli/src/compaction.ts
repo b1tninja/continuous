@@ -104,10 +104,14 @@ export function tailStart(
     prepare: 0,
     force: 0,
   };
+  // The planner reads sizes only from the item after the newest summary: the
+  // turns before it are kept for the screen and a rewind, and counting them
+  // on every compaction would grow with the whole session
+  const from = firstAfterSummary(chatHistory);
   const plan = planCompaction({
     history: chatHistory,
-    itemTokens: chatHistory.map((item) =>
-      item.message.role === "system"
+    itemTokens: chatHistory.map((item, i) =>
+      i < from || item.message.role === "system"
         ? 0
         : countChatHistoryItemTokens(item, model),
     ),
