@@ -553,6 +553,7 @@ describe("streamResponseThunk", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             appliedRules: [],
             contextItems: [],
             editorState: {

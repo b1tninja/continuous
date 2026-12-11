@@ -461,6 +461,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             appliedRules: [],
             contextItems: [],
             editorState: mockEditorState,
@@ -471,6 +472,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             message: {
               content: "I'll search the codebase for you.",
@@ -512,6 +514,8 @@ describe("streamResponseThunk - tool calls", () => {
                 },
                 parsedArgs: { query: "test function" },
                 status: "done",
+                startedAt: expect.any(Number),
+                endedAt: expect.any(Number),
                 output: [
                   {
                     name: "Search Results",
@@ -526,6 +530,7 @@ describe("streamResponseThunk - tool calls", () => {
             ],
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             message: {
               content: "Result 1\nResult 2\nResult 3",
@@ -535,6 +540,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             isGatheringContext: false,
             message: {
@@ -1371,6 +1377,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             appliedRules: [],
             contextItems: [],
             editorState: mockEditorState,
@@ -1381,6 +1388,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             isGatheringContext: false,
             message: {
@@ -2173,6 +2181,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             appliedRules: [],
             contextItems: [],
             editorState: mockEditorState,
@@ -2183,6 +2192,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             isGatheringContext: false,
             message: {
@@ -2225,6 +2235,8 @@ describe("streamResponseThunk - tool calls", () => {
                 },
                 parsedArgs: { query: "test function" },
                 status: "done", // Tool call completed successfully
+                startedAt: expect.any(Number),
+                endedAt: expect.any(Number),
                 output: [
                   {
                     name: "Search Results",
@@ -2240,6 +2252,7 @@ describe("streamResponseThunk - tool calls", () => {
             ],
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             message: {
               content:
@@ -2250,6 +2263,7 @@ describe("streamResponseThunk - tool calls", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             isGatheringContext: false,
             message: {

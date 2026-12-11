@@ -379,6 +379,7 @@ const FIELD_GROWTH: Record<keyof ChatHistoryItem, GrowthClass> = {
   interrupted: "bounded",
   removedByUser: "bounded",
   cachePin: "request-time",
+  createdAt: "bounded",
 };
 
 describe("a 500-request agent session (STOR2, STOR3)", () => {

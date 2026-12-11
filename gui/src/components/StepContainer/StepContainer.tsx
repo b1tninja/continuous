@@ -10,6 +10,7 @@ import StyledMarkdownPreview from "../StyledMarkdownPreview";
 import ConversationSummary from "./ConversationSummary";
 import ResponseActions from "./ResponseActions";
 import ThinkingIndicator from "./ThinkingIndicator";
+import { MessageTime } from "./MessageTime";
 import { TurnModelLine } from "./TurnModelLine";
 
 interface StepContainerProps {
@@ -80,6 +81,12 @@ export default function StepContainer(props: StepContainerProps) {
       <div
         className={`bg-background p-1 px-1.5 ${isBeforeLatestSummary ? "opacity-35" : ""}`}
       >
+        {renderChatMessage(props.item.message).trim() && (
+          <MessageTime
+            at={props.item.createdAt}
+            className="block px-1 text-right"
+          />
+        )}
         {uiConfig?.displayRawMarkdown ? (
           <pre className="max-w-full overflow-x-auto p-4 text-2xs break-words whitespace-pre-wrap">
             {renderChatMessage(props.item.message)}
