@@ -8,6 +8,7 @@ import {
 } from "core/llm/serverFactsStore.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { refreshModelServerFacts } from "../util/serverFactsChecks.js";
 import { getModelContextLimit } from "../util/tokenizer.js";
 
 import { factsCommand } from "./facts.js";
@@ -86,6 +87,54 @@ describe("continuous facts with a local server's facts", () => {
       "error: contextLength is 2,000,000 but the server at 127.0.0.1:8088 runs qwen4-35b-a3b with 1,048,576",
     );
     expect(text).toContain("info: maxTokens 4,096 is sent to a server");
+  });
+});
+
+describe("cn's background refresh at start", () => {
+  it("asks a local model's server with its key, so its facts stay fresh", async () => {
+    const seen: string[] = [];
+    const fetchFn = (async (input: string | URL, init?: RequestInit) => {
+      seen.push(
+        `${new URL(String(input)).pathname} ${(init?.headers as Record<string, string>)?.Authorization ?? ""}`,
+      );
+      return basalt(input);
+    }) as typeof fetch;
+    const entry = await refreshModelServerFacts(
+      {
+        provider: "openai",
+        model: "qwen4-35b-a3b",
+        apiBase: "http://127.0.0.1:8088/v1/",
+        apiKey: "test-key",
+      } as any,
+      { fetchFn, file },
+    );
+    expect(entry?.facts.contextLength?.value).toBe(1_048_576);
+    expect(seen.sort()).toEqual([
+      "/props Bearer test-key",
+      "/v1/models Bearer test-key",
+      "/v1/status Bearer test-key",
+    ]);
+  });
+
+  it("asks nothing for a hosted model", async () => {
+    const seen: string[] = [];
+    const fetchFn = (async (input: string | URL) => {
+      seen.push(String(input));
+      return basalt(input);
+    }) as typeof fetch;
+    await refreshModelServerFacts(
+      { provider: "openai", model: "gpt-4o", apiKey: "k" } as any,
+      { fetchFn, file },
+    );
+    await refreshModelServerFacts(
+      {
+        provider: "anthropic",
+        model: "claude",
+        apiBase: "http://127.0.0.1:9/v1",
+      } as any,
+      { fetchFn, file },
+    );
+    expect(seen).toEqual([]);
   });
 });
 

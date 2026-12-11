@@ -1,11 +1,14 @@
 import type { ModelConfig } from "@continuedev/config-yaml";
 import { configChecks, type ConfigCheck } from "core/llm/configChecks.js";
 import { isLocalApiBase } from "core/llm/localServers.js";
+import { readModelCatalogSettings } from "core/llm/modelCatalogStore.js";
 import { isOpenAICompatibleProvider } from "core/llm/openAICompatibleProviders.js";
 import {
+  refreshServerFacts,
   serverEndpoint,
   storedServerFacts,
   usableServerFacts,
+  type RefreshTarget,
   type StoredServerFacts,
 } from "core/llm/serverFactsStore.js";
 import { findCapacityLimit } from "core/util/measuredCapacity.js";
@@ -38,6 +41,37 @@ export function serverFactsOf(
   if (!isLocalOpenAIModel(m) || !m.model) return undefined;
   try {
     return storedServerFacts(m.apiBase, m.model, file);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Ask the model's local server its status endpoints (GETs only), as the IDE
+ * does at config load, so the facts cn sizes requests with do not age out.
+ * The active model's resolved key and requestOptions are used. Nothing is
+ * asked for a hosted model, or with model information updates off. Never
+ * throws; resolves to the stored entry, if any.
+ */
+export async function refreshModelServerFacts(
+  m: CheckedModel & {
+    apiKey?: string;
+    requestOptions?: RefreshTarget["requestOptions"];
+  },
+  deps: { fetchFn?: typeof fetch; file?: string } = {},
+): Promise<StoredServerFacts | undefined> {
+  if (!isLocalOpenAIModel(m) || !m.model) return undefined;
+  try {
+    if (readModelCatalogSettings().policy === "off") return undefined;
+    return await refreshServerFacts(
+      {
+        apiBase: m.apiBase,
+        apiKey: m.apiKey,
+        model: m.model,
+        ...(m.requestOptions ? { requestOptions: m.requestOptions } : {}),
+      },
+      deps,
+    );
   } catch {
     return undefined;
   }
