@@ -37,6 +37,8 @@ describe("the reply limit sent to a local server (issue #1082)", () => {
       localOutputLimit({
         apiBase: "http://127.0.0.1:1234/v1/",
         maxTokens: 4096,
+        // The 4096 stand-in, not a limit the person chose
+        maxTokensSource: "fallback",
         outputTokensAvailable: 12_112.64,
       }),
     ).toBe(12_112);
