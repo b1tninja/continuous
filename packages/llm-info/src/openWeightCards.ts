@@ -9,8 +9,11 @@
  * and neither is a name that only contains another's.
  *
  * What a card may decide depends on where the model runs:
- * - a hosted provider with no exact entry of its own: the window, as a
- *   published one;
+ * - the maker's own API (DeepSeek's for a deepseek-ai card) with no exact
+ *   entry of its own: the window, as a published one. A reseller is not
+ *   given it: resellers serve one model with windows from a sixteenth of
+ *   the trained one to all of it, and their refusal teaches the real one;
+ * - any provider: behaviour (reasoning, tool calls);
  * - a server on the person's machine: behaviour only (reasoning, tool calls,
  *   images) and the sampling defaults to show. The window there is what the
  *   server was started with, and the output limit is the server's; a card
@@ -63,4 +66,22 @@ export function openWeightCardFor(model: string): OpenWeightCard | undefined {
   }
   const key = familyKey(model);
   return key ? byKey.get(key) : undefined;
+}
+
+/**
+ * The Continuous provider that is the maker's own API, by the vendor of the
+ * card's Hugging Face repo. Only there is the card's window the served one.
+ */
+const MAKER_PROVIDERS: Record<string, string> = {
+  "deepseek-ai": "deepseek",
+  mistralai: "mistral",
+  moonshotai: "moonshot",
+  minimaxai: "minimax",
+  "zai-org": "zAI",
+  xiaomimimo: "mimo",
+};
+
+export function cardMakerProvider(card: OpenWeightCard): string | undefined {
+  const vendor = card.hfRepo?.split("/")[0]?.toLowerCase();
+  return vendor ? MAKER_PROVIDERS[vendor] : undefined;
 }
