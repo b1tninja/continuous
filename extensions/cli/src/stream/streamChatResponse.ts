@@ -16,7 +16,7 @@ import { webContentStore } from "core/util/web/contentStore.js";
 import type { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
 import { runStoppedAfter, runStoppedBefore } from "../budget/runLimits.js";
-import { pruneLastMessage } from "../compaction.js";
+import { pruneLastMessage, requestInputTokens } from "../compaction.js";
 import { prepareRequestEnvironment } from "../environmentContext.js";
 import {
   endItemRunOverBudget,
@@ -45,16 +45,12 @@ import {
   TRUNCATED_REPLY_MESSAGE,
 } from "../util/replyTally.js";
 import { dumpRequest } from "../util/requestDump.js";
-import {
-  countTotalInputTokens,
-  validateContextLength,
-} from "../util/tokenizer.js";
+import { validateContextLength } from "../util/tokenizer.js";
 
 import {
   newCapacityRetryState,
   recoverFromCapacityOverflow,
 } from "./capacityRecovery.js";
-import { fromCheckpoint } from "./checkpoint.js";
 import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
 import {
@@ -925,12 +921,7 @@ async function runTurn(
     // Run limits: do not send a request the budget, turn or time limit forbids
     if (
       runStoppedBefore(isCompacting, () =>
-        countTotalInputTokens({
-          chatHistory: fromCheckpoint(chatHistory),
-          model,
-          systemMessage,
-          tools,
-        }),
+        requestInputTokens({ chatHistory, model, systemMessage, tools }),
       )
     ) {
       break;

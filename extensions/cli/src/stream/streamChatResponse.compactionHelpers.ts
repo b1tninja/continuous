@@ -1,6 +1,7 @@
 import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem } from "core/index.js";
+import { expandOrphanedReadNotes } from "core/tools/readDedupWindow.js";
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions.mjs";
 
 import { services } from "../services/index.js";
@@ -108,7 +109,8 @@ export async function handlePostToolValidation(
   const SAFETY_BUFFER = 100;
   // What is sent: from the newest summary on (sentHistory.ts)
   const postToolValidation = validateContextLength({
-    chatHistory: fromCheckpoint(chatHistory),
+    // A Read note sent as its full text is counted as that
+    chatHistory: expandOrphanedReadNotes(fromCheckpoint(chatHistory)),
     model,
     safetyBuffer: SAFETY_BUFFER,
     systemMessage,
@@ -147,7 +149,8 @@ export async function handlePostToolValidation(
 
       // Verify compaction brought us under the limit
       const postCompactionValidation = validateContextLength({
-        chatHistory: fromCheckpoint(chatHistory),
+        // A Read note sent as its full text is counted as that
+        chatHistory: expandOrphanedReadNotes(fromCheckpoint(chatHistory)),
         model,
         safetyBuffer: SAFETY_BUFFER,
         systemMessage,

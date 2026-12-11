@@ -232,6 +232,25 @@ export function expandOrphanedReadNotes<T extends ChatHistoryItem>(
   });
 }
 
+/**
+ * The item with every note in it as its full text. For counting what a
+ * stretch of history will cost before it is known which copies the request
+ * will hold (a compaction's verbatim tail): never less than what is sent.
+ */
+export function withReadNotesAsFull<T extends ChatHistoryItem>(item: T): T {
+  if (!item.toolCallStates?.some((s) => s.output?.[0]?.readDedup)) {
+    return item;
+  }
+  return {
+    ...item,
+    toolCallStates: item.toolCallStates.map((state) =>
+      state.output?.[0]?.readDedup
+        ? { ...state, output: settledOutput(state.output, "full") }
+        : state,
+    ),
+  };
+}
+
 /** Where a note's metadata rides on its tool message (constructMessages). */
 export const READ_NOTE_METADATA_KEY = "readDedupNote";
 
