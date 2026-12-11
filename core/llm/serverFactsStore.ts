@@ -38,8 +38,14 @@ const MAX_FILE_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 3000;
 
 export interface StoredServerFacts {
-  /** `host:port` of the server. */
+  /** `host:port` of the server, for the sentences. */
   endpoint: string;
+  /**
+   * What the facts are kept under: scheme, host, port and path of the
+   * address (`http://127.0.0.1:8088/v1`), so two servers behind one host
+   * and port at different paths are told apart.
+   */
+  base: string;
   model: string;
   facts: ServerFacts;
   /** ISO time the server last answered. */
@@ -74,11 +80,44 @@ export function serverEndpoint(
   }
 }
 
+/**
+ * `http://127.0.0.1:8088/v1`: scheme, host, port and path, no trailing
+ * slash, query or user info. Undefined for no address, or one carrying
+ * user info.
+ */
+export function serverBase(apiBase: string | undefined): string | undefined {
+  const endpoint = serverEndpoint(apiBase);
+  if (!endpoint || !apiBase) return undefined;
+  const url = new URL(apiBase);
+  return `${url.protocol}//${endpoint}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+/** Days after which facts are shown but no longer size a request. */
+export const SERVER_FACTS_FRESH_DAYS = 7;
+
+/**
+ * The facts to size requests with: from the last answer, and recent. Facts
+ * from a server that did not answer the last time, or older than
+ * `SERVER_FACTS_FRESH_DAYS`, are shown with their date and never lower or
+ * set a window.
+ */
+export function usableServerFacts(
+  stored: StoredServerFacts | undefined,
+  now: Date = new Date(),
+): StoredServerFacts | undefined {
+  if (!stored || stored.stale) return undefined;
+  const age = now.getTime() - Date.parse(stored.seenAt);
+  return Number.isFinite(age) && age <= SERVER_FACTS_FRESH_DAYS * 86_400_000
+    ? stored
+    : undefined;
+}
+
 function isStored(v: unknown): v is StoredServerFacts {
   const e = v as StoredServerFacts;
   return (
     !!e &&
     typeof e.endpoint === "string" &&
+    typeof e.base === "string" &&
     typeof e.model === "string" &&
     typeof e.seenAt === "string" &&
     !!e.facts &&
@@ -95,9 +134,13 @@ let cache: { file: string; mtimeMs: number; entries: StoredServerFacts[] } = {
 /** What this process learned, ahead of the file (and when writing failed). */
 const memory = new Map<string, StoredServerFacts>();
 const listeners = new Set<(entry: StoredServerFacts) => void>();
-const keyOf = (endpoint: string, model: string) => `${endpoint}\n${model}`;
+const keyOf = (base: string, model: string) => `${base}\n${model}`;
 
-function readEntries(file: string): StoredServerFacts[] {
+/**
+ * The entries of the file; `undefined` when a file is there but cannot be
+ * read (too large, not this shape), so it is not written over.
+ */
+function readEntries(file: string): StoredServerFacts[] | undefined {
   let stat: fs.Stats;
   try {
     stat = fs.statSync(file);
@@ -107,16 +150,16 @@ function readEntries(file: string): StoredServerFacts[] {
   if (cache.file === file && cache.mtimeMs === stat.mtimeMs) {
     return cache.entries;
   }
-  let entries: StoredServerFacts[] = [];
-  if (stat.size <= MAX_FILE_BYTES) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as FileShape;
-      if (parsed?.schemaVersion === 1 && Array.isArray(parsed.entries)) {
-        entries = parsed.entries.filter(isStored);
-      }
-    } catch {
-      entries = [];
+  if (stat.size > MAX_FILE_BYTES) return undefined;
+  let entries: StoredServerFacts[];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as FileShape;
+    if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed.entries)) {
+      return undefined;
     }
+    entries = parsed.entries.filter(isStored);
+  } catch {
+    return undefined;
   }
   cache = { file, mtimeMs: stat.mtimeMs, entries };
   return entries;
@@ -128,22 +171,23 @@ export function storedServerFacts(
   model: string,
   file = serverFactsPath(),
 ): StoredServerFacts | undefined {
-  const endpoint = serverEndpoint(apiBase);
-  if (!endpoint) return undefined;
-  const key = keyOf(endpoint, model);
+  const base = serverBase(apiBase);
+  if (!base) return undefined;
+  const key = keyOf(base, model);
   return (
     memory.get(key) ??
-    readEntries(file).find((e) => keyOf(e.endpoint, e.model) === key)
+    readEntries(file)?.find((e) => keyOf(e.base, e.model) === key)
   );
 }
 
 function save(entry: StoredServerFacts, file: string): void {
-  const key = keyOf(entry.endpoint, entry.model);
+  const key = keyOf(entry.base, entry.model);
   memory.set(key, entry);
   try {
-    const others = readEntries(file).filter(
-      (e) => keyOf(e.endpoint, e.model) !== key,
-    );
+    const known = readEntries(file);
+    // A file this build cannot read is left as it is
+    if (!known) return;
+    const others = known.filter((e) => keyOf(e.base, e.model) !== key);
     const entries = [entry, ...others].slice(0, MAX_ENTRIES);
     ensurePrivateDir(path.dirname(file));
     writePrivate(
@@ -209,16 +253,20 @@ export async function refreshServerFacts(
 ): Promise<StoredServerFacts | undefined> {
   const { apiBase, model } = target;
   const endpoint = serverEndpoint(apiBase);
-  if (!apiBase || !endpoint || !isLocalApiBase(apiBase)) return undefined;
+  const key = serverBase(apiBase);
+  if (!apiBase || !endpoint || !key || !isLocalApiBase(apiBase)) {
+    return undefined;
+  }
   const fetchFn = deps.fetchFn ?? fetch;
   const file = deps.file ?? serverFactsPath();
-  const base = apiBase.endsWith("/") ? apiBase : `${apiBase}/`;
+  const now = deps.now?.() ?? new Date();
+  const slashed = apiBase.endsWith("/") ? apiBase : `${apiBase}/`;
   const ask = (url: URL) =>
     getJson(url, target.apiKey, fetchFn, target.requestOptions);
   const [models, props, status] = await Promise.all([
-    ask(new URL("models", base)),
+    ask(new URL("models", slashed)),
     ask(localServerEndpoint(apiBase, "props")),
-    ask(new URL("status", base)),
+    ask(new URL("status", slashed)),
   ]);
   const before = storedServerFacts(apiBase, model, file);
   const answers: StatusAnswers = { models, props, status };
@@ -228,20 +276,28 @@ export async function refreshServerFacts(
     save(stale, file);
     return stale;
   }
+  // The server answered: what it said now replaces what it said before,
+  // even when that is nothing (a window it no longer reports is dropped)
   const facts = parseServerFacts(answers, model);
-  if (!hasServerFacts(facts)) return before;
+  if (!before && !hasServerFacts(facts)) return undefined;
   const entry: StoredServerFacts = {
     endpoint,
+    base: key,
     model,
     facts,
-    seenAt: (deps.now?.() ?? new Date()).toISOString(),
+    seenAt: now.toISOString(),
   };
   const changed =
     !before ||
     before.stale ||
     JSON.stringify(before.facts) !== JSON.stringify(facts);
+  // The same answer a day later is written too, so freshness holds across
+  // processes (cn reads the file)
+  const dayOld =
+    !!before && now.getTime() - Date.parse(before.seenAt) > 86_400_000;
+  if (changed || dayOld) save(entry, file);
+  else memory.set(keyOf(key, model), entry);
   if (changed) {
-    save(entry, file);
     for (const listener of [...listeners]) {
       try {
         listener(entry);
@@ -249,8 +305,6 @@ export async function refreshServerFacts(
         // advisory
       }
     }
-  } else {
-    memory.set(keyOf(endpoint, model), entry);
   }
   return entry;
 }

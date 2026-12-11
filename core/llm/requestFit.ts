@@ -1,7 +1,6 @@
 import { findLlmInfo } from "@continuedev/llm-info";
 import { correctedContextLength } from "./contextOverflow.js";
 import { countingSafetyBuffer } from "./contextThresholds.js";
-import { isLocalApiBase } from "./localServers.js";
 import { unsentOutputAllowance } from "./outputLimit.js";
 
 /**
@@ -108,18 +107,18 @@ export function fitCompiledRequest(input: {
   /** The window is a stand-in (`contextLengthSource` is "unknown"). */
   contextLengthUnknown?: boolean;
   /**
-   * The model's address. A local server's cap is its own: a hosted model's
-   * published cap that its name happens to match does not bind it.
+   * The model runs on a local inference server that said so
+   * (`ServerFacts.inferenceServer`): its cap is its own, and a hosted
+   * model's published cap that its name happens to match does not bind it.
    */
-  apiBase?: string;
+  localInferenceServer?: boolean;
 }): RequestBudget & { asked: number; promptTokens: number } {
   // No cap configured: the server sizes the reply, so what it may take of
   // the window stands in, never the hosted 4,096 default
   const asked = input.configured ?? unsentOutputAllowance(input.contextLength);
-  const info =
-    input.apiBase && isLocalApiBase(input.apiBase)
-      ? undefined
-      : findLlmInfo(input.model, input.provider);
+  const info = input.localInferenceServer
+    ? undefined
+    : findLlmInfo(input.model, input.provider);
   const budget = fitRequestMaxTokens({
     configured: asked,
     modelMax: info?.maxCompletionTokens,

@@ -23,6 +23,12 @@ export type ServerKind = "basalt" | "strata" | "llama.cpp" | "vllm";
 export interface ServerFacts {
   /** The software, when it names itself or answers as one does. */
   server?: ServerKind;
+  /**
+   * The answers show an inference server that runs the model itself (it
+   * names itself, answers `/props`, or lists a runtime window such as
+   * `meta.n_ctx` or `max_model_len`), not a gateway to hosted models.
+   */
+  inferenceServer?: boolean;
   /** The window one conversation gets on this server now. */
   contextLength?: Sourced<number>;
   /** The window the model was trained for: a ceiling, never a setting. */
@@ -59,6 +65,25 @@ export interface StatusAnswers {
   models?: unknown;
   props?: unknown;
   status?: unknown;
+}
+
+/** `/v1/models` fields only a server running the model itself lists. */
+const RUNTIME_WINDOW_FIELDS = [
+  "meta.n_ctx",
+  "max_model_len",
+  "loaded_context_length",
+  "max_context_length",
+];
+
+/** The largest window taken as a server's report, not a data error. */
+export const MAX_SERVER_WINDOW = 16_777_216;
+/** At most this many reasoning effort levels are kept. */
+const MAX_EFFORTS = 16;
+
+/** A whole number of tokens from 1 to `MAX_SERVER_WINDOW`, or undefined. */
+function windowOf(v: unknown): number | undefined {
+  const n = tokenCount(v);
+  return n !== undefined && n <= MAX_SERVER_WINDOW ? n : undefined;
 }
 
 function finite(v: unknown, min: number, max: number): number | undefined {
@@ -120,7 +145,7 @@ function outputOf(props: unknown): ServerFacts["outputLimit"] {
   if (n === -1) {
     return { value: "server-fills", from: "/props params.n_predict -1" };
   }
-  const cap = tokenCount(n);
+  const cap = windowOf(n);
   return cap ? { value: cap, from: "/props params.n_predict" } : undefined;
 }
 
@@ -151,19 +176,26 @@ export function parseServerFacts(
 
   const server = serverOf(a, entry);
   if (server) facts.server = server;
+  if (
+    server ||
+    caps.llamaCppStyle ||
+    (listed.field !== undefined && RUNTIME_WINDOW_FIELDS.includes(listed.field))
+  ) {
+    facts.inferenceServer = true;
+  }
 
-  if (caps.contextLength && tokenCount(caps.contextLength)) {
+  const propsWindow = windowOf(caps.contextLength);
+  const listedWindow =
+    listed.kind === "trained" ? undefined : windowOf(listed.contextLength);
+  if (propsWindow) {
+    facts.contextLength = { value: propsWindow, from: "/props n_ctx" };
+  } else if (listedWindow) {
     facts.contextLength = {
-      value: caps.contextLength,
-      from: "/props n_ctx",
-    };
-  } else if (listed.contextLength && listed.kind !== "trained") {
-    facts.contextLength = {
-      value: listed.contextLength,
+      value: listedWindow,
       from: `/v1/models ${listed.field}`,
     };
   }
-  const trained = tokenCount(rec(rec(entry)?.meta)?.n_ctx_train);
+  const trained = windowOf(rec(rec(entry)?.meta)?.n_ctx_train);
   if (trained) {
     facts.trainedContextLength = {
       value: trained,
@@ -203,9 +235,12 @@ export function parseServerFacts(
   } else {
     facts.images = { value: caps.images, from: "/props modalities.vision" };
   }
-  if (caps.reasoningEfforts) {
+  const efforts = (caps.reasoningEfforts ?? [])
+    .filter((l) => /^[\w-]{1,32}$/.test(l))
+    .slice(0, MAX_EFFORTS);
+  if (efforts.length > 0) {
     facts.reasoningEfforts = {
-      value: caps.reasoningEfforts,
+      value: efforts,
       from: Array.isArray(tmpl?.reasoning_effort_levels)
         ? "/props reasoning_effort_levels"
         : "/props supports_reasoning_effort, Basalt's accepted levels",

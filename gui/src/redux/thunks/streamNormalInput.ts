@@ -353,7 +353,8 @@ export const streamNormalInput = createAsyncThunk<
       configured: askedMaxTokens,
       contextLength,
       promptTokens,
-      apiBase: selectedChatModel.apiBase,
+      localInferenceServer:
+        !!selectedChatModel.serverFacts?.facts.inferenceServer,
       // Core does not shorten a reply for a guessed window; neither does
       // the record of what was sent
       contextLengthUnknown: windowIsStandIn(
@@ -781,6 +782,7 @@ export const streamNormalInput = createAsyncThunk<
         model: selectedChatModel.title,
         stopReason: lastStopReason,
         maxTokens: budget.maxTokens,
+        askedMaxTokens: budget.asked,
         maxTokensSource: selectedChatModel.maxTokensSource,
         local:
           !!selectedChatModel.apiBase &&

@@ -93,6 +93,7 @@ describe("ModelConfigNotice", () => {
       model: "Basalt",
       stopReason: "length",
       maxTokens: 4096,
+      askedMaxTokens: 4096,
       maxTokensSource: "config",
       local: true,
     });
@@ -113,9 +114,15 @@ describe("outputLimitSymptom", () => {
     model: "Basalt",
     stopReason: "length",
     maxTokens: 4096,
+    askedMaxTokens: 4096,
     maxTokensSource: "config",
     local: true,
   };
+  it("not when the room left in the window, not the setting, was the limit", () => {
+    expect(
+      outputLimitSymptom({ ...base, maxTokens: 900, askedMaxTokens: 4096 }),
+    ).toBeUndefined();
+  });
   it("only for a local model, a length stop and a limit someone set", () => {
     expect(outputLimitSymptom(base)?.id).toBe("output-limit:Basalt:4096");
     expect(outputLimitSymptom({ ...base, local: false })).toBeUndefined();

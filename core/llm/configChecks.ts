@@ -30,7 +30,6 @@ export interface ConfigCheckInput {
     /** `capabilities: [tool_use]` written (true), or turned off (false). */
     tools?: boolean;
     images?: boolean;
-    reasoningEffort?: string;
   };
   server?: StoredServerFacts;
   /** The size the server ran out of room at, while it is remembered. */
@@ -130,16 +129,6 @@ export function configChecks(i: ConfigCheckInput): ConfigCheck[] {
       text: `Image input is on, but the server${at} reports no vision model loaded; images will be refused. Turn image input off or load a projector.`,
     });
   }
-  const efforts = facts?.reasoningEfforts?.value;
-  const effort = i.configured.reasoningEffort;
-  if (effort && efforts && !efforts.includes(effort)) {
-    out.push({
-      id: `effort-not-taken:${effort}:${efforts.join(",")}`,
-      severity: "error",
-      text: `Reasoning effort '${effort}' is not taken by this model (it takes ${efforts.join(", ")}). Pick one of those.`,
-    });
-  }
-
   if (i.windowUnknown && !facts?.contextLength && i.contextLength) {
     out.push({
       id: `window-assumed:${i.contextLength}`,

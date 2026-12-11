@@ -68,12 +68,13 @@ describe("the output cap on a chat request (owner decision Q6)", () => {
     expect(body.max_tokens).toBe(900);
   });
 
-  it("a local model named like a hosted one is not sent that model's cap", async () => {
+  it("a local address not yet known to be an inference server keeps the published cap", async () => {
+    // A gateway on the network (LiteLLM) serving gpt-4 is right to; an
+    // inference server drops it once it has answered (localNameMatch.vitest.ts)
     const llm = local({ model: "gpt-4" });
-    expect(llm.maxTokensSource).toBe("none");
-    expect(llm.contextLengthSource).toBe("unknown");
+    expect(llm.maxTokensSource).toBe("published");
     const body = await chat(llm);
-    expect(body.max_tokens ?? body.max_completion_tokens).toBeUndefined();
+    expect(body.max_tokens ?? body.max_completion_tokens).toBeGreaterThan(0);
   });
 
   it("a cloud model still sends its cap", async () => {

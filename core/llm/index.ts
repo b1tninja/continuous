@@ -121,6 +121,7 @@ import { configChecks, type ConfigCheck } from "./configChecks.js";
 import {
   serverEndpoint,
   storedServerFacts,
+  usableServerFacts,
   type StoredServerFacts,
 } from "./serverFactsStore.js";
 
@@ -387,13 +388,24 @@ export abstract class BaseLLM implements ILLM {
     // fetched here), then llm-info. The output cap stays at most a quarter
     // of the window so one reply cannot take the whole context.
     // A server on this machine or network that takes OpenAI chat requests
-    // picks its own output limit when nobody knows a cap for the model, and
-    // reports its own window: a model name that happens to match a hosted
-    // model (llm-info's patterns) says nothing about either.
+    // picks its own output limit when nobody knows a cap for the model.
     const localOpenAIServer =
       (this.constructor as typeof BaseLLM).openAICompatible &&
       !!options.apiBase &&
       isLocalApiBase(options.apiBase);
+    // What a local server last said about this model (serverFactsStore.ts):
+    // its window comes before anything learned or published
+    this.serverFacts = localOpenAIServer
+      ? safeStoredServerFacts(options.apiBase, options.model)
+      : undefined;
+    // An inference server (llama.cpp, Basalt, vLLM, LM Studio) runs the
+    // model with its own window: a model name that happens to match a
+    // hosted model (llm-info's patterns) says nothing about it. A gateway
+    // on the network (LiteLLM, Portkey) serving hosted models says nothing
+    // of the sort, so those keep the hosted model's figures, and so does a
+    // server not asked yet, until it answers.
+    this.serverOwnsLimits =
+      localOpenAIServer && !!this.serverFacts?.facts.inferenceServer;
     this.limitInputs = {
       userContextLength: _options.contextLength,
       userMaxTokens: _options.completionOptions?.maxTokens,
@@ -401,7 +413,7 @@ export abstract class BaseLLM implements ILLM {
         _options.completionOptions === undefined
           ? options.completionOptions?.maxTokens
           : undefined,
-      llmInfo: localOpenAIServer ? undefined : llmInfo,
+      llmInfo: this.serverOwnsLimits ? undefined : llmInfo,
       defaultContextLength: DEFAULT_CONTEXT_LENGTH,
       defaultMaxTokens: DEFAULT_MAX_TOKENS,
       serverDecidesMaxTokens: localOpenAIServer,
@@ -411,12 +423,10 @@ export abstract class BaseLLM implements ILLM {
       options.apiBase,
       options.model,
     );
-    // What a local server last said about this model (serverFactsStore.ts):
-    // its window comes before anything learned or published
-    this.serverFacts = localOpenAIServer
-      ? safeStoredServerFacts(options.apiBase, options.model)
-      : undefined;
-    const serverWindow = this.serverFacts?.facts.contextLength?.value;
+    // Facts from a server that did not answer the last time are shown with
+    // their date, never used to size requests
+    const serverWindow = usableServerFacts(this.serverFacts)?.facts
+      .contextLength?.value;
     const providerFacts =
       providerModelFactsFor(this.providerName, {
         apiBase: options.apiBase,
@@ -557,12 +567,20 @@ export abstract class BaseLLM implements ILLM {
     const window = this._contextLength ?? DEFAULT_CONTEXT_LENGTH;
     // A configured window larger than the server's would have requests
     // refused: the server's is used, and configChecks says so
-    const server = this.serverFacts?.facts.contextLength?.value;
+    // Only what the server said the last time it answered: stale facts are
+    // shown, never used to lower a window
+    const server = usableServerFacts(this.serverFacts)?.facts.contextLength
+      ?.value;
     return server && window > server ? server : window;
   }
 
   /** What the model's local server last said about it, with sources. */
   serverFacts?: StoredServerFacts;
+  /**
+   * The model's local server said it is an inference server, so name-matched
+   * limits from llm-info do not apply to it.
+   */
+  serverOwnsLimits = false;
 
   /** Settings that disagree with the server or with what it was seen to do. */
   get configChecks(): ConfigCheck[] {
@@ -582,7 +600,8 @@ export abstract class BaseLLM implements ILLM {
             ? {}
             : { images: caps.uploadImage }),
         },
-        server: this.serverFacts,
+        // Stale or old facts are shown, not used to judge the settings
+        server: usableServerFacts(this.serverFacts),
         ...(capacity ? { capacity } : {}),
         windowUnknown: this.contextLengthSource === "unknown",
         contextLength: this.contextLength,
@@ -1777,9 +1796,7 @@ export abstract class BaseLLM implements ILLM {
       const budget = fitRequestMaxTokens({
         configured: completionOptions.maxTokens,
         // A local server's cap is its own, not a name match's
-        modelMax: this.limitInputs.serverDecidesMaxTokens
-          ? undefined
-          : info?.maxCompletionTokens,
+        modelMax: this.serverOwnsLimits ? undefined : info?.maxCompletionTokens,
         window: correctedContextLength(
           this.contextLength,
           completionOptions.model,

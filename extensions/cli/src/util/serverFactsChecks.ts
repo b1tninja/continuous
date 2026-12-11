@@ -1,9 +1,11 @@
 import type { ModelConfig } from "@continuedev/config-yaml";
 import { configChecks, type ConfigCheck } from "core/llm/configChecks.js";
 import { isLocalApiBase } from "core/llm/localServers.js";
+import { isOpenAICompatibleProvider } from "core/llm/openAICompatibleProviders.js";
 import {
   serverEndpoint,
   storedServerFacts,
+  usableServerFacts,
   type StoredServerFacts,
 } from "core/llm/serverFactsStore.js";
 import { findCapacityLimit } from "core/util/measuredCapacity.js";
@@ -16,9 +18,16 @@ export type CheckedModel = Pick<
   defaultCompletionOptions?: { maxTokens?: number; contextLength?: number };
 };
 
-/** A model on a local OpenAI-compatible server, the kind that is asked. */
+/**
+ * A model on a local address whose provider takes OpenAI chat requests, as
+ * core decides it (`BaseLLM.openAICompatible`): the kind that is asked.
+ */
 export function isLocalOpenAIModel(m: CheckedModel): boolean {
-  return m.provider === "openai" && !!m.apiBase && isLocalApiBase(m.apiBase);
+  return (
+    isOpenAICompatibleProvider(m.provider) &&
+    !!m.apiBase &&
+    isLocalApiBase(m.apiBase)
+  );
 }
 
 /** What the model's local server last said (core/llm/serverFactsStore.ts). */
@@ -34,6 +43,14 @@ export function serverFactsOf(
   }
 }
 
+/** The server's window, while its facts are fresh enough to size requests. */
+export function usableServerWindow(
+  m: CheckedModel,
+  file?: string,
+): number | undefined {
+  return usableServerFacts(serverFactsOf(m, file))?.facts.contextLength?.value;
+}
+
 function capability(
   list: CheckedModel["capabilities"],
   name: string,
@@ -44,7 +61,8 @@ function capability(
 
 /** The settings of a model config that disagree with its server. */
 export function checksForModel(m: CheckedModel, file?: string): ConfigCheck[] {
-  const server = serverFactsOf(m, file);
+  // Stale or old facts are shown, not used to judge the settings
+  const server = usableServerFacts(serverFactsOf(m, file));
   if (!server || !m.model) return [];
   let capacity;
   try {

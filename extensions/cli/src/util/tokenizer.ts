@@ -10,7 +10,7 @@ import { encode } from "gpt-tokenizer";
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions.mjs";
 
 import { logger } from "./logger.js";
-import { serverFactsOf } from "./serverFactsChecks.js";
+import { usableServerWindow } from "./serverFactsChecks.js";
 
 const DEFAULT_MAX_TOKENS_RATIO = 0.35;
 const MAX_MAX_TOKENS = 64_000;
@@ -25,7 +25,7 @@ export const DEFAULT_CONTEXT_LENGTH = 200_000;
 export function getModelContextLimit(model: ModelConfig): number {
   // A local server's own window when the config sets none, and never more
   // than it: a larger one would have requests refused (serverFactsStore.ts)
-  const server = serverFactsOf(model)?.facts.contextLength?.value;
+  const server = usableServerWindow(model);
   const written =
     model.contextLength ?? model.defaultCompletionOptions?.contextLength;
   const configured =

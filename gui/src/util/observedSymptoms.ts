@@ -23,8 +23,10 @@ const count = (n: number) => n.toLocaleString("en-US");
 export function outputLimitSymptom(input: {
   model: string;
   stopReason: string | undefined;
-  /** The limit this request was sent. */
+  /** The limit this request was sent, after fitting it to the room. */
   maxTokens: number | undefined;
+  /** The limit the person set, before that fit. */
+  askedMaxTokens: number | undefined;
   /** `ModelDescription.maxTokensSource`. */
   maxTokensSource: string | undefined;
   local: boolean;
@@ -32,11 +34,14 @@ export function outputLimitSymptom(input: {
   if (!input.local || stoppedForLength(input.stopReason) !== true) {
     return undefined;
   }
-  if (input.maxTokensSource !== "config" || !input.maxTokens) return undefined;
+  const asked = input.askedMaxTokens;
+  if (input.maxTokensSource !== "config" || !asked) return undefined;
+  // A limit lowered to the room left: the window, not the setting, ended it
+  if (input.maxTokens !== asked) return undefined;
   return {
-    id: `output-limit:${input.model}:${input.maxTokens}`,
+    id: `output-limit:${input.model}:${asked}`,
     model: input.model,
-    text: `The reply stopped at the ${count(input.maxTokens)}-token limit (maxTokens). Remove maxTokens for this server, which fills the room left without one, or raise it.`,
+    text: `The reply stopped at the ${count(asked)}-token limit (maxTokens). Remove maxTokens for this server, which fills the room left without one, or raise it.`,
   };
 }
 

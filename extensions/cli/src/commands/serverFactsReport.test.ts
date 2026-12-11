@@ -52,10 +52,13 @@ afterEach(() => {
 describe("continuous facts with a local server's facts", () => {
   it("prints each value with its source, and the settings that disagree", async () => {
     const apiBase = "http://127.0.0.1:8088/v1/";
+    // Seen now, on a fixed day for the line that names it
+    const seen = new Date();
     await refreshServerFacts(
       { apiBase, model: "qwen4-35b-a3b" },
-      { fetchFn: basalt, file },
+      { fetchFn: basalt, file, now: () => seen },
     );
+    const day = seen.toISOString().slice(0, 10);
     const lines: string[] = [];
     const code = await factsCommand({
       config: {
@@ -77,7 +80,7 @@ describe("continuous facts with a local server's facts", () => {
     });
     expect(code).toBe(0);
     const text = lines.join("\n");
-    expect(text).toContain("Server 127.0.0.1:8088, basalt, seen 2026-12-10:");
+    expect(text).toContain(`Server 127.0.0.1:8088, basalt, seen ${day}:`);
     expect(text).toContain("Context window: 1,048,576 (/props n_ctx)");
     expect(text).toContain(
       "error: contextLength is 2,000,000 but the server at 127.0.0.1:8088 runs qwen4-35b-a3b with 1,048,576",

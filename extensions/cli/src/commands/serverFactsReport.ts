@@ -2,6 +2,7 @@ import type { ConfigCheck } from "core/llm/configChecks.js";
 import { describeServerFacts } from "core/llm/serverFacts.js";
 import {
   refreshServerFacts,
+  type RefreshTarget,
   type StoredServerFacts,
 } from "core/llm/serverFactsStore.js";
 
@@ -33,6 +34,16 @@ function checked(m: ConfiguredModel): CheckedModel {
   };
 }
 
+type RequestOptions = NonNullable<RefreshTarget["requestOptions"]>;
+
+/** The entry's `requestOptions` (CA, proxy, headers), when it has any. */
+function requestOptionsOf(m: ConfiguredModel): RequestOptions | undefined {
+  const r = m.entry?.requestOptions;
+  return r && typeof r === "object" && !Array.isArray(r)
+    ? (r as RequestOptions)
+    : undefined;
+}
+
 /**
  * A key written into the entry as plain text, else the local-server key
  * from the environment. A `${{ secrets.X }}` reference is not resolved here.
@@ -56,7 +67,15 @@ export async function refreshConfiguredServers(
       .filter((m) => isLocalOpenAIModel(checked(m)))
       .map((m) =>
         refreshServerFacts(
-          { apiBase: m.apiBase, apiKey: keyOf(m), model: m.model },
+          {
+            apiBase: m.apiBase,
+            apiKey: keyOf(m),
+            model: m.model,
+            // A custom CA, proxy or headers the entry names
+            ...(requestOptionsOf(m)
+              ? { requestOptions: requestOptionsOf(m) }
+              : {}),
+          },
           file ? { file } : {},
         ),
       ),

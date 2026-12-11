@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ILLM } from "../../../index.js";
-import { isLocalApiBase } from "../../localServers.js";
 import OpenAI from "../OpenAI.js";
 
 interface LlmTestCase {
@@ -145,14 +144,12 @@ export interface OpenAISubclassConfig {
 }
 
 /**
- * The cap a request carries for `gpt-4`: a quarter of its published window
- * on a hosted endpoint. A server on this machine is sent none: a hosted
- * model's figures that its name matches say nothing about it.
+ * The cap a request carries for `gpt-4`: a quarter of its published window.
+ * A local address keeps it too until its server says it is an inference
+ * server (localNameMatch.vitest.ts), which these tests never ask.
  */
-function sentCap(config: OpenAISubclassConfig): { max_tokens?: number } {
-  return isLocalApiBase(config.defaultApiBase || "https://api.openai.com/v1/")
-    ? {}
-    : { max_tokens: 2048 };
+function sentCap(_config: OpenAISubclassConfig): { max_tokens?: number } {
+  return { max_tokens: 2048 };
 }
 
 function getExpectedUrl(

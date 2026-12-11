@@ -13,8 +13,10 @@ import {
   onServerFacts,
   refreshServerFacts,
   resetServerFacts,
+  serverBase,
   serverEndpoint,
   storedServerFacts,
+  usableServerFacts,
 } from "./serverFactsStore";
 
 const BASE = "http://127.0.0.1:8088/v1/";
@@ -40,9 +42,10 @@ function basalt(seen: { url: string; auth?: string }[] = [], p = props) {
     const url = new URL(String(input));
     const headers = (init?.headers ?? {}) as Record<string, string>;
     seen.push({ url: url.pathname, auth: headers.Authorization });
-    if (url.pathname === "/v1/models") return json(models);
-    if (url.pathname === "/props") return json(p);
-    if (url.pathname === "/v1/status") return json(status);
+    // Under any path prefix, as behind a proxy
+    if (url.pathname.endsWith("/v1/models")) return json(models);
+    if (url.pathname.endsWith("/props")) return json(p);
+    if (url.pathname.endsWith("/v1/status")) return json(status);
     return json({}, 404);
   }) as typeof fetch;
 }
@@ -126,6 +129,27 @@ describe("parseServerFacts on Basalt's answers", () => {
       MODEL,
     );
     expect(odd.contextLength).toBeUndefined();
+    const huge = parseServerFacts(
+      {
+        props: {
+          default_generation_settings: { n_ctx: 1e12 },
+          chat_template_caps: {
+            supports_reasoning_effort: true,
+            reasoning_effort_levels: [
+              ...Array.from({ length: 40 }, (_, i) => `level${i}`),
+              "x".repeat(500),
+            ],
+          },
+        },
+        models: { data: [{ id: MODEL, meta: { n_ctx: 33554432 } }] },
+      },
+      MODEL,
+    );
+    expect(huge.contextLength).toBeUndefined();
+    expect(huge.reasoningEfforts?.value.length).toBeLessThanOrEqual(16);
+    expect(huge.reasoningEfforts?.value.every((l) => l.length <= 32)).toBe(
+      true,
+    );
     expect(odd.sampling).toBeUndefined();
     expect(odd.outputLimit).toBeUndefined();
     expect(odd.concurrency).toBeUndefined();
@@ -176,6 +200,37 @@ describe("the server-facts store", () => {
     );
     expect(after?.stale).toBe(true);
     expect(after?.facts.contextLength?.value).toBe(1_048_576);
+    // Shown with their date, never used to size a request
+    expect(usableServerFacts(after)).toBeUndefined();
+  });
+
+  it("uses facts only while they are fresh", async () => {
+    const at = new Date("2026-12-10T00:00:00Z");
+    const entry = await refreshServerFacts(
+      { apiBase: BASE, model: MODEL },
+      { fetchFn: basalt(), file, now: () => at },
+    );
+    expect(usableServerFacts(entry, at)).toBe(entry);
+    const later = new Date("2026-12-20T00:00:00Z");
+    expect(usableServerFacts(entry, later)).toBeUndefined();
+  });
+
+  it("drops the old window when the server answers without one", async () => {
+    await refreshServerFacts(
+      { apiBase: BASE, model: MODEL },
+      { fetchFn: basalt(), file },
+    );
+    const bare = (async () =>
+      json({ data: [{ id: MODEL, object: "model" }] })) as typeof fetch;
+    const after = await refreshServerFacts(
+      { apiBase: BASE, model: MODEL },
+      { fetchFn: bare, file },
+    );
+    expect(after?.facts.contextLength).toBeUndefined();
+    resetServerFacts();
+    expect(
+      storedServerFacts(BASE, MODEL, file)?.facts.contextLength,
+    ).toBeUndefined();
   });
 
   it("tells listeners only of a change", async () => {
@@ -211,10 +266,36 @@ describe("the server-facts store", () => {
     expect(seen).toEqual([]);
   });
 
-  it("keys by host and port, never by user info", () => {
+  it("keys by scheme, host, port and path, never by user info", async () => {
     expect(serverEndpoint("http://127.0.0.1:8088/v1/")).toBe("127.0.0.1:8088");
     expect(serverEndpoint("http://localhost/v1")).toBe("localhost:80");
     expect(serverEndpoint("http://u:p@127.0.0.1:8088/v1")).toBeUndefined();
+    expect(serverBase("http://127.0.0.1:8088/v1/")).toBe(
+      "http://127.0.0.1:8088/v1",
+    );
+    // Two servers behind one proxy at different paths are kept apart
+    await refreshServerFacts(
+      { apiBase: "http://127.0.0.1:8088/a/v1", model: MODEL },
+      { fetchFn: basalt(), file },
+    );
+    expect(
+      storedServerFacts("http://127.0.0.1:8088/a/v1", MODEL, file),
+    ).toBeDefined();
+    expect(
+      storedServerFacts("http://127.0.0.1:8088/b/v1", MODEL, file),
+    ).toBeUndefined();
+    expect(
+      storedServerFacts("https://127.0.0.1:8088/a/v1", MODEL, file),
+    ).toBeUndefined();
+  });
+
+  it("does not write over a file it cannot read", async () => {
+    fs.writeFileSync(file, "x".repeat(2 * 1024 * 1024));
+    await refreshServerFacts(
+      { apiBase: BASE, model: MODEL },
+      { fetchFn: basalt(), file },
+    );
+    expect(fs.statSync(file).size).toBe(2 * 1024 * 1024);
   });
 });
 
@@ -268,6 +349,7 @@ describe("a model on a server whose facts are stored", () => {
 describe("configChecks", () => {
   const server = {
     endpoint: "127.0.0.1:8088",
+    base: "http://127.0.0.1:8088/v1",
     model: MODEL,
     seenAt: "2026-12-10T05:38:00.000Z",
     facts: parseServerFacts({ models, props, status }, MODEL),
