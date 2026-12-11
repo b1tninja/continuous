@@ -287,9 +287,11 @@ export async function refreshServerFacts(
     facts,
     seenAt: now.toISOString(),
   };
+  // Facts too old to size requests count as new when confirmed: a model
+  // built while they were aged lacks their window and must be rebuilt
   const changed =
     !before ||
-    before.stale ||
+    !usableServerFacts(before, now) ||
     JSON.stringify(before.facts) !== JSON.stringify(facts);
   // The same answer a day later is written too, so freshness holds across
   // processes (cn reads the file)

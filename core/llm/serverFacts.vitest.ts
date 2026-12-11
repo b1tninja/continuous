@@ -215,6 +215,36 @@ describe("the server-facts store", () => {
     expect(usableServerFacts(entry, later)).toBeUndefined();
   });
 
+  it("tells listeners when aged facts are confirmed, so the window comes back", async () => {
+    const heard: string[] = [];
+    onServerFacts((e) => heard.push(e.seenAt));
+    await refreshServerFacts(
+      { apiBase: BASE, model: MODEL },
+      {
+        fetchFn: basalt(),
+        file,
+        now: () => new Date("2026-12-01T00:00:00Z"),
+      },
+    );
+    // The same answer ten days later: the model was built without the
+    // aged window and must be rebuilt with it
+    const again = await refreshServerFacts(
+      { apiBase: BASE, model: MODEL },
+      {
+        fetchFn: basalt(),
+        file,
+        now: () => new Date("2026-12-11T00:00:00Z"),
+      },
+    );
+    expect(heard).toEqual([
+      "2026-12-01T00:00:00.000Z",
+      "2026-12-11T00:00:00.000Z",
+    ]);
+    expect(
+      usableServerFacts(again, new Date("2026-12-11T00:00:00Z")),
+    ).toBeDefined();
+  });
+
   it("drops the old window when the server answers without one", async () => {
     await refreshServerFacts(
       { apiBase: BASE, model: MODEL },
