@@ -38,7 +38,7 @@ export function localOutputLimit(input: {
   if (!outputTokensAvailable) return undefined;
   return Math.max(
     DEFAULT_MAX_TOKENS,
-    Math.min(outputTokensAvailable, LOCAL_MAX_OUTPUT_TOKENS),
+    Math.min(Math.floor(outputTokensAvailable), LOCAL_MAX_OUTPUT_TOKENS),
   );
 }
 
