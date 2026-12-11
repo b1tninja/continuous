@@ -122,7 +122,7 @@ describe("create_new_file", () => {
         extrasWith(files),
       ),
     ).rejects.toThrow(
-      /overwrite set to true.*find-and-replace tool.*Do not delete it/,
+      /use single_find_and_replace, which is preferred.*overwrite set to true.*Do not delete it/,
     );
   });
 
@@ -144,6 +144,30 @@ describe("create_new_file", () => {
     );
     expect(files[URI]).toBe("new\n");
     expect(result[0].content).toBe("File created successfuly");
+  });
+
+  test("an overwrite a checkpoint cannot undo is refused: a large file", async () => {
+    const big = "x".repeat(90_000);
+    const files = { [URI]: big };
+    await expect(
+      createNewFileImpl(
+        { filepath: "report.md", contents: "y", overwrite: true },
+        extrasWith(files),
+      ),
+    ).rejects.toThrow(/could not be undone.*larger than/);
+    expect(files[URI]).toBe(big);
+  });
+
+  test("an overwrite a checkpoint cannot undo is refused: a secret-looking file", async () => {
+    const uri = "file:///w/.env";
+    const files = { [uri]: "KEY=1" };
+    await expect(
+      createNewFileImpl(
+        { filepath: ".env", contents: "KEY=2", overwrite: true },
+        { ...extrasWith(files), allowSecretFiles: true },
+      ),
+    ).rejects.toThrow(/could not be undone.*secret/);
+    expect(files[uri]).toBe("KEY=1");
   });
 
   test("append and overwrite together are refused", async () => {

@@ -10,9 +10,13 @@ import {
 export const createNewFileTool: Tool = {
   type: "function",
   displayTitle: "Create New File",
-  wouldLikeTo: "create {{{ filepath }}}",
-  isCurrently: "creating {{{ filepath }}}",
-  hasAlready: "created {{{ filepath }}}",
+  // An overwrite is named as one where the person approves and reads it
+  wouldLikeTo:
+    "{{#overwrite}}replace all of{{/overwrite}}{{^overwrite}}create{{/overwrite}} {{{ filepath }}}",
+  isCurrently:
+    "{{#overwrite}}replacing all of{{/overwrite}}{{^overwrite}}creating{{/overwrite}} {{{ filepath }}}",
+  hasAlready:
+    "{{#overwrite}}replaced all of{{/overwrite}}{{^overwrite}}created{{/overwrite}} {{{ filepath }}}",
   group: BUILT_IN_GROUP_NAME,
   readonly: false,
   isInstant: true,
@@ -40,7 +44,8 @@ export const createNewFileTool: Tool = {
         },
         overwrite: {
           type: "boolean",
-          description: "Replace all of an existing file's content.",
+          description:
+            "Replace all of an existing file. For a change, prefer find and replace.",
         },
       },
     },

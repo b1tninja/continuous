@@ -7,7 +7,13 @@ import { outsideWriteNote } from "./outsideNote";
 
 import { ToolImpl } from ".";
 import { throwIfFileIsSecurityConcern } from "../../indexing/ignore";
+import {
+  checkpointHoldsSecret,
+  MAX_CHECKPOINT_FILE_BYTES,
+  utf8ByteLength,
+} from "../../util/checkpoints";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
+import { BuiltInToolNames } from "../builtIn";
 import { getCleanUriPath, getUriPathBasename } from "../../util/uri";
 import { getBooleanArg, getStringArg } from "../parseArgs";
 import {
@@ -47,7 +53,32 @@ export function outsideAbsolutePath(
  * detour, which also skipped the checkpoint a tool write takes.
  */
 export function fileExistsMessage(filepath: string): string {
-  return `File ${filepath} already exists, so nothing was written. To replace all of its content, call create_new_file again with overwrite set to true. To change part of it, use the find-and-replace tool. Do not delete it with a terminal command first.`;
+  return `File ${filepath} already exists, so nothing was written. To change part of it, use ${BuiltInToolNames.SingleFindAndReplace}, which is preferred. To replace all of its content, call ${BuiltInToolNames.CreateNewFile} again with overwrite set to true. Do not delete it with a terminal command first.`;
+}
+
+/**
+ * An overwrite is undone from the checkpoint the turn takes before it
+ * (callToolById's snapshotBeforeEdit). The checkpoint skips a file at or
+ * past its size limit and a secret-looking file (util/checkpoints.ts), so
+ * replacing one of those whole could not be undone: refused, with the way
+ * that can.
+ */
+async function throwIfOverwriteCannotBeUndone(
+  filepath: string,
+  uri: string,
+  extras: Parameters<ToolImpl>[1],
+): Promise<void> {
+  const why = checkpointHoldsSecret(uri)
+    ? "it looks like a secret file, which checkpoints do not copy"
+    : utf8ByteLength(await extras.ide.readFile(uri)) >=
+        MAX_CHECKPOINT_FILE_BYTES
+      ? `it is larger than the ${MAX_CHECKPOINT_FILE_BYTES} bytes a checkpoint holds`
+      : undefined;
+  if (!why) return;
+  throw new ContinueError(
+    ContinueErrorReason.Unspecified,
+    `Not overwritten: replacing all of ${filepath} could not be undone, because ${why}. Nothing was written. Change it with ${BuiltInToolNames.SingleFindAndReplace} instead.`,
+  );
 }
 
 export const createNewFileImpl: ToolImpl = async (args, extras) => {
@@ -99,6 +130,9 @@ export const createNewFileImpl: ToolImpl = async (args, extras) => {
         ContinueErrorReason.FileNotFound,
         `File ${filepath} does not exist yet. Create it first, without append.`,
       );
+    }
+    if (exists && overwrite) {
+      await throwIfOverwriteCannotBeUndone(filepath, resolvedFileUri, extras);
     }
     const before = append ? await extras.ide.readFile(resolvedFileUri) : "";
     await extras.ide.writeFile(resolvedFileUri, before + contents);

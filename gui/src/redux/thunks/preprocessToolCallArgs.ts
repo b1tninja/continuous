@@ -1,5 +1,6 @@
 import { ToolCallState } from "core";
 import {
+  editArgumentsAreFragment,
   editArgumentsMissing,
   editFailureCauseOf,
   editFailureResult,
@@ -127,7 +128,14 @@ export async function preprocessToolCalls(
         // A fragment is not sent back as the call: the result shows the
         // correct shape instead. The call is the newest message, not yet
         // sent, and keeps its id, so the cached prefix and the pairing hold.
-        if (isIdeEditTool(toolName) && editArgumentsMissing(errorReason)) {
+        if (
+          isIdeEditTool(toolName) &&
+          editArgumentsMissing(errorReason) &&
+          editArgumentsAreFragment(
+            tcState.toolCall.function.arguments,
+            tcState.parsedArgs,
+          )
+        ) {
           dispatch(clearToolCallArguments({ toolCallId: tcState.toolCallId }));
         }
         dispatch(

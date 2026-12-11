@@ -119,7 +119,7 @@ describe("3.2 IDE-only wordings produced in core", () => {
     await expect(
       createNewFileImpl({ filepath: "there.txt", contents: "y" }, extras),
     ).rejects.toThrow(
-      "File there.txt already exists, so nothing was written. To replace all of its content, call create_new_file again with overwrite set to true. To change part of it, use the find-and-replace tool. Do not delete it with a terminal command first.",
+      "File there.txt already exists, so nothing was written. To change part of it, use single_find_and_replace, which is preferred. To replace all of its content, call create_new_file again with overwrite set to true. Do not delete it with a terminal command first.",
     );
   });
 

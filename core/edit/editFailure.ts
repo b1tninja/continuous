@@ -110,6 +110,29 @@ export function editArgumentsMissing(
   );
 }
 
+/**
+ * The arguments are a fragment, not an edit with a mistake in it: they do
+ * not parse as a JSON object (the lenient parser filled in the rest), or the
+ * path carries JSON (`src/a.ts{`, `"old_string": ...`). An edit whose JSON is
+ * whole but misses a field, a multi_edit with one bad entry, or edits sent as
+ * a string are what the model meant, and stay in the conversation.
+ */
+export function editArgumentsAreFragment(
+  rawArguments: string | undefined,
+  parsedArgs: unknown,
+): boolean {
+  try {
+    const parsed = JSON.parse(rawArguments ?? "");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  const filepath = (parsedArgs as { filepath?: unknown } | undefined)?.filepath;
+  return typeof filepath === "string" && /[{}"\n\r]/.test(filepath);
+}
+
 export interface EditFailure {
   /** The tool as the model called it. */
   tool: string;
