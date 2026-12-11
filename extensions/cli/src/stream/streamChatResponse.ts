@@ -947,6 +947,7 @@ async function runTurn(
         preCompactionResult.wasCompacted ? undefined : held.thinkingCut,
       ),
       isCompacting,
+      model.model,
     );
     const response = await processStreamingResponse({
       isHeadless,

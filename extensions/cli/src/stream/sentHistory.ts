@@ -1,4 +1,5 @@
 import type { ChatHistoryItem } from "core/index.js";
+import { thinkingCutAfterCompaction } from "core/tools/toolListHold.js";
 import { withLoopPlanBlock } from "core/util/loopMode.js";
 import { renderChatMessage } from "core/util/messageContent.js";
 
@@ -9,6 +10,7 @@ import {
   loopRequestHistory,
 } from "../loop/loopSession.js";
 import { updateSessionLoop } from "../session.js";
+import { withoutReasoningBefore } from "../tools/toolListHold.js";
 
 import { checkpointIndex, userTurnsIn } from "./checkpoint.js";
 
@@ -57,10 +59,23 @@ export interface SentHistory {
 
 /** The history the request sends, and where its user turns are counted from. */
 export function sentHistory(
-  history: ChatHistoryItem[],
+  all: ChatHistoryItem[],
   isCompacting = false,
+  /** The model the request goes to, for its reasoning (below) */
+  modelId?: string,
 ): SentHistory {
-  const at = checkpointIndex(history);
+  const at = checkpointIndex(all);
+  // Reasoning in the turns a compaction kept was signed with the summarised
+  // turns in front of it: on a model with the prefix check it is a 400 to
+  // send it after the summary (core thinkingCutAfterCompaction, as the IDE)
+  const history = withoutReasoningBefore(
+    all,
+    thinkingCutAfterCompaction({
+      modelId,
+      summaryIndex: at,
+      historyLengthAtCompaction: all[at]?.conversationSummaryHistoryLength,
+    }),
+  );
   const loop = getSessionLoop();
   const runs = !!loop?.current && isMainHistory(isCompacting);
   const start = runs

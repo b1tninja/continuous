@@ -176,3 +176,53 @@ describe("what shows a compacted history", () => {
     expect(text).not.toContain("Previous conversation summary");
   });
 });
+
+describe("signed reasoning in the kept tail after a compaction", () => {
+  beforeEach(() => {
+    svc.ready = true;
+    resetLoopMemory();
+    startNewSession();
+  });
+
+  const signed = (content: string, sig: string): ChatHistoryItem => ({
+    ...assistant(content),
+    reasoning: {
+      active: false,
+      text: "thinking",
+      details: [{ type: "reasoning.text", text: "t", signature: sig }],
+    } as never,
+  });
+  /** u0 a0 [summary, made when the history was 5 long] u1 a1 | u2 a2 */
+  const history = (): ChatHistoryItem[] => [
+    user("u0"),
+    signed("a0", "S0"),
+    summaryItem("SUMMARY", 5),
+    user("u1"),
+    signed("a1", "S1"),
+    user("u2"),
+    signed("a2", "S2"),
+  ];
+  const details = (items: ChatHistoryItem[]) =>
+    JSON.stringify(items.map((h) => h.reasoning?.details ?? null));
+
+  it("is not sent again on a model with the prefix check, newer reasoning is", () => {
+    const sent = sentHistory(history(), false, "claude-opus-5-5");
+    expect(details(sent.history)).not.toContain("S1");
+    expect(details(sent.history)).toContain("S2");
+  });
+
+  it("is sent as it was on other models, and after an old session's summary", () => {
+    expect(details(sentHistory(history(), false, "gpt-5").history)).toContain(
+      "S1",
+    );
+    const old = history();
+    old[2] = summaryItem("SUMMARY");
+    expect(
+      details(sentHistory(old, false, "claude-opus-5-5").history),
+    ).toContain("S1");
+  });
+
+  it("a compaction records the history length it left", () => {
+    expect(summaryItem("S", 9).conversationSummaryHistoryLength).toBe(9);
+  });
+});
