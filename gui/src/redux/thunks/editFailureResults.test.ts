@@ -57,11 +57,12 @@ describe("an edit refused while its arguments are checked", () => {
       editCall(BuiltInToolNames.SingleFindAndReplace, args),
       {
         errorReason: ContinueErrorReason.FindAndReplaceOldStringNotFound,
-        errorMessage: 'Edit at index 0: string not found in file: "x"',
+        errorMessage:
+          'old_string was not found in the file. Its first line: "x"',
       },
     );
     expect(text).toBe(
-      'single_find_and_replace did not change src/a.ts: the old text was not found in the file.\nEdit at index 0: string not found in file: "x".\nsrc/a.ts is unchanged. Read src/a.ts again and retry with the exact current text. Do not rewrite the whole file.',
+      'single_find_and_replace did not change src/a.ts: the old text was not found in the file.\nold_string was not found in the file. Its first line: "x".\nsrc/a.ts is unchanged. Read the part of src/a.ts you mean with read_file and copy old_string from that output. If the text is not there, it may be in another file (grep_search for a distinctive word of it) or already changed.',
     );
   });
 
@@ -94,7 +95,7 @@ describe("an edit refused while its arguments are checked", () => {
       },
     );
     expect(text).toBe(
-      "single_find_and_replace did not change src/a.ts: the file does not exist. Nothing was written. Check the path and retry with a file that exists.",
+      "single_find_and_replace did not change src/a.ts: the file does not exist. Nothing was written.\nNo file is at this path. Find the real path with ls or file_glob_search and edit that path; to make a new file, use create_new_file.",
     );
   });
 });
@@ -143,8 +144,9 @@ describe("an edit that fails when it runs", () => {
     expect(text).toMatch(
       /^single_find_and_replace did not change src\/a\.ts: the old text was not found in the file\.\n/,
     );
+    // Nothing in the file is close: the step says where else to look
     expect(text).toMatch(
-      /src\/a\.ts is unchanged\. Read src\/a\.ts again and retry with the exact current text\. Do not rewrite the whole file\.$/,
+      /src\/a\.ts is unchanged\. Read the part of src\/a\.ts you mean with read_file and copy old_string from that output\./,
     );
     expect(text).not.toMatch(/try something else/);
   });

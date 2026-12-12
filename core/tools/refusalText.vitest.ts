@@ -155,10 +155,10 @@ describe("the refusals that used to carry their own copy", () => {
 });
 
 describe("no result ends in the generic tail", () => {
-  it("a call whose stream closed says what to send next", () => {
+  it("a call whose stream closed says how to make it differently", () => {
     const text = interruptedToolCallResult("multi_edit");
     expect(text).toBe(
-      "Your multi_edit call was cut off: the connection closed while its arguments were arriving, so it was not run and nothing was written. Send the same call again. If it is cut off again, send it in smaller pieces, each in its own call.",
+      "Your multi_edit call was cut off: the connection closed while its arguments were arriving, so it was not run and nothing was written. A long call is the one most exposed to a closed connection: put fewer edits in each multi_edit call, each with a short old_string (a few lines).",
     );
     expect(text).not.toMatch(/please|something else|!/i);
   });

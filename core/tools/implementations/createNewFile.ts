@@ -53,7 +53,7 @@ export function outsideAbsolutePath(
  * detour, which also skipped the checkpoint a tool write takes.
  */
 export function fileExistsMessage(filepath: string): string {
-  return `File ${filepath} already exists, so nothing was written. To change part of it, use ${BuiltInToolNames.SingleFindAndReplace}, which is preferred. To replace all of its content, call ${BuiltInToolNames.CreateNewFile} again with overwrite set to true. Do not delete it with a terminal command first.`;
+  return `File ${filepath} already exists, so nothing was written. To change part of it, use your find-and-replace edit tool (${BuiltInToolNames.MultiEdit} or ${BuiltInToolNames.SingleFindAndReplace}), which is preferred. To replace all of its content, set overwrite to true in the ${BuiltInToolNames.CreateNewFile} call. Do not delete it with a terminal command first.`;
 }
 
 /**

@@ -82,14 +82,17 @@ export const RETRY_ADVICE: Readonly<Record<WebOutcomeCode, RetryAdvice>> = {
   forbidden: "no",
   "rate-limited": "after-delay",
   "host-limit": "after-delay",
-  timeout: "once",
+  // A transient failure is "no" too: nothing yet notices a second identical
+  // fetch (repeatOutcome is not produced), so advice to try once more would
+  // be advice to repeat the call with nothing changed
+  timeout: "no",
   dns: "no",
-  "dns-temporary": "once",
+  "dns-temporary": "no",
   tls: "no",
-  connection: "once",
+  connection: "no",
   "not-found": "no",
   gone: "no",
-  "server-error": "once-later",
+  "server-error": "no",
   "client-error": "no",
   repeat: "no",
   expired: "fetch-again",
@@ -664,7 +667,7 @@ export function timeoutOutcome(p: {
 }): WebOutcome {
   return outcome(
     "timeout",
-    `Not fetched: ${p.host} did not finish answering within ${secondsText(Math.max(1, p.seconds))}. One retry may help if the site was slow; if it times out again, the page is too slow for this tool, so do not retry a third time.`,
+    `Not fetched: ${p.host} did not finish answering within ${secondsText(Math.max(1, p.seconds))}. Nothing here notices a second try or makes it faster, so treat the page as too slow for this tool: use another source for it, or tell the person.`,
     { host: p.host },
   );
 }
@@ -682,7 +685,7 @@ export function dnsOutcome(p: { host: string }): WebOutcome {
 export function dnsTemporaryOutcome(p: { host: string }): WebOutcome {
   return outcome(
     "dns-temporary",
-    `Not fetched: the DNS lookup for ${p.host} failed temporarily. One retry may help; if it fails again, tell the person their network or resolver may be down.`,
+    `Not fetched: the DNS lookup for ${p.host} failed temporarily, which this call cannot change. Use what you already have, or tell the person their network or resolver may be down.`,
     { host: p.host },
   );
 }
@@ -705,7 +708,7 @@ export function connectionOutcome(p: {
 }): WebOutcome {
   return outcome(
     "connection",
-    `Not fetched: the connection to ${p.host} was ${p.failure}. One retry may help if the site was restarting; if it fails again, do not retry, and tell the person.`,
+    `Not fetched: the connection to ${p.host} was ${p.failure}, which this call cannot change. Use another source for it, or tell the person the site cannot be reached.`,
     { host: p.host },
   );
 }
@@ -736,7 +739,7 @@ export function serverErrorOutcome(p: {
 }): WebOutcome {
   return outcome(
     "server-error",
-    `Not read: ${p.host} answered ${statusWithReason(p.status, p.statusText)}. The site failed; an immediate retry rarely helps. Try once more after other work, and not again after that.`,
+    `Not read: ${p.host} answered ${statusWithReason(p.status, p.statusText)}. The site failed, which this call cannot change. Use another source for it, or tell the person the site is failing.`,
     { host: p.host, httpStatus: p.status },
   );
 }

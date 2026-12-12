@@ -1,4 +1,5 @@
 import { ContinueErrorReason } from "../util/errors";
+import { REGION_HEADING } from "./searchAndReplace/recoverMatch";
 
 /**
  * What the model is told when an edit tool did not change the file. "Failed
@@ -153,13 +154,95 @@ export interface EditFailure {
   usage?: string;
 }
 
-const REREAD = (file: string) =>
-  `Read ${file} again and retry with the exact current text. Do not rewrite the whole file.`;
+/**
+ * Every result here ends in a next step that differs from the call that
+ * failed: never "send it again". A model told to resend sends the same call,
+ * and the same call meets the same file (the owner's sessions: 25 of 394
+ * failed edits were followed by the identical call, and it failed again each
+ * time). So each step is one of:
+ *  (a) build the next call from what this result attaches (the file's lines
+ *      nearest old_string, the places it occurs, the tool's shape), which the
+ *      failed call did not have;
+ *  (c) change the tool or the approach (single_find_and_replace in place of
+ *      a model merge, create_new_file in place of the editor, ls for a path);
+ *  (d) stop and tell the person.
+ * A file that changed (file-changed, an apply that stopped part-way) is the
+ * one case where reading it again is new information. editRepeat.ts catches
+ * the identical call anyway, and says so.
+ */
+
+/** Whether the failing step attached the file's lines nearest old_string. */
+function hasRegion(detail: string | undefined): boolean {
+  return !!detail?.includes(REGION_HEADING);
+}
 
 function sentence(text: string | undefined): string | undefined {
   const trimmed = text?.trim();
   if (!trimmed) return undefined;
-  return /[.!?:]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  // A detail that ends in quoted file text (a fence) keeps it as it is
+  return /[.!?:]$|`{3,}$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/** The step after an edit failed, by what failed and which tool it was. */
+export function editNextStep(
+  tool: string,
+  cause: EditFailureCause,
+  file: string,
+  options: {
+    detail?: string;
+    notApplied?: EditNotAppliedReason;
+    usage?: string;
+  } = {},
+): string {
+  const multi = tool === "multi_edit";
+  switch (cause) {
+    case "not-found": {
+      const copy = hasRegion(options.detail)
+        ? `The lines of ${file} nearest to old_string are shown above as they are now: build old_string from them, copied exactly (a few lines, enough to occur once).`
+        : `Read the part of ${file} you mean with read_file and copy old_string from that output. If the text is not there, it may be in another file (grep_search for a distinctive word of it) or already changed.`;
+      return multi
+        ? `${copy} The edits before the failing one apply first, so its old_string must match the text they leave.`
+        : copy;
+    }
+    case "not-unique":
+      return "Add a line from just before or after the place you mean, so old_string occurs once (the places are listed above), or set replace_all to true to change every one.";
+    case "file-changed":
+      return `${file} changed after this edit read it, so the edit was built from text that is no longer there. Read ${file} with read_file and build the edit from what it holds now.`;
+    case "file-missing":
+      return "No file is at this path. Find the real path with ls or file_glob_search and edit that path; to make a new file, use create_new_file.";
+    case "invalid-arguments":
+      if (!options.usage) return "Change the argument named above.";
+      return multi
+        ? "Build the next call from the shape and example below, with your own values: edits is a JSON array of objects, each with old_string and new_string."
+        : "Build the next call from the shape and example below, with your own values.";
+    case "apply-failed":
+      switch (options.notApplied) {
+        case EditNotAppliedReason.NoApplyModel:
+          return tool === "edit_existing_file"
+            ? `edit_existing_file needs a model to merge the change, and none is available. Make the change with single_find_and_replace, which needs no model: old_string a few exact lines from ${file}, new_string their replacement.`
+            : "Do not send this call again. Say that the edit could not be applied and why.";
+        case EditNotAppliedReason.NoEditor:
+        case EditNotAppliedReason.NoDiffView:
+          return `This does not depend on the edit's text: the editor could not open ${file} for it, so another edit of ${file} is likely to fail the same way. If you have read all of ${file}, write its full new contents with create_new_file and overwrite set to true, which does not go through the editor; otherwise tell the person that ${file} could not be opened for editing.`;
+        default:
+          // An apply that threw may have stopped part-way
+          return `An apply that fails can stop part-way, so ${file} may hold part of this edit. Read ${file} with read_file, then make only what is still missing, as a new edit built from that output.`;
+      }
+    default:
+      return "";
+  }
+}
+
+/** The IDE's reason named in a result this file wrote, if one is. */
+export function notAppliedReasonIn(
+  text: string,
+): EditNotAppliedReason | undefined {
+  return (Object.keys(NOT_APPLIED_DETAIL) as EditNotAppliedReason[]).find(
+    (r) => {
+      const said = NOT_APPLIED_DETAIL[r];
+      return !!said && text.includes(said);
+    },
+  );
 }
 
 /** The tool result for an edit that did not change the file. */
@@ -179,30 +262,44 @@ export function editFailureResult(failure: EditFailure): string {
   const lines = (...parts: (string | undefined)[]) =>
     parts.filter((p): p is string => !!p).join("\n");
 
+  const next = editNextStep(tool, cause, file, {
+    detail: failure.detail,
+    notApplied: failure.notApplied,
+    usage: failure.usage,
+  });
+
   switch (cause) {
     case "not-found":
       return lines(
         `${lead}: the old text was not found in the file.`,
         detail,
-        `${unchanged} ${REREAD(file)}`,
+        `${unchanged} ${next}`,
       );
     case "not-unique":
       return lines(
         `${lead}: the old text was found more than once.`,
         detail,
-        `${unchanged} Retry with more surrounding lines in old_string, or with replace_all set to true. Do not rewrite the whole file.`,
+        `${unchanged} ${next}`,
       );
+    // The first line says what failed, and the step follows on its own line:
+    // a repeat of the call quotes that first line (editRepeat.ts)
     case "file-changed":
-      return `${lead}: the file changed since it was read (it was typed in, or changed on disk). Nothing from this call was written. ${REREAD(file)}`;
+      return lines(
+        `${lead}: the file changed since it was read (it was typed in, or changed on disk). Nothing from this call was written.`,
+        next,
+      );
     case "file-missing":
-      return `${lead}: the file does not exist. Nothing was written. Check the path and retry with a file that exists.`;
+      return lines(
+        `${lead}: the file does not exist. Nothing was written.`,
+        next,
+      );
     case "rejected":
       return `The person rejected this ${tool} edit of ${file}. ${File} is unchanged. Do not send the same edit again.`;
     case "invalid-arguments":
       return lines(
         `${lead}: the arguments are not a valid edit.`,
         detail,
-        `${unchanged} Correct the arguments and send the call again.`,
+        `${unchanged} ${next}`,
         failure.usage,
       );
     case "apply-failed": {
@@ -212,23 +309,69 @@ export function editFailureResult(failure: EditFailure): string {
       if (failure.notApplied === EditNotAppliedReason.FileChanged) {
         return editFailureResult({ ...failure, cause: "file-changed" });
       }
-      if (failure.notApplied === EditNotAppliedReason.NoApplyModel) {
-        // A retry meets the same missing model
-        return `${lead}: the apply step failed. ${reason} Nothing was written. Do not send this call again. Say that the edit could not be applied and why.`;
-      }
       if (failure.notApplied) {
-        return `${lead}: the apply step failed. ${reason} Nothing was written. Send the edit again once. Do not rewrite the whole file.`;
+        return lines(
+          `${lead}: the apply step failed. ${reason} Nothing was written.`,
+          next,
+        );
       }
-      // An apply that threw may have stopped part-way
       return lines(
         `${lead}: the apply step failed${reason ? "." : " and gave no reason."}`,
         reason,
-        `Read ${file} to see what it holds now, then send the edit again once. Do not rewrite the whole file.`,
+        next,
       );
     }
     default:
       return lines(`${lead}.`, detail, unchanged);
   }
+}
+
+function ordinal(n: number): string {
+  const suffix =
+    n % 100 >= 11 && n % 100 <= 13
+      ? "th"
+      : (({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ??
+        "th");
+  return `${n}${suffix}`;
+}
+
+/** From this many identical failed calls in a row, the result says to stop. */
+export const REPEATED_EDIT_STOP_AT = 3;
+
+export interface RepeatedEdit extends EditFailure {
+  /** Identical calls in a row, this one included (2 or more). */
+  count: number;
+  /** The first line of the first of them to fail: what failed. */
+  firstFailure: string;
+}
+
+/**
+ * The result of an edit call identical to the failed one just before it
+ * (editRepeat.ts finds it). It was not applied: it says what failed the
+ * first time, that nothing changed since, and a step that differs. From the
+ * third in a row it says to stop and tell the person.
+ */
+export function repeatedEditResult(repeat: RepeatedEdit): string {
+  const named = repeat.file?.trim();
+  const file = named || "the file";
+  const lead = `${repeat.tool} did not change ${file}`;
+  const was = JSON.stringify(repeat.firstFailure);
+  if (repeat.count >= REPEATED_EDIT_STOP_AT) {
+    return `${lead}: this is the ${ordinal(repeat.count)} identical ${repeat.tool} call in a row, and each one failed the same way: ${was}. It was not applied. Stop sending this edit. Tell the person which change you were trying to make to ${file}, quote the text you meant to replace, and say that the edit does not apply; or make a different change.`;
+  }
+  const next = editNextStep(repeat.tool, repeat.cause, file, {
+    detail: repeat.detail,
+    notApplied: repeat.notApplied,
+    usage: repeat.usage,
+  });
+  const lines = [
+    `${lead}: this call is identical to the one just before it, which failed: ${was}.`,
+    `${named ?? "The file"} is as it was then, so this call fails the same way, and it was not applied.`,
+    sentence(repeat.detail),
+    next,
+    repeat.cause === "invalid-arguments" ? repeat.usage : undefined,
+  ];
+  return lines.filter((l): l is string => !!l).join("\n");
 }
 
 /**

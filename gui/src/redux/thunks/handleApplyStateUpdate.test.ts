@@ -412,7 +412,7 @@ describe("handleApplyStateUpdate", () => {
         vi.mocked(updateToolCallOutput).mock.calls[0][0].contextItems[0]
           .content;
       expect(content).toBe(
-        "multi_edit did not change src/a.ts: the apply step failed and gave no reason.\nRead src/a.ts to see what it holds now, then send the edit again once. Do not rewrite the whole file.",
+        "multi_edit did not change src/a.ts: the apply step failed and gave no reason.\nAn apply that fails can stop part-way, so src/a.ts may hold part of this edit. Read src/a.ts with read_file, then make only what is still missing, as a new edit built from that output.",
       );
       expect(content).not.toMatch(/Failed to edit/);
     });
@@ -648,7 +648,7 @@ describe("applyForEditTool", () => {
             name: "Apply Error",
             description: "Failed to apply changes",
             content:
-              "unused did not change test.txt: the apply step failed.\nRequest failed.\nRead test.txt to see what it holds now, then send the edit again once. Do not rewrite the whole file.",
+              "unused did not change test.txt: the apply step failed.\nRequest failed.\nAn apply that fails can stop part-way, so test.txt may hold part of this edit. Read test.txt with read_file, then make only what is still missing, as a new edit built from that output.",
             hidden: false,
           },
         ],
@@ -693,7 +693,7 @@ describe("applyForEditTool", () => {
         vi.mocked(updateToolCallOutput).mock.calls[0][0].contextItems[0]
           .content,
       ).toBe(
-        "single_find_and_replace did not change src/a.ts: the file changed since it was read (it was typed in, or changed on disk). Nothing from this call was written. Read src/a.ts again and retry with the exact current text. Do not rewrite the whole file.",
+        "single_find_and_replace did not change src/a.ts: the file changed since it was read (it was typed in, or changed on disk). Nothing from this call was written.\nsrc/a.ts changed after this edit read it, so the edit was built from text that is no longer there. Read src/a.ts with read_file and build the edit from what it holds now.",
       );
     });
 
@@ -736,7 +736,7 @@ describe("applyForEditTool", () => {
             name: "Apply Error",
             description: "Failed to apply changes",
             content:
-              "unused did not change test.txt: the apply step failed and gave no reason.\nRead test.txt to see what it holds now, then send the edit again once. Do not rewrite the whole file.",
+              "unused did not change test.txt: the apply step failed and gave no reason.\nAn apply that fails can stop part-way, so test.txt may hold part of this edit. Read test.txt with read_file, then make only what is still missing, as a new edit built from that output.",
             hidden: false,
           },
         ],

@@ -46,23 +46,101 @@ export function stoppedForLength(
   return LENGTH_STOP_REASONS.has(stopReason.toLowerCase());
 }
 
+function ordinal(n: number): string {
+  const suffix =
+    n % 100 >= 11 && n % 100 <= 13
+      ? "th"
+      : (({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ??
+        "th");
+  return `${n}${suffix}`;
+}
+
+/**
+ * How to make a call of this tool smaller, by tool: the IDE's names and the
+ * CLI's. A broken call is never handed back to be sent as it was: these say
+ * what to change.
+ */
+export function smallerCall(toolName: string): string {
+  switch (toolName) {
+    case "multi_edit":
+    case "MultiEdit":
+      return `put fewer edits in each ${toolName} call, each with a short old_string (a few lines)`;
+    case "single_find_and_replace":
+    case "Edit":
+      return "use a short old_string and new_string (a few lines each), and split a large change into several calls";
+    case "edit_existing_file":
+      return "write only the changed lines, with placeholders for the rest, or make the change with single_find_and_replace";
+    case "create_new_file":
+      return "create the file with its first part, then call create_new_file with append set to true for each further part";
+    case "Write":
+      return "write the file's first part, then add the rest with your edit tool (old_string: the last lines written; new_string: those lines and the next part)";
+    default:
+      return "split the work into several smaller calls";
+  }
+}
+
+/** A step that differs from the call shape that keeps arriving broken. */
+function otherShape(toolName: string): string {
+  switch (toolName) {
+    case "multi_edit":
+    case "MultiEdit":
+      return `Send one edit per ${toolName} call, with an old_string of a few lines.`;
+    case "single_find_and_replace":
+    case "Edit":
+      return "Split the change into several calls, each with an old_string of one to three lines.";
+    case "edit_existing_file":
+      return "Make the change with single_find_and_replace instead: old_string a few exact lines of the file, new_string their replacement.";
+    case "create_new_file":
+      return "Create the file with only its first 50 lines, then add the rest 50 lines at a time with append set to true.";
+    default:
+      return `Split the work into much smaller calls, or do it with another tool than ${toolName}.`;
+  }
+}
+
+/** Starts every result of `incompleteToolCallResult`, so a caller can count them. */
+export function incompleteResultPrefix(toolName: string): string {
+  return `Your ${toolName} call's arguments arrived incomplete`;
+}
+
 /**
  * What the model sees when its tool call's arguments arrived incomplete but
  * the reply did not hit the output limit (it stopped for a tool call or
- * ended normally). Sending smaller pieces would not help; sending the call
- * again does. Seen when argument fragments were attached to the wrong call.
+ * ended normally). Seen when argument fragments were attached to the wrong
+ * call of a reply with several. The harness cannot make the same call
+ * arrive whole, so the result says what to change: make it the only call of
+ * the reply, and smaller. `count` is how many calls to this tool in a row
+ * arrived incomplete, this one included: the second says to change the
+ * call's shape, and from the third to stop and tell the person.
  */
-export function incompleteToolCallResult(toolName: string): string {
-  return `Your ${toolName} call's arguments arrived incomplete, so it was not run and nothing was written. This was not the output limit: the reply ended normally. Send the same call again.`;
+export function incompleteToolCallResult(toolName: string, count = 1): string {
+  const head = `${incompleteResultPrefix(toolName)}, so it was not run and nothing was written.`;
+  if (count >= 3) {
+    return `${head} This is the ${ordinal(count)} ${toolName} call in a row to arrive incomplete. Stop calling ${toolName}: tell the person that its calls keep arriving incomplete, and what you were trying to do.`;
+  }
+  if (count === 2) {
+    return `${head} This is the 2nd ${toolName} call in a row to arrive incomplete, so calls of this shape are not arriving whole. ${otherShape(toolName)} If that arrives incomplete too, stop and tell the person.`;
+  }
+  return `${head} This was not the output limit: the reply ended normally, but part of the call's arguments did not arrive. Build the call differently: make it the only tool call in the reply, and ${smallerCall(toolName)}.`;
+}
+
+/** Starts every result of `interruptedToolCallResult`, so a caller can count them. */
+export function interruptedResultPrefix(toolName: string): string {
+  return `Your ${toolName} call was cut off: the connection closed`;
 }
 
 /**
  * What the model sees when the connection closed while its tool call's
- * arguments were still arriving. Not the output limit, and not a reply that
- * ended: the same call may well go through.
+ * arguments were still arriving. The harness cannot resend the model's call,
+ * and a long call is the one most exposed to a closed connection, so the
+ * result says how to make it shorter; `count` (calls in a row cut off this
+ * way) from the second says to stop and tell the person.
  */
-export function interruptedToolCallResult(toolName: string): string {
-  return `Your ${toolName} call was cut off: the connection closed while its arguments were arriving, so it was not run and nothing was written. Send the same call again. If it is cut off again, send it in smaller pieces, each in its own call.`;
+export function interruptedToolCallResult(toolName: string, count = 1): string {
+  const head = `${interruptedResultPrefix(toolName)} while its arguments were arriving, so it was not run and nothing was written.`;
+  if (count >= 2) {
+    return `${head} This is the ${ordinal(count)} call in a row cut off this way. Stop and tell the person that the connection keeps closing in the middle of a reply, and what you were about to do.`;
+  }
+  return `${head} A long call is the one most exposed to a closed connection: ${smallerCall(toolName)}.`;
 }
 
 /** What the model sees when its tool call was cut off and not run. */
@@ -71,5 +149,5 @@ export function truncatedToolCallResult(
   maxTokens: number | undefined,
 ): string {
   const limit = maxTokens ? ` of ${maxTokens} tokens` : "";
-  return `Your ${toolName} call was cut off at the output limit${limit}, so it was not run and nothing was written. ${toolName === "create_new_file" ? "Send it again in smaller pieces: create the file with its first part, then call create_new_file with append set to true for each further part." : "Send it again in smaller pieces, each in its own call."}`;
+  return `Your ${toolName} call was cut off at the output limit${limit}, so it was not run and nothing was written. Make each call well under the limit: ${smallerCall(toolName)}.`;
 }

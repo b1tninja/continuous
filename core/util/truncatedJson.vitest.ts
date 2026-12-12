@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   incompleteToolCallResult,
+  interruptedToolCallResult,
   isTruncatedJson,
   stoppedForLength,
   truncatedToolCallResult,
@@ -34,7 +35,7 @@ describe("isTruncatedJson", () => {
     const text = truncatedToolCallResult("create_new_file", 4096);
     expect(text).toContain("output limit of 4096 tokens");
     expect(text).toContain("nothing was written");
-    expect(text).toContain("smaller pieces");
+    expect(text).toContain("Make each call well under the limit");
     expect(text).toContain("append set to true");
     expect(truncatedToolCallResult("multi_edit", undefined)).not.toContain(
       "append",
@@ -65,12 +66,43 @@ describe("stoppedForLength", () => {
 });
 
 describe("incompleteToolCallResult", () => {
-  test("says it was not the output limit and to send the call again", () => {
+  test("says it was not the output limit and how to build the call differently", () => {
     const text = incompleteToolCallResult("multi_edit");
     expect(text).toContain("multi_edit");
     expect(text).toContain("nothing was written");
     expect(text).toContain("not the output limit");
-    expect(text).toContain("Send the same call again");
-    expect(text).not.toContain("smaller pieces");
+    expect(text).toContain(
+      "Build the call differently: make it the only tool call in the reply, and put fewer edits in each multi_edit call",
+    );
+    expect(text).not.toMatch(/send the same call|again/i);
+  });
+
+  test("the 2nd in a row changes the call's shape, by tool", () => {
+    expect(incompleteToolCallResult("multi_edit", 2)).toContain(
+      "This is the 2nd multi_edit call in a row to arrive incomplete, so calls of this shape are not arriving whole. Send one edit per multi_edit call",
+    );
+    expect(incompleteToolCallResult("edit_existing_file", 2)).toContain(
+      "Make the change with single_find_and_replace instead",
+    );
+    expect(incompleteToolCallResult("create_new_file", 2)).toContain(
+      "only its first 50 lines",
+    );
+  });
+
+  test("from the 3rd it says to stop and tell the person", () => {
+    expect(incompleteToolCallResult("Edit", 3)).toContain(
+      "This is the 3rd Edit call in a row to arrive incomplete. Stop calling Edit: tell the person",
+    );
+  });
+});
+
+describe("interruptedToolCallResult", () => {
+  test("the first says how to make the call shorter; the 2nd says stop", () => {
+    expect(interruptedToolCallResult("create_new_file")).toContain(
+      "A long call is the one most exposed to a closed connection: create the file with its first part",
+    );
+    expect(interruptedToolCallResult("create_new_file", 2)).toContain(
+      "This is the 2nd call in a row cut off this way. Stop and tell the person",
+    );
   });
 });

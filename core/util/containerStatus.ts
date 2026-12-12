@@ -126,10 +126,10 @@ export function containerUnavailableMessage(
     case "not-installed":
       return `Commands are set to run in a ${status.runtime} container, but \`${status.runtime}\` is not installed. ${INSTALL[status.runtime]}. Or set continuous.terminal.shell back to default. The command was not run.`;
     case "installed-but-unusable":
-      return `Commands are set to run in a ${status.runtime} container, but ${status.runtime} is not answering: its daemon is not running. ${
+      return `Commands are set to run in a ${status.runtime} container, but ${status.runtime} is not answering: its daemon is not running. The command was not run, and every command fails this way until the person starts it: tell them to ${
         status.runtime === "docker"
-          ? "Start Docker Desktop, or on Linux `sudo systemctl start docker`"
-          : "Run `podman machine start` (Windows and macOS)"
-      }, then run the command again. The command was not run.`;
+          ? "start Docker Desktop, or on Linux `sudo systemctl start docker`"
+          : "run `podman machine start` (Windows and macOS)"
+      }.`;
   }
 }

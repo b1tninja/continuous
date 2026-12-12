@@ -76,7 +76,7 @@ describe("detectShellHints on the terminal command path", () => {
     expect(r.reason).toContain("The command was not run");
     expect(r.reason).toContain("Windows PowerShell 5.1");
     expect(r.reason).toContain("Instead:");
-    expect(r.reason).toContain("Fix it and call again");
+    expect(r.reason).toContain("The same text fails the same way");
   });
 
   it("runs && as written once the Check shell commands switch is off", () => {

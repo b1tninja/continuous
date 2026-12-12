@@ -49,7 +49,7 @@ describe("3.1 shared wordings", () => {
     expect(text).toContain("Writing the call out as text does not count");
   });
 
-  test("#15 a command the shell cannot parse is refused with the fix and a retry line", () => {
+  test("#15 a command the shell cannot parse is refused with the fix, never a resend", () => {
     const decision = shellHintDecision(
       "cd D:\\code\\gta6 && python -m pytest -q",
       "powershell",
@@ -59,15 +59,17 @@ describe("3.1 shared wordings", () => {
       /^The command was not run: .* cannot parse it\./,
     );
     expect(decision?.reason).toContain("Instead:");
-    expect(decision?.reason).toMatch(/Fix it and call again\.$/);
+    expect(decision?.reason).toMatch(
+      /The same text fails the same way: change it as the Instead says, or write it to a script file and run that file\.$/,
+    );
   });
 
   test("#19 an old string found twice names the count and both ways out", () => {
     const file = "a = 1\nb = 2\na = 1\n";
     expect(() =>
-      executeFindAndReplace(file, "a = 1", "a = 3", false, 2),
+      executeFindAndReplace(file, "a = 1", "a = 3", false, 2, true),
     ).toThrow(
-      /Edit at index 2: String "a = 1" appears 2 times in the file\. Either provide a more specific string with surrounding context to make it unique, or use replace_all=true/,
+      /Edit at index 2: old_string "a = 1" appears 2 times in the file as edits 0 to 1 left it \(each edit applies to the text the one before it left\), at lines 1, 3\. Either provide a more specific string with surrounding context to make it unique, or use replace_all=true/,
     );
   });
 
@@ -119,7 +121,7 @@ describe("3.2 IDE-only wordings produced in core", () => {
     await expect(
       createNewFileImpl({ filepath: "there.txt", contents: "y" }, extras),
     ).rejects.toThrow(
-      "File there.txt already exists, so nothing was written. To change part of it, use single_find_and_replace, which is preferred. To replace all of its content, call create_new_file again with overwrite set to true. Do not delete it with a terminal command first.",
+      "File there.txt already exists, so nothing was written. To change part of it, use your find-and-replace edit tool (multi_edit or single_find_and_replace), which is preferred. To replace all of its content, set overwrite to true in the create_new_file call. Do not delete it with a terminal command first.",
     );
   });
 
@@ -134,11 +136,11 @@ describe("3.2 IDE-only wordings produced in core", () => {
     );
   });
 
-  test("#37 reading a missing file says to check the path", async () => {
+  test("#37 reading a missing file says how to find the right path", async () => {
     await expect(
       readFileImpl({ filepath: "missing.txt" }, extras),
     ).rejects.toThrow(
-      'File "missing.txt" does not exist or is not accessible. You might want to check the path and try again.',
+      'File "missing.txt" does not exist or is not accessible. Find the right path with ls or file_glob_search, and read that path.',
     );
   });
 });

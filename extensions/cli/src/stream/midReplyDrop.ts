@@ -62,7 +62,7 @@ export function interruptToolCalls<T extends PartialToolCall>(
 /** The line for the person, or for whoever watches a headless run. */
 export function midReplyDropNotice(kept: number): string {
   const calls = kept === 1 ? "1 tool call" : `${kept} tool calls`;
-  return `The connection closed in the middle of the reply. ${calls} from it ${kept === 1 ? "was" : "were"} not run; the model was told and will try again.`;
+  return `The connection closed in the middle of the reply. ${calls} from it ${kept === 1 ? "was" : "were"} not run; the model was told why, and goes on from there.`;
 }
 
 /** What a reply that ended this way hands back to the turn. */

@@ -55,7 +55,7 @@ describe("guidance cases", () => {
     const tail = "Please try something else or request further instructions.";
     const edit = byClass("edit-not-found");
     expect(edit.arms.old).toMatch(
-      /^single_find_and_replace failed because the arguments were invalid, with the following message: Edit at index 0: string not found in file/,
+      /^single_find_and_replace failed because the arguments were invalid, with the following message: old_string was not found in the file/,
     );
     expect(edit.arms.old.endsWith(tail)).toBe(true);
     expect(edit.arms.new).toMatch(
@@ -63,7 +63,7 @@ describe("guidance cases", () => {
     );
     expect(edit.arms.new).not.toContain(tail);
     // Both arms carry the search's own detail; only the frame differs
-    expect(edit.arms.new).toContain("Edit at index 0: string not found");
+    expect(edit.arms.new).toContain("old_string was not found in the file");
 
     const unknown = byClass("unknown-tool");
     expect(unknown.arms.old).toBe(

@@ -59,13 +59,14 @@ describe("the outcome codes", () => {
       "from-session": "n/a",
       "rate-limited": "after-delay",
       "host-limit": "after-delay",
-      timeout: "once",
-      "dns-temporary": "once",
-      connection: "once",
-      "server-error": "once-later",
       expired: "fetch-again",
     });
+    // Transient failures included: nothing notices a second identical fetch
     for (const code of [
+      "timeout",
+      "dns-temporary",
+      "connection",
+      "server-error",
       "robots",
       "blocked",
       "declined",
@@ -266,7 +267,7 @@ describe("exact texts (section 6.2)", () => {
 
   it("timeout", () => {
     expect(timeoutOutcome({ host, seconds: 20 }).text).toBe(
-      "Not fetched: docs.example.com did not finish answering within 20 seconds. One retry may help if the site was slow; if it times out again, the page is too slow for this tool, so do not retry a third time.",
+      "Not fetched: docs.example.com did not finish answering within 20 seconds. Nothing here notices a second try or makes it faster, so treat the page as too slow for this tool: use another source for it, or tell the person.",
     );
   });
 
@@ -275,7 +276,7 @@ describe("exact texts (section 6.2)", () => {
       "Not fetched: the name docs.example.com does not resolve (no such domain). Retrying will not help. Check the spelling; the URL may be wrong or invented.",
     );
     expect(dnsTemporaryOutcome({ host }).text).toBe(
-      "Not fetched: the DNS lookup for docs.example.com failed temporarily. One retry may help; if it fails again, tell the person their network or resolver may be down.",
+      "Not fetched: the DNS lookup for docs.example.com failed temporarily, which this call cannot change. Use what you already have, or tell the person their network or resolver may be down.",
     );
   });
 
@@ -288,7 +289,7 @@ describe("exact texts (section 6.2)", () => {
   it("connection", () => {
     for (const failure of ["refused", "reset", "unreachable"] as const) {
       expect(connectionOutcome({ host, failure }).text).toBe(
-        `Not fetched: the connection to docs.example.com was ${failure}. One retry may help if the site was restarting; if it fails again, do not retry, and tell the person.`,
+        `Not fetched: the connection to docs.example.com was ${failure}, which this call cannot change. Use another source for it, or tell the person the site cannot be reached.`,
       );
     }
   });
@@ -304,7 +305,7 @@ describe("exact texts (section 6.2)", () => {
 
   it("server-error and client-error", () => {
     expect(serverErrorOutcome({ host, status: 502 }).text).toBe(
-      "Not read: docs.example.com answered 502 Bad Gateway. The site failed; an immediate retry rarely helps. Try once more after other work, and not again after that.",
+      "Not read: docs.example.com answered 502 Bad Gateway. The site failed, which this call cannot change. Use another source for it, or tell the person the site is failing.",
     );
     expect(clientErrorOutcome({ host, status: 405 }).text).toBe(
       "Not read: docs.example.com answered 405 Method Not Allowed. Retrying the same request will not change this.",
