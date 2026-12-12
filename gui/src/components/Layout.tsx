@@ -7,6 +7,7 @@ import { CustomScrollbarDiv } from ".";
 import { AuthProvider } from "../context/Auth";
 import { IdeMessengerContext } from "../context/IdeMessenger";
 import { LocalStorageProvider } from "../context/LocalStorage";
+import { useCopyKeyFallback } from "../hooks/useCopyKeyFallback";
 import { PaletteCommandListeners } from "../hooks/usePaletteCommandListeners";
 import { useWebviewListener } from "../hooks/useWebviewListener";
 import { useAppDispatch, useAppSelector } from "../redux/hooks";
@@ -16,7 +17,7 @@ import { enterEdit, exitEdit } from "../redux/thunks/edit";
 import { loadPolicySettings } from "../redux/thunks/policySettings";
 import { confirmSessionSwitch } from "../redux/thunks/interruptConfirm";
 import { saveCurrentSession } from "../redux/thunks/session";
-import { fontSize, isMetaEquivalentKeyPressed } from "../util";
+import { fontSize } from "../util";
 import { ROUTES } from "../util/navigation";
 import { FatalErrorIndicator } from "./config/FatalErrorNotice";
 import TextDialog from "./dialogs";
@@ -188,24 +189,7 @@ const Layout = () => {
     [],
   );
 
-  useEffect(() => {
-    const handleKeyDown = (event: any) => {
-      if (isMetaEquivalentKeyPressed(event) && event.code === "KeyC") {
-        const selection = window.getSelection()?.toString();
-        if (selection) {
-          setTimeout(() => {
-            void navigator.clipboard.writeText(selection);
-          }, 100);
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, []);
+  useCopyKeyFallback();
 
   useEffect(() => {
     if (isNewUserOnboarding() && isHome) {

@@ -21,7 +21,6 @@ import { CopyIconButton } from "../gui/CopyIconButton";
 import HeaderButtonWithToolTip from "../gui/HeaderButtonWithToolTip";
 import {
   copyKeyOf,
-  markdownToPlainText,
   messageAsMarkdown,
   rememberFocusedMessage,
 } from "../../util/copyAsMarkdown";
@@ -148,7 +147,7 @@ export default function ResponseActions({
       <CopyIconButton
         roving
         text={markdown}
-        plainText={() => markdownToPlainText(markdown())}
+        markdown
         clipboardIconClassName="h-3.5 w-3.5 text-description-muted"
         checkIconClassName="h-3.5 w-3.5 text-success"
       />
