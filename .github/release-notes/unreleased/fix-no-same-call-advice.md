@@ -1,0 +1,11 @@
+## Behaviour changes
+
+- No result the agent reads after a failed or broken call tells it to send the same call again. Each says what failed and what to do differently: an edit whose text was not found shows the file's lines nearest to it, to copy the next edit from; an edit found more than once lists the lines it was found at; a missing file points at `ls` and `file_glob_search`; an apply step that could not open the editor points at replacing the file with `create_new_file`, or telling you; `edit_existing_file` without an apply model points at `single_find_and_replace`. Web fetches that timed out or hit a server or connection error no longer suggest one more try.
+- An edit identical to the one that just failed is not applied again. In the editor the result quotes the first failure and gives a different next step, and from the third identical call in a row it tells the agent to stop and tell you. `cn` refuses an identical failed `Edit`, `MultiEdit` or `Write` from the second call, not the third. A message from you, a successful edit or a call that may have changed files starts the count again.
+- A tool call whose arguments arrived incomplete is told how to build the call differently; the second in a row for the same tool is told to change its shape, and the third to stop and tell you.
+- The edit tools' descriptions show one whole, correct call: `multi_edit` (and `cn`'s `MultiEdit`) shows `edits` as a JSON array of objects, with a `replace_all` edit, and says how to write line breaks and quotes and that each edit applies to the text the one before it left. `single_find_and_replace`, `edit_existing_file`, `create_new_file` and `cn`'s `Edit` and `Write` show an example call too.
+
+## Fixes
+
+- `multi_edit` and `MultiEdit` accept the near shapes models send: `edits` as a JSON string, a single edit object, an object keyed `0`, `1`, ..., `old_string`/`new_string`/`replace_all` at the top level, and the keys spelled `oldString`, `old_str`, `old` (and the same for `new_string`, plus `replaceAll`). What cannot be read one way is refused with the edit's index and the shape to send, filled with the call's own values.
+- `create_new_file`'s "already exists" result named `single_find_and_replace` even when only `multi_edit` was offered; it now names both.
