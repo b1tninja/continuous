@@ -17,6 +17,15 @@ import { extractBase64FromDataUrl } from "../../util/url.js";
 import { BaseLLM } from "../index.js";
 import { rememberLearned } from "../learnedLimits.js";
 import { ollamaUsage } from "../serverTimings.js";
+import {
+  thinkingFromOllamaShow,
+  type ServerThinking,
+} from "../serverThinking.js";
+import {
+  isThinkNotSupportedError,
+  ollamaThinkValue,
+  rememberThinkRefused,
+} from "./ollamaThink.js";
 
 type OllamaChatMessage = {
   role: ChatMessageRole;
@@ -90,7 +99,8 @@ interface OllamaChatOptions extends OllamaBaseOptions {
   tools?: OllamaTool[]; // the tools of the chat, this can be used to keep a tool memory
   // Not supported yet - tools: tools for the model to use if supported. Requires stream to be set to false
   // And correspondingly, tool calls in OllamaChatMessage
-  think?: boolean; // if true the model will be prompted to think about the response before generating it
+  // true or false, or a level the model names (`/api/show` thinking.values)
+  think?: boolean | string;
 }
 
 type OllamaBaseResponse = {
@@ -183,6 +193,8 @@ class Ollama extends BaseLLM implements ModelInstaller {
   private static modelsBeingInstalledMutex = new Mutex();
 
   private fimSupported: boolean = false;
+  /** What `/api/show` says of the model's thinking; undefined until it answers. */
+  private thinkingInfo: ServerThinking | undefined;
 
   private modelInfoPromise: Promise<void> | undefined = undefined;
   private explicitContextLength: boolean;
@@ -274,6 +286,7 @@ class Ollama extends BaseLLM implements ModelInstaller {
          * it's a good indication the model supports FIM.
          */
         this.fimSupported = !!body?.template?.includes(".Suffix");
+        this.thinkingInfo = thinkingFromOllamaShow(body);
       })
       .catch((e) => {
         // console.warn("Error calling the Ollama /api/show endpoint: ", e);
@@ -634,7 +647,10 @@ class Ollama extends BaseLLM implements ModelInstaller {
       model: this._getModel(),
       messages: ollamaMessages,
       options: this._getModelFileParams(options),
-      think: options.reasoning,
+      think: ollamaThinkValue(options, this.thinkingInfo, {
+        apiBase: this.apiBase,
+        model: this._getModel(),
+      }),
       keep_alive: options.keepAlive ?? 60 * 30, // 30 minutes
       stream: options.stream,
       // format: options.format, // Not currently in base completion options
@@ -658,12 +674,27 @@ class Ollama extends BaseLLM implements ModelInstaller {
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
     }
-    const response = await this.fetch(this.getEndpoint("api/chat"), {
-      method: "POST",
-      headers: headers,
-      body: JSON.stringify(chatOptions),
-      signal,
-    });
+    const send = () =>
+      this.fetch(this.getEndpoint("api/chat"), {
+        method: "POST",
+        headers: headers,
+        body: JSON.stringify(chatOptions),
+        signal,
+      });
+    let response: Response;
+    try {
+      response = await send();
+    } catch (e) {
+      if (!chatOptions.think || !isThinkNotSupportedError(e)) throw e;
+      // Ollama refuses `think` to a model without the thinking capability,
+      // which a name the rules know to think does not prove. The harness
+      // retries once without the field (a retry that changes the request,
+      // which the project's rule allows) and remembers the model, so the
+      // next request does not ask again.
+      rememberThinkRefused(this.apiBase, this._getModel());
+      delete chatOptions.think;
+      response = await send();
+    }
     let isThinking: boolean = false;
 
     function convertChatMessage(res: OllamaChatResponse): ChatMessage[] {
