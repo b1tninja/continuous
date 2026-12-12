@@ -96,17 +96,39 @@ models:
 
 ## Thinking on a local server
 
-The **Thinking** menu next to the model selector shows for a model Continuous knows can think: by the built-in rules (Qwen 3.5 and later, Qwen 4, DeepSeek R1 and others), by its [open-weight card](#open-weight-model-cards), or because its config sets `defaultCompletionOptions.reasoning: true`. It does not depend on how the model was added: a model written into `config.yaml` by hand gets it as one added with **Detect** does. `reasoning: false` hides it.
+The **Thinking** menu next to the model selector shows for a model on a local server unless something says the model does not think. What decides, first to last:
 
-What each choice sends to a local server:
+1. The model's config: `defaultCompletionOptions.reasoning: true` shows the menu, `reasoning: false` hides it.
+2. What the server says about the model: Ollama's `/api/show` (the `thinking` capability, and on newer Ollama the levels and default under `thinking`), LM Studio's `/api/v1/models` (`capabilities.reasoning`), or `/props` (`chat_template_caps.supports_reasoning_effort`, llama.cpp and Basalt). A server that says the model does not think hides the menu, even for a name the built-in rules know.
+3. The built-in rules (Qwen 3.5 and later, Qwen 4, DeepSeek R1 and others), then the model's [open-weight card](#open-weight-model-cards).
+4. Nothing says: the menu still shows, and starts on **Server default (unspecified)**.
 
-- **Off**: `chat_template_kwargs: {enable_thinking: false}`, which llama.cpp, vLLM, SGLang and Strata pass to the chat template, and `reasoning_effort: none` when the server lists `none`.
-- **Low**, **Medium** and **High**: `reasoning_effort` with that level, when the server takes one: Strata (found by its `/v1/status`; its documented levels are none, low, medium and high), or a server whose `/props` lists `chat_template_caps.reasoning_effort_levels`. A level the server does not list is sent as the nearest one it does. A server that says neither is sent nothing for these, and the model thinks as its chat template does by default.
-- **Model setting**: what the model's own config says, or nothing.
+These answers are read with the other [server facts](#what-the-server-says), at config load and model switch, in the background.
 
-A `reasoning_effort` in the model's `requestOptions.extraBodyProperties`, such as the one in each `Name#low` variant **Detect** adds, wins over the menu. Nothing here is sent to a hosted provider.
+The menu's first entry:
 
-A model with no thinking controls is not told to stop thinking on a local server: the server's chat template decides. The thinking shows when the server returns it as `reasoning_content` or `reasoning`, or in `<think>` tags in the reply ([The model's thinking](/ide-extensions/chat/how-it-works#the-models-thinking)).
+- **Server default (unspecified)**: nothing is said about the model's thinking. Nothing is sent, and the model thinks as the server's chat template does by default.
+- **Server default (thinking on)**, or **(thinking off)**, or a level: the default the server states for the model. Nothing is sent.
+- **Model setting**: for a model the rules or the config know, what that setting sends.
+
+**Off**, **Low**, **Medium** and **High** are sent in the fields each server reads. **Max** is offered only where the server lists it (Basalt).
+
+| Server | Off | Low, Medium, High (and Max) |
+| --- | --- | --- |
+| llama.cpp, Strata, Basalt | `chat_template_kwargs: {enable_thinking: false}`, and `reasoning_effort: none` when the server lists `none` | `reasoning_effort`, when the server lists levels (Strata's documented none, low, medium, high; Basalt's none, low, medium, high, max; or `/props` `reasoning_effort_levels`): the level, or the nearest listed one. Otherwise nothing |
+| vLLM, SGLang, TabbyAPI | `chat_template_kwargs: {enable_thinking: false}`. Never `reasoning_effort: none`, which gpt-oss refuses there | `reasoning_effort` low, medium or high (Max is sent as high), and `chat_template_kwargs: {enable_thinking: true}`, for a template that starts with thinking off (Gemma 4, DeepSeek V3.1) |
+| LM Studio | `reasoning_effort: none` | `reasoning_effort` low, medium or high, never `off` or `max`. A model LM Studio says is only on or off is sent nothing |
+| Ollama, its `/v1` | `reasoning_effort: none` | `reasoning_effort`, only for a model `/api/show` says thinks: the nearest named level (gpt-oss), else the level |
+| Ollama, native provider | `think: false` | `think` with the level the model names (gpt-oss: low, medium, high), else `think: true`. Never sent to a model without the `thinking` capability |
+| Not identified | `chat_template_kwargs: {enable_thinking: false}` | Nothing |
+
+Off is not sent to a model the server says cannot turn thinking off, such as gpt-oss on Ollama or LM Studio. The server is identified by its own answers: `/v1/status`, `/props`, the `owned_by` of `/v1/models`, LM Studio's `/api/v1/models` and Ollama's `/api/version`, or by the provider (`lmstudio`, `vllm`, `ollama`).
+
+When Ollama refuses `think` for a model ("does not support thinking"), the request is sent once more without it, and that model is not sent `think` again in the session.
+
+Fields in the model's `requestOptions.extraBodyProperties` win over the menu: a `reasoning_effort`, such as the one in each `Name#low` variant **Detect** adds, and each key of `chat_template_kwargs`. Other `chat_template_kwargs` keys are merged with the request's, so a config that sets one does not drop the `enable_thinking: false` a title, Edit or Tab request carries. Nothing here is sent to a hosted provider.
+
+The CLI sends a mode's `reasoningEffort` the same way to a local server. The thinking shows when the server returns it as `reasoning_content` or `reasoning`, or in `<think>` tags in the reply ([The model's thinking](/ide-extensions/chat/how-it-works#the-models-thinking)).
 
 ## Why a turn re-reads the whole prompt
 
