@@ -26,7 +26,13 @@ const getServerStatusDisplay = (conn: MCPConnectionInfo) => {
     icon = "🔴";
     color = "red";
   } else if (conn.status === "connected") {
-    if (conn.warnings && conn.warnings.length > 0) {
+    const pending = conn.pendingTools?.size ?? 0;
+    if (pending > 0) {
+      icon = "🟡";
+      color = "yellow";
+      statusText =
+        `connected: ${pending} tool${pending === 1 ? "" : "s"} waiting for your approval (/mcp approve)` as MCPServerStatus;
+    } else if (conn.warnings && conn.warnings.length > 0) {
       icon = "🟡";
       color = "yellow";
       statusText = "connected (with warnings)" as MCPServerStatus;
@@ -102,6 +108,10 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
 
           if (counts.length > 0) {
             serverLabel += ` (${counts.join(" ")})`;
+          }
+          const pending = conn.pendingTools?.size ?? 0;
+          if (pending > 0) {
+            serverLabel += ` - ${pending} waiting for approval`;
           }
         }
 

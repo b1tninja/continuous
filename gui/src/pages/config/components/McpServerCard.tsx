@@ -15,7 +15,7 @@ import {
   TrashIcon,
   UserCircleIcon,
 } from "@heroicons/react/24/outline";
-import { MCPConnectionStatus, MCPServerStatus } from "core";
+import { MCPServerStatus } from "core";
 import type { McpServerScope } from "core/config/mcpWizard/manageMcpServers";
 import type {
   McpWizardListing,
@@ -42,6 +42,7 @@ import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { updateConfig } from "../../../redux/slices/configSlice";
 import { setDialogMessage, setShowDialog } from "../../../redux/slices/uiSlice";
 import { describeMcpFailure } from "./mcpFailure";
+import { describeMcpStatus } from "./mcpServerStatus";
 import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
 import { McpServerInfo } from "./McpServerInfo";
 import { McpServerLog } from "./McpServerLog";
@@ -131,24 +132,6 @@ export function freeCopyName(name: string, saved: McpWizardListing[]): string {
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
 }
-
-const ServerStatusTooltip: Record<MCPConnectionStatus, string> = {
-  connected: "Active",
-  connecting: "Connecting",
-  "not-connected": "Inactive",
-  disabled: "Off",
-  authenticating: "Authenticating",
-  error: "Error",
-};
-
-const ServerStatusColor: Record<MCPConnectionStatus, string> = {
-  connected: "bg-success",
-  connecting: "bg-warning",
-  "not-connected": "bg-description-muted",
-  disabled: "bg-description-muted",
-  authenticating: "bg-warning",
-  error: "bg-error",
-};
 
 export function McpServerCard({
   server,
@@ -408,6 +391,12 @@ export function McpServerCard({
     await ideMessenger.request("mcp/approveTools", { id: server.id, tools });
   };
 
+  const displayStatus = describeMcpStatus(server.status, pendingTools.length);
+  const approveAll = () =>
+    onApprove(
+      pendingTools.map((t) => t.originalFunctionName ?? t.function.name),
+    );
+
   const toggleSection = (section: string) => {
     setExpandedSections((prev) => ({
       ...prev,
@@ -492,11 +481,42 @@ export function McpServerCard({
               <h3 className="my-0 min-w-0 text-sm font-medium break-words">
                 {server.name}
               </h3>
-              <ToolTip content={ServerStatusTooltip[server.status] ?? "Error"}>
+              <ToolTip
+                content={
+                  displayStatus.detail
+                    ? `${displayStatus.label}. ${displayStatus.detail}`
+                    : displayStatus.label
+                }
+              >
                 <div
-                  className={`h-2 w-2 shrink-0 rounded-full ${ServerStatusColor[server.status] ?? "bg-error"}`}
+                  role="img"
+                  aria-label={`Status: ${displayStatus.label}`}
+                  data-testid="mcp-status-dot"
+                  className={`h-2 w-2 shrink-0 rounded-full ${displayStatus.dotClass}`}
                 />
               </ToolTip>
+              {displayStatus.pendingCount > 0 && (
+                <>
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className={`text-xs ${displayStatus.badgeClass ?? ""}`}
+                    data-testid="mcp-status-pending"
+                  >
+                    {displayStatus.label}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="my-0"
+                    title={warmCacheNote || undefined}
+                    data-testid="mcp-approve-all"
+                    onClick={() => void approveAll()}
+                  >
+                    Approve all {displayStatus.pendingCount}
+                  </Button>
+                </>
+              )}
               <ToolTip content={file ? `Saved in ${file}` : readOnly}>
                 <span
                   className="rounded-sm border border-solid border-border px-1 text-2xs whitespace-nowrap text-description"
@@ -746,24 +766,6 @@ export function McpServerCard({
                 </Button>
               </div>
             ))}
-            {pendingTools.length > 1 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="my-0"
-                title={warmCacheNote || undefined}
-                data-testid="mcp-approve-all"
-                onClick={() =>
-                  void onApprove(
-                    pendingTools.map(
-                      (t) => t.originalFunctionName ?? t.function.name,
-                    ),
-                  )
-                }
-              >
-                Approve all {pendingTools.length}
-              </Button>
-            )}
           </div>
         )}
         {server.prompts.length > 0 && (
