@@ -173,7 +173,7 @@ function noteInvalidRound(
   const invalid = recordInvalidCalls(errorChatEntries.length > 0);
   for (const errorEntry of errorChatEntries) {
     const call = toRun.find((tc) => tc.id === errorEntry.tool_call_id);
-    if (call) recordRepeatOutcome(call, true);
+    if (call) recordRepeatOutcome(call, true, String(errorEntry.content));
     if (invalid.refusal && typeof errorEntry.content === "string") {
       errorEntry.content = `${errorEntry.content}\n\n${invalid.refusal}`;
     }

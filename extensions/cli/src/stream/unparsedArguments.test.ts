@@ -19,7 +19,10 @@ import {
   preprocessStreamedToolCalls,
 } from "./streamChatResponse.helpers.js";
 import { processStreamingResponse } from "./streamChatResponse.js";
-import { argumentsUnparsed } from "./unparsedArguments.js";
+import {
+  argumentsUnparsed,
+  resetIncompleteCounts,
+} from "./unparsedArguments.js";
 
 vi.mock("../services/index.js", async (original) => {
   const actual = await original<{ services: Record<string, unknown> }>();
@@ -101,6 +104,7 @@ async function streamed(
 describe("a streamed call whose arguments did not parse", () => {
   beforeEach(() => {
     resetRepeatGuard();
+    resetIncompleteCounts();
     vi.mocked(executeStreamedToolCalls).mockClear();
   });
 
