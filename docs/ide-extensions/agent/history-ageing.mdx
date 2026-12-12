@@ -45,6 +45,19 @@ When an id cannot be answered, the reply says why and what to use instead: the r
 
 The terminal agent (`cn`) has the same two tools as `SearchHistory` and `Recall`, offered once a session has been compacted.
 
+## What a summary lists
+
+When a conversation is compacted, the summary ends with a short list of the tool results it replaced that can still be read word for word:
+
+```text
+Earlier tool results you can read again (recall with the id returns the full text):
+r12 read_file src/parser.ts, 18204 chars
+r19 run_terminal_command npm test, 3310 chars
+41 more are not listed: search_history finds them by keyword.
+```
+
+The list holds at most 24 results and 2,000 characters, newest first when it has to choose. It leaves out failed calls, results under 400 characters, what an edit returned, and a result that a later call replaced. It is written once, with the summary, so it does not change the request afterwards. In recorded sessions a list this size named the source of 15% to 20% of the later references to compacted content, for about 1% of the tokens sent. In Chat mode, where the model has no tools, the list is still part of the summary but the model cannot act on it.
+
 ## When it happens
 
 Changing an old message rewrites the cached prompt prefix from that point on, so ageing works in steps rather than every turn. Nothing is masked until the history is at least half of the usable context window.

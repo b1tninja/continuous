@@ -15,6 +15,11 @@ import {
   type SummariseSpanResult,
 } from "./compactionSummarizer";
 import { HistoryManager } from "./history";
+import {
+  CHECKPOINT_TOOL_NAMES,
+  checkpointIndex,
+  withCheckpointIndex,
+} from "./historyCheckpoint";
 import { normalizeToMessageParts, stripImages } from "./messageContent";
 
 export interface CompactionParams {
@@ -66,7 +71,7 @@ export async function compactConversation(
   }
   // A short first request is quoted word for word, as planned compaction
   // does (compactionPlan.ts). A summary made earlier was quoted then.
-  const summary =
+  const written =
     params.summary ??
     withQuotedFirstRequest(
       made,
@@ -74,6 +79,11 @@ export async function compactConversation(
         countTokens(text, params.currentModel.model),
       ),
     );
+  // After the summary, the results it replaced that recall still returns
+  const summary = withCheckpointIndex(
+    written,
+    checkpointIndex(session.history, index, CHECKPOINT_TOOL_NAMES),
+  );
 
   // Update the target message with the conversation summary. Every message
   // stays in the session: the summary only changes what is sent.

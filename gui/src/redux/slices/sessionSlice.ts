@@ -45,6 +45,11 @@ import { addRequestUsage } from "core/llm/utils/sessionUsage";
 import { addFileSnapshot } from "core/util/checkpoints";
 import { NEW_SESSION_TITLE } from "core/util/constants";
 import {
+  CHECKPOINT_TOOL_NAMES,
+  checkpointIndex,
+  withCheckpointIndex,
+} from "core/util/historyCheckpoint";
+import {
   DROPPED_PROMPT_MARKER,
   keepLatestPromptOnly,
   withoutPromptKeepingHash,
@@ -310,7 +315,12 @@ export function applySummaryToSession(
   if (!item) return;
   state.history[index] = {
     ...item,
-    conversationSummary: summary,
+    // With the results it replaced that recall still returns, as core
+    // saves it (historyCheckpoint.ts)
+    conversationSummary: withCheckpointIndex(
+      summary,
+      checkpointIndex(state.history, index, CHECKPOINT_TOOL_NAMES),
+    ),
     // Reasoning minted before this point saw the summarised turns (C104)
     conversationSummaryHistoryLength: state.history.length,
   };

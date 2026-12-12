@@ -8,6 +8,7 @@ import {
   AGEING_MIN_RESULT_CHARS,
   AGEING_PROTECTED_TOOLS,
 } from "./contextAgeing";
+import { pickCheckpointEntries } from "./historyCheckpoint";
 import {
   indexResults,
   staleResults,
@@ -112,6 +113,7 @@ export interface PreparedResult {
   tool: string;
   kind: ResultKind;
   pathKey?: string;
+  argKey: string;
   chars: number;
   hash: number;
   error: boolean;
@@ -224,6 +226,7 @@ export function prepareSession(
       tool: r.tool,
       kind: r.kind,
       ...(r.pathKey && { pathKey: r.pathKey }),
+      argKey: r.argKey,
       chars: r.text.length,
       hash: fnv1a(r.text),
       error: r.error,
@@ -470,6 +473,10 @@ export interface ReplayScore {
   danglingCompacted: number;
   /** ... whose nearest supplier was masked. */
   danglingMasked: number;
+  /** Compacted pairs whose supplier the checkpoint index lists: one recall away. */
+  danglingIndexed: number;
+  /** Sum over requests of the tokens the checkpoint index adds to the summary. */
+  indexTokenRequests: number;
   /** Dangling pairs with an identifier that no part of the context or summary still holds. */
   lost: number;
   rereads: number;
@@ -483,6 +490,9 @@ export interface ReplayScore {
 
 const tokensOfChars = (chars: number) =>
   Math.ceil(chars / REPLAY_CHARS_PER_TOKEN);
+
+/** What one line of the checkpoint index costs: an id, a label and a size. */
+export const REPLAY_INDEX_ENTRY_TOKENS = 20;
 
 /** How far back a reference looks for another copy of an identifier. */
 const COPY_SEARCH_DEPTH = 64;
@@ -507,6 +517,8 @@ function emptyScore(policy: string, compaction: CompactionModel): ReplayScore {
     resultReferences: 0,
     danglingCompacted: 0,
     danglingMasked: 0,
+    danglingIndexed: 0,
+    indexTokenRequests: 0,
     lost: 0,
     rereads: 0,
     rereadTokens: 0,
@@ -550,6 +562,7 @@ function scoreReferences(
   occurrences: ReadonlyMap<string, number[]>,
   visible: (slot: number) => Visibility,
   summaryIds: ReadonlySet<string> | undefined,
+  indexed: ReadonlySet<number>,
 ): void {
   const groups = new Map<number, string[]>();
   for (const k of written) {
@@ -567,7 +580,10 @@ function scoreReferences(
     const state = visible(nearest);
     if (state === "yes") continue;
     if (state === "masked") score.danglingMasked++;
-    else score.danglingCompacted++;
+    else {
+      score.danglingCompacted++;
+      if (indexed.has(nearest)) score.danglingIndexed++;
+    }
     const gone = ids.some((k) => {
       if (summaryIds?.has(k)) return false;
       const list = occurrences.get(k)!;
@@ -645,6 +661,25 @@ export function simulate(
     }
   };
 
+  // The checkpoint index a summary would carry (historyCheckpoint.ts), as
+  // indexes of `results`: what a compaction took out that the list names
+  let indexed = new Set<number>();
+  const rebuildIndex = (request: number) => {
+    const ordinals = pickCheckpointEntries(
+      results.slice(0, firstResult).map((r) => ({
+        ordinal: r.ordinal,
+        kind: r.kind,
+        pathKey: r.pathKey,
+        argKey: r.argKey,
+        chars: r.chars,
+        error: r.error,
+        stale:
+          !!r.stale && r.stale.reason !== "edited" && r.stale.byAt < request,
+      })),
+    );
+    indexed = new Set(ordinals.map((o) => byOrdinal.get(o)!));
+  };
+
   const rereadsByOrdinal = new Map(session.rereads.map((r) => [r.ordinal, r]));
   let recorded = 0;
   const recordedSummaries = [...session.summaries].sort(
@@ -684,6 +719,7 @@ export function simulate(
         summary = s.chars;
         summaryIds = s.identifiers;
         score.rewrittenTokens += tokensOfChars(summary + chars);
+        rebuildIndex(request);
       }
     }
 
@@ -742,6 +778,7 @@ export function simulate(
         summary = summaryChars;
         summaryIds = undefined;
         score.rewrittenTokens += tokensOfChars(summary + chars);
+        rebuildIndex(request);
       }
     }
 
@@ -750,6 +787,7 @@ export function simulate(
     score.requests++;
     score.tokenRequests += tokens;
     score.peakTokens = Math.max(score.peakTokens, tokens);
+    score.indexTokenRequests += indexed.size * REPLAY_INDEX_ENTRY_TOKENS;
     let staleChars = 0;
     for (let i = firstResult; i < endResult; i++) {
       const r = results[i];
@@ -765,6 +803,7 @@ export function simulate(
       occurrences,
       visible,
       summaryIds,
+      indexed,
     );
 
     // Re-reads this request issued
@@ -852,6 +891,8 @@ const SUMMED: (keyof ReplayScore)[] = [
   "resultReferences",
   "danglingCompacted",
   "danglingMasked",
+  "danglingIndexed",
+  "indexTokenRequests",
   "lost",
   "rereads",
   "rereadTokens",
@@ -888,13 +929,13 @@ const k = (tokens: number) => `${(tokens / 1000).toFixed(1)}k`;
 /** A markdown table; every row's deltas are against row 0 and, for masking rows, row 1. */
 export function formatReplayScores(rows: ReplayScore[]): string {
   const header =
-    "| Compaction | Policy | Requests | Mean ctx | Peak ctx | Stale share | Compactions | Masked | Mask events | Rewritten | Refs (to results) | Dangling (compacted + masked) | Lost | Re-reads | Prior visible | Forced (compacted + masked) | Forced tokens |";
+    "| Compaction | Policy | Requests | Mean ctx | Peak ctx | Stale share | Compactions | Masked | Mask events | Rewritten | Refs (to results) | Dangling (compacted + masked) | Lost | Re-reads | Prior visible | Forced (compacted + masked) | Forced tokens | Compacted refs the index lists | Index cost |";
   const rule =
-    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |";
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |";
   const lines = rows.map((r) => {
     const dangling = r.danglingCompacted + r.danglingMasked;
     const forced = r.rereadsPriorCompacted + r.rereadsPriorMasked;
-    return `| ${r.compaction} | ${r.policy} | ${r.requests} | ${k(r.meanTokens)} | ${k(r.peakTokens)} | ${pct(r.staleTokenRequests, r.tokenRequests)} | ${r.compactions} | ${r.masked} | ${r.maskEvents} | ${k(r.rewrittenTokens)} | ${r.references} (${r.resultReferences}) | ${dangling} (${r.danglingCompacted} + ${r.danglingMasked}) ${pct(dangling, r.references)} | ${r.lost} ${pct(r.lost, r.references)} | ${r.rereads} | ${r.rereadsPriorVisible} | ${forced} (${r.rereadsPriorCompacted} + ${r.rereadsPriorMasked}) | ${k(r.forcedRereadTokens)} |`;
+    return `| ${r.compaction} | ${r.policy} | ${r.requests} | ${k(r.meanTokens)} | ${k(r.peakTokens)} | ${pct(r.staleTokenRequests, r.tokenRequests)} | ${r.compactions} | ${r.masked} | ${r.maskEvents} | ${k(r.rewrittenTokens)} | ${r.references} (${r.resultReferences}) | ${dangling} (${r.danglingCompacted} + ${r.danglingMasked}) ${pct(dangling, r.references)} | ${r.lost} ${pct(r.lost, r.references)} | ${r.rereads} | ${r.rereadsPriorVisible} | ${forced} (${r.rereadsPriorCompacted} + ${r.rereadsPriorMasked}) | ${k(r.forcedRereadTokens)} | ${r.danglingIndexed} ${pct(r.danglingIndexed, r.danglingCompacted)} | ${pct(r.indexTokenRequests, r.tokenRequests)} |`;
   });
   return [header, rule, ...lines].join("\n");
 }
