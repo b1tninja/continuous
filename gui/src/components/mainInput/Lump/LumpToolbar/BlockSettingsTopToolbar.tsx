@@ -186,7 +186,7 @@ export function BlockSettingsTopToolbar() {
         )}
       </div>
 
-      <ToolTip place="top" content="Select Config">
+      <ToolTip nearPrompt place="top" content="Select Config">
         <div>
           <AssistantAndOrgListbox variant="lump" />
         </div>

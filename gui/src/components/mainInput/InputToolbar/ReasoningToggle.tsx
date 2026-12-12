@@ -30,6 +30,7 @@ export function ReasoningToggle() {
   const state = enabled ? "on" : "off";
   return (
     <ToolTip
+      nearPrompt
       place="top"
       content={action + (warmCacheNote ? ` ${warmCacheNote}` : "")}
     >

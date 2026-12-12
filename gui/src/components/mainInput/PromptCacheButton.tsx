@@ -227,6 +227,7 @@ export function PromptCacheButton() {
     >
       <div className="relative">
         <ToolTip
+          nearPrompt
           place="top"
           content={tooltipText(
             status,
