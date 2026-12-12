@@ -8,6 +8,7 @@ import { getAgentOptions } from "./getAgentOptions.js";
 import patchedFetch from "./node-fetch-patch.js";
 import { redactBody, redactHeaderValue, redactUrl } from "./redact.js";
 import { getProxy, shouldBypassProxy } from "./util.js";
+import { withExtraBody } from "./extraBody.js";
 import { createWebFetch } from "./webFetch.js";
 
 /**
@@ -154,10 +155,9 @@ export async function fetchwithRequestOptions(
   try {
     if (requestOptions?.extraBodyProperties && typeof init?.body === "string") {
       const parsedBody = JSON.parse(init.body);
-      updatedBody = JSON.stringify({
-        ...parsedBody,
-        ...requestOptions.extraBodyProperties,
-      });
+      updatedBody = JSON.stringify(
+        withExtraBody(parsedBody, requestOptions.extraBodyProperties),
+      );
     }
   } catch (e) {
     console.log("Unable to parse HTTP request body: ", e);
