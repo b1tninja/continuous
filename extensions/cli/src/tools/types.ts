@@ -80,6 +80,12 @@ export interface Tool {
   displayName: string;
   description: string;
   parameters: ToolParametersSchema;
+  /**
+   * The arguments in the tool's own shape, when the model sent a near shape
+   * with one meaning; runs before the required-parameter check. Never throws:
+   * what it cannot read is left for `preprocess` to refuse.
+   */
+  normalizeArgs?: (args: Record<string, unknown>) => Record<string, unknown>;
   preprocess?: (args: any) => Promise<PreprocessToolCallResult>;
   run: (args: any, context?: ToolRunContext) => Promise<string>;
   readonly?: boolean; // Indicates if the tool is readonly

@@ -1,11 +1,11 @@
 {
-  "ide-agent-claude": "4d253a0d919bf6bfa7fe2af921be6a25358cb2d663735705d3954a635921aa82",
-  "ide-agent-claude-tasklist": "db7ebdd053026c6ecb790dd51ba3868e7af8e41e382293195da60ad602024519",
+  "ide-agent-claude": "a5de32b66c44b952e2bf1080e93f88caaa519952f938718161b3935e1507020f",
+  "ide-agent-claude-tasklist": "92abde5594a08763b4f45dffbe470042f64e3141f4a75e1bc4bc08e34c02054c",
   "ide-plan-claude": "91a7fff8b7360d2481203c93f241608fe665b9d13d7298cba0d72d817e3416d5",
-  "ide-agent-qwen-prompted": "6b984b4464ab9752fb8bae0441b63abe7c38ff3900bdf553a7eb77ee6b998ccd",
-  "ide-agent-nova": "4d253a0d919bf6bfa7fe2af921be6a25358cb2d663735705d3954a635921aa82",
-  "ide-loop-item": "fa8e3b6a608eec13a4d77a6af5c4739eecc5813992aab9c324b7132e3db7bd9a",
-  "ide-agent-scoped-rule": "f2340dcd8e376abd2d3375818c4ad8ee5afe82c2cc3accc47887565181fbd346",
-  "ide-agent-scoped-first": "f2340dcd8e376abd2d3375818c4ad8ee5afe82c2cc3accc47887565181fbd346",
-  "ide-compacted": "6e04c05a783f5e2f9218426c4317d606d60684d2fdf5b27d975357fab1ce7a3d"
+  "ide-agent-qwen-prompted": "e6caf8dce55362933aeda4d6c2f554ccaaaaf06df890bb4c57fc61c29cb1d6cf",
+  "ide-agent-nova": "a5de32b66c44b952e2bf1080e93f88caaa519952f938718161b3935e1507020f",
+  "ide-loop-item": "e7cdaa08a4db8ff27fb409978d4f30e257cb18c95ff68bcd60b67339a2b33a71",
+  "ide-agent-scoped-rule": "2cbdef7dd1d79140b48a4068be21c3d8ca8219b183e70e530b5d4b393c3cf451",
+  "ide-agent-scoped-first": "2cbdef7dd1d79140b48a4068be21c3d8ca8219b183e70e530b5d4b393c3cf451",
+  "ide-compacted": "3ff2c90d261d97961fdd69c27e572efbc840848fed1d63957d67da1da0d0375e"
 }

@@ -2,6 +2,7 @@ import { ToolPolicy } from "@continuedev/terminal-security";
 import { Tool } from "../..";
 import { ResolvedPath, resolveInputPath } from "../../util/pathResolver";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
+import { CREATE_FILE_EXAMPLE_CONTENTS } from "./editToolText";
 import {
   evaluateFileAccessPolicy,
   type ToolPolicyContext,
@@ -22,8 +23,10 @@ export const createNewFileTool: Tool = {
   isInstant: true,
   function: {
     name: BuiltInToolNames.CreateNewFile,
-    description:
-      "Create a new file. For a long file (more than a few hundred lines), create it with the first part, then add each further part with append set to true: a call cut off at the output limit writes nothing.",
+    description: `Create a new file, or replace all of an existing file you have read in full (overwrite: true). To change part of an existing file, use your find-and-replace edit tool (${BuiltInToolNames.MultiEdit} or ${BuiltInToolNames.SingleFindAndReplace}) instead. For a long file (more than a few hundred lines), create it with the first part, then add each further part with append set to true: a call cut off at the output limit writes nothing.
+
+Example call:
+${JSON.stringify({ filepath: "docs/todo.md", contents: CREATE_FILE_EXAMPLE_CONTENTS })}`,
     parameters: {
       type: "object",
       required: ["filepath", "contents"],

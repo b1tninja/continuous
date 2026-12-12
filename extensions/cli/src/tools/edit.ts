@@ -3,6 +3,7 @@ import * as fs from "fs";
 import { validateSingleEdit } from "core/edit/searchAndReplace/findAndReplaceUtils.js";
 import { executeFindAndReplace } from "core/edit/searchAndReplace/performReplace.js";
 import { throwIfFileIsSecurityConcern } from "core/indexing/ignore.js";
+import { singleEditDescription } from "core/tools/definitions/editToolText.js";
 import { writeFileAtomicSync } from "core/util/atomicWrite.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 
@@ -87,18 +88,13 @@ export const editTool: Tool = {
   displayName: "Edit",
   readonly: false,
   isBuiltIn: true,
-  description: `Performs exact string replacements in a file.
-
-USAGE: 
-- ALWAYS use the \`${readFileTool.name}\` tool just before making edits, to understand the file's up-to-date contents and context.
-- When editing text from ${readFileTool.name} tool output, ensure you preserve exact whitespace/indentation.
-- Always prefer editing existing files in the codebase. NEVER write new files unless explicitly required.
-- Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.
-- Use \`replace_all\` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable, for instance.
-
-WARNINGS:
-- When not using \`replace_all\`, the edit will FAIL if \`old_string\` is not unique in the file. Either provide a larger string with more surrounding context to make it unique or use \`replace_all\` to change every instance of \`old_string\`.
-- The edit will FAIL if you have not recently used the \`${readFileTool.name}\` tool to view up-to-date file contents.`,
+  description: `${singleEditDescription({
+    pathKey: "file_path",
+    read: readFileTool.name,
+    create: "Write",
+  })}
+- The call fails if you have not read the file with ${readFileTool.name} in this session. Prefer editing existing files; write a new file only when the task needs one.
+- Only use emojis if the user explicitly requests it.`,
   parameters: {
     type: "object",
     required: ["file_path", "old_string", "new_string"],
@@ -111,16 +107,17 @@ WARNINGS:
       old_string: {
         type: "string",
         description:
-          "The text to replace - must be exact including whitespace/indentation",
+          "Exact text from the file to replace, whitespace included; it must occur once unless replace_all is true",
       },
       new_string: {
         type: "string",
         description:
-          "The text to replace it with (MUST be different from old_string)",
+          "The text to put in its place; must differ from old_string",
       },
       replace_all: {
         type: "boolean",
-        description: "Replace all occurrences of old_string (default false)",
+        description:
+          "Optional, default false. true replaces every occurrence of old_string",
       },
     },
   },

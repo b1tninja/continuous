@@ -2,6 +2,7 @@
   "ide": {
     "relativeExceptions": {
       "code_navigation": "over twice the median of the others when the golden was first written",
+      "create_new_file": "carries one whole example call (2026-12-12): a call that fails costs more than the ~90 tokens the example adds",
       "finish_item": "over twice the median of the others when the golden was first written",
       "hold_question": "over twice the median of the others when the golden was first written",
       "multi_edit": "over twice the median of the others when the golden was first written",
@@ -38,11 +39,11 @@
         }
       },
       "agent": {
-        "tokens": 2735,
-        "ceiling": 2750,
+        "tokens": 3069,
+        "ceiling": 3250,
         "tools": {
           "read_file": 86,
-          "create_new_file": 195,
+          "create_new_file": 284,
           "run_terminal_command": 465,
           "read_command_output": 280,
           "stop_command": 97,
@@ -53,17 +54,17 @@
           "fetch_url_content": 88,
           "read_skill": 98,
           "subagent": 299,
-          "multi_edit": 325,
+          "multi_edit": 570,
           "code_navigation": 388,
           "grep_search": 122
         }
       },
       "agent + task list": {
-        "tokens": 3190,
-        "ceiling": 3250,
+        "tokens": 3524,
+        "ceiling": 3750,
         "tools": {
           "read_file": 86,
-          "create_new_file": 195,
+          "create_new_file": 284,
           "run_terminal_command": 465,
           "read_command_output": 280,
           "stop_command": 97,
@@ -75,17 +76,17 @@
           "task_list": 455,
           "read_skill": 98,
           "subagent": 299,
-          "multi_edit": 325,
+          "multi_edit": 570,
           "code_navigation": 388,
           "grep_search": 122
         }
       },
       "loop item": {
-        "tokens": 4051,
-        "ceiling": 4250,
+        "tokens": 4385,
+        "ceiling": 4500,
         "tools": {
           "read_file": 86,
-          "create_new_file": 195,
+          "create_new_file": 284,
           "run_terminal_command": 465,
           "read_command_output": 280,
           "stop_command": 97,
@@ -99,7 +100,7 @@
           "finish_item": 532,
           "read_skill": 98,
           "subagent": 299,
-          "multi_edit": 325,
+          "multi_edit": 570,
           "code_navigation": 388,
           "grep_search": 122
         }

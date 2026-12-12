@@ -1,6 +1,7 @@
 import { Tool } from "../..";
 import { EDIT_CODE_INSTRUCTIONS } from "../../llm/defaultSystemMessages";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
+import { EDIT_EXISTING_EXAMPLE_CHANGES } from "./editToolText";
 
 export interface EditToolArgs {
   filepath: string;
@@ -24,7 +25,11 @@ export const editFileTool: Tool = {
   isInstant: false,
   function: {
     name: BuiltInToolNames.EditExistingFile,
-    description: `Use this tool to edit an existing file. If you don't know the contents of the file, read it first.\n${EDIT_CODE_INSTRUCTIONS}\n${NO_PARALLEL_TOOL_CALLING_INSTRUCTION}`,
+    description: `Edit an existing file by writing the changed code, with "// ... existing code ..." placeholders for the parts that stay the same; a model then merges it into the file. For one exact change, ${BuiltInToolNames.SingleFindAndReplace} is more reliable: it needs no model, and says what did not match. If you don't know the contents of the file, read it first.
+
+Example call:
+${JSON.stringify({ filepath: "src/math.ts", changes: EDIT_EXISTING_EXAMPLE_CHANGES })}
+${EDIT_CODE_INSTRUCTIONS}\n${NO_PARALLEL_TOOL_CALLING_INSTRUCTION}`,
     parameters: {
       type: "object",
       required: ["filepath", "changes"],
@@ -49,11 +54,8 @@ export const editFileTool: Tool = {
 Only use this tool if you already know the contents of the file. Otherwise, use the ${BuiltInToolNames.ReadFile} or ${BuiltInToolNames.ReadCurrentlyOpenFile} tool to read it first.
 For example:`,
     exampleArgs: [
-      ["filepath", "path/to/the_file.ts"],
-      [
-        "changes",
-        "// ... existing code ...\nfunction subtract(a: number, b: number): number {\n  return a - b;\n}\n// ... rest of code ...",
-      ],
+      ["filepath", "src/math.ts"],
+      ["changes", EDIT_EXISTING_EXAMPLE_CHANGES],
     ],
   },
 };
