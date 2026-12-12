@@ -13,6 +13,22 @@ interface MarkdownRendererProps {
   theme?: SyntaxHighlighterTheme;
 }
 
+/**
+ * A reply whose `<think>` the chat template wrote into the prompt starts
+ * with the reasoning, and only its `</think>` arrives (Qwen 3 and later on a
+ * server that does not split the reasoning out). The opening tag is put back
+ * so the reasoning renders as thinking, unless the reply opened a block
+ * itself or wrote a code block first, where the tag is text.
+ */
+export function withUnopenedThink(text: string): string {
+  const close = text.indexOf("</think>");
+  if (close === -1) return text;
+  const head = text.slice(0, close);
+  return head.includes("<think>") || head.includes("```")
+    ? text
+    : `<think>${text}`;
+}
+
 interface MarkdownPattern {
   regex: RegExp;
   render: (content: string, key: string) => React.ReactNode;
@@ -93,6 +109,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
       if (!text) {
         return parts;
       }
+      text = withUnopenedThink(text);
 
       let currentIndex = 0;
 
