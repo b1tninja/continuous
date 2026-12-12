@@ -21,6 +21,7 @@ import {
   withTrailingText,
 } from "core/util/environmentMessages";
 import { loopRunPlanBlock, withLoopPlanBlock } from "core/util/loopMode";
+import { resultIdsByCallId, stampResultIds } from "core/util/historyIndex";
 import { renderChatMessage } from "core/util/messageContent";
 import { expandOrphanedReadNotes } from "core/tools/readDedupWindow";
 import { taskPlanTailMessage } from "core/util/taskPlan";
@@ -439,7 +440,13 @@ export function buildChatRequest(
     model,
     activeTools,
     completionOptions,
-    messages,
+    // With history ageing on, each tool result carries its id in the saved
+    // session (rN), so a masked result's stub names an id that recall still
+    // answers after a compaction or a reload. Metadata is not sent.
+    messages:
+      state.config.config.historyAgeing && history === state.session.history
+        ? stampResultIds(messages, resultIdsByCallId(history))
+        : messages,
     taskListMessage,
     appliedRules,
     appliedRuleIndex,

@@ -34,6 +34,11 @@ import { askQuestionTool } from "./askQuestion.js";
 import { checkBackgroundJobTool } from "./checkBackgroundJob.js";
 import { editTool } from "./edit.js";
 import { fetchTool } from "./fetch.js";
+import {
+  historyToolsOffered,
+  recallTool,
+  searchHistoryTool,
+} from "./historyTools.js";
 import { listFilesTool } from "./listFiles.js";
 import { finishItemTool, holdQuestionTool, remindMeTool } from "./loopTools.js";
 import { cliTrustedMcpServers } from "./mcpTrust.js";
@@ -177,6 +182,14 @@ export async function getAllAvailableTools(
   // Exit is not offered to the model. In headless runs and `cn serve` a model
   // that could not ask a question called it and killed the process; the
   // tool stays registered (allBuiltIns) for permission policies that name it.
+
+  // The session's own history, once a compaction has replaced part of it:
+  // the summary is then all the request holds of those turns, and these
+  // find the rest. The list changes with the compaction, which rewrites the
+  // request anyway.
+  if (historyToolsOffered()) {
+    tools.push(searchHistoryTool, recallTool);
+  }
 
   // Presenting a plan is how plan mode ends, so only plan mode offers it.
   if (services.toolPermissions.getCurrentMode() === "plan") {

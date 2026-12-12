@@ -3639,6 +3639,11 @@ export interface BrowserSerializedContinueConfig {
   analytics?: AnalyticsConfig;
   docs?: SiteIndexingConfig[];
   tools: Omit<Tool, "preprocessArgs", "evaluateToolCallPolicy">[];
+  /**
+   * History ageing is on in the core (CONTINUE_HISTORY_AGEING): old tool
+   * results may be masked in a request (util/contextAgeing.ts). Absent when off.
+   */
+  historyAgeing?: boolean;
   mcpServerStatuses: MCPServerStatus[];
   rules: RuleWithSource[];
   tabAutocompleteOptions?: Partial<TabAutocompleteOptions>;

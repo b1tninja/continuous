@@ -107,7 +107,7 @@ describe("maskRemovedToolResults", () => {
   it("leaves ageing's own stub as it was when no stub option is given", () => {
     const aged = maskOldToolResults(messages, { keepRecent: 0 });
     expect((aged.messages[3] as ToolResultChatMessage).content).toContain(
-      "Call recall_masked_result with handle",
+      "Call recall with id mask-",
     );
   });
 });

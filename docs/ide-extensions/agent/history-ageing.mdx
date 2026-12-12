@@ -4,29 +4,63 @@ title: "History Ageing"
 
 In a long session the oldest tool results (file reads, command output) are most of the history and are rarely needed again. History ageing replaces them with a one-line placeholder, and the model can ask for any of them back. It is experimental, off by default, and runs in the IDE only; the terminal agent does not use it.
 
-Turn it on with `CONTINUE_HISTORY_AGEING=1` (`true` and `on` also work) in the environment that starts the editor. With it unset, requests are unchanged and the recall tool is not offered.
+Turn it on with `CONTINUE_HISTORY_AGEING=1` (`true` and `on` also work) in the environment that starts the editor. With it unset, requests are unchanged.
 
 ## What is masked
 
-When ageing applies, the oldest tool results are replaced, except:
+Two kinds of tool result are replaced, in this order.
+
+**Replaced copies first.** A file read that a later read of the same file covers, and a command or search that was run again with the same arguments, are older copies of something the request holds again further down. Masking them loses almost nothing, so they go first. An edit does not make an earlier read stale: in recorded sessions the model kept referring to what it had read before the edit.
+
+**Then the oldest.** The oldest tool results are replaced, except:
 
 - the 5 most recent tool results,
 - results shorter than 600 characters,
 - task list results.
 
-A placeholder names the tool and the size and gives a handle:
+A placeholder names the call and the size and gives an id:
 
 ```text
-[tool result masked: read_file, 18204 chars. Call recall_masked_result with handle mask-1a2b3c4d to read it again]
+[tool result masked: read_file src/parser.ts, 18204 chars. Call recall with id r12 for the full text]
 ```
 
-Only tool results change. Your messages, the model's text, its tool calls and its reasoning are not touched. The model gets the `recall_masked_result` tool, which returns the original text for a handle. The text is kept in memory for the session (at most 500 results or 20 million characters, oldest dropped first), so a handle from a previous run of the editor reads as unavailable.
+For a replaced copy it also says where the newer one is:
+
+```text
+[tool result masked: read_file src/parser.ts, 18204 chars. The file was read again: result r31 below is the newer copy. recall with id r12 returns this older one]
+```
+
+Only tool results change. Your messages, the model's text, its tool calls and its reasoning are not touched.
+
+## Getting a result back
+
+The model gets two tools. They are offered when ageing is on, and also, with ageing off, once a conversation has been compacted, because a summary leaves the same gap.
+
+- `recall` returns the full text of a tool result (`r12`) or a message (`m40`) by its id. A long text comes back in parts, and each part ends with the call that returns the next one.
+- `search_history` searches the conversation's earlier messages and tool results by keyword, including what a summary replaced. It returns up to 5 short excerpts, each with its id and the `recall` call for it.
+
+An id is the position of the tool call in the saved session (`r12` is the twelfth tool call), and both tools read the saved session. So an id still works after a compaction and after the editor is restarted. Deleting messages from the conversation renumbers the results after the deletion.
+
+When an id cannot be answered, the reply says why and what to use instead: the range of ids the conversation has, `search_history` to find the right one, or the file to read when you took the result out of the conversation yourself.
+
+The terminal agent (`cn`) has the same two tools as `SearchHistory` and `Recall`, offered once a session has been compacted.
 
 ## When it happens
 
-Changing an old message rewrites the cached prompt prefix from that point on, so ageing works in steps rather than every turn. Results are masked 5 at a time, and only when the history is at least half of the usable context window and one of these is true:
+Changing an old message rewrites the cached prompt prefix from that point on, so ageing works in steps rather than every turn. Nothing is masked until the history is at least half of the usable context window.
+
+Replaced copies are masked when together they free at least 2% of the window and one of these is true:
 
 - The cache has expired: the previous request was more than 5 minutes ago, so the next request pays for a full write anyway.
+- The history is at least 70% of the window.
+
+The oldest results are masked 5 at a time, when one of these is true:
+
+- The cache has expired.
 - The history is at least 90% of the window, where pruning would rebuild the cache anyway.
 
-Between steps the masked set does not change, so the cached prefix holds. On the request where it grows, you pay one cache rebuild, which the cache statistics count as expected rather than as a cache miss. What you get back is a smaller prompt on every request after that. Whether that pays off depends on the model and how often the model needs old output again; a recall costs one tool call, and running the command again is the alternative.
+Between steps the masked set does not change, so the cached prefix holds. On the request where it grows, you pay one cache rebuild, which the cache statistics count as expected rather than as a cache miss.
+
+## Why it is off by default
+
+Replaying recorded sessions against these rules (`npm run replay:context` in `core`) shows what masking buys and what it costs. Masking replaced copies took the place of 10% to 25% of compactions and left 0.1% to 0.2% of later references pointing at a masked result. It also rewrote 1.5 to 6 times as many cached prompt tokens, and it did not lower the average size of a request: it puts off compactions rather than shrinking the prompt. Those numbers come from replaying what a model already did, on one set of sessions; how a model behaves when it sees a placeholder instead of the text has not been measured. Until it has, the setting stays off.
