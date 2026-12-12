@@ -68,14 +68,16 @@ import {
   localServerAddress,
   localServerError,
 } from "./localServerError.js";
-import { withLocalReasoningEffort } from "./localReasoning.js";
+import {
+  type LocalThinkingServer,
+  withLocalThinking,
+} from "./localThinking.js";
 import {
   isLocalApiBase,
   promptProgressOf,
   reportsFullPromptTokens,
   strataRequestCache,
   streamsPromptProgress,
-  withThinkingOff,
 } from "./localServers.js";
 import { providerModelFactsFor } from "./providerModelInfoStore.js";
 import {
@@ -125,6 +127,7 @@ import {
   usableServerFacts,
   type StoredServerFacts,
 } from "./serverFactsStore.js";
+import { thinkingOfFacts } from "./serverFacts.js";
 
 /** The stored facts, or none when the file cannot be read. */
 function safeStoredServerFacts(
@@ -395,10 +398,13 @@ export abstract class BaseLLM implements ILLM {
       !!options.apiBase &&
       isLocalApiBase(options.apiBase);
     // What a local server last said about this model (serverFactsStore.ts):
-    // its window comes before anything learned or published
-    this.serverFacts = localOpenAIServer
-      ? safeStoredServerFacts(options.apiBase, options.model)
-      : undefined;
+    // its window comes before anything learned or published. Ollama's
+    // native API is asked too, for its thinking capability only: it reports
+    // no window there.
+    this.serverFacts =
+      localOpenAIServer || this.isLocalOllama(options.apiBase)
+        ? safeStoredServerFacts(options.apiBase, options.model)
+        : undefined;
     // An inference server (llama.cpp, Basalt, vLLM, LM Studio) runs the
     // model with its own window: a model name that happens to match a
     // hosted model (llm-info's patterns) says nothing about it. A gateway
@@ -577,6 +583,28 @@ export abstract class BaseLLM implements ILLM {
 
   /** What the model's local server last said about it, with sources. */
   serverFacts?: StoredServerFacts;
+
+  /** Ollama's own API (not its `/v1`) at a local address. */
+  isLocalOllama(apiBase = this.apiBase): boolean {
+    return (
+      (this.constructor as typeof BaseLLM).providerName === "ollama" &&
+      !!apiBase &&
+      isLocalApiBase(apiBase)
+    );
+  }
+
+  /** Where a request goes, for the thinking fields a local server reads. */
+  protected localThinkingServer(): LocalThinkingServer {
+    return {
+      apiBase: this.apiBase,
+      apiKey: this.apiKey,
+      requestOptions: this.requestOptions,
+      providerName: this.providerName,
+      model: this.model,
+      thinking: thinkingOfFacts(this.serverFacts),
+    };
+  }
+
   /**
    * The model's local server said it is an inference server, so name-matched
    * limits from llm-info do not apply to it.
@@ -1874,16 +1902,13 @@ export abstract class BaseLLM implements ILLM {
             includeReasoningContentField: this.supportsReasoningContentField,
           });
           body = this.modifyChatBody(body, completionOptions);
-          if (completionOptions.reasoning === false) {
-            // Edit and Apply ask for none; a local server's template needs telling
-            body = withThinkingOff(body, this.apiBase);
-          }
-          // The Thinking menu's level, to a local server that takes one
-          body = await withLocalReasoningEffort(body, completionOptions, {
-            apiBase: this.apiBase,
-            apiKey: this.apiKey,
-            requestOptions: this.requestOptions,
-          });
+          // The Thinking menu's off, on or level (and Edit and Apply's off),
+          // in the fields this local server reads
+          body = await withLocalThinking(
+            body,
+            completionOptions,
+            this.localThinkingServer(),
+          );
           // llama.cpp and Strata report how far they are in a long prompt
           if (
             completionOptions.stream !== false &&

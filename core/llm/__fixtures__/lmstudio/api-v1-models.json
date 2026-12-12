@@ -1,0 +1,75 @@
+{
+  "models": [
+    {
+      "type": "llm",
+      "publisher": "google",
+      "key": "google/gemma-4-26b-a4b",
+      "display_name": "Gemma 4 26B A4B",
+      "architecture": "gemma4",
+      "loaded_instances": [
+        {
+          "id": "google/gemma-4-26b-a4b",
+          "config": { "context_length": 4096 }
+        }
+      ],
+      "max_context_length": 262144,
+      "format": "gguf",
+      "capabilities": {
+        "vision": true,
+        "trained_for_tool_use": true,
+        "reasoning": { "allowed_options": ["off", "on"], "default": "on" }
+      }
+    },
+    {
+      "type": "llm",
+      "publisher": "openai",
+      "key": "openai/gpt-oss-20b",
+      "display_name": "gpt-oss 20B",
+      "architecture": "gpt-oss",
+      "loaded_instances": [],
+      "max_context_length": 131072,
+      "format": "gguf",
+      "capabilities": {
+        "vision": false,
+        "trained_for_tool_use": true,
+        "reasoning": {
+          "allowed_options": ["low", "medium", "high"],
+          "default": "medium"
+        }
+      }
+    },
+    {
+      "type": "llm",
+      "publisher": "deepseek",
+      "key": "deepseek-r1",
+      "display_name": "DeepSeek R1",
+      "architecture": "deepseek",
+      "loaded_instances": [],
+      "max_context_length": 131072,
+      "format": "gguf",
+      "capabilities": {
+        "vision": false,
+        "trained_for_tool_use": true,
+        "reasoning": { "allowed_options": ["on"], "default": "on" }
+      }
+    },
+    {
+      "type": "llm",
+      "publisher": "meta",
+      "key": "meta/llama-3.1-8b",
+      "display_name": "Llama 3.1 8B",
+      "architecture": "llama",
+      "loaded_instances": [],
+      "max_context_length": 131072,
+      "format": "gguf",
+      "capabilities": { "vision": false, "trained_for_tool_use": true }
+    },
+    {
+      "type": "embedding",
+      "publisher": "gaianet",
+      "key": "text-embedding-nomic-embed-text-v1.5-embedding",
+      "max_context_length": 2048,
+      "format": "gguf"
+    }
+  ]
+}

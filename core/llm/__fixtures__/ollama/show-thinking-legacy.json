@@ -1,0 +1,6 @@
+{
+  "parameters": "temperature 0.6",
+  "template": "{{- if .Think }}...{{ end }}",
+  "details": { "family": "deepseek2", "parameter_size": "8B" },
+  "capabilities": ["completion", "thinking"]
+}

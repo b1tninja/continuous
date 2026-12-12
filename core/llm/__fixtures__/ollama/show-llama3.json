@@ -1,0 +1,10 @@
+{
+  "parameters": "stop \"<|eot_id|>\"",
+  "template": "{{ .Prompt }}",
+  "details": {
+    "family": "llama",
+    "parameter_size": "8.0B",
+    "quantization_level": "Q4_0"
+  },
+  "capabilities": ["completion", "tools"]
+}
