@@ -3557,7 +3557,7 @@ export interface Config {
 
 // in the actual Continuous source code
 /** Reasoning effort requested for a chat mode. */
-export type ModeReasoningEffort = "off" | "low" | "medium" | "high";
+export type ModeReasoningEffort = "off" | "low" | "medium" | "high" | "max";
 
 /** Chat model (by title) and reasoning effort to use in a mode. */
 export interface ModeModelSetting {

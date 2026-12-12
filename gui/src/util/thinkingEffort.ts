@@ -17,7 +17,31 @@ export const THINKING_EFFORTS: {
   { value: "high", label: "High" },
 ];
 
-const EFFORTS = new Set<string>(["off", "low", "medium", "high"]);
+/** Offered only where the model's server lists it (Basalt's `max`). */
+const MAX_EFFORT = { value: "max" as const, label: "Max" };
+
+/**
+ * The menu's choices for a model whose server lists `levels`: the usual
+ * ones, and Max when the server takes it.
+ */
+export function thinkingEffortsFor(
+  server: { levels?: readonly string[] } | undefined,
+): typeof THINKING_EFFORTS {
+  return server?.levels?.includes("max")
+    ? [...THINKING_EFFORTS, MAX_EFFORT]
+    : THINKING_EFFORTS;
+}
+
+/**
+ * The first entry for a local model whose server decides: "Server default
+ * (unspecified)", or the default the server states ("Server default
+ * (thinking on)"). It sends nothing. Compact is "(default)".
+ */
+export function serverDefaultLabel(said: string, compact = false): string {
+  return compact ? "(default)" : `Server default (${said})`;
+}
+
+const EFFORTS = new Set<string>(["off", "low", "medium", "high", "max"]);
 
 export function parseThinkingEffort(
   raw: string,

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyThinkingEffort, parseThinkingEffort } from "./thinkingEffort";
+import {
+  applyThinkingEffort,
+  parseThinkingEffort,
+  thinkingEffortsFor,
+} from "./thinkingEffort";
 
 describe("applyThinkingEffort", () => {
   it("writes only reasoningEffort when the mode already has a model", () => {
@@ -45,8 +49,18 @@ describe("applyThinkingEffort", () => {
   });
 
   it("rejects values outside the existing effort set", () => {
-    expect(parseThinkingEffort("max")).toBeUndefined();
+    expect(parseThinkingEffort("xhigh")).toBeUndefined();
     expect(parseThinkingEffort("low")).toBe("low");
     expect(parseThinkingEffort("")).toBeUndefined();
+  });
+
+  it("takes max, which the menu offers where the server lists it", () => {
+    expect(parseThinkingEffort("max")).toBe("max");
+    expect(thinkingEffortsFor(undefined).map((o) => o.value)).not.toContain(
+      "max",
+    );
+    expect(
+      thinkingEffortsFor({ levels: ["low", "max"] }).map((o) => o.value),
+    ).toContain("max");
   });
 });

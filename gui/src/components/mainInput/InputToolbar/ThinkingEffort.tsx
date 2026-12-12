@@ -1,7 +1,10 @@
 import {
+  localThinkingUnknown,
   modelSupportsReasoning,
   modelThinksByDefault,
+  serverThinkingDefault,
 } from "core/llm/autodetect";
+import { thinkingOfFacts } from "core/llm/serverFacts";
 import { useContext, useRef } from "react";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useWarmCacheNote } from "../../../hooks/useWarmCacheNote";
@@ -15,7 +18,8 @@ import { sessionReasoningAfterConfig } from "../../../util/sessionReasoning";
 import {
   applyThinkingEffort,
   parseThinkingEffort,
-  THINKING_EFFORTS,
+  serverDefaultLabel,
+  thinkingEffortsFor,
 } from "../../../util/thinkingEffort";
 import { ToolTip } from "../../gui/Tooltip";
 import { useToolbarWidthTier } from "./widthTier";
@@ -25,7 +29,10 @@ import { useToolbarWidthTier } from "./widthTier";
  * `modeModels.<use>.reasoningEffort` through `config/setModeModels`, the same
  * field the mode table writes, then clears the bulb's session override so
  * that field is what the next request sends. Hidden when this model has no
- * thinking setting (`modelSupportsReasoning`, the same check as the bulb).
+ * thinking setting (`modelSupportsReasoning`, the same check as the bulb),
+ * except a local model nothing says thinks or not: its menu starts on
+ * "Server default (unspecified)", which sends nothing, so the server's
+ * template decides until Off or a level is chosen.
  */
 export function ThinkingEffort() {
   const dispatch = useAppDispatch();
@@ -43,9 +50,16 @@ export function ThinkingEffort() {
   const warmCacheNote = useWarmCacheNote();
   const requestSeq = useRef(0);
 
-  if (!modelUse || !modelSupportsReasoning(model)) return null;
+  if (
+    !modelUse ||
+    (!modelSupportsReasoning(model) && !localThinkingUnknown(model))
+  ) {
+    return null;
+  }
   // The nested save handler does not keep the narrowing above.
   const use = modelUse;
+  const serverDefault = serverThinkingDefault(model);
+  const efforts = thinkingEffortsFor(thinkingOfFacts(model?.serverFacts));
 
   const value = config.modeModels?.[use]?.reasoningEffort ?? "";
   const tip =
@@ -82,6 +96,7 @@ export function ThinkingEffort() {
       reasoningDisabledOnModel: model?.completionOptions?.reasoning === false,
       storedToggle: undefined,
       modeEffort: effort,
+      serverDefault: serverDefault !== undefined,
     });
     dispatch(setHasReasoningEnabled(flag));
 
@@ -125,14 +140,16 @@ export function ThinkingEffort() {
           onChange={(e) => void onChange(e.target.value)}
           className="h-6 cursor-pointer border-none bg-transparent py-0 pr-0 pl-0.5 [font-size:inherit] text-description"
         >
-          {THINKING_EFFORTS.map((o) => (
+          {efforts.map((o) => (
             <option key={o.value || "default"} value={o.value}>
               {o.value === ""
-                ? modelSettingLabel(
-                    model,
-                    hasReasoningEnabled,
-                    tier === "narrow",
-                  )
+                ? serverDefault !== undefined
+                  ? serverDefaultLabel(serverDefault, tier === "narrow")
+                  : modelSettingLabel(
+                      model,
+                      hasReasoningEnabled,
+                      tier === "narrow",
+                    )
                 : o.label}
             </option>
           ))}
