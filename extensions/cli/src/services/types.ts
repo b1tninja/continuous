@@ -85,6 +85,8 @@ export interface MCPConnectionInfo {
   prompts: MCPPrompt[];
   error?: string;
   warnings: string[];
+  /** Tools the person has not approved (TR4); the model is not offered them */
+  pendingTools?: Map<string, unknown>;
 }
 
 export interface MCPServiceState {

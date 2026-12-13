@@ -15,7 +15,7 @@ import {
   TrashIcon,
   UserCircleIcon,
 } from "@heroicons/react/24/outline";
-import { MCPConnectionStatus, MCPServerStatus } from "core";
+import { MCPServerStatus } from "core";
 import type { McpServerScope } from "core/config/mcpWizard/manageMcpServers";
 import type {
   McpWizardListing,
@@ -26,7 +26,6 @@ import { useContext, useRef, useState } from "react";
 import ConfirmationDialog from "../../../components/dialogs/ConfirmationDialog";
 import Alert from "../../../components/gui/Alert";
 import { ToolTip } from "../../../components/gui/Tooltip";
-import { useEditBlock } from "../../../components/mainInput/Lump/useEditBlock";
 import { looksLikeCredentialName } from "../../../components/McpServerDialog/mcpDialogForm";
 import { useMcpServerDialog } from "../../../components/McpServerDialog/useMcpServerDialog";
 import {
@@ -36,12 +35,15 @@ import {
   ListboxOption,
   ListboxOptions,
 } from "../../../components/ui";
+import { useAuth } from "../../../context/Auth";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useToolChangeNote } from "../../../hooks/useToolChangeNote";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { updateConfig } from "../../../redux/slices/configSlice";
 import { setDialogMessage, setShowDialog } from "../../../redux/slices/uiSlice";
 import { describeMcpFailure } from "./mcpFailure";
+import { describeMcpStatus } from "./mcpServerStatus";
+import { openTargetFor } from "./openMcpFile";
 import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
 import { McpServerInfo } from "./McpServerInfo";
 import { McpServerLog } from "./McpServerLog";
@@ -132,27 +134,8 @@ export function freeCopyName(name: string, saved: McpWizardListing[]): string {
   }
 }
 
-const ServerStatusTooltip: Record<MCPConnectionStatus, string> = {
-  connected: "Active",
-  connecting: "Connecting",
-  "not-connected": "Inactive",
-  disabled: "Off",
-  authenticating: "Authenticating",
-  error: "Error",
-};
-
-const ServerStatusColor: Record<MCPConnectionStatus, string> = {
-  connected: "bg-success",
-  connecting: "bg-warning",
-  "not-connected": "bg-description-muted",
-  disabled: "bg-description-muted",
-  authenticating: "bg-warning",
-  error: "bg-error",
-};
-
 export function McpServerCard({
   server,
-  serverFromYaml,
   allToolsOff,
   duplicateDetection,
   saved,
@@ -165,7 +148,10 @@ export function McpServerCard({
   }>({});
   const ideMessenger = useContext(IdeMessengerContext);
   const config = useAppSelector((store) => store.config.config);
-  const editBlock = useEditBlock();
+  const { selectedProfile } = useAuth();
+  const [fileNote, setFileNote] = useState<
+    { tone: "info" | "error"; text: string } | undefined
+  >();
   const openDialog = useMcpServerDialog();
   const menuButton = useRef<HTMLButtonElement>(null);
 
@@ -408,6 +394,47 @@ export function McpServerCard({
     await ideMessenger.request("mcp/approveTools", { id: server.id, tools });
   };
 
+  const displayStatus = describeMcpStatus(server.status, pendingTools.length);
+  const approveAll = () =>
+    onApprove(
+      pendingTools.map((t) => t.originalFunctionName ?? t.function.name),
+    );
+
+  // The server's own file, or else the selected config. The editor is asked
+  // with a URI (the page also holds plain paths) and its answer is shown, so
+  // a file that did not open says why instead of nothing happening.
+  const onEditFile = async () => {
+    const target = openTargetFor(file, selectedProfile?.uri);
+    if (!target.uri) {
+      setFileNote({
+        tone: "error",
+        text: "There is no file to open: this server comes from a source that is not a file on this computer, such as an assistant or an organization's configuration. Change it where it is defined.",
+      });
+      return;
+    }
+    let failure: string | undefined;
+    try {
+      const res = await ideMessenger.request("openFile", { path: target.uri });
+      if (res.status === "error") {
+        failure = String(res.error ?? "the editor gave no reason");
+      }
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
+    if (failure !== undefined) {
+      setFileNote({
+        tone: "error",
+        text: `Could not open ${target.display}: ${failure}. Check that the file still exists; Copy to… saves this server somewhere else.`,
+      });
+      return;
+    }
+    setFileNote(
+      target.note
+        ? { tone: "info", text: `${target.note} (${target.display})` }
+        : undefined,
+    );
+  };
+
   const toggleSection = (section: string) => {
     setExpandedSections((prev) => ({
       ...prev,
@@ -492,11 +519,42 @@ export function McpServerCard({
               <h3 className="my-0 min-w-0 text-sm font-medium break-words">
                 {server.name}
               </h3>
-              <ToolTip content={ServerStatusTooltip[server.status] ?? "Error"}>
+              <ToolTip
+                content={
+                  displayStatus.detail
+                    ? `${displayStatus.label}. ${displayStatus.detail}`
+                    : displayStatus.label
+                }
+              >
                 <div
-                  className={`h-2 w-2 shrink-0 rounded-full ${ServerStatusColor[server.status] ?? "bg-error"}`}
+                  role="img"
+                  aria-label={`Status: ${displayStatus.label}`}
+                  data-testid="mcp-status-dot"
+                  className={`h-2 w-2 shrink-0 rounded-full ${displayStatus.dotClass}`}
                 />
               </ToolTip>
+              {displayStatus.pendingCount > 0 && (
+                <>
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className={`text-xs ${displayStatus.badgeClass ?? ""}`}
+                    data-testid="mcp-status-pending"
+                  >
+                    {displayStatus.label}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="my-0"
+                    title={warmCacheNote || undefined}
+                    data-testid="mcp-approve-all"
+                    onClick={() => void approveAll()}
+                  >
+                    Approve all {displayStatus.pendingCount}
+                  </Button>
+                </>
+              )}
               <ToolTip content={file ? `Saved in ${file}` : readOnly}>
                 <span
                   className="rounded-sm border border-solid border-border px-1 text-2xs whitespace-nowrap text-description"
@@ -591,14 +649,7 @@ export function McpServerCard({
               <ListboxOption
                 value="edit file"
                 className="justify-start gap-x-1.5"
-                onClick={() =>
-                  editBlock(
-                    serverFromYaml && "uses" in serverFromYaml
-                      ? serverFromYaml.uses
-                      : undefined,
-                    file,
-                  )
-                }
+                onClick={() => void onEditFile()}
               >
                 <DocumentTextIcon className="h-3.5 w-3.5 shrink-0" /> Edit the
                 file
@@ -694,6 +745,16 @@ export function McpServerCard({
         </div>
       </div>
 
+      {fileNote && (
+        <div
+          role={fileNote.tone === "error" ? "alert" : "status"}
+          data-testid="mcp-file-note"
+          className={`mx-2 my-1 text-xs break-words ${fileNote.tone === "error" ? "text-error" : "text-description"}`}
+        >
+          {fileNote.text}
+        </div>
+      )}
+
       {/* Individual resource rows */}
       <div className="mt-1">
         <ToolPoliciesGroup
@@ -746,24 +807,6 @@ export function McpServerCard({
                 </Button>
               </div>
             ))}
-            {pendingTools.length > 1 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="my-0"
-                title={warmCacheNote || undefined}
-                data-testid="mcp-approve-all"
-                onClick={() =>
-                  void onApprove(
-                    pendingTools.map(
-                      (t) => t.originalFunctionName ?? t.function.name,
-                    ),
-                  )
-                }
-              >
-                Approve all {pendingTools.length}
-              </Button>
-            )}
           </div>
         )}
         {server.prompts.length > 0 && (

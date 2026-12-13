@@ -26,7 +26,7 @@ Its new and changed tools are pinned as soon as they are listed. A notice names 
 
 ## Approve a new or changed tool
 
-- **IDE**: Settings > Tools lists the waiting tools under their server, with the description the model will read and **Approve** (one tool) or **Approve all**.
+- **IDE**: A server that is connected but has tools waiting shows a yellow dot and "Connected: N tools waiting for your approval" on its card in Settings > MCP servers, with **Approve all** beside it. Settings > Tools lists the waiting tools under their server, with the description the model will read and **Approve** (one tool) or **Approve all**.
 - **Terminal agent**: `/mcp pending` lists them with their descriptions. `/mcp approve <server> [tool...]` approves the tools you name, or every waiting tool of the server when you name none.
 
 Approving a tool changes the tool list. While the prompt cache is warm the change waits like any other tool list change, so the tool is offered from the first request after the cache goes cold, or at once if you apply waiting changes (Tools page, or `/tools apply`). See "Changing tools during a session" in the prompt caching docs.

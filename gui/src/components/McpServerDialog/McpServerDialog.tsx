@@ -351,6 +351,15 @@ function OutcomePanel({
           {outcome.costLine}
         </p>
       )}
+      {outcome.counts && outcome.counts.tools > 0 && (
+        <p
+          className="m-0 text-2xs break-words text-warning"
+          data-testid="mcp-test-approval-note"
+        >
+          Connected does not mean on: these tools are not offered to the model
+          until you approve them, on the server's card after you save.
+        </p>
+      )}
       {outcome.toolNames.length > 0 && (
         <p className="m-0 text-2xs break-words text-description">
           Tools: {outcome.toolNames.join(", ")}
@@ -718,6 +727,11 @@ export function McpServerDialog({
     if (r.scope === "project") {
       parts.push(
         "It starts once you trust this folder's configuration: the editor asks because the file changed.",
+      );
+    }
+    if (!editing) {
+      parts.push(
+        "Saved is not the same as on: its tools are not offered to the model until you approve them. When it connects, its card shows Approve all.",
       );
     }
     return [...parts, ...r.warnings].join(" ");
