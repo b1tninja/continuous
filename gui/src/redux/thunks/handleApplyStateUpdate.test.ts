@@ -269,6 +269,79 @@ describe("handleApplyStateUpdate", () => {
       });
     });
 
+    it("says so when the save actions removed a line the edit added", async () => {
+      const toolCallState: ToolCallState = {
+        toolCallId: "test-tool-call",
+        status: "done",
+        toolCall: {
+          id: "test-tool-call",
+          type: "function",
+          function: { name: "multi_edit", arguments: "{}" },
+        },
+        parsedArgs: {
+          filepath: "test.txt",
+          edits: [{ new_string: 'import { join } from "node:path";' }],
+        },
+      };
+      vi.mocked(findToolCallById).mockReturnValue(toolCallState);
+      mockGetState.mockReturnValue({
+        session: { history: [], codeBlockApplyStates: { states: [] } },
+        config: { config: {} },
+      });
+
+      await handleApplyStateUpdate({
+        streamId: "chat-stream",
+        toolCallId: "test-tool-call",
+        status: "closed",
+        filepath: "test.txt",
+        numDiffs: 0,
+        fileContent: "export const x = 1;\n",
+        autoFormattingDiff: '-import { join } from "node:path";',
+      })(mockDispatch, mockGetState, mockExtra);
+
+      const items = vi
+        .mocked(updateToolCallOutput)
+        .mock.calls.flatMap(([arg]) => arg.contextItems ?? []);
+      const note = items.find((i) => i.name === "Edit changed by save actions");
+      expect(note?.content).toContain('import { join } from "node:path";');
+      expect(note?.content).toContain("organize imports");
+    });
+
+    it("adds no such note when the added lines are all still there", async () => {
+      const toolCallState: ToolCallState = {
+        toolCallId: "test-tool-call",
+        status: "done",
+        toolCall: {
+          id: "test-tool-call",
+          type: "function",
+          function: { name: "multi_edit", arguments: "{}" },
+        },
+        parsedArgs: { edits: [{ new_string: "export const x = 1;" }] },
+      };
+      vi.mocked(findToolCallById).mockReturnValue(toolCallState);
+      mockGetState.mockReturnValue({
+        session: { history: [], codeBlockApplyStates: { states: [] } },
+        config: { config: {} },
+      });
+
+      await handleApplyStateUpdate({
+        streamId: "chat-stream",
+        toolCallId: "test-tool-call",
+        status: "closed",
+        filepath: "test.txt",
+        numDiffs: 0,
+        fileContent: "export const x = 1;\n",
+        autoFormattingDiff: "+trailing",
+      })(mockDispatch, mockGetState, mockExtra);
+
+      const items = vi
+        .mocked(updateToolCallOutput)
+        .mock.calls.flatMap(([arg]) => arg.contextItems ?? []);
+      expect(items.some((i) => i.name === "Edit changed by save actions")).toBe(
+        false,
+      );
+    });
+
     it("should handle canceled tool call closure", async () => {
       const toolCallState: ToolCallState = {
         toolCallId: "test-tool-call",
