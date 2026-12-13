@@ -42,6 +42,11 @@ import { convertParenMath, protectProseDollars } from "./utils/mathSource";
 import { normalizeDisplayMathBlocks } from "./utils/normalizeDisplayMathBlocks";
 import { patchNestedMarkdown } from "./utils/patchNestedMarkdown";
 import { copyTextWithFormulaSource } from "./utils/copyFormulaSource";
+import {
+  rangeToCopyHtml,
+  rememberSelectionCopy,
+  selectionIsInsideCode,
+} from "../../util/selectionCopyHtml";
 import { rehypeCreateElement } from "./utils/rehypeCreateElement";
 import { rehypeElementStyleObjects } from "./utils/rehypeElementStyleObjects";
 import { rehypeTableCellAlign } from "./utils/rehypeTableCellAlign";
@@ -471,12 +476,25 @@ const StyledMarkdownPreview = memo(function StyledMarkdownPreview(
     setMarkdownSource(source);
   }, [props.source, allSymbols, inlineMath]);
 
-  // A copy that touches a rendered formula carries its source, not its glyphs
+  // A copy of rendered text writes formatted HTML (inline styles, no theme
+  // colours) beside the text. A copy that touches a rendered formula carries
+  // its source, not its glyphs. A copy inside a code block is the code only.
   const handleCopy = (event: ClipboardEvent) => {
     const selection = window.getSelection();
-    const text = selection ? copyTextWithFormulaSource(selection) : null;
-    if (text === null) return;
-    event.clipboardData.setData("text/plain", text);
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const formulaText = copyTextWithFormulaSource(selection);
+    const plain = formulaText ?? selection.toString();
+    if (!plain) return;
+    const html =
+      formulaText === null && selectionIsInsideCode(range)
+        ? undefined
+        : rangeToCopyHtml(range);
+    event.clipboardData.setData("text/plain", plain);
+    if (html?.trim()) event.clipboardData.setData("text/html", html);
+    rememberSelectionCopy({ plain, html: html?.trim() ? html : undefined });
     event.preventDefault();
   };
   const codeWrapState = uiConfig?.codeWrap ? "pre-wrap" : "pre";

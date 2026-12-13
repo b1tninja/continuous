@@ -11,6 +11,7 @@ import com.github.continuedev.continueintellijextension.protocol.*
 import com.github.continuedev.continueintellijextension.services.ContinueExtensionSettings
 import com.github.continuedev.continueintellijextension.services.ContinuePluginService
 import com.github.continuedev.continueintellijextension.services.GsonService
+import com.github.continuedev.continueintellijextension.utils.HtmlSelection
 import com.github.continuedev.continueintellijextension.utils.getMachineUniqueID
 import com.github.continuedev.continueintellijextension.utils.uuid
 import com.intellij.openapi.application.ApplicationManager
@@ -27,7 +28,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 
 
 class IdeProtocolClient(
@@ -149,10 +149,8 @@ class IdeProtocolClient(
                             dataElement.toString(),
                             CopyTextParams::class.java
                         )
-                        val textToCopy = params.text
                         val clipboard = Toolkit.getDefaultToolkit().systemClipboard
-                        val stringSelection = StringSelection(textToCopy)
-                        clipboard.setContents(stringSelection, stringSelection)
+                        clipboard.setContents(HtmlSelection.of(params.text, params.html), null)
                         respond(null)
                     }
 

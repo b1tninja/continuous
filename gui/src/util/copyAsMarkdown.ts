@@ -1,5 +1,6 @@
 import type { ChatMessage } from "core";
 import { renderChatMessage } from "core/util/messageContent";
+import { markdownToPlain } from "./copyFlavors";
 
 /**
  * One history item, as far as a copy needs to see it. `reasoning` is accepted
@@ -82,34 +83,8 @@ export function messageAsMarkdown(
  * body. The title and the date stay; heading marks are removed.
  */
 export function markdownToPlainText(markdown: string): string {
-  const fences: string[] = [];
-  const parked = normalizeNewlines(markdown).replace(
-    /```[^\n]*\n[\s\S]*?```/g,
-    (block) => {
-      const body = block.replace(/^```[^\n]*\n/, "").replace(/```$/, "");
-      fences.push(body);
-      return `\u0000FENCE${fences.length - 1}\u0000`;
-    },
-  );
-  const plain = parked
-    .replace(
-      /!\[([^\]]*)\]\(([^)\s]+)\)/g,
-      (_match, alt: string, url: string) =>
-        alt.trim() ? `${alt} (${url})` : url,
-    )
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1 ($2)")
-    .replace(/^#{1,6}[ \t]+/gm, "")
-    .replace(/^>[ \t]?/gm, "")
-    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-    .replace(/__([^_\n]+)__/g, "$1")
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s).,!?:;])/g, "$1$2")
-    .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s).,!?:;])/g, "$1$2")
-    .replace(/`([^`\n]+)`/g, "$1")
-    .replace(
-      /\u0000FENCE(\d+)\u0000/g,
-      (_match, index: string) => fences[Number(index)] ?? "",
-    );
-  return plain;
+  // Read from the Markdown tree, as the rich copy is (copyFlavors.ts)
+  return markdownToPlain(markdown);
 }
 
 /** Stable id for a message, or `index:N` when the message has none. */
@@ -186,4 +161,113 @@ export async function writeClipboardText(
   } catch {
     return false;
   }
+}
+
+/** What a formatted copy writes: `text/plain`, and `text/html` when set. */
+export interface ClipboardFlavors {
+  plain: string;
+  html?: string;
+  /** Written as `text/markdown` where the host takes a custom type. */
+  markdown?: string;
+}
+
+export interface RichClipboardSink {
+  jetBrains: boolean;
+  /** JetBrains: the IDE writes the clipboard (`copyText`, with `html`). */
+  post: (payload: { text: string; html?: string }) => void;
+}
+
+/** "rich": the HTML was written too. "plain": only `text/plain`. */
+export type RichCopyResult = "rich" | "plain" | false;
+
+function blob(type: string, value: string): Blob {
+  return new Blob([value], { type });
+}
+
+/**
+ * The clipboard write through a `copy` event, which every host here runs: a
+ * webview's own Copy command does the same. It needs a user gesture.
+ */
+export function writeFlavorsWithCopyEvent(flavors: ClipboardFlavors): boolean {
+  if (typeof document === "undefined" || !document.execCommand) return false;
+  let wrote = false;
+  const onCopy = (event: ClipboardEvent) => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/plain", flavors.plain);
+    if (flavors.html) event.clipboardData.setData("text/html", flavors.html);
+    if (flavors.markdown) {
+      try {
+        event.clipboardData.setData("text/markdown", flavors.markdown);
+      } catch {
+        // A host that refuses a custom type still has the other two
+      }
+    }
+    event.preventDefault();
+    // The chat's own selection handler must not replace what is set here
+    event.stopImmediatePropagation();
+    wrote = true;
+  };
+  document.addEventListener("copy", onCopy, true);
+  try {
+    const ran = document.execCommand("copy");
+    return ran && wrote;
+  } catch {
+    return false;
+  } finally {
+    document.removeEventListener("copy", onCopy, true);
+  }
+}
+
+/**
+ * Writes every flavor the host accepts, best first: `ClipboardItem` with
+ * `text/plain` and `text/html`, then a `copy` event, then `text/plain` alone.
+ * The answer says which one was written, so the caller can say so.
+ */
+export async function writeClipboardFlavors(
+  flavors: ClipboardFlavors,
+  sink: RichClipboardSink,
+): Promise<RichCopyResult> {
+  if (!flavors.html) {
+    const ok = await writeClipboardText(flavors.plain, {
+      jetBrains: sink.jetBrains,
+      post: (text) => sink.post({ text }),
+    });
+    return ok ? "plain" : false;
+  }
+  if (sink.jetBrains) {
+    try {
+      sink.post({ text: flavors.plain, html: flavors.html });
+      return "rich";
+    } catch {
+      return false;
+    }
+  }
+  const html = flavors.html;
+  if (
+    typeof ClipboardItem !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    navigator.clipboard?.write
+  ) {
+    const items: Record<string, Blob> = {
+      "text/plain": blob("text/plain", flavors.plain),
+      "text/html": blob("text/html", html),
+    };
+    const supports = (ClipboardItem as { supports?: (t: string) => boolean })
+      .supports;
+    if (flavors.markdown && supports?.("web text/markdown")) {
+      items["web text/markdown"] = blob("text/markdown", flavors.markdown);
+    }
+    try {
+      await navigator.clipboard.write([new ClipboardItem(items)]);
+      return "rich";
+    } catch {
+      // Refused (permissions policy, an unsupported type): try the next way
+    }
+  }
+  if (writeFlavorsWithCopyEvent(flavors)) return "rich";
+  const ok = await writeClipboardText(flavors.plain, {
+    jetBrains: false,
+    post: () => undefined,
+  });
+  return ok ? "plain" : false;
 }
