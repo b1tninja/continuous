@@ -19,6 +19,13 @@ export const AnimatedEllipsis = styled.span`
     animation: ${ellipsisAnimation} 2s infinite;
     width: 0;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      animation: none;
+      width: 1em;
+    }
+  }
 `;
 
 export default AnimatedEllipsis;

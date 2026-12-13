@@ -38,6 +38,7 @@ export const sharedConfigSchema = z
     nudgeLeakedToolCalls: z.boolean(),
     dedupFileReads: z.boolean(),
     keepThinkingExpanded: z.boolean(),
+    thinkingDisplay: z.enum(["live", "collapsed", "expanded"]),
     showMessageTimes: z.boolean(),
     inlineMath: z.boolean(),
     permissionsIntroDismissed: z.boolean(),
@@ -180,6 +181,9 @@ export function modifyAnyConfigWithSharedConfig<
   }
   if (sharedConfig.keepThinkingExpanded !== undefined) {
     configCopy.ui.keepThinkingExpanded = sharedConfig.keepThinkingExpanded;
+  }
+  if (sharedConfig.thinkingDisplay !== undefined) {
+    configCopy.ui.thinkingDisplay = sharedConfig.thinkingDisplay;
   }
   if (sharedConfig.showMessageTimes !== undefined) {
     configCopy.ui.showMessageTimes = sharedConfig.showMessageTimes;
