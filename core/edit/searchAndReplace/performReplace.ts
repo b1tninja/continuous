@@ -167,14 +167,44 @@ function includeTrailingLineBreak(
     : match;
 }
 
+/**
+ * old_string's first line, quoted and cut short. The whole old_string was
+ * echoed back here, and a model that just failed imitates what is in front
+ * of it: the result shows the file's text instead (recoverMatch.ts).
+ */
+function firstLineOf(oldString: string): string {
+  const line = oldString.split(/\r?\n/)[0];
+  const more = line.length < oldString.length ? " ..." : "";
+  return (
+    JSON.stringify(line.length > 80 ? `${line.slice(0, 80)}...` : line) + more
+  );
+}
+
+/** The 1-based lines the matches start on, at most eight. */
+function matchLines(fileContent: string, matches: SearchMatchResult[]): string {
+  const lines = matches.slice(0, 8).map((m) => {
+    let n = 1;
+    for (let i = 0; i < m.startIndex; i++) if (fileContent[i] === "\n") n++;
+    return n;
+  });
+  return lines.join(", ") + (matches.length > 8 ? ", ..." : "");
+}
+
 export function executeFindAndReplace(
   fileContent: string,
   oldString: string,
   newString: string,
   replaceAll: boolean,
   editIndex = 0,
+  /** Set by multi_edit: the message names the edit, and the text it ran on. */
+  ofMultiEdit = false,
 ): string {
   const matches = findSearchMatches(fileContent, oldString);
+  const which = ofMultiEdit ? `Edit at index ${editIndex}: ` : "";
+  const where =
+    ofMultiEdit && editIndex > 0
+      ? ` as edits 0 to ${editIndex - 1} left it (each edit applies to the text the one before it left)`
+      : "";
 
   if (matches.length === 0) {
     // No existing strategy matched. A single unambiguous recovered location is
@@ -196,7 +226,7 @@ export function executeFindAndReplace(
       recovered.ok || recovered.reason === "notFound"
         ? ContinueErrorReason.FindAndReplaceOldStringNotFound
         : ContinueErrorReason.FindAndReplaceMultipleOccurrences,
-      `Edit at index ${editIndex}: string not found in file: "${oldString}"\n${detail}`,
+      `${which}old_string was not found in the file${where}. Its first line: ${firstLineOf(oldString)}\n${detail}`,
     );
   }
 
@@ -222,7 +252,7 @@ export function executeFindAndReplace(
     if (matches.length > 1) {
       throw new ContinueError(
         ContinueErrorReason.FindAndReplaceMultipleOccurrences,
-        `Edit at index ${editIndex}: String "${oldString}" appears ${matches.length} times in the file. Either provide a more specific string with surrounding context to make it unique, or use replace_all=true to replace all occurrences.`,
+        `${which}old_string ${firstLineOf(oldString)} appears ${matches.length} times in the file${where}, at lines ${matchLines(fileContent, matches)}. Either provide a more specific string with surrounding context to make it unique, or use replace_all=true to replace all occurrences.`,
       );
     }
 
@@ -257,6 +287,7 @@ export function executeMultiFindAndReplace(
       edit.new_string,
       edit.replace_all ?? false,
       editIndex,
+      true,
     );
   }
 

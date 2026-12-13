@@ -53,12 +53,12 @@ describe("refusalMessage", () => {
 
   it("passes a shell-hint parse failure through, and does not say to stop", () => {
     const reason =
-      "The command was not run: Windows PowerShell 5.1 cannot parse it. && is not a statement separator in Windows PowerShell 5.1: the whole command fails to parse and nothing runs. Instead: echo A; if ($?) { echo B } Fix it and call again.";
+      "The command was not run: Windows PowerShell 5.1 cannot parse it. && is not a statement separator in Windows PowerShell 5.1: the whole command fails to parse and nothing runs. Instead: echo A; if ($?) { echo B } The same text fails the same way: change it as the Instead says, or write it to a script file and run that file.";
     const m = refusalMessage("echo A && echo B", "shell-hint", reason);
     expect(m.description).toBe("Command was not run");
     expect(m.content).toBe(reason);
     expect(m.content).toContain("Instead:");
-    expect(m.content).toContain("Fix it and call again");
+    expect(m.content).toContain("The same text fails the same way");
     expect(m.content).toContain("Windows PowerShell 5.1");
     expect(m.content).not.toMatch(/security policy/i);
     expect(m.content).not.toMatch(/Do not retry/);

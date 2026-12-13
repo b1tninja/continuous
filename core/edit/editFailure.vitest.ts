@@ -49,8 +49,20 @@ describe("editFailureResult: one fixture per cause", () => {
     );
     // Core's own detail (the closest region) is kept
     expect(text).toContain(error.message);
+    // The region's lines are attached, so the step is to copy from them
+    expect(text).toContain("The file's lines 1 to 1 as they are now");
     expect(text).toMatch(
-      /\nsrc\/app\.ts is unchanged\. Read src\/app\.ts again and retry with the exact current text\. Do not rewrite the whole file\.$/,
+      /\nsrc\/app\.ts is unchanged\. The lines of src\/app\.ts nearest to old_string are shown above as they are now: build old_string from them, copied exactly \(a few lines, enough to occur once\)\.$/,
+    );
+  });
+
+  it("with no region close to old_string, says where else to look", () => {
+    const error = raised(() =>
+      executeFindAndReplace("alpha\nbeta\n", "zzzz qqqq", "x", false),
+    );
+    const text = resultFor("single_find_and_replace", error);
+    expect(text).toMatch(
+      /Read the part of src\/app\.ts you mean with read_file and copy old_string from that output\. If the text is not there, it may be in another file \(grep_search for a distinctive word of it\) or already changed\.$/,
     );
   });
 
@@ -62,9 +74,9 @@ describe("editFailureResult: one fixture per cause", () => {
     expect(text).toMatch(
       /^single_find_and_replace did not change src\/app\.ts: the old text was found more than once\.\n/,
     );
-    expect(text).toContain("appears 2 times in the file");
+    expect(text).toContain("appears 2 times in the file, at lines 1, 2");
     expect(text).toMatch(
-      /\nsrc\/app\.ts is unchanged\. Retry with more surrounding lines in old_string, or with replace_all set to true\. Do not rewrite the whole file\.$/,
+      /\nsrc\/app\.ts is unchanged\. Add a line from just before or after the place you mean, so old_string occurs once \(the places are listed above\), or set replace_all to true to change every one\.$/,
     );
   });
 
@@ -76,9 +88,14 @@ describe("editFailureResult: one fixture per cause", () => {
       ]),
     );
     const text = resultFor("multi_edit", error);
-    expect(text).toContain("Edit at index 1");
+    expect(text).toContain(
+      "Edit at index 1: old_string was not found in the file as edits 0 to 0 left it",
+    );
     expect(text).toContain(
       "src/app.ts is unchanged: multi_edit writes all of its edits or none.",
+    );
+    expect(text).toContain(
+      "The edits before the failing one apply first, so its old_string must match the text they leave.",
     );
   });
 
@@ -91,7 +108,7 @@ describe("editFailureResult: one fixture per cause", () => {
         notApplied: EditNotAppliedReason.FileChanged,
       }),
     ).toBe(
-      "edit_existing_file did not change src/app.ts: the file changed since it was read (it was typed in, or changed on disk). Nothing from this call was written. Read src/app.ts again and retry with the exact current text. Do not rewrite the whole file.",
+      "edit_existing_file did not change src/app.ts: the file changed since it was read (it was typed in, or changed on disk). Nothing from this call was written.\nsrc/app.ts changed after this edit read it, so the edit was built from text that is no longer there. Read src/app.ts with read_file and build the edit from what it holds now.",
     );
   });
 
@@ -104,7 +121,7 @@ describe("editFailureResult: one fixture per cause", () => {
         detail: "File src/app.ts does not exist",
       }),
     ).toBe(
-      "multi_edit did not change src/app.ts: the file does not exist. Nothing was written. Check the path and retry with a file that exists.",
+      "multi_edit did not change src/app.ts: the file does not exist. Nothing was written.\nNo file is at this path. Find the real path with ls or file_glob_search and edit that path; to make a new file, use create_new_file.",
     );
   });
 
@@ -127,7 +144,7 @@ describe("editFailureResult: one fixture per cause", () => {
         detail: "Connection refused",
       }),
     ).toBe(
-      "edit_existing_file did not change src/app.ts: the apply step failed.\nConnection refused.\nRead src/app.ts to see what it holds now, then send the edit again once. Do not rewrite the whole file.",
+      "edit_existing_file did not change src/app.ts: the apply step failed.\nConnection refused.\nAn apply that fails can stop part-way, so src/app.ts may hold part of this edit. Read src/app.ts with read_file, then make only what is still missing, as a new edit built from that output.",
     );
   });
 
@@ -140,9 +157,10 @@ describe("editFailureResult: one fixture per cause", () => {
         notApplied: EditNotAppliedReason.NoDiffView,
       }),
     ).toBe(
-      "edit_existing_file did not change src/app.ts: the apply step failed. The edit could not be shown as a diff. Nothing was written. Send the edit again once. Do not rewrite the whole file.",
+      "edit_existing_file did not change src/app.ts: the apply step failed. The edit could not be shown as a diff. Nothing was written.\nThis does not depend on the edit's text: the editor could not open src/app.ts for it, so another edit of src/app.ts is likely to fail the same way. If you have read all of src/app.ts, write its full new contents with create_new_file and overwrite set to true, which does not go through the editor; otherwise tell the person that src/app.ts could not be opened for editing.",
     );
-    // No model to apply with: a retry meets the same failure
+    // No model to merge with: edit_existing_file is pointed at the tool that
+    // needs none; a tool that needed none is told to say why
     expect(
       editFailureResult({
         tool: "edit_existing_file",
@@ -150,7 +168,17 @@ describe("editFailureResult: one fixture per cause", () => {
         cause: "apply-failed",
         notApplied: EditNotAppliedReason.NoApplyModel,
       }),
-    ).toMatch(/Nothing was written\. Do not send this call again\./);
+    ).toMatch(
+      /Nothing was written\.\nedit_existing_file needs a model to merge the change, and none is available\. Make the change with single_find_and_replace, which needs no model/,
+    );
+    expect(
+      editFailureResult({
+        tool: "single_find_and_replace",
+        file: FILE,
+        cause: "apply-failed",
+        notApplied: EditNotAppliedReason.NoApplyModel,
+      }),
+    ).toMatch(/Nothing was written\.\nDo not send this call again\./);
   });
 
   it("the arguments are not a valid edit", () => {
@@ -164,7 +192,19 @@ describe("editFailureResult: one fixture per cause", () => {
         detail: "old_string and new_string must be different",
       }),
     ).toBe(
-      "single_find_and_replace did not change src/app.ts: the arguments are not a valid edit.\nold_string and new_string must be different.\nsrc/app.ts is unchanged. Correct the arguments and send the call again.",
+      "single_find_and_replace did not change src/app.ts: the arguments are not a valid edit.\nold_string and new_string must be different.\nsrc/app.ts is unchanged. Change the argument named above.",
+    );
+    // With the tool's shape attached, the step is to build from it
+    expect(
+      editFailureResult({
+        tool: "multi_edit",
+        file: FILE,
+        cause: "invalid-arguments",
+        detail: "edits is a number",
+        usage: "multi_edit takes {...}",
+      }),
+    ).toMatch(
+      /Build the next call from the shape and example below, with your own values: edits is a JSON array of objects, each with old_string and new_string\.\nmulti_edit takes \{\.\.\.\}$/,
     );
   });
 

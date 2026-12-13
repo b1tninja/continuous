@@ -1,11 +1,11 @@
 {
   "ide-agent-claude": {
-    "tools.builtin@agent": "22ca9b9eaf12",
+    "tools.builtin@agent": "b003914f1d49",
     "turn.agent@full": "85ef5288de58",
     "env.system": "446a2a30254a"
   },
   "ide-agent-claude-tasklist": {
-    "tools.builtin@agent": "329ef20f10ea",
+    "tools.builtin@agent": "14daec39d6d3",
     "turn.agent@full": "85ef5288de58",
     "env.system": "446a2a30254a"
   },
@@ -17,30 +17,30 @@
   "ide-agent-qwen-prompted": {
     "turn.agent@tailored": "318c4dd200eb",
     "env.system": "446a2a30254a",
-    "format.agent": "176fadcb934b"
+    "format.agent": "c5d37fa1ca50"
   },
   "ide-agent-nova": {
-    "tools.builtin@agent": "22ca9b9eaf12",
+    "tools.builtin@agent": "b003914f1d49",
     "turn.agent@full": "85ef5288de58",
     "env.system": "446a2a30254a"
   },
   "ide-loop-item": {
-    "tools.builtin@agent": "22ca9b9eaf12",
+    "tools.builtin@agent": "b003914f1d49",
     "turn.agent@full": "85ef5288de58",
     "env.system": "446a2a30254a"
   },
   "ide-agent-scoped-rule": {
-    "tools.builtin@agent": "22ca9b9eaf12",
+    "tools.builtin@agent": "b003914f1d49",
     "turn.agent@full": "85ef5288de58",
     "env.system": "446a2a30254a"
   },
   "ide-agent-scoped-first": {
-    "tools.builtin@agent": "22ca9b9eaf12",
+    "tools.builtin@agent": "b003914f1d49",
     "turn.agent@full": "85ef5288de58",
     "env.system": "446a2a30254a"
   },
   "ide-compacted": {
-    "tools.builtin@agent": "22ca9b9eaf12",
+    "tools.builtin@agent": "b003914f1d49",
     "turn.agent@full": "85ef5288de58",
     "env.system": "446a2a30254a"
   }

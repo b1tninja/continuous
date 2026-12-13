@@ -4,6 +4,11 @@ import { executeMultiFindAndReplace } from "../../edit/searchAndReplace/performR
 import { validateSearchAndReplaceFilepath } from "../../edit/searchAndReplace/validateArgs";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
 import { NO_PARALLEL_TOOL_CALLING_INSTRUCTION } from "./editFile";
+import {
+  EXAMPLE_EDITS,
+  MULTI_EDIT_EDITS_SCHEMA,
+  multiEditDescription,
+} from "./editToolText";
 
 export interface EditOperation {
   old_string: string;
@@ -27,12 +32,15 @@ export const multiEditTool: Tool = {
   isInstant: false,
   function: {
     name: BuiltInToolNames.MultiEdit,
-    description: `Make several find-and-replace edits to one file in a single call. Put every change to the file in this one call: files can change between calls (users, linters).
-
-- Edits apply in the order given, each to the result of the previous one, and atomically: if any edit fails, none is applied.
-- old_string must match the file exactly, including whitespace, and must differ from new_string. Set replace_all to change every match (for example a rename).
-- Use ${BuiltInToolNames.ReadFile} just before editing to see the current contents.
-- ${NO_PARALLEL_TOOL_CALLING_INSTRUCTION}`,
+    description: multiEditDescription(
+      {
+        pathKey: "filepath",
+        read: BuiltInToolNames.ReadFile,
+        create: BuiltInToolNames.CreateNewFile,
+        createOverwrite: "overwrite: true",
+      },
+      NO_PARALLEL_TOOL_CALLING_INSTRUCTION,
+    ),
     parameters: {
       type: "object",
       required: ["filepath", "edits"],
@@ -42,52 +50,24 @@ export const multiEditTool: Tool = {
           description:
             "The path to the file to modify, relative to the root of the workspace",
         },
-        edits: {
-          type: "array",
-          description:
-            "Array of edit operations to perform sequentially on the file",
-          items: {
-            type: "object",
-            required: ["old_string", "new_string"],
-            properties: {
-              old_string: {
-                type: "string",
-                description:
-                  "The text to replace (exact match including whitespace/indentation)",
-              },
-              new_string: {
-                type: "string",
-                description:
-                  "The text to replace it with. MUST be different than old_string.",
-              },
-              replace_all: {
-                type: "boolean",
-                description:
-                  "Replace all occurrences of old_string (default false) in the file",
-              },
-            },
-          },
-        },
+        edits: MULTI_EDIT_EDITS_SCHEMA,
       },
     },
   },
   systemMessageDescription: {
-    prefix: `To make multiple edits to a single file, use the ${BuiltInToolNames.MultiEdit} tool with a filepath (relative to the root of the workspace) and an array of edit operations.
+    prefix: `To change an existing file, use the ${BuiltInToolNames.MultiEdit} tool with a filepath (relative to the root of the workspace) and an edits array of objects, each with old_string (exact text from the file) and new_string; one edit or many.
 
   For example, you could respond with:`,
     exampleArgs: [
-      ["filepath", "path/to/file.ts"],
-      [
-        "edits",
-        `[
-  { "old_string": "const oldVar = 'value'", "new_string": "const newVar = 'updated'" },
-  { "old_string": "oldFunction()", "new_string": "newFunction()", "replace_all": true }
-]`,
-      ],
+      ["filepath", "src/app.ts"],
+      ["edits", EXAMPLE_EDITS],
     ],
   },
   defaultToolPolicy: "allowedWithPermission",
   preprocessArgs: async (args, extras) => {
+    // Near shapes (edits as a string, one object, keys spelled the way
+    // another tool spells them) are read as what they mean, and the call
+    // goes on with the edits in this tool's own shape
     const { edits } = validateMultiEdit(args);
     const fileUri = await validateSearchAndReplaceFilepath(
       args.filepath,
@@ -103,6 +83,7 @@ export const multiEditTool: Tool = {
 
     return {
       ...args,
+      edits,
       fileUri,
       editingFileContents,
       newFileContents,

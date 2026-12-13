@@ -204,6 +204,44 @@ export function shapeHints(oldString: string): string[] {
   return hints;
 }
 
+/** Most lines of the file a not-found result shows. */
+const REGION_MAX_LINES = 30;
+
+/** Starts the region a not-found result shows, so a reader can tell it is there. */
+export const REGION_HEADING = "The file's lines";
+
+/**
+ * The closest region's lines exactly as the file has them, one line before
+ * and after it included, in a fence longer than any backtick run inside.
+ */
+function regionText(fileLines: Line[], start: number, size: number): string[] {
+  const from = Math.max(0, start - 1);
+  let to = Math.min(
+    fileLines.length,
+    start + size + 1,
+    from + REGION_MAX_LINES,
+  );
+  // The empty "line" after a final line break is not shown
+  if (to === fileLines.length && to > from && fileLines[to - 1].text === "") {
+    to--;
+  }
+  if (to <= from) return [];
+  const text = fileLines.slice(from, to).map((l) => l.text);
+  const longest = Math.max(
+    2,
+    ...text.map((t) =>
+      Math.max(0, ...(t.match(/`+/g) ?? []).map((r) => r.length)),
+    ),
+  );
+  const fence = "`".repeat(longest + 1);
+  return [
+    `${REGION_HEADING} ${from + 1} to ${to} as they are now (copy old_string from these, without the fence):`,
+    fence,
+    ...text,
+    fence,
+  ];
+}
+
 function diagnose(
   fileLines: Line[],
   oldLines: string[],
@@ -288,9 +326,13 @@ function diagnose(
         }
       }
     }
+    // The region itself, as it is now: the next old_string is copied from
+    // these lines instead of from the model's memory of the file, which is
+    // what was wrong
+    lines.push(...regionText(fileLines, bestStart, m));
   } else {
     lines.push(
-      "No region of the file is close to old_string. Re-read the file and copy the lines you want to change.",
+      "No region of the file is close to old_string: the text may be in another file, or already changed. Search for a distinctive word of it, or read the part of the file you mean, and copy old_string from that output.",
     );
   }
   for (const h of shapeHints(oldString)) lines.push(`Hint: ${h}`);

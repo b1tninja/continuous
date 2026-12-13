@@ -1497,13 +1497,19 @@ export async function preprocessStreamedToolCalls(
         );
       }
 
-      validateToolCallArgsPresent(toolCall, tool);
-
       // Some models send an array, boolean or number as a string
-      const { args, repairs } = coerceStringArgsToSchema(
+      const coerced = coerceStringArgsToSchema(
         toolCall.arguments,
         tool.parameters,
       );
+      const { repairs } = coerced;
+      // A near shape with one meaning (MultiEdit's one edit at the top level,
+      // or an edit key spelled as another tool spells it) is read as that
+      // meaning before the required-parameter check
+      const args = tool.normalizeArgs
+        ? tool.normalizeArgs(coerced.args ?? {})
+        : coerced.args;
+      validateToolCallArgsPresent({ ...toolCall, arguments: args }, tool);
 
       const preprocessedCall: PreprocessedToolCall = {
         ...toolCall,

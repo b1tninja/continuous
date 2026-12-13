@@ -2,6 +2,10 @@ import * as fs from "fs";
 
 import { validateMultiEdit } from "core/edit/searchAndReplace/multiEditValidation.js";
 import { executeMultiFindAndReplace } from "core/edit/searchAndReplace/performReplace.js";
+import {
+  MULTI_EDIT_EDITS_SCHEMA,
+  multiEditDescription,
+} from "core/tools/definitions/editToolText.js";
 import { writeFileAtomicSync } from "core/util/atomicWrite.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 
@@ -15,7 +19,7 @@ import {
   getLanguageFromFilePath,
 } from "../telemetry/utils.js";
 
-import { editTool, validateAndResolveFilePath } from "./edit.js";
+import { validateAndResolveFilePath } from "./edit.js";
 import { readFileTool } from "./readFile.js";
 import { Tool } from "./types.js";
 import { wroteOutsideResult } from "./workspaceBoundary.js";
@@ -37,12 +41,12 @@ export const multiEditTool: Tool = {
   displayName: "MultiEdit",
   readonly: false,
   isBuiltIn: true,
-  description: `Make several find-and-replace edits to one existing file in a single call. Prefer this over ${editTool.name} for multiple edits to the same file, and put every change to the file in this one call: files can change between calls (users, linters).
-
-- Edits apply in the order given, each to the result of the previous one, and atomically: if any edit fails, none is applied.
-- old_string must match the file exactly, including whitespace, and must differ from new_string. Set replace_all to change every match (for example a rename). An empty old_string inserts at the beginning of the file.
-- Use ${readFileTool.name} on the file first; the call fails if you have not read it in this session.
-- The file must already exist; this tool cannot create files.
+  description: `${multiEditDescription({
+    pathKey: "file_path",
+    read: readFileTool.name,
+    create: "Write",
+  })}
+- The call fails if you have not read the file with ${readFileTool.name} in this session. The file must already exist. An empty old_string in the first edit inserts at the beginning of the file.
 - file_path is absolute (preferred) or relative to the working directory.`,
   parameters: {
     type: "object",
@@ -53,33 +57,16 @@ export const multiEditTool: Tool = {
         description:
           "Absolute or relative path to the file to modify. Absolute preferred",
       },
-      edits: {
-        type: "array",
-        description:
-          "Array of edit operations to perform sequentially on the file",
-        items: {
-          type: "object",
-          required: ["old_string", "new_string"],
-          properties: {
-            old_string: {
-              type: "string",
-              description:
-                "The text to replace (exact match including whitespace/indentation)",
-            },
-            new_string: {
-              type: "string",
-              description:
-                "The text to replace it with. MUST be different than old_string.",
-            },
-            replace_all: {
-              type: "boolean",
-              description:
-                "Replace all occurrences of old_string (default false) in the file",
-            },
-          },
-        },
-      },
+      edits: MULTI_EDIT_EDITS_SCHEMA,
     },
+  },
+  normalizeArgs: (args) => {
+    try {
+      return { ...args, edits: validateMultiEdit(args).edits };
+    } catch {
+      // preprocess refuses it, naming the edit and the shape to send
+      return args;
+    }
   },
   preprocess: async (args) => {
     const { resolvedPath, outsidePreview } = validateAndResolveFilePath(

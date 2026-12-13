@@ -4,6 +4,7 @@ import { executeFindAndReplace } from "../../edit/searchAndReplace/performReplac
 import { validateSearchAndReplaceFilepath } from "../../edit/searchAndReplace/validateArgs";
 import { BUILT_IN_GROUP_NAME, BuiltInToolNames } from "../builtIn";
 import { NO_PARALLEL_TOOL_CALLING_INSTRUCTION } from "./editFile";
+import { singleEditDescription } from "./editToolText";
 
 export interface SingleFindAndReplaceArgs {
   filepath: string;
@@ -23,18 +24,15 @@ export const singleFindAndReplaceTool: Tool = {
   isInstant: false,
   function: {
     name: BuiltInToolNames.SingleFindAndReplace,
-    description: `Performs exact string replacements in a file.
-
-IMPORTANT:
-- ALWAYS use the \`${BuiltInToolNames.ReadFile}\` tool just before making edits, to understand the file's up-to-date contents and context. The user can also edit the file while you are working with it.
-- ${NO_PARALLEL_TOOL_CALLING_INSTRUCTION}
-- When editing text from \`${BuiltInToolNames.ReadFile}\` tool output, ensure you preserve exact whitespace/indentation.
-- Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.
-- Use \`replace_all\` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable, for instance.
-
-WARNINGS:
-- When not using \`replace_all\`, the edit will FAIL if \`old_string\` is not unique in the file. Either provide a larger string with more surrounding context to make it unique or use \`replace_all\` to change every instance of \`old_string\`.
-- The edit will likely fail if you have not recently used the \`${BuiltInToolNames.ReadFile}\` tool to view up-to-date file contents.`,
+    description: `${singleEditDescription(
+      {
+        pathKey: "filepath",
+        read: BuiltInToolNames.ReadFile,
+        create: BuiltInToolNames.CreateNewFile,
+      },
+      NO_PARALLEL_TOOL_CALLING_INSTRUCTION,
+    )}
+- Only use emojis if the user explicitly requests it.`,
     parameters: {
       type: "object",
       required: ["filepath", "old_string", "new_string"],
@@ -47,29 +45,29 @@ WARNINGS:
         old_string: {
           type: "string",
           description:
-            "The text to replace - must be exact including whitespace/indentation",
+            "Exact text from the file to replace, whitespace included; it must occur once unless replace_all is true",
         },
         new_string: {
           type: "string",
           description:
-            "The text to replace it with (MUST be different from old_string)",
+            "The text to put in its place; must differ from old_string",
         },
         replace_all: {
           type: "boolean",
-          description: "Replace all occurrences of old_string (default false)",
+          description:
+            "Optional, default false. true replaces every occurrence of old_string",
         },
       },
     },
   },
   systemMessageDescription: {
-    prefix: `To perform exact string replacements in files, use the ${BuiltInToolNames.SingleFindAndReplace} tool with a filepath (relative to the root of the workspace) and the strings to find and replace.
+    prefix: `To replace one exact piece of text in an existing file, use the ${BuiltInToolNames.SingleFindAndReplace} tool with a filepath (relative to the root of the workspace), old_string (exact text from the file) and new_string.
 
   For example, you could respond with:`,
     exampleArgs: [
-      ["filepath", "path/to/file.ts"],
-      ["old_string", "const oldVariable = 'value'"],
-      ["new_string", "const newVariable = 'updated'"],
-      ["replace_all", "false"],
+      ["filepath", "src/app.ts"],
+      ["old_string", "const port = 3000;"],
+      ["new_string", "const port = Number(process.env.PORT ?? 3000);"],
     ],
   },
   defaultToolPolicy: "allowedWithPermission",

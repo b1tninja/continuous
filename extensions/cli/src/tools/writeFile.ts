@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { CREATE_FILE_EXAMPLE_CONTENTS } from "core/tools/definitions/editToolText.js";
 import { writeFileAtomicSync } from "core/util/atomicWrite.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { createTwoFilesPatch } from "diff";
@@ -42,8 +43,10 @@ export function generateDiff(
 export const writeFileTool: Tool = {
   name: "Write",
   displayName: "Write",
-  description:
-    "Write content to a file at the specified path. Use this tool for every file write; a shell command that writes a file (echo >, cat <<EOF, node -e) counts as a file edit and is refused.",
+  description: `Write a new file, or replace all of a file, at the specified path. To change part of an existing file, use your edit tool (MultiEdit or Edit) instead. Use this tool for every file write; a shell command that writes a file (echo >, cat <<EOF, node -e) counts as a file edit and is refused.
+
+Example call:
+${JSON.stringify({ filepath: "docs/todo.md", content: CREATE_FILE_EXAMPLE_CONTENTS })}`,
   parameters: {
     type: "object",
     required: ["filepath", "content"],

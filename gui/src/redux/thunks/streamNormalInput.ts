@@ -10,7 +10,11 @@ import { totalInputTokens } from "core/llm/utils/cacheStats";
 import { ToCoreProtocol } from "core/protocol";
 import { builtinIsOn } from "core/tools/permissions/policy";
 import { renderChatMessage } from "core/util/messageContent";
-import { interruptedToolCallResult } from "core/util/truncatedJson";
+import { failuresInARow } from "core/edit/editRepeat";
+import {
+  interruptedResultPrefix,
+  interruptedToolCallResult,
+} from "core/util/truncatedJson";
 import { buildLedgerEntry } from "../../util/cacheLedger";
 import {
   detectCacheMiss,
@@ -78,6 +82,7 @@ import {
 import { ThunkApiType } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
 import { dumpPromptSegments } from "../util/promptSegmentDump";
+import { toolStepsOf } from "../util/toolSteps";
 
 import { mainAuditAgent } from "core/tools/permissions/audit/identity";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
@@ -724,7 +729,16 @@ export const streamNormalInput = createAsyncThunk<
         e instanceof Error &&
         e.message.toLowerCase().includes("premature close")
       ) {
+        const before = toolStepsOf(
+          getState().session.history,
+          new Set(toolCallsToCancel.map((tc) => tc.toolCallId)),
+        );
         for (const tc of toolCallsToCancel) {
+          const name = tc.toolCall.function.name;
+          // Calls to this tool cut off this way in a row: the second says stop
+          const count = failuresInARow(before, name, (result) =>
+            result.startsWith(interruptedResultPrefix(name)),
+          );
           dispatch(
             errorToolCall({
               toolCallId: tc.toolCallId,
@@ -732,7 +746,7 @@ export const streamNormalInput = createAsyncThunk<
                 {
                   name: "Tool Call Error",
                   description: "Premature Close",
-                  content: interruptedToolCallResult(tc.toolCall.function.name),
+                  content: interruptedToolCallResult(name, count),
                   icon: "problems",
                 },
               ],
@@ -770,11 +784,17 @@ export const streamNormalInput = createAsyncThunk<
 
     // A call cut off at the output limit must not run with partial arguments;
     // the stop reason tells a real cut from arguments that arrived incomplete
+    const pendingCalls = selectPendingToolCalls(getState());
     refuseTruncatedToolCalls(
       dispatch,
-      selectPendingToolCalls(getState()),
+      pendingCalls,
       budget.maxTokens,
       lastStopReason,
+      // The session before this reply, so a run of broken calls is counted
+      toolStepsOf(
+        getState().session.history,
+        new Set(pendingCalls.map((tc) => tc.toolCallId)),
+      ),
     );
     // A local server stopped at a limit the person set: say so, once
     noteSymptom(
@@ -859,6 +879,12 @@ export const streamNormalInput = createAsyncThunk<
       extra.ideMessenger,
       generatedCalls2,
       allowOutsideWorkspaceOf(state2),
+      // The session before this reply: an edit identical to the one that
+      // just failed is answered as a repeat (core/edit/editRepeat.ts)
+      toolStepsOf(
+        state2.session.history,
+        new Set(selectCurrentToolCalls(state2).map((tc) => tc.toolCallId)),
+      ),
     );
 
     // 3. Security check: evaluate updated policies based on args

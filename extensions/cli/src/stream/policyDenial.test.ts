@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { policyDenialContent } from "./streamChatResponse.helpers.js";
 
 const HINT =
-  "The command was not run: Windows PowerShell 5.1 cannot parse it. && is not a statement separator in Windows PowerShell 5.1: the whole command fails to parse and nothing runs. Instead: echo A; if ($?) { echo B } Fix it and call again.";
+  "The command was not run: Windows PowerShell 5.1 cannot parse it. && is not a statement separator in Windows PowerShell 5.1: the whole command fails to parse and nothing runs. Instead: echo A; if ($?) { echo B } The same text fails the same way: change it as the Instead says, or write it to a script file and run that file.";
 
 describe("policyDenialContent", () => {
   it("passes a shell-hint parse failure through without the security-policy wrapper", () => {
@@ -12,7 +12,7 @@ describe("policyDenialContent", () => {
     expect(text).not.toMatch(/security policy/i);
     expect(text).not.toMatch(/Do not retry/);
     expect(text).toContain("Instead:");
-    expect(text).toContain("Fix it and call again");
+    expect(text).toContain("The same text fails the same way");
   });
 
   it("recognises the parse-failure sentence even without a source", () => {

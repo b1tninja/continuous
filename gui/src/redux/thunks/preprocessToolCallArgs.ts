@@ -2,13 +2,23 @@ import { ToolCallState } from "core";
 import {
   editArgumentsAreFragment,
   editArgumentsMissing,
+  type EditFailure,
   editFailureCauseOf,
   editFailureResult,
   isIdeEditTool,
+  notAppliedReasonIn,
+  repeatedEditResult,
 } from "core/edit/editFailure";
+import {
+  type EditRepeat,
+  editRepeatOf,
+  type EditStep,
+  failuresInARow,
+} from "core/edit/editRepeat";
 import { toolCallUsage } from "core/tools/callUsage";
 import { ContinueErrorReason } from "core/util/errors";
 import {
+  incompleteResultPrefix,
   incompleteToolCallResult,
   isTruncatedJson,
   stoppedForLength,
@@ -41,10 +51,17 @@ export function refuseTruncatedToolCalls(
   generatedToolCalls: ToolCallState[],
   maxTokens: number | undefined,
   stopReason?: string,
+  priorSteps: readonly EditStep[] = [],
 ): void {
   const cutOff = stoppedForLength(stopReason) !== false;
   for (const { toolCall, toolCallId, tool } of generatedToolCalls) {
     if (!isTruncatedJson(toolCall.function.arguments ?? "")) continue;
+    // Calls to this tool in a row whose arguments arrived incomplete: the
+    // second is told to change the call's shape, the third to stop
+    const name = toolCall.function.name;
+    const incompleteCount = failuresInARow(priorSteps, name, (result) =>
+      result.startsWith(incompleteResultPrefix(name)),
+    );
     dispatch(errorToolCall({ toolCallId }));
     dispatch(clearToolCallArguments({ toolCallId }));
     dispatch(
@@ -67,7 +84,7 @@ export function refuseTruncatedToolCalls(
                 name: "Incomplete arguments",
                 description: "The arguments arrived incomplete; not run",
                 content: withUsage(
-                  incompleteToolCallResult(toolCall.function.name),
+                  incompleteToolCallResult(name, incompleteCount),
                   tool,
                 ),
                 hidden: false,
@@ -76,6 +93,29 @@ export function refuseTruncatedToolCalls(
       }),
     );
   }
+}
+
+/** The first line of a result for an edit whose apply step failed. */
+const APPLY_FAILED = /: the apply step failed/;
+
+/**
+ * An edit failure's result. When the same call failed just before and has
+ * now failed the same way (the same first line), it says so: the check ran
+ * on the file and nothing was written, so the result is the repeat's.
+ */
+function editResult(
+  failure: EditFailure,
+  repeat: EditRepeat | undefined,
+): string {
+  const text = editFailureResult(failure);
+  if (!repeat) return text;
+  // A different failure is news about the file, not a repeat
+  if (text.split("\n", 1)[0].trim() !== repeat.firstFailure) return text;
+  return repeatedEditResult({
+    ...failure,
+    count: repeat.count,
+    firstFailure: repeat.firstFailure,
+  });
 }
 
 /** A result with the tool's parameters and an example after it, when known. */
@@ -89,6 +129,7 @@ export async function preprocessToolCalls(
   ideMessenger: IIdeMessenger,
   generatedToolCalls: ToolCallState[],
   allowOutsideWorkspace = false,
+  priorSteps: readonly EditStep[] = [],
 ): Promise<void> {
   // Tool call pre-processing
   await Promise.all(
@@ -118,8 +159,47 @@ export async function preprocessToolCalls(
         errorMessage = result.error;
         errorReason = ContinueErrorReason.Unknown;
       }
+      const toolName = tcState.toolCall.function.name;
+      // The same edit call as the failed one just before it, nothing changed
+      // in between (core/edit/editRepeat.ts)
+      const repeat = isIdeEditTool(toolName)
+        ? editRepeatOf(
+            priorSteps,
+            toolName,
+            tcState.parsedArgs,
+            typeof preprocessedArgs?.editingFileContents === "string"
+              ? preprocessedArgs.editingFileContents
+              : undefined,
+          )
+        : undefined;
+      if (!errorReason && repeat && APPLY_FAILED.test(repeat.firstFailure)) {
+        // The check passed, as it did the last time; the apply step is what
+        // failed, and it would meet the same editor. Not run.
+        dispatch(errorToolCall({ toolCallId: tcState.toolCallId }));
+        dispatch(
+          updateToolCallOutput({
+            toolCallId: tcState.toolCallId,
+            contextItems: [
+              {
+                icon: "problems",
+                name: "Repeated edit",
+                description: "Identical to the edit that just failed; not run",
+                content: repeatedEditResult({
+                  tool: toolName,
+                  file: tcState.parsedArgs?.filepath,
+                  cause: "apply-failed",
+                  notApplied: notAppliedReasonIn(repeat.firstResult),
+                  count: repeat.count,
+                  firstFailure: repeat.firstFailure,
+                }),
+                hidden: false,
+              },
+            ],
+          }),
+        );
+        return;
+      }
       if (errorReason) {
-        const toolName = tcState.toolCall.function.name;
         dispatch(
           errorToolCall({
             toolCallId: tcState.toolCallId,
@@ -149,13 +229,16 @@ export async function preprocessToolCalls(
                 // The edit tools search for old_string here, so most edit
                 // failures end at this point: the result names the cause
                 content: isIdeEditTool(toolName)
-                  ? editFailureResult({
-                      tool: toolName,
-                      file: tcState.parsedArgs?.filepath,
-                      cause: editFailureCauseOf(errorReason),
-                      detail: errorMessage,
-                      usage: toolCallUsage(tcState.tool),
-                    })
+                  ? editResult(
+                      {
+                        tool: toolName,
+                        file: tcState.parsedArgs?.filepath,
+                        cause: editFailureCauseOf(errorReason),
+                        detail: errorMessage,
+                        usage: toolCallUsage(tcState.tool),
+                      },
+                      repeat,
+                    )
                   : errorReason === ContinueErrorReason.ToolNotFound &&
                       errorMessage
                     ? // A wrong name, not wrong arguments: core's text as it is
