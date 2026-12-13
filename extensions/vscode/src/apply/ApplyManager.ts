@@ -15,8 +15,8 @@ import { VsCodeIde } from "../VsCodeIde";
 import { VsCodeWebviewProtocol } from "../webviewProtocol";
 
 import {
-  documentChanged,
   editorMatchesFilepath,
+  reconcileStamp,
   type DocumentStamp,
 } from "./applyTarget";
 import { assembleAppliedContent } from "./assembleAppliedContent";
@@ -62,13 +62,13 @@ export class ApplyManager {
       void vscode.window.showErrorMessage("No active editor to apply edits to");
       throw new EditNotAppliedError(EditNotAppliedReason.NoEditor);
     }
+    // Capture the original file content before applying changes
+    const originalFileContent = editor.document.getText();
     const stamp: DocumentStamp = {
       uri: editor.document.uri.toString(),
       version: editor.document.version,
+      text: originalFileContent,
     };
-
-    // Capture the original file content before applying changes
-    const originalFileContent = editor.document.getText();
 
     await this.webviewProtocol.request("updateApplyState", {
       streamId,
@@ -93,7 +93,7 @@ export class ApplyManager {
         streamId,
         toolCallId,
         editor,
-        stamp.version,
+        stamp,
         isNewFile ? filepath : undefined,
       );
     } else {
@@ -133,12 +133,14 @@ export class ApplyManager {
    * return left it running forever.
    */
   private throwIfStale(editor: vscode.TextEditor, stamp: DocumentStamp): void {
-    if (
-      !documentChanged(stamp, {
-        uri: editor.document.uri.toString(),
-        version: editor.document.version,
-      })
-    ) {
+    const fresh = reconcileStamp(stamp, {
+      uri: editor.document.uri.toString(),
+      version: editor.document.version,
+      text: editor.document.getText(),
+    });
+    if (fresh) {
+      // A version bump with the same text is not an edit: carry on from it.
+      stamp.version = fresh.version;
       return;
     }
     void vscode.window.showErrorMessage(
@@ -367,6 +369,7 @@ export class ApplyManager {
       throw new EditNotAppliedError(EditNotAppliedReason.NoApplyModel);
     }
 
+    if (stamp) this.throwIfStale(editor, stamp);
     const prompt = this.getApplyPrompt(text);
     const fullEditorRange = new vscode.Range(
       0,
@@ -389,7 +392,7 @@ export class ApplyManager {
         rulesToInclude: undefined, // No rules for apply
         isApply: true,
         editor,
-        documentVersion: stamp?.version,
+        stamp,
       });
     } else {
       // Non-streaming: accumulate LLM output, then apply via Myers diff
@@ -413,7 +416,7 @@ export class ApplyManager {
           streamId,
           toolCallId,
           editor,
-          stamp?.version,
+          stamp,
         );
       }
     }

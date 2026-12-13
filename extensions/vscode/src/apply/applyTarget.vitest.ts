@@ -5,8 +5,59 @@ import {
   editorMatchesFilepath,
   isWindowsDrivePath,
   pathOfFileUri,
+  reconcileStamp,
   windowsPathsEqual,
 } from "./applyTarget";
+
+describe("reconcileStamp", () => {
+  const captured = { uri: "file:///ws/a.ts", version: 3, text: "a" };
+  it("keeps the stamp when nothing moved", () => {
+    expect(reconcileStamp(captured, captured)).toBe(captured);
+  });
+  it("adopts a newer version when the text is the same", () => {
+    expect(
+      reconcileStamp(captured, { uri: captured.uri, version: 9, text: "a" }),
+    ).toEqual({ ...captured, version: 9 });
+  });
+  it("refuses when the text differs", () => {
+    expect(
+      reconcileStamp(captured, { uri: captured.uri, version: 4, text: "ab" }),
+    ).toBeUndefined();
+  });
+  it("refuses a different file even with the same text", () => {
+    expect(
+      reconcileStamp(captured, {
+        uri: "file:///ws/b.ts",
+        version: 3,
+        text: "a",
+      }),
+    ).toBeUndefined();
+    expect(
+      reconcileStamp(captured, {
+        uri: "file:///ws/b.ts",
+        version: 5,
+        text: "a",
+      }),
+    ).toBeUndefined();
+  });
+  it("refuses a closed document and a stamp without text", () => {
+    expect(reconcileStamp(captured, undefined)).toBeUndefined();
+    expect(
+      reconcileStamp(
+        { uri: captured.uri, version: 3 },
+        { uri: captured.uri, version: 4, text: "a" },
+      ),
+    ).toBeUndefined();
+  });
+  it("treats the empty text as text", () => {
+    expect(
+      reconcileStamp(
+        { uri: captured.uri, version: 1, text: "" },
+        { uri: captured.uri, version: 2, text: "" },
+      ),
+    ).toEqual({ uri: captured.uri, version: 2, text: "" });
+  });
+});
 
 describe("documentChanged", () => {
   const captured = { uri: "file:///ws/a.ts", version: 3 };

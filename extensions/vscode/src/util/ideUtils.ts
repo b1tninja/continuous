@@ -356,14 +356,21 @@ export class VsCodeIdeUtils {
     return { ...(active ? { active } : {}), visible, tabs };
   }
 
-  saveFile(uri: vscode.Uri) {
-    vscode.window.visibleTextEditors
-      .filter((editor) => this.documentIsCode(editor.document.uri))
-      .forEach((editor) => {
-        if (URI.equal(editor.document.uri.toString(), uri.toString())) {
-          editor.document.save();
-        }
-      });
+  /**
+   * Saves the open documents of `uri`, and resolves when the save is done. The
+   * save runs the person's save actions (organize imports, format on save),
+   * which can change the text, even undo an edit that adds an import nothing
+   * uses yet. Callers read the file after this to see what was kept
+   * (processDiff), so it must not return before they have run.
+   */
+  async saveFile(uri: vscode.Uri): Promise<void> {
+    // Every open document of the file, shown or not: an edit to a file in a
+    // background tab is saved (and its save actions run) like any other
+    const saves = vscode.workspace.textDocuments
+      .filter((doc) => this.documentIsCode(doc.uri))
+      .filter((doc) => URI.equal(doc.uri.toString(), uri.toString()))
+      .map((doc) => doc.save());
+    await Promise.all(saves);
   }
 
   async readRangeInFile(uri: vscode.Uri, range: vscode.Range): Promise<string> {
