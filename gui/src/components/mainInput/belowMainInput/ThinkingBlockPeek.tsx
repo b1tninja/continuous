@@ -2,11 +2,17 @@
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { ChevronUpIcon } from "@heroicons/react/24/solid";
 import { ChatHistoryItem } from "core";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  resolveThinkingDisplay,
+  thinkingDefaultOpen,
+} from "core/util/thinkingDisplay";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import styled from "styled-components";
 
 import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
 import { useAppSelector } from "../../../redux/hooks";
+import { thinkingPreview } from "../../../util/thinkingPreview";
+import { announce } from "../../a11y/announcer";
 import { AnimatedEllipsis } from "../../AnimatedEllipsis";
 import StyledMarkdownPreview from "../../StyledMarkdownPreview";
 import { Button } from "../../ui";
@@ -38,11 +44,14 @@ function formatSeconds(ms: number): string {
 }
 
 /**
- * The model's thinking. While it streams it is open and follows the newest
- * text (unless the person scrolls up to read); once the answer starts it
- * folds to one line, "Thought for 4.2s", which opens it again.
- * `ui.keepThinkingExpanded` leaves it open. Toggling it by hand wins over both
- * for this block.
+ * The model's thinking. With `ui.thinkingDisplay: "live"` (the default) it is
+ * open while it streams and follows the newest text (unless the person
+ * scrolls up to read); once the answer or a tool call starts it folds to one
+ * line, "Thought for 4.2s" and its first words, which opens it again.
+ * `collapsed` keeps it folded, `expanded` keeps it open
+ * (core/util/thinkingDisplay.ts). Toggling it by hand wins over every mode
+ * for this block. The text is not a live region, so a screen reader is not
+ * read every token; the end of the thinking is announced once.
  */
 function ThinkingBlockPeek({
   content,
@@ -54,13 +63,13 @@ function ThinkingBlockPeek({
   startAt,
   endAt,
 }: ThinkingBlockPeekProps) {
-  const keepExpanded = useAppSelector(
-    (state) => state.config.config.ui?.keepThinkingExpanded === true,
+  const mode = useAppSelector((state) =>
+    resolveThinkingDisplay(state.config.config.ui),
   );
-  // Until the person chooses: open while thinking, folded after it
+  // Until the person chooses, the mode decides
   const [open, setOpen] = useKeptOpenState(
     "thinking",
-    !!inProgress || keepExpanded,
+    thinkingDefaultOpen(mode, !!inProgress),
   );
 
   const startedRef = useRef<number | null>(inProgress ? Date.now() : null);
@@ -70,8 +79,13 @@ function ThinkingBlockPeek({
       startedRef.current ??= Date.now();
       setMeasured(null);
     } else if (startedRef.current !== null) {
-      setMeasured(Date.now() - startedRef.current);
+      const ms = Date.now() - startedRef.current;
+      setMeasured(ms);
       startedRef.current = null;
+      // Only a block seen thinking says it finished; a loaded one is history
+      announce(
+        `Thought for ${formatSeconds(endAt !== undefined && startAt !== undefined ? endAt - startAt : ms)}`,
+      );
     }
   }, [inProgress]);
   const elapsedMs =
@@ -108,6 +122,9 @@ function ThinkingBlockPeek({
       : "") +
     (tokens ? ` (${tokens} tokens)` : "")
   );
+  // Folded and done: the first words say what the thinking was about
+  const preview =
+    !open && !inProgress && !redactedThinking ? thinkingPreview(content) : "";
 
   const contentId = `thinking-block-content-${index}`;
 
@@ -117,17 +134,26 @@ function ThinkingBlockPeek({
         <div>
           <Button
             variant="outline"
-            className="m-0 mb-2 flex min-w-0 flex-0 cursor-pointer flex-row items-center gap-1.5 rounded-full border-[0.5px] border-solid border-border px-3 text-xs text-description transition-colors duration-200 ease-in-out hover:brightness-125"
+            className="m-0 mb-2 flex max-w-full min-w-0 flex-0 cursor-pointer flex-row items-center gap-1.5 rounded-full border-[0.5px] border-solid border-border px-3 text-xs text-description transition-colors duration-200 ease-in-out hover:brightness-125"
             data-testid="thinking-block-peek"
             aria-expanded={open}
             aria-controls={contentId}
             onClick={() => setOpen(!open)}
           >
             {label}
+            {preview && (
+              <span
+                className="min-w-0 truncate opacity-75"
+                data-testid="thinking-block-preview"
+              >
+                {"· "}
+                {preview}
+              </span>
+            )}
             {open ? (
-              <ChevronUpIcon className="h-3 w-3" />
+              <ChevronUpIcon className="h-3 w-3 shrink-0" />
             ) : (
-              <ChevronDownIcon className="h-3 w-3" />
+              <ChevronDownIcon className="h-3 w-3 shrink-0" />
             )}
           </Button>
         </div>
@@ -142,7 +168,9 @@ function ThinkingBlockPeek({
               el.scrollHeight - el.scrollTop - el.clientHeight <=
               FOLLOW_SLACK_PX;
           }}
-          className="mb-2 max-h-[50vh] overflow-y-auto border-0 border-l-2 border-solid border-border pl-3 text-description"
+          // Live thinking keeps a short window with the newest lines in
+          // view, so it does not push the answer off the screen
+          className={`mb-2 ${inProgress ? "max-h-[min(40vh,20rem)]" : "max-h-[50vh]"} overflow-y-auto border-0 border-l-2 border-solid border-border pl-3 text-description`}
         >
           {redactedThinking ? (
             <div className="text-xs italic">
@@ -163,4 +191,5 @@ function ThinkingBlockPeek({
   );
 }
 
-export default ThinkingBlockPeek;
+// Older turns' blocks keep their props while the newest reply streams
+export default memo(ThinkingBlockPeek);
