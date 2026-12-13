@@ -46,7 +46,8 @@ export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
   focusEditor: [undefined, void];
   toggleFullScreen: [{ newWindow?: boolean } | undefined, void];
   insertAtCursor: [{ text: string }, void];
-  copyText: [{ text: string }, void];
+  /** `html`, when set, is written beside the text as formatted text. */
+  copyText: [{ text: string; html?: string }, void];
   "jetbrains/isOSREnabled": [undefined, boolean];
   "jetbrains/onLoad": [
     undefined,

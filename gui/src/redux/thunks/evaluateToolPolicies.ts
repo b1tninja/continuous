@@ -430,7 +430,9 @@ export function refusalMessage(
     case "shell-hint":
       return {
         description: "Command was not run",
-        content: reason ?? "The command was not run. Fix it and call again.",
+        content:
+          reason ??
+          "The command was not run: this shell cannot parse it, and the same text fails the same way. Change it, or write it to a script file with create_new_file and run that file.",
       };
     default:
       return {

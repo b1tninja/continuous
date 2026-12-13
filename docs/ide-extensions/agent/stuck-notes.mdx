@@ -46,6 +46,14 @@ The counts are in different units: calls, cycles of two calls, reverts or steps,
 
 The note is appended to the newest tool result only, after a line that starts `[Stuck check]`. The system prompt and every earlier message stay exactly as they were, so the prompt cache is not disturbed. When the signals are read again, earlier notes are taken out first, so a note never counts as evidence of its own.
 
+## A failed edit sent again
+
+An edit that did not apply fails the same way when it is sent again unchanged, because it meets the same file. So no failed-edit result tells the agent to send it again. Each says what failed and what to do differently: build `old_string` from the file's lines shown in the result, add a neighbouring line to make it unique, find the real path, or use another edit tool.
+
+When the agent still sends the identical edit (same tool, same arguments in any order) right after it failed, it is not applied. In the editor the result quotes the first failure, says the file is as it was then, and gives the different next step; from the third identical call in a row it tells the agent to stop and tell you what it was trying to change. The terminal agent (`cn`) refuses the identical `Edit`, `MultiEdit` or `Write` call from the second time in the same way. The count starts again after a message from you, a successful edit, or a call that may have changed files (a command, another edit). Reading a file in between does not reset it, since a read changes nothing.
+
+A call whose arguments arrived incomplete is not run. The result says how to build it differently (one call per reply, smaller pieces); the second in a row for the same tool says to change the call's shape (one edit per call, or another tool), and the third says to stop and tell you.
+
 ## Turning the notes off
 
 Notes are on by default. Set `CONTINUE_CLI_DISABLE_STUCK_NOTES=1` to turn them off. See [environment variables](/reference/environment-variables).

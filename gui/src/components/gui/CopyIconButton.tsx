@@ -9,13 +9,21 @@ import { IdeMessengerContext } from "../../context/IdeMessenger";
 import useCopy from "../../hooks/useCopy";
 import { isJetBrains } from "../../util";
 import { announce } from "../a11y/announcer";
-import { writeClipboardText } from "../../util/copyAsMarkdown";
+import {
+  type ClipboardFlavors,
+  writeClipboardFlavors,
+} from "../../util/copyAsMarkdown";
+import { markdownToCopyFlavors, markdownToPlain } from "../../util/copyFlavors";
 import HeaderButtonWithToolTip from "./HeaderButtonWithToolTip";
 
 interface CopyIconButtonProps {
+  /**
+   * Copied as text. When `markdown` is set, `text` is the Markdown source:
+   * the button copies it formatted (HTML, with the Markdown as plain text)
+   * and its menu offers Copy as Markdown and Copy as text.
+   */
   text: string | (() => string);
-  /** When set, the button copies Markdown and the menu also offers this. */
-  plainText?: string | (() => string);
+  markdown?: boolean;
   tabIndex?: number;
   /** Join the message toolbar's roving tabindex. */
   roving?: boolean;
@@ -31,9 +39,43 @@ function readText(text: string | (() => string)): string {
   return typeof text === "string" ? text : text();
 }
 
+export type CopyFlavorChoice = "formatted" | "markdown" | "text";
+
+/** The menu, in order. The first is what the button itself does. */
+export const COPY_CHOICES: {
+  choice: CopyFlavorChoice;
+  label: string;
+  detail: string;
+}[] = [
+  {
+    choice: "formatted",
+    label: "Copy (default)",
+    detail: "Formatted, for Word, Outlook, Docs and Slack",
+  },
+  {
+    choice: "markdown",
+    label: "Copy as Markdown",
+    detail: "The source, for GitHub and editors",
+  },
+  { choice: "text", label: "Copy as text", detail: "No formatting marks" },
+];
+
+/** What each choice writes, from the message's Markdown source. */
+export function flavorsForChoice(
+  choice: CopyFlavorChoice,
+  markdown: string,
+): ClipboardFlavors {
+  if (choice === "markdown") return { plain: markdown };
+  if (choice === "text") return { plain: markdownToPlain(markdown) };
+  // Markdown in text/plain: an app that takes only text (an editor, a
+  // terminal, a GitHub comment box) gets the source, the rest the HTML
+  const flavors = markdownToCopyFlavors(markdown);
+  return { plain: flavors.markdown, html: flavors.html, markdown };
+}
+
 export function CopyIconButton({
   text,
-  plainText,
+  markdown,
   tabIndex,
   roving,
   checkIconClassName = "h-4 w-4 text-green-400",
@@ -43,23 +85,31 @@ export function CopyIconButton({
   const { copyText, copied } = useCopy(text);
   const ideMessenger = useContext(IdeMessengerContext);
   const [menuCopied, setMenuCopied] = useState(false);
-  const showMenu = plainText !== undefined;
+  const showMenu = markdown === true;
   const copiedNow = showMenu ? menuCopied : copied;
 
-  const write = async (value: string, label: "Markdown" | "plain text") => {
-    const ok = await writeClipboardText(value, {
-      jetBrains: isJetBrains(),
-      post: (next) => ideMessenger.post("copyText", { text: next }),
-    });
-    if (ok) {
-      setMenuCopied(true);
-      announce(
-        label === "Markdown" ? "Copied as Markdown" : "Copied as plain text",
-      );
-      setTimeout(() => setMenuCopied(false), 2000);
-    } else {
+  const write = async (choice: CopyFlavorChoice) => {
+    const result = await writeClipboardFlavors(
+      flavorsForChoice(choice, readText(text)),
+      {
+        jetBrains: isJetBrains(),
+        post: (payload) => ideMessenger.post("copyText", payload),
+      },
+    );
+    if (!result) {
       announce("Could not copy. The clipboard is blocked.");
+      return;
     }
+    setMenuCopied(true);
+    if (choice === "markdown") announce("Copied as Markdown");
+    else if (choice === "text") announce("Copied as text");
+    else if (result === "rich") announce("Copied with formatting");
+    else {
+      announce(
+        "Copied as Markdown text. This window does not accept formatted copies.",
+      );
+    }
+    setTimeout(() => setMenuCopied(false), 2000);
   };
 
   const icon = copiedNow ? (
@@ -87,8 +137,8 @@ export function CopyIconButton({
       <HeaderButtonWithToolTip
         tooltipPlacement={tooltipPlacement}
         roving={roving}
-        text={copiedNow ? "Copied" : "Copy as Markdown"}
-        onClick={() => void write(readText(text), "Markdown")}
+        text={copiedNow ? "Copied" : "Copy (formatted)"}
+        onClick={() => void write("formatted")}
       >
         {icon}
       </HeaderButtonWithToolTip>
@@ -96,7 +146,7 @@ export function CopyIconButton({
         <MenuButton
           type="button"
           data-roving={roving ? "" : undefined}
-          aria-label="Copy this message, menu"
+          aria-label="Copy options"
           data-testid="copy-message-menu"
           className="flex min-h-6 min-w-6 cursor-pointer items-center justify-center rounded border-none bg-transparent p-0.5 text-description-muted hover:bg-input focus-visible:outline focus-visible:outline-1 focus-visible:outline-border-focus"
         >
@@ -106,26 +156,24 @@ export function CopyIconButton({
           anchor="top end"
           className="z-[200000] flex w-max min-w-44 flex-col rounded border border-solid border-border bg-vsc-input-background py-1 shadow-md outline-none"
         >
-          <MenuItem>
-            <button
-              type="button"
-              className={ITEM_CLASS}
-              aria-label="Copy this message as Markdown"
-              onClick={() => void write(readText(text), "Markdown")}
-            >
-              Copy as Markdown
-            </button>
-          </MenuItem>
-          <MenuItem>
-            <button
-              type="button"
-              className={ITEM_CLASS}
-              aria-label="Copy this message as plain text"
-              onClick={() => void write(readText(plainText), "plain text")}
-            >
-              Copy as plain text
-            </button>
-          </MenuItem>
+          {COPY_CHOICES.map(({ choice, label, detail }) => (
+            <MenuItem key={choice}>
+              <button
+                type="button"
+                className={ITEM_CLASS}
+                data-testid={`copy-message-${choice}`}
+                aria-label={`${label}: ${detail}`}
+                onClick={() => void write(choice)}
+              >
+                <span className="flex flex-col py-0.5">
+                  <span>{label}</span>
+                  <span className="text-2xs text-description-muted">
+                    {detail}
+                  </span>
+                </span>
+              </button>
+            </MenuItem>
+          ))}
         </MenuItems>
       </Menu>
     </>

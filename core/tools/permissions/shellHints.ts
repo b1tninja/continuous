@@ -1172,7 +1172,7 @@ export function shellHintDecision(
   if (errors.length > 0) {
     return {
       certain: true,
-      reason: `The command was not run: ${SHELL_LABEL[target.family]} cannot parse it. ${detail} Fix it and call again.`,
+      reason: `The command was not run: ${SHELL_LABEL[target.family]} cannot parse it. ${detail} The same text fails the same way: change it as the Instead says, or write it to a script file and run that file.`,
     };
   }
   const intro =

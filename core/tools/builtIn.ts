@@ -24,8 +24,11 @@ export enum BuiltInToolNames {
   FinishItem = "finish_item",
   RemindMe = "remind_me",
   CodeNavigation = "code_navigation",
-  // Only offered when history ageing is on (CONTINUE_HISTORY_AGEING)
-  RecallMaskedResult = "recall_masked_result",
+  // The session's own history (util/historyRecall.ts, historySearch.ts):
+  // offered once a compaction or history ageing has taken something out of
+  // the request (gui selectActiveTools)
+  Recall = "recall",
+  SearchHistory = "search_history",
   // Only offered when tool search is on (experimental.toolSearch: auto)
   SearchTools = "search_tools",
   // Only offered to subagents started together, by the gui; never in the

@@ -18,7 +18,9 @@ import { TASK_LIST_TOOL_NAME } from "../tools/taskList.js";
  * validation counts the same way, whatever the arguments, because a model
  * whose tool input arrives truncated sends a different broken call each time.
  * A different call resets the run of identical ones; a round with a valid call
- * resets the run of invalid ones.
+ * resets the run of invalid ones. A file edit that failed is refused from its
+ * second identical call, until a call that may change a file runs
+ * (`failedEdit` below).
  */
 export const REPEAT_GUARD = { refuseAt: 3, endTurnAt: 6 } as const;
 
@@ -41,10 +43,42 @@ let currentRound = new Map<string, Repeat>();
 /** Rounds in a row with a call that failed argument validation. */
 let invalidRoundsInARow = 0;
 
+/**
+ * A file edit that failed, until something that may change a file runs. An
+ * edit meets the same file text until then, so the identical edit fails the
+ * same way: it is refused from the second time, not the third (25 of 394
+ * failed edits in the owner's sessions were followed by the identical call).
+ */
+let failedEdit: { key: string; count: number } | undefined;
+
+/** The CLI's file-writing tools. */
+const FILE_EDIT_TOOLS = new Set(["Edit", "MultiEdit", "Write"]);
+
+/** Tools that change no file: a call to one between two edits changes nothing. */
+const READ_ONLY_TOOLS = new Set([
+  "Read",
+  "List",
+  "Search",
+  "Fetch",
+  "Diff",
+  "CheckBackgroundJob",
+  "AskQuestion",
+  "Skills",
+  TASK_LIST_TOOL_NAME,
+]);
+
+/**
+ * A failure that the calls in between can cure: "read the file first" is
+ * cured by the Read that follows it, so the same edit after it is no repeat.
+ */
+const CURED_BY_A_READ =
+  /You must use the \S+ tool to read .* before editing it/;
+
 export function resetRepeatGuard(): void {
   previousRound = new Map();
   currentRound = new Map();
   invalidRoundsInARow = 0;
+  failedEdit = undefined;
 }
 
 /**
@@ -74,6 +108,18 @@ function repeatKey(call: CallLike): string {
  */
 export function checkRepeatedCall(call: CallLike): RepeatVerdict {
   const key = repeatKey(call);
+  if (failedEdit && FILE_EDIT_TOOLS.has(call.name) && failedEdit.key === key) {
+    failedEdit = { key, count: failedEdit.count + 1 };
+    currentRound.set(key, { count: failedEdit.count, errored: true });
+    return {
+      refusal: repeatedEditRefusal(call.name, failedEdit.count),
+      endTurn: failedEdit.count >= REPEAT_GUARD.endTurnAt,
+    };
+  }
+  // A call that may have changed a file: the next edit meets new text
+  if (failedEdit && failedEdit.key !== key && !READ_ONLY_TOOLS.has(call.name)) {
+    failedEdit = undefined;
+  }
   const earlier = currentRound.get(key) ?? previousRound.get(key);
   const repeat: Repeat = {
     count: (earlier?.count ?? 0) + 1,
@@ -93,11 +139,38 @@ export function checkRepeatedCall(call: CallLike): RepeatVerdict {
  * Records how a call of the current round went, so the refusal can say
  * whether the identical calls before it failed or succeeded.
  */
-export function recordRepeatOutcome(call: CallLike, errored: boolean): void {
-  const repeat = currentRound.get(repeatKey(call));
+export function recordRepeatOutcome(
+  call: CallLike,
+  errored: boolean,
+  result?: string,
+): void {
+  const key = repeatKey(call);
+  const repeat = currentRound.get(key);
   if (repeat && !errored) {
     repeat.errored = false;
   }
+  if (!FILE_EDIT_TOOLS.has(call.name)) return;
+  if (!errored || (result !== undefined && CURED_BY_A_READ.test(result))) {
+    failedEdit = undefined;
+  } else if (failedEdit?.key !== key) {
+    failedEdit = { key, count: 1 };
+  }
+}
+
+/**
+ * What the model reads in place of a run when it sends the file edit that
+ * just failed, unchanged: the second time, a step that differs; from the
+ * third, stop and tell the person.
+ */
+export function repeatedEditRefusal(toolName: string, count: number): string {
+  if (count >= 3) {
+    return `${toolName} was not run: this is the ${ordinal(count)} identical ${toolName} call in a row, and the ones before it failed the same way (the error is above). Stop sending it. Tell the person which change you were trying to make and that the edit does not apply, or make a different change.`;
+  }
+  const next =
+    toolName === "Write"
+      ? "Change what the error names (the path, or the content), or stop and tell the person."
+      : `Build a different call from what the error shows: copy old_string from the file lines it quotes, or Read the lines around the change and copy old_string from that output, with one change in each ${toolName === "MultiEdit" ? "edit, and fewer edits per call" : "call"}. Or stop and tell the person what you were trying to change.`;
+  return `${toolName} was not run: it is identical to the ${toolName} call just before it, which failed, and no file has changed since, so it would fail the same way. The error is above. ${next}`;
 }
 
 /**

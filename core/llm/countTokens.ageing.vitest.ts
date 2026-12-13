@@ -19,7 +19,10 @@ function session(rounds: number): ChatMessage[] {
         {
           id: `t${i}`,
           type: "function",
-          function: { name: "read_file", arguments: "{}" },
+          function: {
+            name: "read_file",
+            arguments: JSON.stringify({ filepath: `f${i}.ts` }),
+          },
         },
       ],
     });
@@ -66,7 +69,7 @@ describe("compileChatMessages with history ageing", () => {
     expect(first.didAge).toBe(true);
     const text = JSON.stringify(first.compiledChatMessages);
     expect(text).toContain("tool result masked");
-    expect(text).toContain("recall_masked_result");
+    expect(text).toContain("Call recall with id mask-");
     const second = compileChatMessages({
       ...base(session(41)),
       ageing: { state, now: 20_000 },

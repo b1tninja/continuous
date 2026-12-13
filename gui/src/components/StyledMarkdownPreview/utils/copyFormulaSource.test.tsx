@@ -45,13 +45,26 @@ describe("copying a rendered formula", () => {
     expect(setData).toHaveBeenCalledWith("text/plain", "$x^2$");
   });
 
-  it("leaves a copy that touches no formula to the browser", () => {
+  it("copies a selection that touches no formula as its text, with formatting", () => {
     const { setData, prevented } = copyWith((container) => {
       const range = document.createRange();
       range.selectNodeContents(container.querySelector("p:last-of-type")!);
       return range;
     });
-    expect(setData).not.toHaveBeenCalled();
-    expect(prevented).toBe(false);
+    expect(prevented).toBe(true);
+    expect(setData).toHaveBeenCalledWith("text/plain", "Done.");
+    expect(setData).toHaveBeenCalledWith("text/html", "Done.");
+  });
+
+  it("writes the formula source, not KaTeX markup, into the html", () => {
+    const { setData } = copyWith((container) => {
+      const range = document.createRange();
+      range.selectNodeContents(container);
+      return range;
+    });
+    const html = setData.mock.calls.find((c) => c[0] === "text/html")?.[1];
+    expect(html).toContain("Then $x^2$ is big.");
+    expect(html).not.toContain("katex");
+    expect(html).not.toContain("<math");
   });
 });

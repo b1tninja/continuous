@@ -168,7 +168,8 @@ const cases: {
     url: "https://flaky-dns.example/",
     fetch: fail(coded("ENOTFOUND", "No pinned address for flaky-dns.example")),
     provenance: false,
-    contains: "the DNS lookup for flaky-dns.example failed temporarily.",
+    contains:
+      "the DNS lookup for flaky-dns.example failed temporarily, which this call cannot change.",
   },
   {
     code: "tls",
@@ -180,19 +181,19 @@ const cases: {
     code: "connection",
     fetch: fail(coded("ECONNREFUSED")),
     provenance: false,
-    contains: "the connection to docs.example.com was refused.",
+    contains: "the connection to docs.example.com was refused, which",
   },
   {
     code: "connection",
     fetch: fail(new TypeError("fetch failed", { cause: coded("ECONNRESET") })),
     provenance: false,
-    contains: "the connection to docs.example.com was reset.",
+    contains: "the connection to docs.example.com was reset, which",
   },
   {
     code: "connection",
     fetch: fail(coded("EHOSTUNREACH")),
     provenance: false,
-    contains: "the connection to docs.example.com was unreachable.",
+    contains: "the connection to docs.example.com was unreachable, which",
   },
   {
     code: "timeout",
@@ -360,7 +361,7 @@ describe("@url", () => {
     ).catch((e: unknown) => e);
     expect((err as WebOutcomeError).outcome.code).toBe("timeout");
     expect((err as WebOutcomeError).outcome.text).toBe(
-      "Not fetched: docs.example.com did not finish answering within 1 second. One retry may help if the site was slow; if it times out again, the page is too slow for this tool, so do not retry a third time.",
+      "Not fetched: docs.example.com did not finish answering within 1 second. Nothing here notices a second try or makes it faster, so treat the page as too slow for this tool: use another source for it, or tell the person.",
     );
   });
 

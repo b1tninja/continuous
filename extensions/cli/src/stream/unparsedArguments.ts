@@ -33,12 +33,24 @@ export function unparsedArgumentsResult(
   argumentsStr: string,
   finishReason: string | undefined,
   maxTokens: number | undefined,
+  incompleteCount = 1,
 ): string {
   const cutOff =
     stoppedForLength(finishReason) ?? isTruncatedJson(argumentsStr);
   return cutOff
     ? truncatedToolCallResult(toolName, maxTokens)
-    : incompleteToolCallResult(toolName);
+    : incompleteToolCallResult(toolName, incompleteCount);
+}
+
+/**
+ * Calls to each tool in a row, this turn, whose arguments arrived incomplete:
+ * the second is told to change the call's shape, the third to stop
+ * (core/util/truncatedJson.ts). A call to the tool that parses ends the run.
+ */
+const incompleteInARow = new Map<string, number>();
+
+export function resetIncompleteCounts(): void {
+  incompleteInARow.clear();
 }
 
 /**
@@ -52,13 +64,19 @@ export function markUnparsedArguments(
   sentMaxTokens: number | null | undefined,
 ): void {
   for (const toolCall of toolCalls) {
-    if (!argumentsUnparsed(toolCall.argumentsStr)) continue;
+    if (!argumentsUnparsed(toolCall.argumentsStr)) {
+      incompleteInARow.delete(toolCall.name);
+      continue;
+    }
+    const count = (incompleteInARow.get(toolCall.name) ?? 0) + 1;
+    incompleteInARow.set(toolCall.name, count);
     toolCall.arguments = {};
     toolCall.unparsedArguments = unparsedArgumentsResult(
       toolCall.name,
       toolCall.argumentsStr,
       finishReason,
       sentMaxTokens ?? undefined,
+      count,
     );
   }
 }

@@ -104,7 +104,10 @@ import {
   holdRequestTools,
   noteHeldToolsUsage,
 } from "./toolListHoldStep.js";
-import { markUnparsedArguments } from "./unparsedArguments.js";
+import {
+  markUnparsedArguments,
+  resetIncompleteCounts,
+} from "./unparsedArguments.js";
 
 function updateFinalResponse(
   content: string,
@@ -388,6 +391,7 @@ function resetTurnGuards(isCompacting: boolean): void {
   if (isCompacting) return;
   resetRefusalCount();
   resetRepeatGuard();
+  resetIncompleteCounts();
 }
 
 // Process a single streaming response and return whether we need to continue

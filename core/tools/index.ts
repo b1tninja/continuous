@@ -1,7 +1,6 @@
 import { ConfigDependentToolParams, Tool } from "..";
 import { isWebSearchConfigured } from "./webSearch/registry";
 import { isRecommendedAgentModel } from "../llm/toolSupport";
-import { historyAgeingEnabled } from "../util/contextAgeing";
 import * as toolDefinitions from "./definitions";
 
 // I'm writing these as functions because we've messed up 3 TIMES by pushing to const, causing duplicate tool definitions on subsequent config loads.
@@ -41,10 +40,11 @@ export const getConfigDependentToolDefinitions = async (
     tools.push(toolDefinitions.searchWebTool);
   }
 
-  // Off by default: the tool list is part of every request's cached prefix
-  if (historyAgeingEnabled()) {
-    tools.push(toolDefinitions.recallMaskedResultTool);
-  }
+  // The session's own history. In the list always, so a call is found;
+  // a request offers them only once a compaction or history ageing has
+  // taken something out of it (gui selectActiveTools), so a conversation
+  // that still holds everything pays nothing for them.
+  tools.push(toolDefinitions.searchHistoryTool, toolDefinitions.recallTool);
 
   // Off by default. When on, the request builder keeps or drops it with the
   // MCP budget (toolSearch.ts); it is never in the list when off.

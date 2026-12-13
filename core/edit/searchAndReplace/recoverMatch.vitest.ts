@@ -98,11 +98,24 @@ describe("executeFindAndReplace wiring", () => {
     const file = "alpha();\nbeta();\ngamma();\n";
     let msg = "";
     try {
-      executeFindAndReplace(file, "alpha();\nbeta(1);\nzzz();", "x", false, 3);
+      executeFindAndReplace(
+        file,
+        "alpha();\nbeta(1);\nzzz();",
+        "x",
+        false,
+        3,
+        true,
+      );
     } catch (e) {
       msg = (e as Error).message;
     }
-    expect(msg).toContain("Edit at index 3: string not found in file");
+    expect(msg).toContain(
+      'Edit at index 3: old_string was not found in the file as edits 0 to 2 left it (each edit applies to the text the one before it left). Its first line: "alpha();" ...',
+    );
+    // The region as the file has it, to copy the next old_string from
+    expect(msg).toContain(
+      "The file's lines 1 to 3 as they are now (copy old_string from these, without the fence):\n```\nalpha();\nbeta();\ngamma();\n```",
+    );
     expect(msg).toContain("Line 2 of old_string is the first that differs");
     expect(msg).toContain('file line 2: "beta();"');
   });

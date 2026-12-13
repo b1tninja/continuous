@@ -463,6 +463,8 @@ describe("Add MCP server: Save", () => {
     });
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(onDone.mock.calls[0][0]).toMatch(/^Saved docs to /);
+    // Saved is not working: the tools wait for approval
+    expect(onDone.mock.calls[0][0]).toMatch(/not offered to the model/);
   });
 
   it("shows exactly what will run before a save that starts a command, and saves only on yes", async () => {

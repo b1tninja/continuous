@@ -122,7 +122,7 @@ describe("create_new_file", () => {
         extrasWith(files),
       ),
     ).rejects.toThrow(
-      /use single_find_and_replace, which is preferred.*overwrite set to true.*Do not delete it/,
+      /\(multi_edit or single_find_and_replace\), which is preferred.*set overwrite to true in the create_new_file call.*Do not delete it/,
     );
   });
 

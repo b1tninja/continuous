@@ -27,7 +27,7 @@ export function SessionControls() {
       // instead of leaving the view.
       className="flex max-w-full min-w-0 flex-wrap items-center gap-1 select-none xs:gap-1.5"
     >
-      <ToolTip place="bottom" content="Select Mode">
+      <ToolTip nearPrompt place="bottom" content="Select Mode">
         <HoverItem className="!p-0">
           <ModeSelect />
         </HoverItem>

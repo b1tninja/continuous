@@ -82,7 +82,11 @@ export function Toolbox() {
 
   return (
     <div ref={rootRef} className="relative shrink-0">
-      <ToolTip content="Toolbox: problem-solving prompts" delayShow={700}>
+      <ToolTip
+        nearPrompt
+        content="Toolbox: problem-solving prompts"
+        delayShow={700}
+      >
         <button
           ref={glyphRef}
           type="button"

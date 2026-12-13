@@ -20,8 +20,8 @@ describe("the shape of a correct call, after a failed one", () => {
     const example = usage.split("For example: ")[1];
     expect(example).toMatch(/^single_find_and_replace\(\{.*\}\)$/);
     const args = JSON.parse(example.slice(example.indexOf("(") + 1, -1));
-    expect(args.replace_all).toBe(false);
-    expect(args.filepath).toBe("path/to/file.ts");
+    expect(args.old_string).toBe("const port = 3000;");
+    expect(args.filepath).toBe("src/app.ts");
   });
 
   it("describes nested arrays of objects", () => {

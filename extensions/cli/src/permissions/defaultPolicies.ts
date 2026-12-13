@@ -32,6 +32,9 @@ export function getDefaultToolPolicies(
     { tool: "Diff", permission: "allow" },
     { tool: "Skills", permission: "allow" },
     { tool: "SearchTools", permission: "allow" },
+    // The session's own history: read-only, and nothing leaves the session
+    { tool: "SearchHistory", permission: "allow" },
+    { tool: "Recall", permission: "allow" },
     { tool: "Exit", permission: "allow" }, // Exit tool is generally safe (headless mode only)
     // The product's default, not the person's: at Web Cautious or stricter
     // the Web level decides instead (WB45, webFetchDefault)
@@ -77,6 +80,8 @@ export const PLAN_MODE_POLICIES: ToolPermissionPolicy[] = [
   { tool: "Search", permission: "allow" },
   { tool: "Skills", permission: "allow" },
   { tool: "SearchTools", permission: "allow" },
+  { tool: "SearchHistory", permission: "allow" },
+  { tool: "Recall", permission: "allow" },
 
   // MCP tools and anything else not listed
   { tool: "*", permission: "ask" },

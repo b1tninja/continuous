@@ -87,7 +87,10 @@ describe("3.2 IDE-only wordings produced in core", () => {
       runtime: "podman",
     });
     expect(text).toContain("`podman machine start`");
-    expect(text).toMatch(/The command was not run\.$/);
+    // The agent cannot start the daemon: the person is told, never a rerun
+    expect(text).toContain(
+      "The command was not run, and every command fails this way until the person starts it: tell them to run `podman machine start`",
+    );
     expect(
       containerUnavailableMessage({ state: "ready", runtime: "docker" }),
     ).toBeUndefined();

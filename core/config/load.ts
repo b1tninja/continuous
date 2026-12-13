@@ -67,6 +67,7 @@ import {
 import { beginTrustCheck } from "./projectTrust";
 import CustomContextProviderClass from "../context/providers/CustomContextProvider";
 import { getBaseToolDefinitions, serializeTool } from "../tools";
+import { historyAgeingEnabled } from "../util/contextAgeing";
 import { resolveRelativePathInDir } from "../util/ideUtils";
 import { getWorkspaceRcConfigs } from "./json/loadRcConfigs";
 import { loadConfigContextProviders } from "./loadContextProviders";
@@ -678,6 +679,8 @@ async function finalToBrowserConfig(
     rules: final.rules,
     docs: final.docs,
     tools: final.tools.map(serializeTool),
+    // CONTINUE_HISTORY_AGEING, which only this process can read
+    ...(historyAgeingEnabled() && { historyAgeing: true }),
     mcpServerStatuses: final.mcpServerStatuses.map(mcpStatusForWebview),
     tabAutocompleteOptions: final.tabAutocompleteOptions,
     modelsByRole: Object.fromEntries(

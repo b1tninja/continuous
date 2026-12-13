@@ -58,7 +58,7 @@ if (!env.REPLAY_INPUT && !env.REPLAY_SYNTHETIC) {
 const coreDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const run = spawnSync(
   "npx",
-  ["vitest", "run", "util/cacheReplay.report.vitest.ts", "--reporter=basic"],
+  ["vitest", "run", "util/cacheReplay.report.vitest.ts", "--reporter=default"],
   {
     cwd: coreDir,
     env,

@@ -1,7 +1,9 @@
 package com.github.continuedev.continueintellijextension.protocol
 
 data class CopyTextParams(
-    val text: String
+    val text: String,
+    // Formatted text written beside `text` (an older webview sends none)
+    val html: String? = null
 )
 
 data class ApplyToFileParams(
