@@ -269,22 +269,22 @@ function isIpv6UlaOrLinkLocal(host: string): boolean {
   return false;
 }
 
-const progressSupport = new Map<string, Promise<boolean>>();
+const capabilityAnswers = new Map<string, Promise<ServerCapabilities>>();
 
 /**
- * Whether the server at this address streams llama.cpp's `prompt_progress`
- * when a request asks with `return_progress: true` (llama.cpp, Strata).
- * Asked once per address with `/props`, and only for local addresses, so a
- * cloud API is never sent a field it does not know.
+ * What a local server's `/props` says, asked once per address and only for
+ * local addresses, so a cloud API is never asked. A server that was not up
+ * yet is asked again next time; one that answered (including "no /props")
+ * is remembered for the session.
  */
-export function streamsPromptProgress(
+export function localServerCapabilities(
   apiBase: string | undefined,
   apiKey?: string,
   fetchFn: FetchFn = fetch,
   requestOptions?: RequestOptions,
-): Promise<boolean> {
-  if (!apiBase || !isLocalApiBase(apiBase)) return Promise.resolve(false);
-  const known = progressSupport.get(apiBase);
+): Promise<ServerCapabilities> {
+  if (!apiBase || !isLocalApiBase(apiBase)) return Promise.resolve({});
+  const known = capabilityAnswers.get(apiBase);
   if (known) return known;
   const pending = probeCapabilities(
     apiBase,
@@ -293,18 +293,35 @@ export function streamsPromptProgress(
     3000,
     requestOptions,
   ).then(({ caps, answered }) => {
-    // A server that was not up yet should be asked again next time. A server
-    // that answered (including "no /props") is remembered for the session.
-    if (!answered) progressSupport.delete(apiBase);
-    return !!caps.llamaCppStyle;
+    if (!answered) capabilityAnswers.delete(apiBase);
+    return caps;
   });
-  progressSupport.set(apiBase, pending);
+  capabilityAnswers.set(apiBase, pending);
   return pending;
+}
+
+/**
+ * Whether the server at this address streams llama.cpp's `prompt_progress`
+ * when a request asks with `return_progress: true` (llama.cpp, Strata).
+ */
+export async function streamsPromptProgress(
+  apiBase: string | undefined,
+  apiKey?: string,
+  fetchFn: FetchFn = fetch,
+  requestOptions?: RequestOptions,
+): Promise<boolean> {
+  const caps = await localServerCapabilities(
+    apiBase,
+    apiKey,
+    fetchFn,
+    requestOptions,
+  );
+  return !!caps.llamaCppStyle;
 }
 
 /** Forget what was learned about servers (tests). */
 export function resetPromptProgressSupport(): void {
-  progressSupport.clear();
+  capabilityAnswers.clear();
 }
 
 /**

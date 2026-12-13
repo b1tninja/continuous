@@ -78,6 +78,7 @@ import { historyKey } from "../../util/selectiveCompaction";
 import { interruptSubagentRuns } from "../../util/subagents/interrupt";
 import { abortLoopWorkers } from "../../util/subagents/loopWorkers";
 import { addToolCallDeltaToState, isEditTool } from "../../util/toolCallState";
+import { liftUnopenedThinking } from "../../util/unopenedThinking";
 import { RootState } from "../store";
 import { streamResponseThunk } from "../thunks/streamResponse";
 import { findChatHistoryItemByToolCallId, findToolCallById } from "../util";
@@ -324,6 +325,11 @@ export function applySummaryToSession(
   state.compactionPlan = undefined;
   state.preparedCompaction = undefined;
   state.compactionHold = undefined;
+}
+
+/** The end of a call's run, for the duration shown beside it. */
+function endToolCallTiming(toolCallState: { endedAt?: number }): void {
+  toolCallState.endedAt ??= Date.now();
 }
 
 // We need this to handle reorderings (e.g. a mid-array deletion) of the messages array.
@@ -771,6 +777,7 @@ export const sessionSlice = createSlice({
         historyItem.contextItems = [];
         // The marks point into the old context items
         historyItem.removedByUser = undefined;
+        historyItem.createdAt = Date.now();
 
         state.history = state.history.slice(0, index + 1).concat({
           message: {
@@ -779,6 +786,7 @@ export const sessionSlice = createSlice({
             content: "", // IMPORTANT - this is subsequently updated by response streaming
           },
           contextItems: [],
+          createdAt: Date.now(),
         });
       } else {
         // New input/response messages
@@ -791,6 +799,7 @@ export const sessionSlice = createSlice({
             },
             contextItems: [],
             editorState,
+            createdAt: Date.now(),
           },
           {
             message: {
@@ -799,6 +808,7 @@ export const sessionSlice = createSlice({
               content: "", // IMPORTANT - this is subsequently updated by response streaming
             },
             contextItems: [],
+            createdAt: Date.now(),
           },
         ]);
       }
@@ -824,6 +834,7 @@ export const sessionSlice = createSlice({
             content: "", // IMPORTANT - this is subsequently updated by response streaming
           },
           contextItems: [],
+          createdAt: Date.now(),
         });
         state.inlineErrorMessage = undefined;
         state.isPruned = false;
@@ -1152,6 +1163,7 @@ export const sessionSlice = createSlice({
         state.history.push({
           message: { id: uuidv4(), role: "assistant", content: "" },
           contextItems: [],
+          createdAt: Date.now(),
         });
       }
     },
@@ -1174,6 +1186,7 @@ export const sessionSlice = createSlice({
                 id: uuidv4(),
               },
               contextItems: [],
+              createdAt: Date.now(),
             });
             continue;
           }
@@ -1212,6 +1225,7 @@ export const sessionSlice = createSlice({
                   id: uuidv4(),
                 },
                 contextItems: [],
+                createdAt: Date.now(),
               });
               lastItem = state.history[state.history.length - 1];
               lastMessage = lastItem.message;
@@ -1235,6 +1249,7 @@ export const sessionSlice = createSlice({
                 id: uuidv4(),
               },
               contextItems: [],
+              createdAt: Date.now(),
             };
             state.history.push(historyItem);
             lastItem = state.history[state.history.length - 1];
@@ -1268,9 +1283,23 @@ export const sessionSlice = createSlice({
                 lastItem.reasoning.text += messageContent;
               }
             } else {
-              // Note this only works because new message above
-              // was already rendered from parts to string
-              if (
+              const lifted =
+                message.role === "assistant" &&
+                !lastItem.reasoning &&
+                typeof lastMessage.content === "string"
+                  ? liftUnopenedThinking(lastMessage.content, messageContent)
+                  : undefined;
+              if (lifted) {
+                lastItem.reasoning = {
+                  text: lifted.reasoning,
+                  startAt: lastItem.createdAt ?? Date.now(),
+                  endAt: Date.now(),
+                  active: false,
+                };
+                lastMessage.content = lifted.answer;
+              } else if (
+                // Note this only works because new message above
+                // was already rendered from parts to string
                 lastMessage.content.length > 0 ||
                 messageContent.trim().length > 0
               ) {
@@ -1755,6 +1784,7 @@ export const sessionSlice = createSlice({
       );
       if (toolCallState) {
         toolCallState.status = "canceled";
+        endToolCallTiming(toolCallState);
       }
     },
     errorToolCall: (
@@ -1770,6 +1800,7 @@ export const sessionSlice = createSlice({
       );
       if (toolCallState) {
         toolCallState.status = "errored";
+        endToolCallTiming(toolCallState);
         if (action.payload.output) {
           toolCallState.output = action.payload.output;
         }
@@ -1787,6 +1818,7 @@ export const sessionSlice = createSlice({
       );
       if (toolCallState) {
         toolCallState.status = "done";
+        endToolCallTiming(toolCallState);
       }
     },
     /** Merge progress into the subagent run a tool call started. */
@@ -1826,6 +1858,7 @@ export const sessionSlice = createSlice({
       );
       if (toolCallState) {
         toolCallState.status = "calling";
+        toolCallState.startedAt ??= Date.now();
       }
     },
     setToolCallPolicyNote: (

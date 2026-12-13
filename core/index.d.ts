@@ -1816,6 +1816,13 @@ interface ToolCallState {
   mcpUiState?: McpUiState;
   /** Progress and outcome of a subagent this call started (the subagent tool). */
   subagent?: SubagentRunState;
+  /**
+   * When the call started running and when it finished, was refused or
+   * failed (ms since the epoch), for the time and duration shown beside it.
+   * Never sent to the model.
+   */
+  startedAt?: number;
+  endedAt?: number;
 }
 
 /**
@@ -1933,6 +1940,13 @@ export interface ChatHistoryItem {
    * and read by buildChatRequestBody.
    */
   cachePin?: boolean;
+  /**
+   * When the item was added to the chat (ms since the epoch). Shown beside
+   * the message (`ui.showMessageTimes`) and saved with the session; never
+   * sent to the model, so the prompt and its cache stay the same. Absent in
+   * sessions saved before it was kept, which then show no time.
+   */
+  createdAt?: number;
 }
 
 export interface LLMFullCompletionOptions extends BaseCompletionOptions {
@@ -3144,6 +3158,8 @@ export interface ContinueUIConfig {
   permissionsIntroDismissed?: boolean;
   /** Leave the model's thinking open after the answer starts, instead of folding it to "Thought for Ns". Default false. */
   keepThinkingExpanded?: boolean;
+  /** Show the time beside each message and tool call in the chat, with the full date on hover. Default true. */
+  showMessageTimes?: boolean;
   /** Read `$…$` in a reply as a formula. `\(…\)` and `$$…$$` are formulas either way. Default true. */
   inlineMath?: boolean;
 }

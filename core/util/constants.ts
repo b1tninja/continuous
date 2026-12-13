@@ -18,3 +18,9 @@ export const SESSION_LOG_STORAGE_DEFAULT = true;
  * (core/tools/readDedup.ts).
  */
 export const DEDUP_FILE_READS_DEFAULT = true;
+
+/**
+ * The default for `ui.showMessageTimes`: the chat shows when each message
+ * and tool call happened. The times are kept in the session either way.
+ */
+export const SHOW_MESSAGE_TIMES_DEFAULT = true;

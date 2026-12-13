@@ -455,6 +455,7 @@ describe("streamResponseThunk", () => {
             message: { id: "1", role: "user", content: "Hello" },
           },
           {
+            createdAt: expect.any(Number),
             appliedRules: [],
             contextItems: [],
             editorState: mockEditorState,
@@ -465,6 +466,7 @@ describe("streamResponseThunk", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             isGatheringContext: false,
             message: {
@@ -802,6 +804,7 @@ describe("streamResponseThunk", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             appliedRules: [],
             contextItems: [],
             editorState: mockEditorState,
@@ -812,6 +815,7 @@ describe("streamResponseThunk", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             message: {
               content: "I'll search the codebase for you.",
@@ -853,6 +857,8 @@ describe("streamResponseThunk", () => {
                 },
                 parsedArgs: { query: "test function" },
                 status: "done",
+                startedAt: expect.any(Number),
+                endedAt: expect.any(Number),
                 output: [
                   {
                     name: "Search Results",
@@ -867,6 +873,7 @@ describe("streamResponseThunk", () => {
             ],
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             message: {
               content: "Result 1\nResult 2\nResult 3",
@@ -876,6 +883,7 @@ describe("streamResponseThunk", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             isGatheringContext: false,
             message: {
@@ -1276,6 +1284,7 @@ describe("streamResponseThunk", () => {
             message: { id: "1", role: "user", content: "Hello" },
           },
           {
+            createdAt: expect.any(Number),
             appliedRules: [],
             contextItems: [],
             editorState: mockEditorState,
@@ -1286,6 +1295,7 @@ describe("streamResponseThunk", () => {
             },
           },
           {
+            createdAt: expect.any(Number),
             contextItems: [],
             isGatheringContext: false,
             message: {

@@ -44,6 +44,16 @@ A copy stays in the system clipboard history until you replace it.
 
 A small line under each reply names the model that answered and the reasoning the request asked for, for example "Sonnet · medium reasoning", so a switch to another model or a different effort is visible. The effort is left out when the request set none.
 
+## The model's thinking
+
+When the model thinks before it answers, its thinking streams into a block above the reply, open while it thinks. When the answer or a tool call starts, the block folds to one line, "Thought for 4.2s"; click it to read the thinking again. Turn on **Keep Thinking Expanded** in Settings > User (off by default) to leave every block open. With **Format Markdown** off, the thinking is still shown in its block.
+
+The thinking shows only when the server returns it: as `reasoning_content` or `reasoning` beside the answer, or inside `<think>` tags in the answer. A reply that starts without `<think>` but closes with `</think>` (the chat template opened the block in the prompt) is split the same way. To get the thinking controls next to the model selector for a model Continuous does not recognise, set `reasoning: true` under its `defaultCompletionOptions`. For a local server, see [Thinking on a local server](/customize/model-providers/more/local-servers#thinking-on-a-local-server).
+
+## Message times
+
+Each message, reply and tool call shows the time it happened, small and to the right; hover for the full date. A reply from an earlier day shows the date too, and a tool call shows how long it ran. Turn off **Show Message Times** in Settings > User (on by default) to hide them. The times are saved with the session and are never sent to the model, so they do not change the prompt or its cache. A session saved before times were kept shows none.
+
 ## Formulas
 
 `\(x^2\)` and `$$x^2$$` render as formulas. `$x^2$` does too, unless you turn off **Inline Maths With Dollar Signs** in Settings > User (on by default); with it off, `$x^2$` stays text. With it on, a pair of dollar signs is a formula only when there is no space inside the edges and no digit straight after the closing one, so "It costs $5 and the hotel $120" and "echo $HOME then echo $PATH" stay as written. Copying a selection that includes a rendered formula puts its source (`$x^2$`, or `$$…$$` for a display formula) on the clipboard.
