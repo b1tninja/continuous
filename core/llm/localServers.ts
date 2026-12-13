@@ -2,6 +2,11 @@ import type { RequestOptions } from "@continuedev/config-types";
 
 import { limitsOfEntry } from "../util/listedModelLimits.js";
 import type { FetchedModel } from "./fetchModels.js";
+import {
+  type ServerThinking,
+  thinkingFromLmStudio,
+  thinkingFromOllamaShow,
+} from "./serverThinking.js";
 
 /** An OpenAI-compatible server that usually runs on this machine. */
 export interface LocalServerPreset {
@@ -95,6 +100,50 @@ export interface ServerCapabilities {
   reasoningEfforts?: string[];
   /** `/props` is Basalt's (`isBasaltProps`). */
   basalt?: boolean;
+  /**
+   * The model thinks, when the server says (`supports_reasoning_effort` in
+   * `/props`; Ollama's `thinking` capability and LM Studio's `reasoning`
+   * through `nativeModelInfo`). Undefined: it did not say.
+   */
+  thinking?: boolean;
+  /** The named thinking levels it takes; `[]` when only on or off. */
+  thinkingLevels?: string[];
+  /** What the server does when a request names none: "on", "off" or a level. */
+  thinkingDefault?: string;
+}
+
+/**
+ * A llama.cpp-style `/props`: `chat_template_caps.supports_reasoning_effort`
+ * says the template takes a reasoning effort, so the model thinks, with its
+ * `reasoning_effort_levels` (or Basalt's accepted levels). Anything else
+ * says nothing: a template without the flag may still think.
+ */
+export function thinkingFromProps(props: unknown): ServerThinking | undefined {
+  const caps = (props as { chat_template_caps?: unknown } | null)
+    ?.chat_template_caps as Record<string, unknown> | undefined;
+  if (!caps || typeof caps !== "object") return undefined;
+  if (caps.supports_reasoning_effort !== true) return undefined;
+  const listed = Array.isArray(caps.reasoning_effort_levels)
+    ? caps.reasoning_effort_levels.filter(
+        (l): l is string => typeof l === "string" && l.length > 0,
+      )
+    : [];
+  if (listed.length > 0) return { thinks: true, levels: listed };
+  return isBasaltProps(props)
+    ? { thinks: true, levels: [...BASALT_REASONING_EFFORTS] }
+    : { thinks: true };
+}
+
+/** The thinking fields of capabilities, from what a server said. */
+function thinkingCaps(
+  said: ServerThinking | undefined,
+): Pick<ServerCapabilities, "thinking" | "thinkingLevels" | "thinkingDefault"> {
+  if (!said || said.thinks === undefined) return {};
+  return {
+    thinking: said.thinks,
+    ...(said.levels ? { thinkingLevels: said.levels } : {}),
+    ...(said.default ? { thinkingDefault: said.default } : {}),
+  };
 }
 
 /** The levels Strata documents for `reasoning_effort` (docs/DETAILS.md). */
@@ -175,7 +224,7 @@ export function capsFromProps(props: any): ServerCapabilities {
     result.llamaCppStyle = true;
   }
   if (isBasaltProps(props)) result.basalt = true;
-  return result;
+  return { ...result, ...thinkingCaps(thinkingFromProps(props)) };
 }
 
 async function probeCapabilities(
@@ -406,9 +455,15 @@ async function getModels(
     // One slot's context first: what a conversation gets on that server
     const contextLength =
       caps.contextLength ?? m.contextLength ?? info.contextLength;
+    const thinking = info.thinking ?? caps.thinking;
+    const thinkingLevels = info.thinkingLevels ?? caps.thinkingLevels;
+    const thinkingDefault = info.thinkingDefault ?? caps.thinkingDefault;
     return {
       ...m,
       ...(contextLength ? { contextLength } : {}),
+      ...(thinking === undefined ? {} : { thinking }),
+      ...(thinkingLevels ? { thinkingLevels } : {}),
+      ...(thinkingDefault ? { thinkingDefault } : {}),
       ...(tools === undefined ? {} : { supportsTools: tools }),
       ...(m.supportsImages || caps.images || info.images
         ? { supportsImages: true }
@@ -419,7 +474,10 @@ async function getModels(
   });
 }
 
-interface NativeInfo {
+interface NativeInfo extends Pick<
+  ServerCapabilities,
+  "thinking" | "thinkingLevels" | "thinkingDefault"
+> {
   contextLength?: number;
   tools?: boolean;
   images?: boolean;
@@ -467,6 +525,13 @@ async function nativeModelInfo(
     timeoutMs,
   );
   if (Array.isArray(lmStudio?.data)) {
+    // The newer REST list says what each model's reasoning allows (one
+    // request for all of them; absent on LM Studio before 0.4)
+    const v1 = await getJson(
+      new URL("/api/v1/models", apiBase),
+      fetchFn,
+      timeoutMs,
+    );
     for (const m of lmStudio.data) {
       if (typeof m?.id !== "string") continue;
       const loaded = Number(m.loaded_context_length);
@@ -475,6 +540,7 @@ async function nativeModelInfo(
         ...(loaded > 0 ? { contextLength: loaded } : {}),
         ...(caps.includes("tool_use") ? { tools: true } : {}),
         ...(m.type === "vlm" ? { images: true } : {}),
+        ...thinkingCaps(thinkingFromLmStudio(v1, m.id)),
       });
     }
     return info;
@@ -511,6 +577,7 @@ async function nativeModelInfo(
         ...(contextLength ? { contextLength } : {}),
         ...(shown ? { tools: caps.includes("tools") } : {}),
         ...(caps.includes("vision") ? { images: true } : {}),
+        ...thinkingCaps(thinkingFromOllamaShow(shown)),
       });
     }),
   );
@@ -583,17 +650,6 @@ async function statusService(
   );
   const service = data?.service;
   return service === "strata" || service === "basalt" ? service : undefined;
-}
-
-/** True when the server at this address answers `/v1/status` as Strata. */
-async function isStrata(
-  apiBase: string,
-  fetchFn: FetchFn,
-  timeoutMs: number,
-): Promise<boolean> {
-  return (
-    (await statusService(apiBase, undefined, fetchFn, timeoutMs)) === "strata"
-  );
 }
 
 const SERVICE_TITLES: Record<StatusService, string> = {
@@ -853,16 +909,44 @@ export function strataEntryFor(
 
 const strataServers = new Map<string, Promise<boolean>>();
 
-/** Whether the server at `apiBase` is Strata, asked once per address. */
+/**
+ * Whether the server at `apiBase` is Strata, asked once per address. A
+ * server that gave no answer (not up yet, or a 5xx) is asked again next
+ * time: remembering "not Strata" for it would keep a Strata started after
+ * the editor from ever being told its thinking level.
+ */
 export function isStrataServer(
   apiBase: string,
   fetchFn: FetchFn = fetch,
 ): Promise<boolean> {
   const known = strataServers.get(apiBase);
   if (known) return known;
-  const pending = isStrata(apiBase, fetchFn, 3000);
+  const pending = strataAnswer(apiBase, fetchFn, 3000).then(
+    ({ strata, answered }) => {
+      if (!answered) strataServers.delete(apiBase);
+      return strata;
+    },
+  );
   strataServers.set(apiBase, pending);
   return pending;
+}
+
+/** `/v1/status` names Strata; `answered` is false for no reply or a 5xx. */
+async function strataAnswer(
+  apiBase: string,
+  fetchFn: FetchFn,
+  timeoutMs: number,
+): Promise<{ strata: boolean; answered: boolean }> {
+  try {
+    const response = await fetchFn(new URL("status", withSlash(apiBase)), {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return { strata: false, answered: response.status < 500 };
+    const data = await response.json().catch(() => undefined);
+    return { strata: data?.service === "strata", answered: true };
+  } catch {
+    return { strata: false, answered: false };
+  }
 }
 
 /** Forget which servers are Strata (tests). */

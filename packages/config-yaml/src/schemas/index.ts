@@ -101,7 +101,13 @@ const envRecord = z.record(
 );
 
 /** Reasoning effort a mode asks for; mapped to a thinking budget by the client. */
-export const reasoningEffortSchema = z.enum(["off", "low", "medium", "high"]);
+export const reasoningEffortSchema = z.enum([
+  "off",
+  "low",
+  "medium",
+  "high",
+  "max",
+]);
 export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>;
 
 /**

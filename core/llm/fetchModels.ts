@@ -27,6 +27,16 @@ export interface FetchedModel {
   supportsImages?: boolean;
   /** Reasoning efforts the model takes (`reasoning_effort`), when the server says. */
   reasoningEfforts?: string[];
+  /**
+   * The model thinks, when its server says: Ollama's `thinking` capability
+   * (`/api/show`, or the library's listing), LM Studio's `reasoning`
+   * (`/api/v1/models`), `/props` `supports_reasoning_effort`.
+   */
+  thinking?: boolean;
+  /** The named thinking levels the server lists for it; `[]` when only on or off. */
+  thinkingLevels?: string[];
+  /** The server's default when a request names none: "on", "off" or a level. */
+  thinkingDefault?: string;
   /** The server software that listed it, when it says (Strata, Basalt). */
   server?: string;
   /** ISO release date, when the provider reports one (used to rank by recency). */
@@ -144,6 +154,7 @@ async function fetchOllamaModels(
         description,
         icon: getOllamaIcon(name),
         supportsTools: capabilities.includes("tools"),
+        ...(capabilities.includes("thinking") ? { thinking: true } : {}),
       });
     }
 

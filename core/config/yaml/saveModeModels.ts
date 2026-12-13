@@ -15,7 +15,7 @@ export interface ModeModelChange {
   model?: string | null;
   /** Models offered in the mode (by name). `[]` removes the list. Chat, plan and agent only. */
   models?: string[];
-  reasoningEffort?: "off" | "low" | "medium" | "high" | null;
+  reasoningEffort?: "off" | "low" | "medium" | "high" | "max" | null;
   /**
    * Which system prompt the use gets: `full`, `short` or a prompt block's
    * name. Chat, plan, agent, loop and replan only.

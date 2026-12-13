@@ -1,7 +1,7 @@
 import { render } from "ink-testing-library";
 import React from "react";
 
-import { MarkdownRenderer } from "./MarkdownRenderer.js";
+import { MarkdownRenderer, withUnopenedThink } from "./MarkdownRenderer.js";
 
 describe("MarkdownRenderer - thinking tags", () => {
   it("handles multiple thinking tags", () => {
@@ -32,5 +32,21 @@ describe("MarkdownRenderer - thinking tags", () => {
     expect(lastFrame()).toContain(
       "<think>This should not be processed</think>",
     );
+  });
+
+  it("renders reasoning whose <think> the template wrote as thinking", () => {
+    const content = "Weighing the options.</think>\nUse a map.";
+    const { lastFrame } = render(<MarkdownRenderer content={content} />);
+    expect(lastFrame()).not.toContain("</think>");
+    expect(lastFrame()).toContain("Weighing the options.");
+    expect(lastFrame()).toContain("Use a map.");
+  });
+
+  it("leaves a close tag after a code block, or with its own open tag, as written", () => {
+    expect(withUnopenedThink("```\nx</think>\n```")).toBe(
+      "```\nx</think>\n```",
+    );
+    expect(withUnopenedThink("<think>a</think>b")).toBe("<think>a</think>b");
+    expect(withUnopenedThink("a</think>b")).toBe("<think>a</think>b");
   });
 });

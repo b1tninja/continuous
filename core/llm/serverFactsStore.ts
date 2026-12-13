@@ -4,10 +4,13 @@
  * the user's global folder, owner-only.
  *
  * - Asked at config load and model switch, in the background: nothing waits
- *   for it. Each GET has a 3 s limit; the three run at once.
+ *   for it. Each request has a 3 s limit; the first three run at once. When
+ *   none of them names the server, LM Studio's `/api/v1/models` and Ollama's
+ *   `/api/version` are asked, then Ollama's `/api/show` for the model.
  * - Only a local address is asked, with the model's own key, at the model's
- *   own origin. Nothing is ever sent but GETs to status endpoints: no prompt,
- *   no generation.
+ *   own origin. Nothing is ever sent but GETs to status endpoints and
+ *   Ollama's `/api/show` (a POST naming the model, which reads its manifest):
+ *   no prompt, no generation.
  * - Kept per (host:port, model). A server that does not answer keeps the
  *   facts last seen, marked `stale` with their date. A changed build, model
  *   file, window, slot count or template (the fingerprint) replaces them.
@@ -25,6 +28,7 @@ import type { RequestOptions } from "@continuedev/config-types";
 import { getContinueGlobalPath } from "../util/paths.js";
 import { ensurePrivateDir, writePrivate } from "../util/privateFiles.js";
 import { isLocalApiBase, localServerEndpoint } from "./localServers.js";
+import { engineOfAnswers } from "./localThinking.js";
 import {
   hasServerFacts,
   parseServerFacts,
@@ -214,10 +218,12 @@ async function getJson(
   apiKey: string | undefined,
   fetchFn: FetchFn,
   requestOptions?: RequestOptions,
+  post?: { method: "POST"; body: string },
 ): Promise<unknown> {
   const headers: Record<string, string> = {};
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const init = { headers, signal: AbortSignal.timeout(TIMEOUT_MS) };
+  if (post) headers["Content-Type"] = "application/json";
+  const init = { ...post, headers, signal: AbortSignal.timeout(TIMEOUT_MS) };
   try {
     // requestOptions carries a custom CA, proxy and headers; imported only
     // when needed, as localServers.ts does
@@ -261,16 +267,40 @@ export async function refreshServerFacts(
   const file = deps.file ?? serverFactsPath();
   const now = deps.now?.() ?? new Date();
   const slashed = apiBase.endsWith("/") ? apiBase : `${apiBase}/`;
-  const ask = (url: URL) =>
-    getJson(url, target.apiKey, fetchFn, target.requestOptions);
+  const ask = (url: URL, init?: { method: "POST"; body: string }) =>
+    getJson(url, target.apiKey, fetchFn, target.requestOptions, init);
   const [models, props, status] = await Promise.all([
     ask(new URL("models", slashed)),
     ask(localServerEndpoint(apiBase, "props")),
     ask(new URL("status", slashed)),
   ]);
-  const before = storedServerFacts(apiBase, model, file);
   const answers: StatusAnswers = { models, props, status };
-  if (models === undefined && props === undefined && status === undefined) {
+  // Nothing above named the server: LM Studio and Ollama answer at their own
+  // paths. At most three more requests, and `/api/show` only of Ollama.
+  if (!engineOfAnswers(answers)) {
+    const [lmStudioModels, ollamaVersion] = await Promise.all([
+      ask(new URL("/api/v1/models", apiBase)),
+      ask(new URL("/api/version", apiBase)),
+    ]);
+    if (lmStudioModels !== undefined) answers.lmStudioModels = lmStudioModels;
+    if (ollamaVersion !== undefined) answers.ollamaVersion = ollamaVersion;
+    if (engineOfAnswers(answers) === "ollama") {
+      // Reads the model's manifest; it does not load or run the model
+      const show = await ask(new URL("/api/show", apiBase), {
+        method: "POST",
+        body: JSON.stringify({ model }),
+      });
+      if (show !== undefined) answers.ollamaShow = show;
+    }
+  }
+  const before = storedServerFacts(apiBase, model, file);
+  if (
+    models === undefined &&
+    props === undefined &&
+    status === undefined &&
+    answers.lmStudioModels === undefined &&
+    answers.ollamaVersion === undefined
+  ) {
     if (!before || before.stale) return before;
     const stale = { ...before, stale: true };
     save(stale, file);

@@ -17,7 +17,8 @@ vi.mock("@continuedev/fetch", async (importOriginal) => ({
 
 import { reasoningOptionsForEffort } from "../util/modelUse";
 import OpenAI from "./llms/OpenAI";
-import { effortForServer, withLocalReasoningEffort } from "./localReasoning";
+import { effortForServer } from "./localReasoning";
+import { withLocalThinking } from "./localThinking";
 import {
   resetPromptProgressSupport,
   resetStrataServers,
@@ -67,7 +68,7 @@ describe("the level the Thinking menu sends to a local server (issue #1049)", ()
     const got: unknown[] = [];
     for (const effort of ["off", "low", "medium", "high"] as const) {
       const options = reasoningOptionsForEffort(effort)!;
-      const out = await withLocalReasoningEffort(body(), options, {
+      const out = await withLocalThinking(body(), options, {
         apiBase,
         fetchFn: fetchFn as unknown as typeof fetch,
       });
@@ -87,7 +88,7 @@ describe("the level the Thinking menu sends to a local server (issue #1049)", ()
         },
       }),
     );
-    const out = await withLocalReasoningEffort(
+    const out = await withLocalThinking(
       body(),
       reasoningOptionsForEffort("medium")!,
       {
@@ -102,7 +103,7 @@ describe("the level the Thinking menu sends to a local server (issue #1049)", ()
     const fetchFn = vi.fn(async () => json({}, 404));
     const high = reasoningOptionsForEffort("high")!;
     expect(
-      await withLocalReasoningEffort(body(), high, {
+      await withLocalThinking(body(), high, {
         apiBase: "https://api.example.com/v1/",
         fetchFn: fetchFn as unknown as typeof fetch,
       }),
@@ -110,7 +111,7 @@ describe("the level the Thinking menu sends to a local server (issue #1049)", ()
     expect(fetchFn).not.toHaveBeenCalled();
 
     expect(
-      await withLocalReasoningEffort(body(), high, {
+      await withLocalThinking(body(), high, {
         apiBase: `http://127.0.0.1:${port++}/v1/`,
         fetchFn: fetchFn as unknown as typeof fetch,
       }),
@@ -119,14 +120,14 @@ describe("the level the Thinking menu sends to a local server (issue #1049)", ()
     const strataFetch = vi.fn(async (url: string | URL) => strata(url));
     const apiBase = `http://127.0.0.1:${port++}/v1/`;
     expect(
-      await withLocalReasoningEffort(body(), high, {
+      await withLocalThinking(body(), high, {
         apiBase,
         fetchFn: strataFetch as unknown as typeof fetch,
         requestOptions: { extraBodyProperties: { reasoning_effort: "low" } },
       }),
     ).toEqual(body());
     expect(
-      await withLocalReasoningEffort(
+      await withLocalThinking(
         { ...body() },
         {},
         {

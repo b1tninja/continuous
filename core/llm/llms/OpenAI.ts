@@ -19,11 +19,8 @@ import {
 } from "../../index.js";
 import { renderChatMessage } from "../../util/messageContent.js";
 import { BaseLLM } from "../index.js";
-import {
-  isLocalApiBase,
-  isMissingEndpointError,
-  withThinkingOff,
-} from "../localServers.js";
+import { isLocalApiBase, isMissingEndpointError } from "../localServers.js";
+import { withLocalThinking } from "../localThinking.js";
 import {
   messagesFromChatCompletionChunk,
   fromResponsesChunk,
@@ -614,8 +611,13 @@ class OpenAI extends BaseLLM {
 
     let body = this._convertArgs(options, messages);
     if (options.raw) {
-      // A raw prompt (Tab) that has to go over chat: no thinking first.
-      body = withThinkingOff(body, this.apiBase);
+      // A raw prompt (Tab) that has to go over chat: no thinking first,
+      // in the fields this server reads
+      body = await withLocalThinking(
+        body,
+        { reasoning: false },
+        this.localThinkingServer(),
+      );
     }
 
     const response = await this.fetch(this._getEndpoint("chat/completions"), {

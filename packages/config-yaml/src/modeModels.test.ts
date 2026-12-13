@@ -13,8 +13,17 @@ describe("modeModels schema", () => {
 
   it("rejects unknown effort values", () => {
     expect(() =>
-      modeModelsSchema.parse({ plan: { model: "x", reasoningEffort: "max" } }),
+      modeModelsSchema.parse({
+        plan: { model: "x", reasoningEffort: "xhigh" },
+      }),
     ).toThrow();
+  });
+
+  it("takes max, which a server that lists it (Basalt) is sent", () => {
+    expect(
+      modeModelsSchema.parse({ plan: { model: "x", reasoningEffort: "max" } })
+        .plan?.reasoningEffort,
+    ).toBe("max");
   });
 
   it("accepts a list of models, with or without a default", () => {

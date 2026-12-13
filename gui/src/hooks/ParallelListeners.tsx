@@ -30,6 +30,7 @@ import { setTTSActive } from "../redux/slices/uiSlice";
 import {
   modelSupportsReasoning,
   modelThinksByDefault,
+  serverThinkingDefault,
 } from "core/llm/autodetect";
 import { selectModelUse } from "../redux/selectors/selectModelUse";
 import { getModeReasoningEffort } from "../util/modeModels";
@@ -168,6 +169,7 @@ function ParallelListeners() {
               ? reasoningSettings[chatModel.title]
               : undefined,
             modeEffort,
+            serverDefault: serverThinkingDefault(chatModel) !== undefined,
           }),
         ),
       );

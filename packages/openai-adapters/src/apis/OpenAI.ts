@@ -1,4 +1,4 @@
-import { streamSse } from "@continuedev/fetch";
+import { streamSse, withExtraBody } from "@continuedev/fetch";
 import { OpenAI } from "openai/index";
 import {
   ChatCompletion,
@@ -120,8 +120,11 @@ export class OpenAIApi implements BaseLlmApi {
     // server (a catalog variant's reasoning_effort, llama.cpp's
     // chat_template_kwargs, ...). They were never applied on this path, so a
     // variant that only set reasoning_effort did nothing in the CLI.
+    // `chat_template_kwargs` is merged key by key: the config's kwargs would
+    // otherwise drop the `enable_thinking: false` a title or Edit request
+    // carries. The config's keys win where both name one.
     const extra = this.config.requestOptions?.extraBodyProperties;
-    if (extra) Object.assign(body, extra);
+    if (extra) Object.assign(body, withExtraBody(body, extra));
 
     // The reasoning switch (reasoningSwitch.ts) as OpenAI's own API takes it
     if (isOfficialOpenAIAPI && body.reasoning_effort !== undefined) {

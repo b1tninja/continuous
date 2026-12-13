@@ -6,6 +6,8 @@ import {
 } from "../index.js";
 import { openWeightCardFor } from "@continuedev/llm-info";
 import { NEXT_EDIT_MODELS } from "./constants.js";
+import { isLocalApiBase } from "./localServers.js";
+import { thinkingOfFacts } from "./serverFacts.js";
 
 import {
   anthropicTemplateMessages,
@@ -230,9 +232,41 @@ function thinksByName(model: ModelDescription): boolean {
   return false;
 }
 
+/** Providers that run the model on this machine when no address is set. */
+const LOCAL_DEFAULT_PROVIDERS = new Set([
+  "ollama",
+  "lmstudio",
+  "llama.cpp",
+  "llamafile",
+]);
+
+/**
+ * The model runs on a server on this machine or network: a local address,
+ * or a local provider left at its default address.
+ */
+function isLocalModel(model: ModelDescription | null | undefined): boolean {
+  if (!model) return false;
+  if (model.apiBase) return isLocalApiBase(model.apiBase);
+  return LOCAL_DEFAULT_PROVIDERS.has(model.underlyingProviderName);
+}
+
+/**
+ * What the model's local server said about its thinking (Ollama
+ * `/api/show`, LM Studio `/api/v1/models`, `/props`), from the stored
+ * server facts. Undefined when it said nothing.
+ */
+function serverSaysThinks(
+  model: ModelDescription | null | undefined,
+): { thinks?: boolean; default?: string } | undefined {
+  if (!model || !isLocalModel(model)) return undefined;
+  return thinkingOfFacts(model.serverFacts);
+}
+
 /**
  * Whether the model can think, so the thinking controls are shown: the
- * config first, then the hand-written rules, then the maker's own word in
+ * config first, then what the model's local server says (a name the rules
+ * know is no proof: Ollama refuses `think` to a model without the
+ * capability), then the hand-written rules, then the maker's own word in
  * the generated open-weight cards (matched by the whole family name), which
  * covers DeepSeek V3.1 and later, GLM 4.5 and later, Kimi K2.5 and later,
  * MiniMax, gpt-oss, Gemma 4, Qwen 3 and the rest.
@@ -247,17 +281,52 @@ function modelSupportsReasoning(
     // Reasoning support is forced at the config level. Model might not necessarily support it though!
     return model.completionOptions.reasoning;
   }
+  const server = serverSaysThinks(model)?.thinks;
+  if (server !== undefined) return server;
   return (
     thinksByName(model) || openWeightCardFor(model.model)?.reasoning === true
   );
 }
 
 /**
- * Whether thinking is on in chat before the person chooses. Only the config
- * and the hand-written rules say so: a model known only from its card may
- * be a hybrid that the maker ships with thinking off (GLM, Qwen 3, DeepSeek
- * V3.1), so its controls are shown and thinking is left for the person to
- * turn on.
+ * A local model nothing says thinks or not: the Thinking menu is shown,
+ * starting on the server's own default, which sends nothing.
+ */
+function localThinkingUnknown(
+  model: ModelDescription | null | undefined,
+): boolean {
+  if (!model || !isLocalModel(model)) return false;
+  if (model.completionOptions?.reasoning !== undefined) return false;
+  if (serverSaysThinks(model)?.thinks !== undefined) return false;
+  return !modelSupportsReasoning(model);
+}
+
+/**
+ * What the Thinking menu's first entry, the server's own default, names for
+ * a local model, when that entry sends nothing: "unspecified" for a model
+ * nothing says thinks or not, else the default the server states ("thinking
+ * on", "thinking off", "thinking medium"). Undefined when the first entry is
+ * the model's own setting instead (the config, the rules, or a server that
+ * says the model thinks without naming a default).
+ */
+function serverThinkingDefault(
+  model: ModelDescription | null | undefined,
+): string | undefined {
+  if (!model || !isLocalModel(model)) return undefined;
+  if (model.completionOptions?.reasoning !== undefined) return undefined;
+  const server = serverSaysThinks(model);
+  if (server?.thinks && server.default) {
+    return `thinking ${server.default}`;
+  }
+  return localThinkingUnknown(model) ? "unspecified" : undefined;
+}
+
+/**
+ * Whether thinking is on in chat before the person chooses. Only the config,
+ * the model's local server (its stated default) and the hand-written rules
+ * say so: a model known only from its card may be a hybrid that the maker
+ * ships with thinking off (GLM, Qwen 3, DeepSeek V3.1), so its controls are
+ * shown and thinking is left for the person to turn on.
  */
 function modelThinksByDefault(
   model: ModelDescription | null | undefined,
@@ -268,6 +337,9 @@ function modelThinksByDefault(
   if (model.completionOptions?.reasoning !== undefined) {
     return model.completionOptions.reasoning;
   }
+  const server = serverSaysThinks(model);
+  if (server?.thinks === false) return false;
+  if (server?.thinks && server.default) return server.default !== "off";
   return thinksByName(model);
 }
 
@@ -570,9 +642,12 @@ export {
   autodetectPromptTemplates,
   autodetectTemplateFunction,
   autodetectTemplateType,
+  isLocalModel,
   llmCanGenerateInParallel,
+  localThinkingUnknown,
   modelSupportsImages,
   modelSupportsNextEdit,
   modelSupportsReasoning,
   modelThinksByDefault,
+  serverThinkingDefault,
 };

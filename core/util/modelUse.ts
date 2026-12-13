@@ -108,11 +108,16 @@ export function modelForLoopItem<M extends ModelCandidate>(
   };
 }
 
-/** Thinking budget (tokens) each reasoning effort maps to. */
+/**
+ * Thinking budget (tokens) each reasoning effort maps to. `max` is offered
+ * only for a local server that lists it (Basalt); a provider that takes an
+ * effort, not a budget, reads it as high (budgetTokensToEffort).
+ */
 export const REASONING_EFFORT_BUDGET_TOKENS = {
   low: 1024,
   medium: 4096,
   high: 16384,
+  max: 32768,
 } as const;
 
 export type ReasoningEffort =

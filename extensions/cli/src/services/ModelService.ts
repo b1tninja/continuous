@@ -25,6 +25,7 @@ import {
 } from "./modelInUse.js";
 import { reportModeModelsProblems } from "./modeModelsCheck.js";
 import { AgentFileServiceState, ModelServiceState } from "./types.js";
+import { thinkingBodyFor } from "./useThinking.js";
 
 /** Why a switch happened, for the record of the model in use (M7). */
 export type ModelSwitchWhy = Omit<
@@ -545,24 +546,37 @@ export class ModelService
 }
 
 /**
- * The model with a use's reasoning effort set as `reasoning_effort` in its
- * request body (`requestOptions.extraBodyProperties`, which the OpenAI adapter
- * sends). The use's setting wins over a catalog variant's. `off` and no effort
- * leave the model as configured: there is no portable "off" value, and the
- * token budgets the IDE maps efforts to do not apply to this field.
+ * The model with a use's reasoning effort in its request body
+ * (`requestOptions.extraBodyProperties`, which the OpenAI adapter sends): on
+ * a local server, the fields that server reads for off or the level
+ * (`thinkingBodyFor`, the IDE's mapping); on a hosted provider,
+ * `reasoning_effort` for a level, and `off` leaves the model as configured,
+ * since there is no portable "off" value there. The use's setting wins over
+ * a catalog variant's.
  */
 export function withReasoningEffort(
   model: ModelConfig,
   effort: string | undefined,
 ): ModelConfig {
-  if (!effort || effort === "off") return model;
+  const fields = thinkingBodyFor(model, effort);
+  if (!fields) return model;
+  const extra = model.requestOptions?.extraBodyProperties;
+  const kwargs = fields.chat_template_kwargs as object | undefined;
   return {
     ...model,
     requestOptions: {
       ...model.requestOptions,
       extraBodyProperties: {
-        ...model.requestOptions?.extraBodyProperties,
-        reasoning_effort: effort,
+        ...extra,
+        ...fields,
+        ...(kwargs
+          ? {
+              chat_template_kwargs: {
+                ...(extra?.chat_template_kwargs as object | undefined),
+                ...kwargs,
+              },
+            }
+          : {}),
       },
     },
   } as ModelConfig;

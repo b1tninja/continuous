@@ -2,7 +2,9 @@ import { ILLM, LLMFullCompletionOptions } from "..";
 
 import { removeCodeBlocksAndTrim, removeQuotesAndEscapes } from ".";
 
-import { withThinkingOff } from "../llm/localServers";
+import { withLocalThinking } from "../llm/localThinking";
+import { thinkingOfFacts } from "../llm/serverFacts";
+import { storedServerFacts } from "../llm/serverFactsStore";
 import type { FromCoreProtocol, ToCoreProtocol } from "../protocol";
 import type { IMessenger } from "../protocol/messenger";
 import { renderChatMessage } from "./messageContent";
@@ -35,6 +37,16 @@ export function titleFromReply(reply: string | undefined): string | undefined {
     .map((l) => l.trim())
     .find((l) => l !== "");
   return (line && removeQuotesAndEscapes(line)) || undefined;
+}
+
+/** What the model's local server last said, or nothing when unreadable. */
+function safeFacts(apiBase: string | undefined, model: string | undefined) {
+  if (!apiBase || !model) return undefined;
+  try {
+    return storedServerFacts(apiBase, model);
+  } catch {
+    return undefined;
+  }
 }
 
 export class ChatDescriber {
@@ -129,8 +141,22 @@ export class ChatDescriber {
           ? { [NO_PROMPT_CACHE_FIELD]: true }
           : {}),
       };
-      // No reasoning for a title on a local server (see describe)
-      const completionOptions = withThinkingOff(body, modelConfig.apiBase);
+      // No reasoning for a title on a local server (see describe), in the
+      // fields that server reads (core/llm/localThinking.ts)
+      const completionOptions = await withLocalThinking(
+        body,
+        { reasoning: false },
+        {
+          apiBase: modelConfig.apiBase,
+          apiKey: modelConfig.apiKey,
+          requestOptions: modelConfig.requestOptions,
+          providerName: modelConfig.provider,
+          model: modelConfig.model,
+          thinking: thinkingOfFacts(
+            safeFacts(modelConfig.apiBase, modelConfig.model),
+          ),
+        },
+      );
 
       // Call the LLM
       const titleResponse = await llmApi.chatCompletionNonStream(

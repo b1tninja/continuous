@@ -1,7 +1,4 @@
 import type { RequestOptions } from "@continuedev/config-types";
-import type { ChatCompletionCreateParams } from "openai/resources/index";
-
-import type { CompletionOptions } from "../index.js";
 
 import {
   isLocalApiBase,
@@ -9,7 +6,6 @@ import {
   localServerCapabilities,
   STRATA_REASONING_EFFORTS,
 } from "./localServers.js";
-import { reasoningEffortFromOptions } from "./reasoningEffort.js";
 
 type FetchFn = typeof fetch;
 
@@ -79,49 +75,4 @@ export function effortForServer(
     }
   }
   return best;
-}
-
-/**
- * The body with the request's thinking effort as `reasoning_effort`, for a
- * local server that takes one (Strata, or a llama.cpp template that lists its
- * levels). The Thinking menu and the reasoning toggle set
- * `options.reasoning` and its budget; without this, a local server was told
- * only "off" (`enable_thinking: false`) and every other level sent nothing.
- * Unchanged when the request says nothing about reasoning, when the body or
- * the model's `extraBodyProperties` already carry a `reasoning_effort` (a
- * catalog variant's wins), and for every address that is not local, so a
- * hosted provider is sent exactly what it was before.
- */
-export async function withLocalReasoningEffort<
-  T extends ChatCompletionCreateParams,
->(
-  body: T,
-  options: Pick<CompletionOptions, "reasoning" | "reasoningBudgetTokens">,
-  server: {
-    apiBase?: string;
-    apiKey?: string;
-    requestOptions?: RequestOptions;
-    fetchFn?: FetchFn;
-  },
-): Promise<T> {
-  const effort = reasoningEffortFromOptions(options);
-  if (!effort || !server.apiBase || !isLocalApiBase(server.apiBase)) {
-    return body;
-  }
-  if (
-    (body.reasoning_effort !== undefined && body.reasoning_effort !== null) ||
-    server.requestOptions?.extraBodyProperties?.reasoning_effort !== undefined
-  ) {
-    return body;
-  }
-  const levels = await localReasoningEfforts(
-    server.apiBase,
-    server.apiKey,
-    server.fetchFn ?? fetch,
-    server.requestOptions,
-  );
-  const level = levels ? effortForServer(effort, levels) : undefined;
-  if (!level) return body;
-  // Not every level is in the SDK's type (Basalt's "max")
-  return { ...body, reasoning_effort: level } as T;
 }

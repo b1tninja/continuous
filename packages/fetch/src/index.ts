@@ -15,6 +15,7 @@ import { redactBody, redactHeaderValue, redactUrl } from "./redact.js";
 import { originsOf, requestOptionsForUrl } from "./scopeHeaders.js";
 import { getProxy, shouldBypassProxy } from "./util.js";
 import { createWebFetch } from "./webFetch.js";
+import { withExtraBody } from "./extraBody.js";
 
 export {
   CertsCache,
@@ -36,4 +37,5 @@ export {
   streamResponse,
   streamSse,
   toAsyncIterable,
+  withExtraBody,
 };

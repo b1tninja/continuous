@@ -9,7 +9,20 @@
  * window), then a hosted registry's exact id, then a name match (behaviour
  * only), then nothing. A value here never edits the person's config.
  */
-import { isBasaltProps, capsFromProps } from "./localServers.js";
+import {
+  capsFromProps,
+  isBasaltProps,
+  STRATA_REASONING_EFFORTS,
+} from "./localServers.js";
+import {
+  engineOfAnswers,
+  type ServerThinking,
+  type ThinkingEngine,
+  type ThinkingTarget,
+  thinkingFromLmStudio,
+  thinkingFromOllamaShow,
+  thinkingFromProps,
+} from "./localThinking.js";
 import { limitsOfEntry, tokenCount } from "../util/listedModelLimits.js";
 
 /** A value and the endpoint field it was read from ("/props n_ctx"). */
@@ -18,7 +31,8 @@ export interface Sourced<T> {
   from: string;
 }
 
-export type ServerKind = "basalt" | "strata" | "llama.cpp" | "vllm";
+export type ServerKind =
+  "basalt" | "strata" | "llama.cpp" | "vllm" | "sglang" | "tabby";
 
 export interface ServerFacts {
   /** The software, when it names itself or answers as one does. */
@@ -54,6 +68,13 @@ export interface ServerFacts {
   concurrency?: Sourced<number>;
   structuredOutput?: Sourced<string[]>;
   /**
+   * The server software, for the fields its thinking switch takes, and what
+   * it says of the model's thinking (Ollama `/api/show`, LM Studio
+   * `/api/v1/models`, `/props`). LM Studio and Ollama are named here only:
+   * as `server` they would count as inference servers that own the window.
+   */
+  thinking?: ServerThinking & { engine?: ThinkingEngine; from: string };
+  /**
    * What identifies this build and load of the model: a change means the
    * facts are new, not a refresh of the old ones.
    */
@@ -65,6 +86,12 @@ export interface StatusAnswers {
   models?: unknown;
   props?: unknown;
   status?: unknown;
+  /** LM Studio's `/api/v1/models`, asked when nothing above named the server. */
+  lmStudioModels?: unknown;
+  /** Ollama's `/api/version`, asked likewise. */
+  ollamaVersion?: unknown;
+  /** Ollama's `/api/show` for the model, asked only of Ollama. */
+  ollamaShow?: unknown;
 }
 
 /** `/v1/models` fields only a server running the model itself lists. */
@@ -114,6 +141,9 @@ function serverOf(a: StatusAnswers, entry: unknown): ServerKind | undefined {
   const service = rec(a.status)?.service;
   if (service === "basalt" || isBasaltProps(a.props)) return "basalt";
   if (service === "strata") return "strata";
+  // SGLang and TabbyAPI list vLLM's `max_model_len` too: their name first
+  if (rec(entry)?.owned_by === "sglang") return "sglang";
+  if (rec(entry)?.owned_by === "tabbyAPI") return "tabby";
   if (rec(entry)?.owned_by === "vllm" || rec(entry)?.max_model_len) {
     return "vllm";
   }
@@ -247,6 +277,9 @@ export function parseServerFacts(
     };
   }
 
+  const thinking = thinkingOf(a, modelId);
+  if (thinking) facts.thinking = thinking;
+
   const serving = finite(rec(status?.concurrency)?.serving, 1, 100_000);
   const slots = finite(props?.total_slots, 1, 100_000);
   if ((server === "basalt" || server === "strata") && serving) {
@@ -277,6 +310,55 @@ export function parseServerFacts(
     ].join("\n"),
   );
   return facts;
+}
+
+/** The engine and what it says of the model's thinking, with the source. */
+function thinkingOf(
+  a: StatusAnswers,
+  modelId: string,
+): ServerFacts["thinking"] | undefined {
+  const engine = engineOfAnswers(a);
+  const said: [ServerThinking | undefined, string][] = [
+    [thinkingFromOllamaShow(a.ollamaShow), "/api/show capabilities"],
+    [
+      thinkingFromLmStudio(a.lmStudioModels, modelId),
+      "/api/v1/models capabilities.reasoning",
+    ],
+    [thinkingFromProps(a.props), "/props supports_reasoning_effort"],
+  ];
+  if (engine === "strata" && !said.some(([t]) => t?.levels)) {
+    // Strata has no /props; its levels are documented (docs/DETAILS.md)
+    said.push([
+      { levels: [...STRATA_REASONING_EFFORTS] },
+      "Strata's documented levels",
+    ]);
+  }
+  const found = said.find(([t]) => t !== undefined);
+  if (!engine && !found) return undefined;
+  const levels = found?.[0]?.levels
+    ?.filter((l) => /^[\w-]{1,32}$/.test(l))
+    .slice(0, MAX_EFFORTS);
+  return {
+    ...(engine ? { engine } : {}),
+    ...found?.[0],
+    ...(levels ? { levels } : {}),
+    from: found ? found[1] : "the server's own answers",
+  };
+}
+
+/**
+ * What stored facts say of the model's thinking, as the request mapping and
+ * the Thinking menu read it. Facts from a server that did not answer the last
+ * time still name its software and the model's capability: neither changes
+ * while the server is down.
+ */
+export function thinkingOfFacts(
+  stored: { facts?: Pick<ServerFacts, "thinking"> } | undefined,
+): ThinkingTarget | undefined {
+  const t = stored?.facts?.thinking;
+  if (!t) return undefined;
+  const { from: _from, ...rest } = t;
+  return rest;
 }
 
 /** True when the answers held anything at all about the server. */
@@ -325,6 +407,15 @@ export function describeServerFacts(f: ServerFacts): string[] {
   if (f.reasoningEfforts) {
     lines.push(
       `Reasoning efforts: ${f.reasoningEfforts.value.join(", ")} (${f.reasoningEfforts.from})`,
+    );
+  }
+  if (f.thinking?.thinks !== undefined) {
+    const levels = f.thinking.levels?.length
+      ? `, levels ${f.thinking.levels.join(", ")}`
+      : "";
+    const dflt = f.thinking.default ? `, default ${f.thinking.default}` : "";
+    lines.push(
+      `Thinking: ${yes(f.thinking.thinks)}${levels}${dflt} (${f.thinking.from})`,
     );
   }
   if (f.concurrency) {

@@ -23,6 +23,11 @@ export function sessionReasoningAfterConfig(input: {
   /** Absent when the person has not clicked the bulb for this model. */
   storedToggle: boolean | undefined;
   modeEffort: ModeReasoningEffort | undefined;
+  /**
+   * A local model whose Thinking menu starts on the server's own default
+   * (`serverThinkingDefault`): with no choice made, nothing is sent.
+   */
+  serverDefault?: boolean;
 }): boolean | undefined {
   if (input.storedToggle !== undefined) {
     return (
@@ -31,7 +36,7 @@ export function sessionReasoningAfterConfig(input: {
       input.storedToggle
     );
   }
-  if (input.modeEffort) return undefined;
+  if (input.modeEffort || input.serverDefault) return undefined;
   return (
     (input.thinksByDefault ?? input.supportsReasoning) &&
     !input.reasoningDisabledOnModel

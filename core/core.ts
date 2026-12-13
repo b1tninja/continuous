@@ -3451,7 +3451,12 @@ export class Core {
     try {
       const model = llm as BaseLLM | undefined;
       if (!model?.apiBase || !isLocalApiBase(model.apiBase)) return;
-      if (!(model.constructor as typeof BaseLLM).openAICompatible) return;
+      if (
+        !(model.constructor as typeof BaseLLM).openAICompatible &&
+        !model.isLocalOllama()
+      ) {
+        return;
+      }
       if (readModelCatalogSettings().policy === "off") return;
       const key = `${model.apiBase}\n${model.model}`;
       const last = this.serverFactsAskedAt.get(key) ?? 0;
