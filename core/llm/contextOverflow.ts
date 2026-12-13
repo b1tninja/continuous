@@ -113,6 +113,32 @@ export function parseContextOverflow(
   return undefined;
 }
 
+/** Share of the provider's stated limit a retried request may use. */
+export const OVERFLOW_RETRY_SHARE = 0.85;
+/** Without a stated size, a retried request is this much smaller. */
+export const OVERFLOW_RETRY_SHRINK = 0.7;
+
+/**
+ * The token budget for a retry after a provider refused a request as too
+ * long: `current` (the budget the refused request was built to) scaled down
+ * by how far over the provider's limit it was, with room to spare. Without
+ * both counts it falls back to a fixed shrink. Always smaller than
+ * `current`; undefined once it would fall below `floor`, so a retry loop ends.
+ */
+export function budgetAfterOverflow(
+  overflow: ContextOverflow,
+  current: number,
+  floor = 1_024,
+): number | undefined {
+  const { actualTokens, maxTokens } = overflow;
+  let next =
+    actualTokens && maxTokens && actualTokens > 0
+      ? current * (maxTokens / actualTokens) * OVERFLOW_RETRY_SHARE
+      : current * OVERFLOW_RETRY_SHRINK;
+  next = Math.floor(next);
+  return next >= floor && next < current ? next : undefined;
+}
+
 /** Corrections stay between these, so one odd count cannot run away. */
 export const MIN_CORRECTION = 1;
 export const MAX_CORRECTION = 2;

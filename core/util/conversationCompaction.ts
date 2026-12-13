@@ -10,9 +10,9 @@ import { contextClassFor, contextLimits } from "../llm/contextThresholds";
 import { countTokens } from "../llm/countTokens";
 import { firstRequestToQuote, withQuotedFirstRequest } from "./compactionPlan";
 import {
-  type SummaryRequest,
   summariseSpan,
   type SummariseSpanResult,
+  type SummaryRequest,
 } from "./compactionSummarizer";
 import { HistoryManager } from "./history";
 import {
@@ -21,6 +21,7 @@ import {
   withCheckpointIndex,
 } from "./historyCheckpoint";
 import { normalizeToMessageParts, stripImages } from "./messageContent";
+import { withOverflowRetry } from "./overflowRetry";
 
 export interface CompactionParams {
   sessionId: string;
@@ -263,9 +264,12 @@ export async function summarizeConversationWithRecord({
     Math.floor(limits.forceAt * REQUEST_MARGIN) - headTokens,
   );
 
+  // Our estimate of the request last sent, for what a refusal teaches
+  let lastRequestEstimate: number | undefined;
   const complete = async (request: SummaryRequest) => {
     const own = { maxTokens: request.maxTokens, reasoning: false };
     const prompt: ChatMessage = { role: "user", content: request.prompt };
+    lastRequestEstimate = headTokens + count(request.prompt);
     const text = await answerText(currentModel, [...head, prompt], signal, {
       ...headOptions,
       ...own,
@@ -275,12 +279,26 @@ export async function summarizeConversationWithRecord({
     return answerText(currentModel, [prompt], signal, own);
   };
 
-  return summariseSpan({
-    previousSummary: span.previousSummary,
-    messages: span.messages,
+  // The provider's own count is the truth: a summary request it refuses as
+  // too long ("prompt is too long: 1000003 tokens > 1000000 maximum", from a
+  // window set larger than the model's, or an estimate that ran low) is built
+  // again to a smaller budget, so a compaction does not fail on a count.
+  return withOverflowRetry(
     requestTokens,
-    countTokens: count,
-    complete,
-    notes: span.notes,
-  });
+    (budget) =>
+      summariseSpan({
+        previousSummary: span.previousSummary,
+        messages: span.messages,
+        requestTokens: budget,
+        countTokens: count,
+        complete,
+        notes: span.notes,
+      }),
+    {
+      headTokens,
+      model: modelName,
+      lastRequestEstimate: () => lastRequestEstimate,
+      signal,
+    },
+  );
 }

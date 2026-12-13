@@ -141,6 +141,52 @@ describe("compactConversation quotes the first request (B8)", () => {
   });
 });
 
+describe("compactConversation when the provider refuses the summary request as too long", () => {
+  const overflow = new Error(
+    "prompt is too long: 1000003 tokens > 1000000 maximum",
+  );
+  const run = (chat: any) => {
+    const session = sessionWithCache();
+    const historyManager = { load: () => session, save: vi.fn() } as any;
+    return {
+      historyManager,
+      done: compactConversation({
+        sessionId: "s1",
+        index: 1,
+        historyManager,
+        currentModel: { chat } as any,
+      }),
+    };
+  };
+
+  it("builds the request again and saves the summary", async () => {
+    const chat = vi
+      .fn()
+      .mockRejectedValueOnce(overflow)
+      .mockResolvedValueOnce({ role: "assistant", content: "retried summary" });
+    const { historyManager, done } = run(chat);
+    await done;
+    expect(chat).toHaveBeenCalledTimes(2);
+    const saved = historyManager.save.mock.calls[0][0] as Session;
+    expect(saved.history[1].conversationSummary).toContain("retried summary");
+  });
+
+  it("gives up after a few retries and reports the provider's error", async () => {
+    const chat = vi.fn().mockRejectedValue(overflow);
+    const { historyManager, done } = run(chat);
+    await expect(done).rejects.toThrow("prompt is too long");
+    expect(chat).toHaveBeenCalledTimes(4);
+    expect(historyManager.save).not.toHaveBeenCalled();
+  });
+
+  it("does not retry any other error", async () => {
+    const chat = vi.fn().mockRejectedValue(new Error("connection reset"));
+    const { done } = run(chat);
+    await expect(done).rejects.toThrow("connection reset");
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("compactConversation with the conversation prefix", () => {
   const prefix = {
     messages: [
