@@ -58,7 +58,7 @@ export function AttachMenu(props: AttachMenuProps) {
           }}
         />
       )}
-      <ToolTip place="top" content="Add image or context">
+      <ToolTip nearPrompt place="top" content="Add image or context">
         <MenuButton
           as={HoverButton}
           aria-label="Add image or context"

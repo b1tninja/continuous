@@ -113,7 +113,7 @@ export function ThinkingEffort() {
   }
 
   return (
-    <ToolTip place="top" content={tip}>
+    <ToolTip nearPrompt place="top" content={tip}>
       <label className="flex shrink-0 items-center gap-0.5">
         <span className={tier === "wide" ? "text-description" : "sr-only"}>
           Thinking

@@ -80,7 +80,7 @@ function InputToolbar(props: InputToolbarProps) {
           // of their own, so there the name may shrink.
           className={`grid min-w-0 flex-1 basis-[min-content] grid-flow-col grid-cols-[minmax(0,auto)] items-center justify-start min-[180px]:grid-cols-[minmax(68px,auto)] ${tier === "wide" ? "max-w-[45%]" : ""}`}
         >
-          <ToolTip place="top" content="Select Model">
+          <ToolTip nearPrompt place="top" content="Select Model">
             <HoverItem className="min-w-0 !p-0">
               <ModelSelect />
             </HoverItem>
@@ -128,6 +128,7 @@ function InputToolbar(props: InputToolbarProps) {
                   }
                 >
                   <ToolTip
+                    nearPrompt
                     place="top-end"
                     content={`${
                       useActiveFile
@@ -157,7 +158,7 @@ function InputToolbar(props: InputToolbarProps) {
               </span>
             </HoverButton>
           )}
-          <ToolTip place="top" content="Send (⏎)">
+          <ToolTip nearPrompt place="top" content="Send (⏎)">
             <Button
               variant={props.isMainInput ? "primary" : "secondary"}
               size="sm"
