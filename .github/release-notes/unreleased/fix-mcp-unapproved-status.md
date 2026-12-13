@@ -1,4 +1,0 @@
-## Fixes
-
-- An MCP server that is connected but whose tools are not approved yet no longer shows a green "Active" dot. Its card now shows a yellow dot and "Connected: 12 tools waiting for your approval" (the real count), and **Approve all** is next to that text at the top of the card instead of far down it. In `cn`, `/mcp` marks such a server yellow with the same count. The add-server form's test result and its save message now say that the tools are not offered to the model until you approve them.
-- "Edit the file" on an MCP server card now opens the file. It sent the editor a plain Windows path, which VS Code read as an address with the scheme `C:`, so nothing opened and nothing said why; it now sends a proper file address, with spaces and non-ASCII characters in the path handled. When the editor cannot open the file, or the server has no file at all, the card says so in words. A server declared inline in the selected config opens that config and says so.
