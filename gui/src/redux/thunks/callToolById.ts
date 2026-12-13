@@ -270,12 +270,9 @@ function dedupReadOutput(
   state: RootState,
 ): ContextItem[] {
   try {
-    // History ageing (offered with its recall tool) may mask the copy a note
-    // would point at in a later request, so the full text is kept then
-    const ageing = state.config?.config?.tools?.some(
-      (t) => t.function.name === BuiltInToolNames.RecallMaskedResult,
-    );
-    if (ageing) return output;
+    // History ageing may mask the copy a note would point at in a later
+    // request, so the full text is kept then
+    if (state.config?.config?.historyAgeing) return output;
     const history = state.session.history;
     const requestHistory = history.slice(requestContextStart(state, history));
     const model = selectSelectedChatModel(state);

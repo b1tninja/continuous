@@ -10,6 +10,7 @@
     "capture:live": "node scripts/capture-live.mjs",
     "eval:turns": "node scripts/turns-eval.mjs",
     "replay:ageing": "node scripts/replay-ageing.mjs",
+    "replay:context": "node scripts/replay-context.mjs",
     "test:coverage": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --coverage && open ./coverage/lcov-report/index.html",
     "tsc:check": "tsc -p ./ --noEmit",
     "build": "tsc -p ./tsconfig.npm.json",

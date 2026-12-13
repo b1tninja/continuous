@@ -142,6 +142,8 @@ export function loopWorkerTools(
     state.ui.policyExtras.trustedMcpServers,
     state.ui.policyExtras.backgroundMcpTools,
     !builtinIsOn(state.ui.policyExtras.builtin, "approve-mcp-tools"),
+    // A worker starts with a history of its own: nothing has left it
+    false,
   );
   // Nobody watches a worker: it gets only the MCP tools the person listed
   // for unattended runs (`background.mcpTools`, TR1 and TR25)

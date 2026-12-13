@@ -41,6 +41,11 @@ export const selectActiveTools = createSelector(
     // tool that would wait for approval is offered (TR4)
     (store: RootState) =>
       !builtinIsOn(store.ui.policyExtras.builtin, "approve-mcp-tools"),
+    // The history tools (recall, search_history) have something to find only
+    // once a compaction or history ageing took it out of the request
+    (store: RootState) =>
+      !!store.config.config.historyAgeing ||
+      store.session.history.some((item) => !!item.conversationSummary),
   ],
   (
     mode,
@@ -53,6 +58,7 @@ export const selectActiveTools = createSelector(
     trustedMcpServers,
     backgroundMcpTools,
     approvalWaived,
+    historyTools,
   ): Tool[] => {
     if (mode === "chat") {
       return [];
@@ -77,6 +83,15 @@ export const selectActiveTools = createSelector(
             tool.function.name === BuiltInToolNames.FinishItem ||
             tool.function.name === BuiltInToolNames.RemindMe) &&
           !(loopItemRunning && mode === "agent")
+        ) {
+          return false;
+        }
+        // Nothing has left the request yet: the conversation holds it all,
+        // and two tool definitions in every request would buy nothing
+        if (
+          (tool.function.name === BuiltInToolNames.Recall ||
+            tool.function.name === BuiltInToolNames.SearchHistory) &&
+          !historyTools
         ) {
           return false;
         }

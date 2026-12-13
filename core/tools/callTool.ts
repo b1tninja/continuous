@@ -34,7 +34,8 @@ import { readFileImpl } from "./implementations/readFile";
 import { codeNavigationImpl } from "./implementations/codeNavigation";
 import { readFileRangeImpl } from "./implementations/readFileRange";
 import { readSkillImpl } from "./implementations/readSkill";
-import { recallMaskedResultImpl } from "./implementations/recallMaskedResult";
+import { recallImpl } from "./implementations/recall";
+import { searchHistoryImpl } from "./implementations/searchHistory";
 import { requestRuleImpl } from "./implementations/requestRule";
 import { runTerminalCommandImpl } from "./implementations/runTerminalCommand";
 import { searchToolsImpl } from "./implementations/searchTools";
@@ -258,8 +259,10 @@ export async function callBuiltInTool(
       return await requestRuleImpl(args, extras);
     case BuiltInToolNames.CodebaseTool:
       return await codebaseToolImpl(args, extras);
-    case BuiltInToolNames.RecallMaskedResult:
-      return await recallMaskedResultImpl(args, extras);
+    case BuiltInToolNames.Recall:
+      return await recallImpl(args, extras);
+    case BuiltInToolNames.SearchHistory:
+      return await searchHistoryImpl(args, extras);
     case BuiltInToolNames.SearchTools:
       return await searchToolsImpl(args, extras);
     case BuiltInToolNames.ReadSkill:

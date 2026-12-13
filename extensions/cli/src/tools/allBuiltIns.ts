@@ -4,6 +4,7 @@ import { askQuestionTool } from "./askQuestion.js";
 import { editTool } from "./edit.js";
 import { exitTool } from "./exit.js";
 import { fetchTool } from "./fetch.js";
+import { recallTool, searchHistoryTool } from "./historyTools.js";
 import { listFilesTool } from "./listFiles.js";
 import { finishItemTool, holdQuestionTool, remindMeTool } from "./loopTools.js";
 import { multiEditTool } from "./multiEdit.js";
@@ -31,8 +32,10 @@ export const ALL_BUILT_IN_TOOLS = [
   multiEditTool,
   presentPlanTool,
   readFileTool,
+  recallTool,
   runTerminalCommandTool,
   searchCodeTool,
+  searchHistoryTool,
   searchToolsMeta,
   taskListTool,
   SUBAGENT_TOOL_META,

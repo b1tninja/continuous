@@ -19,6 +19,10 @@ import {
   summariseSpan,
   type SummaryRequest,
 } from "core/util/compactionSummarizer.js";
+import {
+  checkpointIndex,
+  withCheckpointIndex,
+} from "core/util/historyCheckpoint.js";
 import { chatMessagesFromUnifiedHistory } from "core/util/messageConversion.js";
 import { summaryMessageText } from "core/util/summaryMessage.js";
 import { encode } from "gpt-tokenizer";
@@ -255,7 +259,17 @@ export async function compactChatHistory(
     // screen, a rewind and an export keep the whole conversation.
     const compactedHistory: ChatHistoryItem[] = [
       ...chatHistory.slice(0, end),
-      summaryItem(compactionContent, chatHistory.length + 1),
+      summaryItem(
+        // With the results it replaced that Recall still returns
+        withCheckpointIndex(
+          compactionContent,
+          checkpointIndex(chatHistory, end - 1, {
+            recall: "Recall",
+            search: "SearchHistory",
+          }),
+        ),
+        chatHistory.length + 1,
+      ),
       ...chatHistory.slice(end),
     ];
     // A Loop run that starts in the tail keeps its prompt (loaded here: the

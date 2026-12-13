@@ -38,7 +38,8 @@ export async function allIdeTools(): Promise<Tool[]> {
       ide,
       toolSearch: "auto",
     })),
-    toolDefinitions.recallMaskedResultTool,
+    toolDefinitions.recallTool,
+    toolDefinitions.searchHistoryTool,
     toolDefinitions.editFileTool,
     toolDefinitions.singleFindAndReplaceTool,
   ];
