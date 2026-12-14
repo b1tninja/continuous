@@ -190,8 +190,24 @@ export function validateMultiEdit(args: unknown): {
   }
 
   const edits: EditOperation[] = [];
+  let firstNoOp: number | undefined;
   for (let i = 0; i < raw.length; i++) {
     const edit = canonicalEdit(raw[i], i, repairs);
+    // An entry that replaces a text with itself changes nothing. Beside real
+    // edits it is skipped (and said so), not a reason to refuse them all; a
+    // call of only such entries is still refused below, by the usual check.
+    if (
+      raw.length > 1 &&
+      typeof edit.old_string === "string" &&
+      edit.old_string !== "" &&
+      edit.old_string === edit.new_string
+    ) {
+      firstNoOp ??= i;
+      repairs.push(
+        `edit ${i} replaced a text with itself and was skipped; the edits after it are numbered one lower in any message`,
+      );
+      continue;
+    }
     try {
       validateSingleEdit(edit.old_string, edit.new_string, edit.replace_all, i);
     } catch (e) {
@@ -224,6 +240,17 @@ export function validateMultiEdit(args: unknown): {
         ? { replace_all: edit.replace_all as boolean }
         : {}),
     });
+  }
+
+  if (edits.length === 0 && firstNoOp !== undefined) {
+    // Every entry was a no-op: refused as a single no-op always was
+    const edit = canonicalEdit(raw[firstNoOp], firstNoOp, []);
+    validateSingleEdit(
+      edit.old_string,
+      edit.new_string,
+      edit.replace_all,
+      firstNoOp,
+    );
   }
 
   return { edits, repairs };
