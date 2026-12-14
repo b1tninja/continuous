@@ -1,9 +1,11 @@
 import * as child_process from "node:child_process";
 import { exec } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 import { Range } from "core";
-import { EXTENSION_NAME } from "core/util/constants";
 import { DEFAULT_IGNORES, defaultIgnoresGlob } from "core/indexing/ignore";
+import { EXTENSION_NAME } from "core/util/constants";
 import * as URI from "uri-js";
 import * as vscode from "vscode";
 
@@ -15,6 +17,11 @@ import {
 import { Repository } from "./otherExtensions/git";
 import { SecretStorage } from "./stubs/SecretStorage";
 import { VsCodeIdeUtils } from "./util/ideUtils";
+import {
+  IGNORE_FILE_NAMES,
+  ignoreFileArgs,
+  ripgrepOutcome,
+} from "./util/ripgrepArgs";
 import { getExtensionVersion, isExtensionPrerelease } from "./util/util";
 import { getExtensionUri, openEditorAndRevealRange } from "./util/vscode";
 import { VsCodeWebviewProtocol } from "./webviewProtocol";
@@ -467,26 +474,37 @@ class VsCodeIde implements IDE {
       cwd: relativeDir,
     });
     let output = "";
+    let errors = "";
 
     p.stdout.on("data", (data) => {
       output += data.toString();
+    });
+    p.stderr.on("data", (data) => {
+      errors += data.toString();
     });
 
     return new Promise<string>((resolve, reject) => {
       p.on("error", reject);
       p.on("close", (code) => {
-        if (code === 0) {
-          resolve(output);
-        } else if (code === 1) {
-          // No matches
-          resolve(
-            "No matches found. Build, secrets, etc. dirs and files are not included.",
-          );
+        const outcome = ripgrepOutcome(code, output, errors);
+        if (outcome.kind === "output") {
+          resolve(outcome.text);
         } else {
-          reject(new Error(`Process exited with code ${code}`));
+          reject(new Error(outcome.message));
         }
       });
     });
+  }
+
+  /**
+   * `--ignore-file` arguments for the ignore files that exist in `dirUri`:
+   * ripgrep fails the whole search (exit 2) over one it cannot open.
+   */
+  private ignoreArgs(dirUri: string): string[] {
+    const dir = vscode.Uri.parse(dirUri).fsPath;
+    return ignoreFileArgs(IGNORE_FILE_NAMES, (name) =>
+      existsSync(join(dir, name)),
+    );
   }
 
   async getFileResults(
@@ -577,12 +595,7 @@ class VsCodeIde implements IDE {
           "--files",
           "--iglob",
           pattern,
-          "--ignore-file",
-          ".continuousignore",
-          "--ignore-file",
-          ".continueignore",
-          "--ignore-file",
-          ".gitignore",
+          ...this.ignoreArgs(dir),
           "--glob",
           defaultIgnoresGlob,
           ...(maxResults ? ["--max-count", String(maxResults)] : []),
@@ -611,12 +624,7 @@ class VsCodeIde implements IDE {
     for (const dir of await this.getWorkspaceDirs()) {
       const dirResults = await this.runRipgrepQuery(dir, [
         "-i", // Case-insensitive search
-        "--ignore-file",
-        ".continuousignore",
-        "--ignore-file",
-        ".continueignore",
-        "--ignore-file",
-        ".gitignore",
+        ...this.ignoreArgs(dir),
         "-C",
         "2", // Show 2 lines of context
         "--heading", // Only show filepath once per result
