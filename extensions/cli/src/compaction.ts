@@ -24,6 +24,7 @@ import {
   withCheckpointIndex,
 } from "core/util/historyCheckpoint.js";
 import { chatMessagesFromUnifiedHistory } from "core/util/messageConversion.js";
+import { withOverflowRetry } from "core/util/overflowRetry.js";
 import { summaryMessageText } from "core/util/summaryMessage.js";
 import { encode } from "gpt-tokenizer";
 import { ChatCompletionFunctionTool } from "openai/resources.mjs";
@@ -202,9 +203,12 @@ export async function compactChatHistory(
     ) - head,
   );
   const controller = abortController || new AbortController();
+  // Our estimate of the request last sent, for what a refusal teaches
+  let lastRequestEstimate: number | undefined;
 
   /** One summary request: the system message, then the prompt. */
   const complete = async (request: SummaryRequest): Promise<string> => {
+    lastRequestEstimate = head + encode(request.prompt).length;
     let text = "";
     const streamCallbacks: StreamCallbacks = {
       onContent: (content: string) => {
@@ -236,13 +240,24 @@ export async function compactChatHistory(
     // The recent turns stay word for word after the summary
     const end = tailStart(chatHistory, model);
     const span = compactionSpan(chatHistory, end);
-    const { summary } = await summariseSpan({
-      previousSummary: span.previousSummary,
-      messages: span.messages,
+    // A request the provider refuses as too long is built again smaller
+    const { summary } = await withOverflowRetry(
       requestTokens,
-      countTokens: (text) => encode(text).length,
-      complete,
-    });
+      (budget) =>
+        summariseSpan({
+          previousSummary: span.previousSummary,
+          messages: span.messages,
+          requestTokens: budget,
+          countTokens: (text) => encode(text).length,
+          complete,
+        }),
+      {
+        headTokens: head,
+        model: model.model,
+        lastRequestEstimate: () => lastRequestEstimate,
+        signal: controller.signal,
+      },
+    );
     // A short first request is quoted word for word (core's compactionPlan.ts,
     // as Compact and planned compaction do in the IDE). Every summary quotes
     // it again, so it survives a second compaction too.

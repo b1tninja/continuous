@@ -2,6 +2,7 @@ import { myersDiff } from "core/diff/myers";
 import * as URI from "uri-js";
 import * as vscode from "vscode";
 
+import { reconcileStamp, type DocumentStamp } from "../../apply/applyTarget";
 import {
   EditNotAppliedError,
   EditNotAppliedReason,
@@ -21,11 +22,12 @@ export interface VerticalDiffHandlerOptions {
   input?: string;
   instant?: boolean;
   /**
-   * Document version captured before the apply. When set, a newer version
-   * means the person edited the file and the replacement is skipped.
+   * The document as it was before the apply (its text and version). When
+   * set, a document whose text differs means the person edited the file and
+   * the replacement is skipped; a newer version with the same text does not.
    * Streaming applies omit this: those edits change the version themselves.
    */
-  expectedVersion?: number;
+  expectedStamp?: DocumentStamp;
   onStatusUpdate: (
     status?: ApplyState["status"],
     numDiffs?: ApplyState["numDiffs"],
@@ -356,8 +358,12 @@ export class VerticalDiffHandler implements vscode.Disposable {
     await this.ensureCurrentFileIsFocused();
 
     if (
-      this.options.expectedVersion !== undefined &&
-      this.editor.document.version !== this.options.expectedVersion
+      this.options.expectedStamp !== undefined &&
+      !reconcileStamp(this.options.expectedStamp, {
+        uri: this.editor.document.uri.toString(),
+        version: this.editor.document.version,
+        text: this.editor.document.getText(),
+      })
     ) {
       void vscode.window.showErrorMessage(
         "The file changed before the edit could be applied.",

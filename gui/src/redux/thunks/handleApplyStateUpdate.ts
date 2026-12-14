@@ -1,4 +1,3 @@
-import { isOpenLevel } from "core/tools/permissions/policy";
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import {
   ApplyState,
@@ -11,6 +10,8 @@ import {
   editFailureResult,
   type EditNotAppliedReason,
 } from "core/edit/editFailure";
+import { isOpenLevel } from "core/tools/permissions/policy";
+import { droppedLinesNote, newStringsOf } from "../../util/droppedLines";
 import { logAgentModeEditOutcome } from "../../util/editOutcomeLogger";
 import {
   allowOutsideWorkspaceOf,
@@ -166,6 +167,24 @@ export const handleApplyStateUpdate = createAsyncThunk<
                           hidden: true,
                         },
                       ];
+
+                // A line the edit added that the save actions then removed
+                // (organize imports on an import not yet used) is said so
+                if (applyState.autoFormattingDiff && applyState.fileContent) {
+                  const lost = droppedLinesNote(
+                    newStringsOf(toolCallState.parsedArgs),
+                    applyState.fileContent,
+                  );
+                  if (lost) {
+                    contextItems.push({
+                      icon: "problems",
+                      name: "Edit changed by save actions",
+                      description: "",
+                      content: lost,
+                      hidden: false,
+                    });
+                  }
+                }
 
                 // Errors and warnings the edit introduced, once the
                 // language servers have caught up

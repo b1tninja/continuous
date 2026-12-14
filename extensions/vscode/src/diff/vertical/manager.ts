@@ -10,7 +10,7 @@ import { getLastNPathParts } from "core/util/uri";
 import * as URI from "uri-js";
 import * as vscode from "vscode";
 
-import { documentChanged } from "../../apply/applyTarget";
+import { reconcileStamp, type DocumentStamp } from "../../apply/applyTarget";
 import {
   EditNotAppliedError,
   EditNotAppliedReason,
@@ -248,7 +248,7 @@ export class VerticalDiffManager {
     streamId: string,
     toolCallId?: string,
     editor?: vscode.TextEditor,
-    documentVersion?: number,
+    stamp?: DocumentStamp,
   ) {
     vscode.commands.executeCommand(
       "setContext",
@@ -276,7 +276,7 @@ export class VerticalDiffManager {
       setTimeout(resolve, 200);
     });
 
-    this.throwIfStale(target, documentVersion);
+    this.throwIfStale(target, stamp);
     if (!editor) {
       target = vscode.window.activeTextEditor ?? target;
     }
@@ -352,7 +352,7 @@ export class VerticalDiffManager {
     streamId: string,
     toolCallId?: string,
     editor?: vscode.TextEditor,
-    documentVersion?: number,
+    stamp?: DocumentStamp,
     /** Path to report when the editor is an untitled stand-in for a new file. */
     reportedFilepath?: string,
   ) {
@@ -366,7 +366,7 @@ export class VerticalDiffManager {
     if (!target) {
       throw new EditNotAppliedError(EditNotAppliedReason.NoEditor);
     }
-    this.throwIfStale(target, documentVersion);
+    this.throwIfStale(target, stamp);
 
     const fileUri = target.document.uri.toString();
     const filepath = reportedFilepath ?? fileUri;
@@ -379,7 +379,7 @@ export class VerticalDiffManager {
       target.document.lineCount - 1,
       {
         instant: true,
-        expectedVersion: documentVersion,
+        expectedStamp: stamp,
         onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
@@ -434,7 +434,7 @@ export class VerticalDiffManager {
     rulesToInclude,
     isApply,
     editor: givenEditor,
-    documentVersion,
+    stamp,
   }: {
     input: string;
     llm: ILLM;
@@ -447,7 +447,7 @@ export class VerticalDiffManager {
     isApply: boolean;
     /** The document the apply resolved. Omit to use the active editor. */
     editor?: vscode.TextEditor;
-    documentVersion?: number;
+    stamp?: DocumentStamp;
   }): Promise<string | undefined> {
     void vscode.commands.executeCommand(
       "setContext",
@@ -512,7 +512,7 @@ export class VerticalDiffManager {
       setTimeout(resolve, 150);
     });
 
-    this.throwIfStale(editor, documentVersion);
+    this.throwIfStale(editor, stamp);
     if (!givenEditor) {
       editor = vscode.window.activeTextEditor ?? editor;
     }
@@ -712,26 +712,25 @@ export class VerticalDiffManager {
   }
 
   /**
-   * Throws when the document was edited after the apply captured it. The
-   * person sees why; the error ends the edit's tool call (see
-   * apply/editNotApplied.ts).
+   * Throws when the document was edited after the apply captured it. A newer
+   * version with the same text is not an edit (a formatter or save action
+   * that changed nothing): the stamp adopts it. The person sees why; the
+   * error ends the edit's tool call (see apply/editNotApplied.ts).
    */
   private throwIfStale(
     editor: vscode.TextEditor,
-    version: number | undefined,
+    stamp: DocumentStamp | undefined,
   ): void {
-    if (version === undefined) {
+    if (stamp === undefined) {
       return;
     }
-    if (
-      !documentChanged(
-        { uri: editor.document.uri.toString(), version },
-        {
-          uri: editor.document.uri.toString(),
-          version: editor.document.version,
-        },
-      )
-    ) {
+    const fresh = reconcileStamp(stamp, {
+      uri: editor.document.uri.toString(),
+      version: editor.document.version,
+      text: editor.document.getText(),
+    });
+    if (fresh) {
+      stamp.version = fresh.version;
       return;
     }
     void vscode.window.showErrorMessage(

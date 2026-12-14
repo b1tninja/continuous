@@ -10,6 +10,7 @@ import { clearKeptOpenState } from "../../hooks/useKeptOpenState";
 import { newSession } from "../../redux/slices/sessionSlice";
 import { setupStore } from "../../redux/store";
 import { renderWithProviders } from "../../util/test/render";
+import { MAX_LINGER_MS } from "../../util/thinkingLinger";
 import { ChatTranscript, useScrollBox } from "./ChatTranscript";
 import { ToolCallDiv } from "./ToolCallDiv";
 
@@ -188,9 +189,19 @@ describe("open or closed state across the transcript window", () => {
     const { rerender } = await renderTranscript(thinkingRow(true));
     expect(thinkingToggle()).toHaveAttribute("aria-expanded", "true");
 
-    // Untouched, it folds when the answer starts, also after a remount
-    await rerender(thinkingRow(false));
-    expect(thinkingToggle()).toHaveAttribute("aria-expanded", "false");
+    // Untouched, it stays open for a reading time when the answer starts,
+    // then folds, and stays folded after a remount
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await rerender(thinkingRow(false));
+      expect(thinkingToggle()).toHaveAttribute("aria-expanded", "true");
+      await act(async () => {
+        vi.advanceTimersByTime(MAX_LINGER_MS);
+      });
+      expect(thinkingToggle()).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      vi.useRealTimers();
+    }
     await leaveAndReturn();
     expect(thinkingToggle()).toHaveAttribute("aria-expanded", "false");
 

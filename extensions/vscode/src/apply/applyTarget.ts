@@ -4,6 +4,8 @@ import * as URI from "uri-js";
 export interface DocumentStamp {
   uri: string;
   version: number;
+  /** The text at that moment. Lets a version bump that left the text alone pass. */
+  text?: string;
 }
 
 /**
@@ -25,6 +27,32 @@ export function documentChanged(
   } catch {
     return true;
   }
+}
+
+/**
+ * The stamp to carry on with, or undefined when the document really changed.
+ * The version moves for reasons that leave the text alone (a formatter or
+ * save action that changed nothing, an undo that cancels a redo, the editor
+ * reloading the file from disk), and refusing those blocked every edit to
+ * the file for good. When the text is the same the stamp adopts the new
+ * version; a different file or different text is still a change.
+ */
+export function reconcileStamp(
+  captured: DocumentStamp,
+  current: DocumentStamp | undefined,
+): DocumentStamp | undefined {
+  if (!documentChanged(captured, current)) {
+    return captured;
+  }
+  if (
+    current &&
+    captured.text !== undefined &&
+    current.text === captured.text &&
+    !documentChanged({ ...captured, version: current.version }, current)
+  ) {
+    return { ...captured, version: current.version };
+  }
+  return undefined;
 }
 
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
