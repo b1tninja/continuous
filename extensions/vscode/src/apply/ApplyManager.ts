@@ -51,13 +51,14 @@ export class ApplyManager {
     toolCallId,
     isSearchAndReplace,
   }: ApplyToFilePayload) {
-    if (filepath) {
-      await this.ensureFileOpen(filepath);
-    }
+    // The editor the file was opened in. visibleTextEditors can lag behind
+    // showTextDocument, which made a file that had just been opened "not
+    // found" ("No editor could be opened for the file").
+    const opened = filepath ? await this.ensureFileOpen(filepath) : undefined;
 
     // Resolve the document once. A later read of activeTextEditor can be a
     // different tab if the person switches during an await.
-    const editor = this.editorFor(filepath);
+    const editor = opened ?? (await this.findEditor(filepath));
     if (!editor) {
       void vscode.window.showErrorMessage("No active editor to apply edits to");
       throw new EditNotAppliedError(EditNotAppliedReason.NoEditor);
@@ -107,6 +108,16 @@ export class ApplyManager {
     }
   }
 
+  /** The editor for `filepath`; one more look after a moment, as the list can lag. */
+  private async findEditor(
+    filepath: string | undefined,
+  ): Promise<vscode.TextEditor | undefined> {
+    const found = this.editorFor(filepath);
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return this.editorFor(filepath);
+  }
+
   /** The editor for `filepath`, or the active editor when no path was given. */
   private editorFor(
     filepath: string | undefined,
@@ -154,22 +165,24 @@ export class ApplyManager {
    * typing in the chat, and focus in the editor put their keystrokes into
    * the file, which then failed the edit's version check.
    */
-  private async ensureFileOpen(filepath: string): Promise<void> {
+  private async ensureFileOpen(
+    filepath: string,
+  ): Promise<vscode.TextEditor | undefined> {
     const fileExists = await this.ide.fileExists(filepath);
     if (!fileExists) {
       // Do not create an empty file on disk before the edit is accepted.
       const doc = await vscode.workspace.openTextDocument({ content: "" });
-      await vscode.window.showTextDocument(doc, {
+      const draft = await vscode.window.showTextDocument(doc, {
         preview: false,
         preserveFocus: true,
       });
       trackPendingNewFile(doc.uri.toString(), filepath);
-      return;
+      return draft;
     }
     const doc = await vscode.workspace.openTextDocument(
       vscode.Uri.parse(filepath),
     );
-    await vscode.window.showTextDocument(doc, {
+    return vscode.window.showTextDocument(doc, {
       preview: false,
       preserveFocus: true,
     });
