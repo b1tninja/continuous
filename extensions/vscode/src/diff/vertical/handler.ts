@@ -13,6 +13,7 @@ import {
   belowIndexDecorationType,
   indexDecorationType,
 } from "./decorations";
+import { isStaleEditorError } from "./staleEditor";
 import { getFirstChangedLine } from "./util";
 
 import type { ApplyState, DiffLine } from "core";
@@ -125,6 +126,24 @@ export class VerticalDiffHandler implements vscode.Disposable {
       preview: false,
       preserveFocus: true,
     });
+  }
+
+  /**
+   * `editor.edit`, once more on the live editor when VS Code says the one it
+   * was given is gone (see staleEditor.ts). A different failure, or a second
+   * one, is thrown as it came.
+   */
+  private async editDocument(
+    callback: (builder: vscode.TextEditorEdit) => void,
+    options?: { undoStopBefore: boolean; undoStopAfter: boolean },
+  ): Promise<boolean> {
+    try {
+      return await this.editor.edit(callback, options);
+    } catch (error) {
+      if (!isStaleEditorError(error)) throw error;
+      await this.ensureCurrentFileIsFocused();
+      return this.editor.edit(callback, options);
+    }
   }
 
   public get range(): vscode.Range {
@@ -417,7 +436,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
         .join("\n") + (originalContentEndsWithNewline ? "\n" : "");
 
     // Then, we insert our diff lines
-    await this.editor.edit((editBuilder) => {
+    await this.editDocument((editBuilder) => {
       (editBuilder.replace(this.range, replaceContent),
         { undoStopAfter: false, undoStopBefore: false });
     });
@@ -519,7 +538,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
 
   private async insertTextAboveLine(index: number, text: string) {
     await this.ensureCurrentFileIsFocused();
-    await this.editor.edit(
+    await this.editDocument(
       (editBuilder) => {
         const lineCount = this.editor.document.lineCount;
         if (index >= lineCount) {
@@ -548,7 +567,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
   private async deleteLinesAt(index: number, numLines = 1) {
     const startLine = new vscode.Position(index, 0);
     await this.ensureCurrentFileIsFocused();
-    await this.editor.edit(
+    await this.editDocument(
       (editBuilder) => {
         editBuilder.delete(
           new vscode.Range(startLine, startLine.translate(numLines)),
@@ -560,7 +579,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
 
   private async deleteRangeLines(ranges: vscode.Range[]) {
     await this.ensureCurrentFileIsFocused();
-    await this.editor.edit(
+    await this.editDocument(
       (editBuilder) => {
         for (const range of ranges) {
           editBuilder.delete(
@@ -694,7 +713,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
 
     const finalContent = lines.join("\n");
 
-    await this.editor.edit(
+    await this.editDocument(
       (editBuilder) => {
         const fullRange = new vscode.Range(0, 0, document.lineCount, 0);
         editBuilder.replace(fullRange, finalContent);

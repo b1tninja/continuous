@@ -3,6 +3,7 @@ import { ContextItem } from "../..";
 import { ContinueError, ContinueErrorReason } from "../../util/errors";
 import { formatGrepSearchResults } from "../../util/grepSearch";
 import { prepareQueryForRipgrep } from "../../util/regexValidator";
+import { searchFailureText } from "../../util/searchFailure";
 import { getStringArg } from "../parseArgs";
 
 const DEFAULT_GREP_SEARCH_RESULTS_LIMIT = 100;
@@ -53,13 +54,14 @@ export const grepSearchImpl: ToolImpl = async (args, extras) => {
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
-    // Helpful error for common ripgrep exit code
+    // Exit code 2 is any ripgrep error, not only a bad pattern: the text
+    // says which, with ripgrep's own reason
     if (errorMessage.includes("Process exited with code 2")) {
       return [
         {
           name: "Search error",
           description: "The search query could not be processed",
-          content: `The search failed due to an invalid regex pattern.\n\nOriginal query: ${rawQuery}\nProcessed query: ${query}\n\nError: ${errorMessage}\n\nTip: If you're searching for literal text with special characters, the query was automatically escaped. If you need regex patterns, ensure they use proper regex syntax.`,
+          content: searchFailureText(rawQuery, query, errorMessage),
         },
       ];
     }
