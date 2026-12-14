@@ -54,7 +54,7 @@ function fatRound(): ChatHistoryItem[] {
           modelTitle: "m",
           modelProvider: "p",
           prompt: "[prompt not kept: older request]",
-          completion: "<assistant>\n\nundefined()\n\n".repeat(200),
+          completion: "the model's answer",
         },
       ],
     },
@@ -125,7 +125,8 @@ describe("a saved session keeps only what is read back (slimHistory)", () => {
     expect(state.toolCall).toEqual(CALL);
     expect(back.history[1].promptLogs![0]).toMatchObject({
       modelTitle: "m",
-      completion: "",
+      // kept: the feedback buttons send the newest request's completion
+      completion: "the model's answer",
     });
     // the conversation itself is untouched
     expect(back.history[0].message.content).toBe("q");

@@ -172,29 +172,22 @@ describe("slimItem tool calls", () => {
 });
 
 describe("slimItem prompt logs", () => {
-  it("empties the saved completion and keeps the model and the rest", () => {
+  it("keeps every saved completion: the feedback buttons send the newest", () => {
     const item: ChatHistoryItem = {
       message: { role: "assistant", content: "hi" },
       contextItems: [],
-      promptLogs: [{ ...log("<assistant>\n\nundefined()\n\n"), route: "acct" }],
-    };
-    const out = slimItem(item);
-    expect(out.promptLogs![0]).toEqual({
-      modelTitle: "m",
-      modelProvider: "p",
-      prompt: "[prompt not kept: older request]",
-      completion: "",
-      route: "acct",
-    });
-  });
-
-  it("returns the same item when every completion is already empty", () => {
-    const item: ChatHistoryItem = {
-      message: { role: "assistant", content: "hi" },
-      contextItems: [],
-      promptLogs: [log("")],
+      promptLogs: [{ ...log("the model's answer"), route: "acct" }],
     };
     expect(slimItem(item)).toBe(item);
+  });
+
+  it("slims the tool calls of an item and leaves its prompt logs as they are", () => {
+    const logs = [log("the model's answer")];
+    const out = slimItem(assistant([state("done")], { promptLogs: logs }));
+    expect(out.toolCallStates![0].tool!.function).toEqual({
+      name: "read_file",
+    });
+    expect(out.promptLogs).toBe(logs);
   });
 
   it("an item with neither is returned as it is", () => {

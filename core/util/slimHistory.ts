@@ -1,6 +1,5 @@
 import type {
   ChatHistoryItem,
-  PromptLog,
   Tool,
   ToolCall,
   ToolCallDelta,
@@ -11,17 +10,18 @@ import type {
  * What a session keeps of each history item, and what it does not.
  *
  * Measured on the two largest real sessions (52 and 42 MB on disk, 57 and
- * 40 MB once parsed), conversation text was about a quarter. The rest was
- * data nothing reads back:
+ * 40 MB once parsed), conversation text was about a quarter. Much of the
+ * rest was data nothing reads back:
  *
  *  - every tool call carried a full copy of its tool definition (the
  *    model-facing description, parameters and system-message text, 94% of the
  *    copy and 17 to 24% of the session). The transcript reads only the
  *    display fields of it (title, icons, group, readonly).
- *  - every request's `completion` in `promptLogs` was a second, garbled
- *    transcript of the streamed chunks (`undefined()`, `<assistant>`), 20% of
- *    the session. The real answer is the message itself.
  *  - `toolCall` repeated `message.toolCalls`; sharing the object costs nothing.
+ *
+ * `promptLogs` is left alone: the newest request's completion is what the
+ * feedback buttons send (promptLogs.ts), and a session file keeps it on
+ * purpose.
  *
  * `slimHistory` is applied when a session is saved and when it is loaded, so
  * a session written before this shrinks in memory too, and an item has the
@@ -76,27 +76,16 @@ function slimToolCallState(
   };
 }
 
-function slimLog(log: PromptLog): PromptLog {
-  return log.completion === "" ? log : { ...log, completion: "" };
-}
-
 /** One item, slimmed; the same object when there is nothing to slim. */
 export function slimItem(item: ChatHistoryItem): ChatHistoryItem {
-  let next = item;
   const states = item.toolCallStates;
-  if (states?.length) {
-    const messageCalls =
-      item.message.role === "assistant" ? item.message.toolCalls : undefined;
-    const slimmed = states.map((s) => slimToolCallState(s, messageCalls));
-    if (slimmed.some((s, i) => s !== states[i])) {
-      next = { ...next, toolCallStates: slimmed };
-    }
-  }
-  const logs = item.promptLogs;
-  if (logs?.some((log) => log.completion !== "")) {
-    next = { ...next, promptLogs: logs.map(slimLog) };
-  }
-  return next;
+  if (!states?.length) return item;
+  const messageCalls =
+    item.message.role === "assistant" ? item.message.toolCalls : undefined;
+  const slimmed = states.map((s) => slimToolCallState(s, messageCalls));
+  return slimmed.some((s, i) => s !== states[i])
+    ? { ...item, toolCallStates: slimmed }
+    : item;
 }
 
 /**
