@@ -5,8 +5,6 @@ import { BaseSessionMetadata, Session, SessionStorage } from "../index.js";
 import { ListHistoryOptions } from "../protocol/core.js";
 
 import { writeFileAtomicSync } from "./atomicWrite.js";
-import { withoutPrompts } from "./promptLogs.js";
-import { stripPromptsFromSessionBytes } from "./promptLogsFile.js";
 import { NEW_SESSION_TITLE } from "./constants.js";
 import {
   getGlobalDirPath,
@@ -17,16 +15,8 @@ import {
   getSessionsFolderPath,
   getSessionsListPath,
 } from "./paths.js";
-import {
-  blobReader,
-  replaySessionLog,
-  type ReplayResult,
-  type SessionDelta,
-  sessionFromReplay,
-  SESSION_LOG_VERSION,
-  SessionLogWriter,
-  type SessionSaveResult,
-} from "./sessionLog.js";
+import { withoutPrompts } from "./promptLogs.js";
+import { stripPromptsFromSessionBytes } from "./promptLogsFile.js";
 import {
   formatFileSize,
   isOverSessionBudget,
@@ -41,6 +31,16 @@ import {
   openSessions,
 } from "./sessionLeases.js";
 import {
+  blobReader,
+  replaySessionLog,
+  SESSION_LOG_VERSION,
+  sessionFromReplay,
+  SessionLogWriter,
+  type ReplayResult,
+  type SessionDelta,
+  type SessionSaveResult,
+} from "./sessionLog.js";
+import {
   deleteFromTrash,
   emptyTrash,
   isSafeSessionId,
@@ -51,6 +51,7 @@ import {
   restoreSessionFromTrash,
   type TrashedSession,
 } from "./sessionTrash.js";
+import { slimHistory, slimItem } from "./slimHistory.js";
 
 export type { TrashedSession } from "./sessionTrash.js";
 
@@ -735,17 +736,28 @@ export class HistoryManager {
       return { session: empty, newerFormat: read.newerFormat };
     }
     read.session.sessionId = sessionId;
+    // What the session file holds that nothing reads back (slimHistory.ts) is
+    // not kept in memory either: a file saved before it was dropped is slimmed
+    // as it is loaded
+    read.session.history = slimHistory(read.session.history);
     // A cleanup run in another process leaves an open session alone
     markSessionOpen(sessionId);
-    if (read.log && !overlay) this.continueLog(sessionId, logFile, read.log);
+    if (read.log && !overlay) {
+      this.continueLog(sessionId, logFile, read.log, read.session.history);
+    }
     return { session: read.session };
   }
 
-  /** After reading a `.jsonl`: drop a cut-off last line and let saves append. */
+  /**
+   * After reading a `.jsonl`: drop a cut-off last line and let saves append.
+   * `history` is what the read already decoded and slimmed; the writer hashes
+   * it as it is, so the log is not decoded a second time.
+   */
   private continueLog(
     sessionId: string,
     file: string,
     log: SessionLogRead,
+    history: Session["history"],
   ): void {
     const { replay } = log;
     if (replay.torn) {
@@ -763,11 +775,7 @@ export class HistoryManager {
       );
     }
     if (this.useLog) {
-      const decoded = sessionFromReplay(
-        replay,
-        blobReader(blobDirOfLog(file)),
-      ).history;
-      this.log.adopt(sessionId, replay, decoded);
+      this.log.adopt(sessionId, replay, history);
     }
   }
 
@@ -781,8 +789,12 @@ export class HistoryManager {
   save(full: Session): SessionSaveResult & { fileBytes?: number } {
     if (this.readOnlySessions.has(full.sessionId)) return { rev: null };
     // No prompt is written: each repeats the conversation before it, so
-    // keeping them made the file grow with the square of its length
-    const session = { ...full, history: withoutPrompts(full.history) };
+    // keeping them made the file grow with the square of its length. Nor is
+    // what nothing reads back (slimHistory.ts)
+    const session = {
+      ...full,
+      history: slimHistory(withoutPrompts(full.history)),
+    };
     if (this.useLog && !this.log.isJsonFallback(session.sessionId)) {
       const started = Date.now();
       const result = this.log.saveFull(session);
@@ -818,7 +830,7 @@ export class HistoryManager {
       ...delta,
       items: delta.items.map(({ index, item }) => ({
         index,
-        item: withoutPrompts([item])[0],
+        item: slimItem(withoutPrompts([item])[0]),
       })),
     });
     if (result.needFull) return result;
