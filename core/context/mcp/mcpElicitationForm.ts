@@ -316,3 +316,53 @@ export function validateElicitationContent(
   }
   return undefined;
 }
+
+export interface ElicitUrlRequest {
+  message: string;
+  url: URL;
+  elicitationId?: string;
+}
+
+export type UrlCheck =
+  { ok: true; request: ElicitUrlRequest } | { ok: false; reason: string };
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * A url-mode request the person may be shown: an `https` address, or `http`
+ * to this machine. No user name or password in the address, and no other
+ * scheme: a `file:`, `vscode:` or `javascript:` address runs something, it
+ * does not sign anyone in.
+ */
+export function checkElicitationUrl(
+  params: Record<string, unknown> | undefined,
+): UrlCheck {
+  if (!params || params.mode !== "url" || typeof params.url !== "string") {
+    return { ok: false, reason: "it is not a request to open a page" };
+  }
+  let url: URL;
+  try {
+    url = new URL(params.url);
+  } catch {
+    return { ok: false, reason: "the address is not valid" };
+  }
+  const secure = url.protocol === "https:";
+  const local = url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
+  if (!secure && !local) {
+    return { ok: false, reason: `${url.protocol} addresses are not opened` };
+  }
+  if (url.username || url.password) {
+    return { ok: false, reason: "the address carries a user name or password" };
+  }
+  return {
+    ok: true,
+    request: {
+      message: typeof params.message === "string" ? params.message : "",
+      url,
+      elicitationId:
+        typeof params.elicitationId === "string"
+          ? params.elicitationId
+          : undefined,
+    },
+  };
+}
