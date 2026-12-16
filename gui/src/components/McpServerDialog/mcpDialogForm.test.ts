@@ -248,3 +248,43 @@ describe("environment settings of a local server", () => {
     }
   });
 });
+
+describe("certificate settings of a remote server in the form", () => {
+  const remoteForm = () => ({
+    ...emptyForm(),
+    kind: "url" as const,
+    name: "keeper",
+    url: "https://mcp.example.com/mcp",
+  });
+
+  it("leaves them out of the draft when not set", () => {
+    const draft = draftFromForm(remoteForm());
+    expect(draft).not.toHaveProperty("useSystemCa");
+    expect(draft).not.toHaveProperty("caBundlePath");
+  });
+
+  it("writes what the person chose, including turning the store off", () => {
+    expect(draftFromForm({ ...remoteForm(), systemCa: "on" }).useSystemCa).toBe(
+      true,
+    );
+    expect(
+      draftFromForm({ ...remoteForm(), systemCa: "off" }).useSystemCa,
+    ).toBe(false);
+    expect(
+      draftFromForm({ ...remoteForm(), caBundlePath: " /ca.pem " })
+        .caBundlePath,
+    ).toBe("/ca.pem");
+  });
+
+  it("reads them back into the form", () => {
+    const form = formFromDraft({
+      name: "keeper",
+      transport: "http",
+      url: "https://mcp.example.com/mcp",
+      useSystemCa: false,
+      caBundlePath: "/ca.pem",
+    });
+    expect(form.systemCa).toBe("off");
+    expect(form.caBundlePath).toBe("/ca.pem");
+  });
+});

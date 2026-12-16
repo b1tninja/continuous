@@ -1,4 +1,3 @@
-import type { McpWizardParseResponse } from "core/config/mcpWizard/protocolHandlers";
 import {
   ChevronRightIcon,
   LockClosedIcon,
@@ -16,6 +15,7 @@ import {
 import type {
   McpWizardCandidate,
   McpWizardListing,
+  McpWizardParseResponse,
   McpWizardSaveResponse,
   McpWizardScopesResponse,
   McpWizardTarget,
@@ -36,6 +36,14 @@ import { setDialogCloseGuard } from "../dialogs/closeGuard";
 import { useFocusTrap } from "../ModelConfig/useFocusTrap";
 import { Button } from "../ui";
 import {
+  EnvironmentFields,
+  environmentSummary,
+  NetworkFields,
+  networkSummary,
+  SettingsGroup,
+} from "./LocalEnvFields";
+import { LocalServerFolder } from "./LocalServerFolder";
+import {
   type ArgRow,
   checkName,
   draftFromForm,
@@ -53,19 +61,11 @@ import {
   toolTimeoutUnset,
   toolTrustText,
   unsetText,
+  usesNodeProxy,
   type ValueRow,
   willRun,
-  usesNodeProxy,
   withNodeProxy,
 } from "./mcpDialogForm";
-import {
-  environmentSummary,
-  EnvironmentFields,
-  networkSummary,
-  NetworkFields,
-  SettingsGroup,
-} from "./LocalEnvFields";
-import { LocalServerFolder } from "./LocalServerFolder";
 
 /*
   "Add MCP server" and "Edit MCP server": one form, no YAML. Nothing is
@@ -1307,6 +1307,15 @@ export function McpServerDialog({
                     <NetworkFields form={form} update={update} />
                   </SettingsGroup>
                 </>
+              )}
+              {form.kind !== "command" && (
+                <SettingsGroup
+                  title="Certificates"
+                  summary={networkSummary(form)}
+                  openSignal={networkOpen}
+                >
+                  <NetworkFields form={form} update={update} remote />
+                </SettingsGroup>
               )}
               <SettingsGroup
                 title="Timeouts"

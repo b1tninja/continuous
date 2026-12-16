@@ -24,6 +24,7 @@ import {
   removeListedMcpServer,
   secretNamesIn,
   stdioExtras,
+  tlsExtras,
 } from "./manageMcpServers";
 import type { McpDraftValue, McpServerDraft } from "./types";
 import {
@@ -68,7 +69,7 @@ const STDIO_KEYS = [
   "envPassthrough",
   "envDefaults",
 ];
-/** The parts of a local server's `requestOptions` the form shows. */
+/** The parts of a server's `requestOptions` the form shows besides headers. */
 const STDIO_TLS = ["useSystemCa", "caBundlePath"];
 const REMOTE_KEYS = ["url", "type", "apiKey", "oauth", "requestOptions"];
 
@@ -116,11 +117,7 @@ export function entryToEditDraft(entry: Record<string, unknown>): McpEditDraft {
       (k) => !FORM_KEYS.has(k) && k !== "requestOptions",
     ),
     ...Object.keys(requestOptions ?? {})
-      .filter(
-        (k) =>
-          k !== "headers" &&
-          !(typeof entry.command === "string" && STDIO_TLS.includes(k)),
-      )
+      .filter((k) => k !== "headers" && !STDIO_TLS.includes(k))
       .map((k) => `requestOptions.${k}`),
   ];
   const timeout = {
@@ -157,6 +154,7 @@ export function entryToEditDraft(entry: Record<string, unknown>): McpEditDraft {
     transport: entry.type === "sse" ? "sse" : "http",
     url: typeof entry.url === "string" ? entry.url : "",
     headers: editValues(requestOptions?.headers),
+    ...tlsExtras(entry),
     // No `type` in the file: the connection tries both, and a save keeps it so
     ...(entry.type === undefined ? { autoTransport: true } : {}),
     ...timeout,
@@ -213,11 +211,20 @@ export function mergeEditedEntry(
     if (Object.keys(merged).length) out.requestOptions = merged;
   } else {
     const oldOptions = isRecord(old.requestOptions) ? old.requestOptions : {};
-    const { headers: _old, ...rest } = oldOptions;
-    const headers = isRecord(next.requestOptions)
-      ? next.requestOptions.headers
-      : undefined;
-    const merged = { ...rest, ...(headers ? { headers } : {}) };
+    // Headers and the two certificate settings are the form's own
+    const rest = Object.fromEntries(
+      Object.entries(oldOptions).filter(
+        ([k]) => k !== "headers" && !STDIO_TLS.includes(k),
+      ),
+    );
+    const shown = isRecord(next.requestOptions)
+      ? Object.fromEntries(
+          Object.entries(next.requestOptions).filter(
+            ([k]) => k === "headers" || STDIO_TLS.includes(k),
+          ),
+        )
+      : {};
+    const merged = { ...rest, ...shown };
     if (Object.keys(merged).length) out.requestOptions = merged;
   }
   return out;

@@ -436,6 +436,15 @@ describe("Add MCP server: Advanced", () => {
     );
     expect(screen.getByText("None: no extra headers are sent.")).toBeDefined();
   });
+
+  it("offers the certificate settings for a URL, without the Node proxy switch", async () => {
+    const { user } = await open();
+    await user.click(screen.getByLabelText("Remote server (URL)"));
+    await user.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.getByLabelText("System certificate store")).toBeDefined();
+    expect(screen.getByText("CA bundle (PEM file)")).toBeDefined();
+    expect(screen.queryByText(/Use the proxy in Node/)).toBeNull();
+  });
 });
 
 describe("Add MCP server: Save", () => {
