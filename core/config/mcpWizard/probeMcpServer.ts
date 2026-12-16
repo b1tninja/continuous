@@ -5,12 +5,12 @@ import type {
   InternalStdioMcpOptions,
   InternalStreamableHttpMcpOptions,
 } from "../..";
-import MCPConnection from "../../context/mcp/MCPConnection";
-import { estimateTokens } from "../../tools/toolSearch";
 import { probeAuthRequirement } from "../../context/mcp/mcpAuthProbe";
+import MCPConnection from "../../context/mcp/MCPConnection";
 import { suspiciousToolDefinitions } from "../../context/mcp/toolPinning";
 import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
 import { detectInstructionLikeText } from "../../tools/permissions/injection";
+import { estimateTokens } from "../../tools/toolSearch";
 
 import type { McpServerDraft, McpWizardTransport } from "./types";
 import { normalizeUntrustedText } from "./untrustedText";
@@ -174,7 +174,19 @@ export function draftToOptions(
   const remote = {
     ...base,
     url: draft.url ?? "",
-    ...(Object.keys(headers).length ? { requestOptions: { headers } } : {}),
+    ...(Object.keys(headers).length ||
+    draft.useSystemCa !== undefined ||
+    draft.caBundlePath
+      ? {
+          requestOptions: {
+            ...(Object.keys(headers).length ? { headers } : {}),
+            ...(draft.useSystemCa === undefined
+              ? {}
+              : { useSystemCa: draft.useSystemCa }),
+            ...(draft.caBundlePath ? { caBundlePath: draft.caBundlePath } : {}),
+          },
+        }
+      : {}),
   };
   // No type: MCPConnection tries Streamable HTTP and then SSE, as it does
   // for a saved entry without one

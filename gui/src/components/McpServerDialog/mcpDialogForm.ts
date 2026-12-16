@@ -1,8 +1,8 @@
+import type { McpServerScope } from "core/config/mcpWizard/manageMcpServers";
 import type {
   McpWizardListing,
   McpWizardScopesResponse,
 } from "core/config/mcpWizard/protocolHandlers";
-import type { McpServerScope } from "core/config/mcpWizard/manageMcpServers";
 import { joinShellWords } from "core/config/mcpWizard/shellWords";
 import type {
   McpDraftValue,
@@ -329,6 +329,10 @@ export function draftFromForm(form: McpForm): McpServerDraft {
     ...(form.transport === "" ? { autoTransport: true } : {}),
     url,
     headers: values(form.headers),
+    ...(form.caBundlePath.trim()
+      ? { caBundlePath: form.caBundlePath.trim() }
+      : {}),
+    ...(form.systemCa ? { useSystemCa: form.systemCa === "on" } : {}),
   };
 }
 
