@@ -34,6 +34,7 @@ import {
   setQuestionsLevel,
 } from "./context/mcp/mcpElicitation";
 import { createIdeElicitationAsker } from "./context/mcp/mcpElicitationIde";
+import { createNativeElicitationAsker } from "./context/mcp/mcpElicitationNative";
 import { DevDataSqliteDb } from "./data/devdataSqlite";
 import { DataLogger } from "./data/log";
 import { CodebaseIndexer } from "./indexing/CodebaseIndexer";
@@ -42,7 +43,6 @@ import {
   BedrockMetadataTracker,
   withQuotaWarnings,
 } from "./llm/bedrockMetadata";
-import { countingSafetyBuffer, outputReserve } from "./llm/contextThresholds";
 import { ensureBedrockPriceList } from "./llm/bedrockPriceList";
 import type { CommunityCatalog } from "./llm/communityCatalog";
 import {
@@ -52,6 +52,7 @@ import {
   pullCommunityCatalog,
   readCommunityCatalog,
 } from "./llm/communityCatalogStore";
+import { countingSafetyBuffer, outputReserve } from "./llm/contextThresholds";
 import { countTokens } from "./llm/countTokens";
 import { fetchModels } from "./llm/fetchModels";
 import {
@@ -71,7 +72,6 @@ import {
   serverCapabilities,
   serverConcurrency,
 } from "./llm/localServers";
-import { refreshServerFacts } from "./llm/serverFactsStore";
 import {
   createOpenRouterRefresher,
   underTestRunner,
@@ -91,20 +91,19 @@ import {
   type RefreshTarget,
   type SelectedModelRefresher,
 } from "./llm/providerModelRefresh";
+import { refreshServerFacts } from "./llm/serverFactsStore";
 import { EditAggregator } from "./nextEdit/context/aggregateEdits";
 import { createNewPromptFileV2 } from "./promptFiles/createNewPromptFile";
 import { BuiltInToolNames } from "./tools/builtIn";
+import { callTool } from "./tools/callTool";
+import { toolForPolicy } from "./tools/definitions/sessionMessaging";
 import { workingDirectoryFor } from "./tools/implementations/runTerminalCommand";
 import { effectiveCwdForPolicy } from "./tools/implementations/terminalCwd";
+import { coerceStringArgsToSchema } from "./tools/parseArgs";
 import {
   readUserAdditionalFolders,
   withAdditionalFolders,
 } from "./tools/permissions/additionalFolders";
-import { terminalEndOf } from "./tools/permissions/audit/terminalEnd";
-import { callTool } from "./tools/callTool";
-import { coerceStringArgsToSchema } from "./tools/parseArgs";
-import { unknownToolResult } from "./tools/unknownTool";
-import { toolForPolicy } from "./tools/definitions/sessionMessaging";
 import { recordAutoAnswer } from "./tools/permissions/audit/autoAnswer";
 import { getAuditTrail } from "./tools/permissions/audit/global";
 import {
@@ -113,11 +112,11 @@ import {
   recordPolicyDecision,
   recordReviewDecision,
 } from "./tools/permissions/audit/hook";
-import { recordedDecisions } from "./tools/permissions/recordedDecisions";
 import { registerAuditListHandlers } from "./tools/permissions/audit/listingHandlers";
 import { machineAuditHost } from "./tools/permissions/audit/listingHost";
 import { registerAuditOverview } from "./tools/permissions/audit/overviewHandler";
 import { registerShadowSettingsHandlers } from "./tools/permissions/audit/shadowSettingsHandlers";
+import { terminalEndOf } from "./tools/permissions/audit/terminalEnd";
 import { autoReviewToolCall } from "./tools/permissions/auto/handler";
 import { IdeShadow } from "./tools/permissions/auto/shadowIde";
 import { AutoReviewSessions } from "./tools/permissions/auto/state";
@@ -125,13 +124,6 @@ import { listEffectiveRules } from "./tools/permissions/effectiveRules";
 import { evaluateToolPolicyWithRules } from "./tools/permissions/evaluate";
 import { uriToPath } from "./tools/permissions/names";
 import { builtinRuleOn, type PolicyLevels } from "./tools/permissions/policy";
-import {
-  recordRefusal,
-  recordResult,
-  refusalSteer,
-  resultSteer,
-} from "./tools/permissions/repeatGuard";
-import { builtinSwitchOff } from "./tools/permissions/secretSwitch";
 import {
   previewPolicySave,
   savePolicyWithConfirmation,
@@ -141,11 +133,19 @@ import {
   readUserTrustedDomains,
   ruleSourcesOfLoadedConfig,
 } from "./tools/permissions/readRuleSources";
+import { recordedDecisions } from "./tools/permissions/recordedDecisions";
+import {
+  recordRefusal,
+  recordResult,
+  refusalSteer,
+  resultSteer,
+} from "./tools/permissions/repeatGuard";
 import {
   confirmInIde,
   registerRuleEditorHandlers,
   undoAvailable,
 } from "./tools/permissions/ruleEditorHandlers";
+import { builtinSwitchOff } from "./tools/permissions/secretSwitch";
 import {
   diffPolicySettings,
   recordFileEdits,
@@ -167,11 +167,19 @@ import { forgetWebGrants, webGrantsFor } from "./tools/permissions/webGrants";
 import { readUserHostAllow } from "./tools/permissions/webHostRules";
 import { webCallContext } from "./tools/permissions/webPolicy";
 import { deputyWorkspace } from "./tools/permissions/workspaceRoots";
+import { unknownToolResult } from "./tools/unknownTool";
 import { ChatDescriber } from "./util/chatDescriber";
+import { listCommands } from "./util/commandOutputStore";
 import {
   compactConversation,
   summarizeConversation,
 } from "./util/conversationCompaction";
+import { editorDisclosure } from "./util/environmentDetail";
+import { editorFileFilter, turnContextOf } from "./util/environmentEditor";
+import {
+  EDITOR_SURFACE,
+  editorSessionEnvironment,
+} from "./util/environmentSession";
 import { getFetchLog } from "./util/fetchRecord";
 import { GlobalContext } from "./util/GlobalContext";
 import historyManager, {
@@ -182,13 +190,7 @@ import {
   describeListedLimits,
   limitsFromModelsBody,
 } from "./util/listedModelLimits";
-import { editorDisclosure } from "./util/environmentDetail";
-import { editorFileFilter, turnContextOf } from "./util/environmentEditor";
-import {
-  EDITOR_SURFACE,
-  editorSessionEnvironment,
-} from "./util/environmentSession";
-import { listCommands } from "./util/commandOutputStore";
+import { runAuditedLoopCheck } from "./util/loopCheckRun";
 import {
   clearCapacityLimit,
   recordCapacityFailure,
@@ -205,9 +207,9 @@ import {
 import {
   editConfigFile,
   getConfigYamlPath,
+  getContinueGlobalPath,
   getEditableConfigYamlPath,
   getGlobalFolderWithName,
-  getContinueGlobalPath,
   migrateV1DevDataFiles,
 } from "./util/paths";
 import { localPathOrUriToPath, localPathToUri } from "./util/pathToUri";
@@ -223,7 +225,6 @@ import {
 } from "./util/retirementStartup";
 import { SESSION_LOG_STORAGE_DEFAULT } from "./util/sessionLog";
 import { searchSessions, titlesOf } from "./util/sessionSearch";
-import { runAuditedLoopCheck } from "./util/loopCheckRun";
 import { executionShell, remoteNameOf } from "./util/shell";
 import {
   credentialUrlNames,
@@ -292,7 +293,6 @@ import { CodebaseRulesCache } from "./config/markdown/loadCodebaseRules";
 import { registerMcpWizardHandlers } from "./config/mcpWizard/protocolHandlers";
 import { setupLocalConfig } from "./config/onboarding";
 import { openSecretLocation } from "./config/openSecretLocation";
-import { reloadConfigWhenLearned } from "./config/reloadConfigWhenLearned";
 import {
   moveCredentialsToSecrets,
   requestHasCredentials,
@@ -317,6 +317,7 @@ import {
   saveProviderModelsNamed,
   validateSaveRequest,
 } from "./config/providerSetup";
+import { reloadConfigWhenLearned } from "./config/reloadConfigWhenLearned";
 import {
   annotateKeyStorage,
   isSecureStorageAvailable,
@@ -329,10 +330,10 @@ import {
   createNewWorkspaceBlockFile,
 } from "./config/workspace/workspaceBlocks";
 import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
-import { stdioLogFor } from "./context/mcp/stdioLog";
-import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
+import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
+import { stdioLogFor } from "./context/mcp/stdioLog";
 import { myersDiff } from "./diff/myers";
 import { ApplyAbortManager } from "./edit/applyAbortManager";
 import { streamDiffLines } from "./edit/streamDiffLines";
@@ -625,6 +626,22 @@ export class Core {
     this.messenger.on("mcp/elicit/answer", (msg) => {
       asker.answer(msg.data.requestId, msg.data.response);
     });
+    // VS Code can ask with its own controls, which the chat's content cannot
+    // reach: those replace the chat's form, and add url mode (a page opened
+    // in the person's browser after they agree)
+    void this.ide
+      .getIdeInfo()
+      .then((info) => {
+        if (info.ideType !== "vscode") return;
+        setElicitationAsker(
+          createNativeElicitationAsker({
+            request: (r) => this.messenger.request("elicitNative", r),
+            cancel: (requestId) =>
+              void this.messenger.send("elicitNative/cancel", { requestId }),
+          }),
+        );
+      })
+      .catch(() => undefined);
   }
 
   /**

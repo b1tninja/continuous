@@ -5,8 +5,9 @@ import {
   type PolicyLevel,
 } from "../../tools/permissions/policy";
 import {
-  parseElicitationForm,
+  checkElicitationUrl,
   looksLikeSecretText,
+  parseElicitationForm,
   validateElicitationContent,
   type ElicitField,
 } from "./mcpElicitationForm";
@@ -24,10 +25,20 @@ import { declineElicitation, type InputRequestHandler } from "./mcpMrtr";
  */
 
 export type ElicitationResponse =
-  | { action: "accept"; content: Record<string, unknown> }
+  | { action: "accept"; content?: Record<string, unknown> }
   | { action: "decline" | "cancel" };
 
-/** What a host shows the person: the server, its message and the fields. */
+/** A server asks the person to open a page: who, why, and where. */
+export interface ElicitationUrlQuestion {
+  server: string;
+  message: string;
+  /** The checked address (https, or http to this machine) */
+  url: string;
+  signal?: AbortSignal;
+  unasked?: (reason: string) => void;
+}
+
+/** What the host shows the person: the server, its message and the fields. */
 export interface ElicitationQuestion {
   server: string;
   message: string;
@@ -45,6 +56,13 @@ export interface ElicitationQuestion {
 /** A host's way of asking. It resolves `cancel` when the person dismisses it. */
 export interface ElicitationAsker {
   ask(question: ElicitationQuestion): Promise<ElicitationResponse>;
+  /**
+   * Show the person a page the server wants them to open, and open it only
+   * when they agree. `accept` means they agreed and it was opened. A host
+   * without this does not support url mode, and the capability is not
+   * declared.
+   */
+  askUrl?(question: ElicitationUrlQuestion): Promise<ElicitationResponse>;
   /** The host's own Questions level, when it keeps one apart from core's. */
   level?: () => PolicyLevel | undefined;
 }
@@ -69,7 +87,12 @@ export function modernClientCapabilities(
   hasHandler = false,
 ): Record<string, unknown> {
   return hasHandler || getElicitationAsker()
-    ? { elicitation: { form: {} } }
+    ? {
+        elicitation: {
+          form: {},
+          ...(getElicitationAsker()?.askUrl ? { url: {} } : {}),
+        },
+      }
     : {};
 }
 
@@ -256,6 +279,34 @@ export async function resolveElicitation(args: {
   if (!args.asker) {
     unasked("this host has no way to show a question");
     return { action: "decline" };
+  }
+  if (args.params?.mode === "url") {
+    const check = checkElicitationUrl(args.params);
+    if (!check.ok) {
+      unasked(`the server's page was not opened: ${check.reason}`);
+      return { action: "decline" };
+    }
+    if (!args.asker.askUrl) {
+      unasked("the server sends you to a page, which this host cannot open");
+      return { action: "decline" };
+    }
+    const endUrl = beginForm(args.server);
+    try {
+      return await args.asker.askUrl({
+        server: args.server,
+        message: check.request.message,
+        url: check.request.url.toString(),
+        signal: args.signal,
+        unasked,
+      });
+    } catch (e) {
+      unasked(
+        `showing it failed (${e instanceof Error ? e.message : String(e)})`,
+      );
+      return { action: "cancel" };
+    } finally {
+      endUrl();
+    }
   }
   const form = parseElicitationForm(args.params);
   if (!form) {
