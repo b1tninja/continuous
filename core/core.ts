@@ -34,7 +34,10 @@ import {
   setQuestionsLevel,
 } from "./context/mcp/mcpElicitation";
 import { createIdeElicitationAsker } from "./context/mcp/mcpElicitationIde";
-import { createNativeElicitationAsker } from "./context/mcp/mcpElicitationNative";
+import {
+  createNativeElicitationAsker,
+  wantsNativeQuestions,
+} from "./context/mcp/mcpElicitationNative";
 import { DevDataSqliteDb } from "./data/devdataSqlite";
 import { DataLogger } from "./data/log";
 import { CodebaseIndexer } from "./indexing/CodebaseIndexer";
@@ -632,7 +635,7 @@ export class Core {
     void this.ide
       .getIdeInfo()
       .then((info) => {
-        if (info.ideType !== "vscode") return;
+        if (!wantsNativeQuestions(info.ideType, process.env)) return;
         setElicitationAsker(
           createNativeElicitationAsker({
             request: (r) => this.messenger.request("elicitNative", r),

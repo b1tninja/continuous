@@ -40,6 +40,21 @@ export type NativeElicitRequest =
       url: string;
     };
 
+/**
+ * Whether this window asks with the host's own controls. VS Code does, unless
+ * `CONTINUOUS_MCP_QUESTIONS=chat` keeps the form in the chat (the editor's
+ * end-to-end tests drive that form; they cannot press a native dialog).
+ */
+export function wantsNativeQuestions(
+  ideType: string,
+  env: Record<string, string | undefined>,
+): boolean {
+  return (
+    ideType === "vscode" &&
+    env.CONTINUOUS_MCP_QUESTIONS?.trim().toLowerCase() !== "chat"
+  );
+}
+
 /** A native form that nobody answers is cancelled after this long. */
 export const NATIVE_ANSWER_TIMEOUT_MS = 10 * 60_000;
 

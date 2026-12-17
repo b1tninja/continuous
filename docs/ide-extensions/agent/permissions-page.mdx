@@ -117,6 +117,7 @@ If a server answers with error `-32021` (MissingRequiredClientCapability, "This 
 - Each field is then one prompt, titled with the server and the step ("docs (2/3): Name"): a pick list for yes or no, a single choice or a list of choices, and an input box for text and numbers. The input box shows a problem with an answer before you can accept it, and hides what you type for a password, token or key. An optional field has a **(skip)** item.
 - A server that sends you to a web page (url mode) gets a modal dialog with the page's host and full address. Only **Open in browser** opens it, in your browser and never in the editor; `https` addresses and `http` addresses to this machine are the only ones opened, and never one with a user name or password in it. In a remote window an address on this machine is opened through the editor's forwarding. The extension tells servers it can open a page only in VS Code.
 - If the server gives up while a prompt is open, the prompts after it are not shown and nothing is opened. A question nobody answers for 10 minutes is cancelled.
+- To ask in the chat instead, as the JetBrains extension does, start VS Code with the environment variable `CONTINUOUS_MCP_QUESTIONS=chat`. The editor's own end-to-end tests do this, because they cannot press a native dialog; the chat form is the less safe of the two, so leave it unset.
 
 **In the JetBrains chat**, the form appears above the input, like the other questions:
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createNativeElicitationAsker,
+  wantsNativeQuestions,
   type NativeElicitRequest,
 } from "./mcpElicitationNative";
 
@@ -135,5 +136,27 @@ describe("the native asker", () => {
     ctl.abort();
     late({ action: "accept", content: { x: "too late" } });
     expect(await pending).toEqual({ action: "cancel" });
+  });
+});
+
+describe("wantsNativeQuestions", () => {
+  it("is on in VS Code", () => {
+    expect(wantsNativeQuestions("vscode", {})).toBe(true);
+    expect(
+      wantsNativeQuestions("vscode", { CONTINUOUS_MCP_QUESTIONS: "dialog" }),
+    ).toBe(true);
+  });
+
+  it("is off in other editors", () => {
+    expect(wantsNativeQuestions("jetbrains", {})).toBe(false);
+    expect(wantsNativeQuestions("", {})).toBe(false);
+  });
+
+  it("keeps the chat form when asked to, in any case and with spaces", () => {
+    for (const v of ["chat", "CHAT", " chat "]) {
+      expect(
+        wantsNativeQuestions("vscode", { CONTINUOUS_MCP_QUESTIONS: v }),
+      ).toBe(false);
+    }
   });
 });
