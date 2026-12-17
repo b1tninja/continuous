@@ -10,11 +10,11 @@ import { ToWebviewFromCoreProtocol } from "core/protocol/coreWebview";
 import { ToIdeFromWebviewOrCoreProtocol } from "core/protocol/ide";
 import { ToIdeFromCoreProtocol } from "core/protocol/ideCore";
 import { InProcessMessenger, Message } from "core/protocol/messenger";
-import { getAuditTrail } from "core/tools/permissions/audit/global";
 import {
   CORE_TO_WEBVIEW_PASS_THROUGH,
   WEBVIEW_TO_CORE_PASS_THROUGH,
 } from "core/protocol/passThrough";
+import { getAuditTrail } from "core/tools/permissions/audit/global";
 import { stripImages } from "core/util/messageContent";
 import * as vscode from "vscode";
 
@@ -33,6 +33,10 @@ import {
 import { VsCodeIde } from "../VsCodeIde";
 import { VsCodeWebviewProtocol } from "../webviewProtocol";
 
+import {
+  cancelNativeElicitation,
+  elicitNative,
+} from "../util/nativeElicitationVsCode";
 import { VsCodeExtension } from "./VsCodeExtension";
 import {
   isInsideWorkspace,
@@ -328,7 +332,12 @@ export class VsCodeMessenger {
     });
 
     /** CORE ONLY LISTENERS **/
-    // None right now
+    // An MCP server's question, asked with VS Code's own controls. Only core
+    // registers these: the webview has no way to send them.
+    this.onCore("elicitNative", async (msg) => elicitNative(msg.data));
+    this.onCore("elicitNative/cancel", async (msg) => {
+      cancelNativeElicitation(msg.data.requestId);
+    });
 
     /** BOTH CORE AND WEBVIEW **/
     this.onWebviewOrCore("readRangeInFile", async (msg) => {

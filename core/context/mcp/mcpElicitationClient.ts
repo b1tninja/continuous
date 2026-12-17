@@ -14,7 +14,8 @@ import {
  * declared, so a server that needs confirmation says so itself instead of
  * waiting for a form that never comes.
  *
- * Only form mode is declared; url mode is not supported.
+ * Form mode is always declared; url mode only when the host can show a page
+ * to the person and open it (`askUrl`).
  * Says whether elicitation was enabled and, when not, why.
  */
 export function enableElicitation(
@@ -31,7 +32,12 @@ export function enableElicitation(
     };
   }
   try {
-    client.registerCapabilities({ elicitation: { form: {} } });
+    client.registerCapabilities({
+      elicitation: {
+        form: {},
+        ...(getElicitationAsker()?.askUrl ? { url: {} } : {}),
+      },
+    });
     client.setRequestHandler(ElicitRequestSchema, async (request, extra) =>
       resolveElicitation({
         server,
