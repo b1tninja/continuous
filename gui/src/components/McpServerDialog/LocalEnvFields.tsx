@@ -166,37 +166,57 @@ export function EnvironmentFields({
   );
 }
 
-/** How a local server reaches the network. */
-export function NetworkFields({ form, update }: FieldsProps) {
+/**
+ * How a server reaches the network. A local one also gets the proxy switch
+ * for Node; a remote one is connected by this app, so the two certificate
+ * settings are the whole of it.
+ */
+export function NetworkFields({
+  form,
+  update,
+  remote = false,
+}: FieldsProps & { remote?: boolean }) {
   const caId = useId();
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-1">
-        <label className="flex min-h-6 items-start gap-1.5 text-xs">
-          <input
-            type="checkbox"
-            checked={usesNodeProxy(form)}
-            onChange={(e) =>
-              update({ env: withNodeProxy(form.env, e.target.checked) })
-            }
-          />
-          <span>Use the proxy in Node (sets NODE_USE_ENV_PROXY=1)</span>
-        </label>
-        <p className={help}>
-          Off unless you turn it on. Without it, Node's own fetch ignores the
-          proxy variables.
-        </p>
-      </div>
+      {!remote && (
+        <div className="flex min-w-0 flex-col gap-1">
+          <label className="flex min-h-6 items-start gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={usesNodeProxy(form)}
+              onChange={(e) =>
+                update({ env: withNodeProxy(form.env, e.target.checked) })
+              }
+            />
+            <span>Use the proxy in Node (sets NODE_USE_ENV_PROXY=1)</span>
+          </label>
+          <p className={help}>
+            Off unless you turn it on. Without it, Node's own fetch ignores the
+            proxy variables.
+          </p>
+        </div>
+      )}
       <TextSetting
         label="CA bundle (PEM file)"
         value={form.caBundlePath}
-        unset="Not set: the server uses its own certificate authorities."
-        set="Given to the server in the usual variables. Python and curl then trust only what is in this file, so include every authority the server needs; Node adds it to its own."
+        unset={
+          remote
+            ? "Not set: only the built-in and system authorities are trusted."
+            : "Not set: the server uses its own certificate authorities."
+        }
+        set={
+          remote
+            ? "Trusted for the connection to this server and its sign-in, in addition to the built-in authorities and the system store."
+            : "Given to the server in the usual variables. Python and curl then trust only what is in this file, so include every authority the server needs; Node adds it to its own."
+        }
         onChange={(caBundlePath) => update({ caBundlePath })}
       />
       <div className="flex min-w-0 flex-col gap-1">
         <label htmlFor={caId} className="text-xs font-medium">
-          System certificate store (Node servers)
+          {remote
+            ? "System certificate store"
+            : "System certificate store (Node servers)"}
         </label>
         <select
           id={caId}
@@ -214,7 +234,9 @@ export function NetworkFields({ form, update }: FieldsProps) {
         <p id={`${caId}-help`} className={help}>
           {form.systemCa === ""
             ? "Not set: your global request options apply; without one it is used on Windows and macOS."
-            : "Only Node servers read this. Python servers need a CA bundle."}
+            : remote
+              ? "Applies to the connection to this server and its sign-in."
+              : "Only Node servers read this. Python servers need a CA bundle."}
         </p>
       </div>
     </>

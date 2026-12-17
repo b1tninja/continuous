@@ -4,9 +4,9 @@ import path from "node:path";
 import type { ConfigYaml } from "@continuedev/config-yaml";
 import * as YAML from "yaml";
 
+import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
 import { editConfigYamlFile } from "../../util/paths";
 import { WORKSPACE_DIR } from "../../util/workspaceDirs";
-import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
 
 import type { McpDraftValue, McpServerDraft } from "./types";
 
@@ -314,8 +314,8 @@ function valuesOf(
  * values `resolve` returns. `missing` names the references with no value.
  * The draft holds secret values: keep it in memory and never print it.
  */
-/** The local-server settings of a saved entry that are not command or env. */
-export function stdioExtras(
+/** The certificate settings of a saved entry (a local or a remote server). */
+export function tlsExtras(
   entry: Record<string, unknown>,
 ): Partial<McpServerDraft> {
   const tls = (entry.requestOptions ?? {}) as {
@@ -324,6 +324,18 @@ export function stdioExtras(
   };
   const bundle = [tls.caBundlePath ?? []].flat()[0];
   return {
+    ...(typeof bundle === "string" ? { caBundlePath: bundle } : {}),
+    ...(typeof tls.useSystemCa === "boolean"
+      ? { useSystemCa: tls.useSystemCa }
+      : {}),
+  };
+}
+
+/** The local-server settings of a saved entry that are not command or env. */
+export function stdioExtras(
+  entry: Record<string, unknown>,
+): Partial<McpServerDraft> {
+  return {
     ...(typeof entry.envFile === "string" && entry.envFile
       ? { envFile: entry.envFile }
       : {}),
@@ -331,10 +343,7 @@ export function stdioExtras(
       ? { envPassthrough: entry.envPassthrough.map(String) }
       : {}),
     ...(entry.envDefaults === false ? { envDefaults: false } : {}),
-    ...(typeof bundle === "string" ? { caBundlePath: bundle } : {}),
-    ...(typeof tls.useSystemCa === "boolean"
-      ? { useSystemCa: tls.useSystemCa }
-      : {}),
+    ...tlsExtras(entry),
   };
 }
 
@@ -372,6 +381,7 @@ export function entryToDraft(
       headers.push({ ...key, value: `Bearer ${key.value}`, secret: true });
     }
     draft.headers = headers;
+    Object.assign(draft, tlsExtras(entry));
   }
   return { draft, missing: [...missing] };
 }

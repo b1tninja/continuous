@@ -145,12 +145,7 @@ export function planMcpServerEntry(
     if (draft.envPassthrough?.length) {
       entry.envPassthrough = [...draft.envPassthrough];
     }
-    const tls = {
-      ...(draft.useSystemCa === undefined
-        ? {}
-        : { useSystemCa: draft.useSystemCa }),
-      ...(draft.caBundlePath ? { caBundlePath: draft.caBundlePath } : {}),
-    };
+    const tls = tlsOptions(draft);
     if (Object.keys(tls).length) entry.requestOptions = tls;
   } else {
     let url = draft.url?.trim() ?? "";
@@ -183,14 +178,20 @@ export function planMcpServerEntry(
     if (!draft.autoTransport) {
       entry.type = draft.transport === "sse" ? "sse" : "streamable-http";
     }
-    if (draft.headers?.length) {
+    const tls = tlsOptions(draft);
+    if (draft.headers?.length || Object.keys(tls).length) {
       entry.requestOptions = {
-        headers: Object.fromEntries(
-          draft.headers.map((h) => [
-            h.name,
-            convert(h, `headers.${h.name}`) ?? "",
-          ]),
-        ),
+        ...(draft.headers?.length
+          ? {
+              headers: Object.fromEntries(
+                draft.headers.map((h) => [
+                  h.name,
+                  convert(h, `headers.${h.name}`) ?? "",
+                ]),
+              ),
+            }
+          : {}),
+        ...tls,
       };
     }
   }
@@ -205,6 +206,18 @@ export function planMcpServerEntry(
       errors.push(`"${s}" is not a valid secret name.`);
   }
   return { entry, secrets, pending, errors };
+}
+
+/** The certificate settings of a draft, as `requestOptions` keys (local and remote). */
+export function tlsOptions(
+  draft: Pick<McpServerDraft, "useSystemCa" | "caBundlePath">,
+): { useSystemCa?: boolean; caBundlePath?: string } {
+  return {
+    ...(draft.useSystemCa === undefined
+      ? {}
+      : { useSystemCa: draft.useSystemCa }),
+    ...(draft.caBundlePath ? { caBundlePath: draft.caBundlePath } : {}),
+  };
 }
 
 /** The entry as it would appear under `mcpServers:`, for a review or a dry run. */
