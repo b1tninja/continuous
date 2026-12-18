@@ -632,9 +632,9 @@ describe("Renaming and pinning a session", () => {
     const entry = historyManager.rename(id, "  Fix\n the   build ");
     expect(entry.title).toBe("Fix the build");
     expect(historyManager.load(id).title).toBe("Fix the build");
-    expect(
-      historyManager.list({}).find((s) => s.sessionId === id)?.title,
-    ).toBe("Fix the build");
+    expect(historyManager.list({}).find((s) => s.sessionId === id)?.title).toBe(
+      "Fix the build",
+    );
   });
 
   test("renaming to the same title is harmless", () => {

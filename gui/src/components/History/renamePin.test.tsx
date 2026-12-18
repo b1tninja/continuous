@@ -97,9 +97,7 @@ describe("Pinning a session in History", () => {
     const { pins } = await renderHistory();
     expect(screen.queryByTestId("history-pinned")).toBeNull();
     fireEvent.click(await screen.findByTestId("history-row-pin-1"));
-    await waitFor(() =>
-      expect(pins).toEqual([{ id: "two", pinned: true }]),
-    );
+    await waitFor(() => expect(pins).toEqual([{ id: "two", pinned: true }]));
     const group = await screen.findByTestId("history-pinned");
     expect(group.textContent).toContain("Pinned (1)");
     expect(group.textContent).toContain("Second chat");
@@ -110,8 +108,12 @@ describe("Pinning a session in History", () => {
     fireEvent.click(await screen.findByTestId("history-row-pin-0"));
     await screen.findByTestId("history-pinned");
     fireEvent.click(await screen.findByTestId("history-row-pin-0"));
-    await waitFor(() => expect(pins.at(-1)).toEqual({ id: "one", pinned: false }));
-    await waitFor(() => expect(screen.queryByTestId("history-pinned")).toBeNull());
+    await waitFor(() =>
+      expect(pins.at(-1)).toEqual({ id: "one", pinned: false }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("history-pinned")).toBeNull(),
+    );
   });
 });
 
@@ -119,7 +121,9 @@ describe("Sorting History", () => {
   it("offers Recent, Title and Messages and marks the chosen one", async () => {
     await renderHistory();
     const title = await screen.findByTestId("history-sort-title");
-    expect(screen.getByTestId("history-sort-recent").getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.getByTestId("history-sort-recent").getAttribute("aria-pressed"),
+    ).toBe("true");
     fireEvent.click(title);
     expect(title.getAttribute("aria-pressed")).toBe("true");
   });

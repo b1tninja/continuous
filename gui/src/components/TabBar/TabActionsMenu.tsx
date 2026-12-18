@@ -73,7 +73,10 @@ function TabActionsItems({
             onClick={onRename}
           >
             <span className="flex items-center gap-2">
-              <PencilSquareIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <PencilSquareIcon
+                className="h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
               Rename session
             </span>
           </button>

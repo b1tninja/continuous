@@ -88,10 +88,7 @@ export function sortSessions(
   sort: HistorySort,
 ): BaseSessionMetadata[] {
   const indexed = sessions.map((session, index) => ({ session, index }));
-  const compare = (
-    a: BaseSessionMetadata,
-    b: BaseSessionMetadata,
-  ): number => {
+  const compare = (a: BaseSessionMetadata, b: BaseSessionMetadata): number => {
     switch (sort) {
       case HistorySort.Title:
         return a.title.localeCompare(b.title, undefined, {
@@ -102,8 +99,10 @@ export function sortSessions(
         return (b.messageCount ?? 0) - (a.messageCount ?? 0);
       case HistorySort.Recent:
       default:
-        return parseDate(b.dateCreated).getTime() -
-          parseDate(a.dateCreated).getTime();
+        return (
+          parseDate(b.dateCreated).getTime() -
+          parseDate(a.dateCreated).getTime()
+        );
     }
   };
   return indexed

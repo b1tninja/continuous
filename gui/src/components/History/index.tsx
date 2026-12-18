@@ -561,7 +561,7 @@ export function History() {
               ))}
             {groupBy === "workspace" &&
               (() => {
-              let rowIndex = pinned.length;
+                let rowIndex = pinned.length;
                 return workspaceGroups.map((group, groupIndex) => {
                   const open = isGroupOpen(
                     group.key,

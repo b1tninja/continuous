@@ -20,7 +20,11 @@ import {
 import { archiveSessions } from "../../redux/slices/uiSlice";
 import { AppDispatch, RootState } from "../../redux/store";
 import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
-import { loadSession, renameSession, saveCurrentSession } from "../../redux/thunks/session";
+import {
+  loadSession,
+  renameSession,
+  saveCurrentSession,
+} from "../../redux/thunks/session";
 import { varWithFallback } from "../../styles/theme";
 import { TabActionsMenu } from "./TabActionsMenu";
 
@@ -401,7 +405,9 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
                   setEditingTabId(undefined);
                 }
               }}
-              onBlur={(e) => void commitTabRename(tab.id, e.currentTarget.value)}
+              onBlur={(e) =>
+                void commitTabRename(tab.id, e.currentTarget.value)
+              }
             />
           ) : (
             <TabTitle
