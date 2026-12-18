@@ -1283,6 +1283,11 @@ export interface BaseSessionMetadata {
    * the terminal agent's picker hide it.
    */
   archived?: number;
+  /**
+   * When the person pinned the session (epoch ms); absent when it is not
+   * pinned. Pinned sessions are listed first.
+   */
+  pinned?: number;
 }
 
 /** `json`: one `<id>.json` rewritten whole; `log`: an append-only `<id>.jsonl` with blobs. */
