@@ -1,11 +1,21 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { setTabs } from "../../redux/slices/tabsSlice";
 import { renderWithProviders } from "../../util/test/render";
 import { TabBar } from "./TabBar";
 
 async function renderTabs() {
-  const rendered = await renderWithProviders(<TabBar />);
+  const messenger = new MockIdeMessenger();
+  messenger.responseHandlers["history/rename"] = async ({ id, title }) => ({
+    sessionId: id,
+    title,
+    dateCreated: "0",
+    workspaceDirectory: "",
+  });
+  const rendered = await renderWithProviders(<TabBar />, {
+    mockIdeMessenger: messenger,
+  });
   const current = rendered.store.getState().session.id;
   act(() => {
     rendered.store.dispatch(
@@ -38,6 +48,36 @@ describe("TabBar session actions", () => {
     fireEvent.click(within(tab).getByRole("button", { name: "Archive Now" }));
     await act(async () => {});
     expect(store.getState().ui.archivedSessions).toEqual({});
+  });
+
+  it("renames a tab's session on double-click", async () => {
+    const { store } = await renderTabs();
+    fireEvent.doubleClick(screen.getByText("Earlier"));
+    const input = screen.getByTestId("tab-rename-input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "  Plan  B " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await act(async () => {});
+    expect(screen.queryByTestId("tab-rename-input")).toBeNull();
+    expect(store.getState().tabs.tabs.find((t) => t.id === "t2")?.title).toBe(
+      "Plan B",
+    );
+  });
+
+  it("does not rename on Escape or to an empty title", async () => {
+    const { store } = await renderTabs();
+    fireEvent.doubleClick(screen.getByText("Earlier"));
+    fireEvent.keyDown(screen.getByTestId("tab-rename-input"), {
+      key: "Escape",
+    });
+    await act(async () => {});
+    fireEvent.doubleClick(screen.getByText("Earlier"));
+    const input = screen.getByTestId("tab-rename-input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await act(async () => {});
+    expect(store.getState().tabs.tabs.find((t) => t.id === "t2")?.title).toBe(
+      "Earlier",
+    );
   });
 
   it("opens a new session in a new tab", async () => {

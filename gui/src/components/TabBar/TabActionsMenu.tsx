@@ -1,6 +1,7 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   EllipsisHorizontalIcon,
+  PencilSquareIcon,
   Square2StackIcon,
 } from "@heroicons/react/24/outline";
 import { useId } from "react";
@@ -15,9 +16,11 @@ const ITEM_CLASS =
 function TabActionsItems({
   sessionId,
   isActive,
+  onRename,
 }: {
   sessionId?: string;
   isActive: boolean;
+  onRename?: () => void;
 }) {
   const dispatch = useAppDispatch();
   const isStreaming = useAppSelector((s) => s.session.isStreaming);
@@ -60,6 +63,22 @@ function TabActionsItems({
           )}
         </button>
       </MenuItem>
+      {onRename && (
+        <MenuItem disabled={!sessionId}>
+          <button
+            type="button"
+            data-testid="rename-session-item"
+            className={ITEM_CLASS}
+            aria-label="Rename session"
+            onClick={onRename}
+          >
+            <span className="flex items-center gap-2">
+              <PencilSquareIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Rename session
+            </span>
+          </button>
+        </MenuItem>
+      )}
     </MenuItems>
   );
 }
@@ -73,10 +92,12 @@ export function TabActionsMenu({
   title,
   sessionId,
   isActive,
+  onRename,
 }: {
   title: string;
   sessionId?: string;
   isActive: boolean;
+  onRename?: () => void;
 }) {
   return (
     <Menu>
@@ -91,7 +112,11 @@ export function TabActionsMenu({
             <EllipsisHorizontalIcon width={12} height={12} aria-hidden="true" />
           </MenuButton>
           {open && (
-            <TabActionsItems sessionId={sessionId} isActive={isActive} />
+            <TabActionsItems
+              sessionId={sessionId}
+              isActive={isActive}
+              onRename={onRename}
+            />
           )}
         </>
       )}

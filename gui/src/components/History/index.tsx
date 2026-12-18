@@ -39,7 +39,14 @@ import ConfirmationDialog from "../dialogs/ConfirmationDialog";
 import { Button } from "../ui";
 import { HistoryTableRow } from "./HistoryTableRow";
 import { TrashSection } from "./TrashSection";
-import { groupSessionsByDate, parseDate, splitArchivedSessions } from "./util";
+import {
+  groupSessionsByDate,
+  HistorySort,
+  parseDate,
+  sortSessions,
+  splitArchivedSessions,
+  splitPinnedSessions,
+} from "./util";
 
 /** Message text is searched (in core) from this many characters on. */
 export const MESSAGE_SEARCH_MIN_CHARS = 3;
@@ -195,18 +202,25 @@ export function History() {
     () => splitArchivedSessions(filteredAndSortedSessions, archivedIds),
     [filteredAndSortedSessions, archivedIds],
   );
+  // Pinned sessions come first, in a group of their own; the rest follow
+  // the chosen order (a pinned session is not repeated in its date or folder)
+  const [sort, setSort] = useState<HistorySort>(HistorySort.Recent);
+  const { pinned, rest } = useMemo(
+    () => splitPinnedSessions(sortSessions(active, sort)),
+    [active, sort],
+  );
 
   const sessionGroups = useMemo(() => {
-    return groupSessionsByDate(active);
-  }, [active]);
+    return groupSessionsByDate(rest);
+  }, [rest]);
 
   // The default view: one group per workspace folder, this window's first
   // with its newest session on top (util/sessionWorkspace.ts). By date is
   // the list as it was before.
   const [groupBy, setGroupBy] = useState<"workspace" | "date">("workspace");
   const workspaceGroups = useMemo(
-    () => groupHistoryByWorkspace(active, currentWorkspaceDirs()),
-    [active],
+    () => groupHistoryByWorkspace(rest, currentWorkspaceDirs()),
+    [rest],
   );
   // This workspace's group starts open, the others closed (the first one
   // open when this window has no session of its own); a search opens all
@@ -477,7 +491,49 @@ export function History() {
                 {mode === "workspace" ? "Folder" : "Date"}
               </button>
             ))}
+            <span className="ml-2">Sort by</span>
+            {(
+              [
+                [HistorySort.Recent, "Recent"],
+                [HistorySort.Title, "Title"],
+                [HistorySort.Messages, "Messages"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={sort === mode}
+                data-testid={`history-sort-${mode}`}
+                onClick={() => setSort(mode)}
+                className={`cursor-pointer rounded border-none px-1.5 py-0.5 text-xs ${
+                  sort === mode
+                    ? "bg-input text-foreground"
+                    : "bg-transparent text-description"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+        )}
+
+        {pinned.length > 0 && (
+          <table className="flex w-full flex-col" data-testid="history-pinned">
+            <tbody>
+              <tr className="user-select-none sticky mt-2 mb-3 ml-2 flex h-6 justify-start text-left text-base font-bold opacity-75">
+                <td colSpan={3}>Pinned ({pinned.length})</td>
+              </tr>
+              {pinned.map((session, i) => (
+                <HistoryTableRow
+                  key={session.sessionId}
+                  sessionMetadata={session}
+                  index={i}
+                  onDelete={deleteToTrash}
+                  match={messageMatches.get(session.sessionId)}
+                />
+              ))}
+            </tbody>
+          </table>
         )}
 
         <table className="flex w-full flex-1 flex-col">
@@ -505,7 +561,7 @@ export function History() {
               ))}
             {groupBy === "workspace" &&
               (() => {
-                let rowIndex = 0;
+              let rowIndex = pinned.length;
                 return workspaceGroups.map((group, groupIndex) => {
                   const open = isGroupOpen(
                     group.key,

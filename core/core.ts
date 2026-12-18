@@ -713,6 +713,12 @@ export class Core {
     on("history/archive", (msg) =>
       historyManager.setArchived(msg.data.id, msg.data.archived),
     );
+    on("history/pin", (msg) =>
+      historyManager.setPinned(msg.data.id, msg.data.pinned),
+    );
+    on("history/rename", (msg) =>
+      historyManager.rename(msg.data.id, msg.data.title),
+    );
     on("history/listTrash", () => historyManager.listTrash());
     on("history/deleteFromTrash", (msg) => {
       historyManager.deleteFromTrash(msg.data.id);

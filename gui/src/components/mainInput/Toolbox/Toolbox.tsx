@@ -1,13 +1,13 @@
 import { BriefcaseIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fillToolboxCard,
   TOOLBOX_GROUPS,
   toolboxCardsIn,
   type ToolboxCard,
 } from "core/util/toolboxCards";
-import { ToolTip } from "../../gui/Tooltip";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
+import { ToolTip } from "../../gui/Tooltip";
 import { useMainEditor } from "../TipTapEditor";
 import {
   insertToolboxText,
@@ -95,7 +95,7 @@ export function Toolbox() {
           aria-haspopup="true"
           aria-expanded={open}
           onClick={() => (open ? close() : setOpen(true))}
-          className="hover:bg-list-item-hover focus-visible:ring-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm border-none bg-transparent p-0 text-description focus-visible:ring-2 focus-visible:outline-hidden"
+          className="hover:bg-list-hover focus-visible:ring-ring flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm border-none bg-transparent p-0 text-description focus-visible:ring-2 focus-visible:outline-hidden"
         >
           <BriefcaseIcon className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -108,7 +108,7 @@ export function Toolbox() {
           aria-label="Toolbox"
           tabIndex={-1}
           data-testid="toolbox-drawer"
-          className="toolbox-slide-out absolute right-0 bottom-full z-50 mb-1 max-h-72 w-[min(22rem,calc(100vw-1rem))] space-y-3 overflow-y-auto rounded-default border border-command-border bg-background p-2 shadow-lg focus:outline-hidden"
+          className="toolbox-slide-out absolute right-0 bottom-full z-50 mb-1 max-h-72 w-[min(22rem,calc(100vw-1rem))] space-y-3 overflow-y-auto rounded-default border border-border bg-vsc-input-background p-2 text-foreground shadow-lg focus:outline-hidden"
         >
           {TOOLBOX_GROUPS.map((group) => (
             <section key={group.id} data-testid={`toolbox-group-${group.id}`}>
@@ -142,7 +142,7 @@ export function Toolbox() {
                             current === card.id ? undefined : card.id,
                           )
                         }
-                        className="border-none bg-transparent p-0 text-xs underline"
+                        className="cursor-pointer border-none bg-transparent p-0 text-xs text-foreground underline"
                       >
                         {expanded === card.id ? "Hide prompt" : "Show prompt"}
                       </button>
@@ -153,7 +153,7 @@ export function Toolbox() {
                           close(false);
                           insertToolboxText(mainEditor, textFor(card));
                         }}
-                        className="rounded-sm border border-command-border bg-transparent px-1.5 py-0.5 text-xs"
+                        className="cursor-pointer rounded-sm border border-command-border bg-transparent px-1.5 py-0.5 text-xs text-foreground hover:bg-list-hover"
                       >
                         Insert
                       </button>
@@ -170,7 +170,7 @@ export function Toolbox() {
                           close();
                           sendToolboxText(dispatch, textFor(card));
                         }}
-                        className="rounded-sm border border-command-border bg-transparent px-1.5 py-0.5 text-xs disabled:opacity-40"
+                        className="cursor-pointer rounded-sm border border-command-border bg-transparent px-1.5 py-0.5 text-xs text-foreground hover:bg-list-hover disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
                       >
                         Send
                       </button>

@@ -3,7 +3,15 @@ import { BaseSessionMetadata, ChatMessage, Session } from "core";
 import { NEW_SESSION_TITLE } from "core/util/constants";
 import type { TrashSessionResult } from "core/util/history";
 import { renderChatMessage } from "core/util/messageContent";
+import { normalizeSessionTitle } from "core/util/sessionTitle";
 import { IIdeMessenger } from "../../context/IdeMessenger";
+import { clearSessionDrafts, pruneDrafts } from "../../util/drafts";
+import {
+  currentWorkspaceDirs,
+  lastSessionCandidates,
+  sessionBelongsToWorkspace,
+  workspaceKey,
+} from "../../util/sessionWorkspace";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import { selectSelectedProfile } from "../slices/profilesSlice";
 import {
@@ -14,17 +22,11 @@ import {
   setLoadingSessionId,
   setSessionLoadNotice,
   updateSessionMetadata,
+  updateSessionTitle,
 } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
-import { saveSessionToCore } from "../util/sessionDelta";
-import {
-  currentWorkspaceDirs,
-  lastSessionCandidates,
-  sessionBelongsToWorkspace,
-  workspaceKey,
-} from "../../util/sessionWorkspace";
 import { updateSelectedModelByRole } from "../thunks/updateSelectedModelByRole";
-import { clearSessionDrafts, pruneDrafts } from "../../util/drafts";
+import { saveSessionToCore } from "../util/sessionDelta";
 
 const MAX_TITLE_LENGTH = 100;
 /** The most sessions core's `history/list` answers when no limit is given (core.ts) */
@@ -138,6 +140,70 @@ export const restoreTrashedSession = createAsyncThunk<
   }
   await dispatch(refreshSessionMetadata({}));
   return result.content;
+});
+
+/**
+ * Gives a session the title the person typed. Core writes it to the session
+ * file and the list (history/rename); the open session also takes it in the
+ * store, so its next save carries it, and an automatic title never replaces
+ * it (only the placeholder title is replaced). The open session is left to
+ * its own save while it streams or before it has anything saved. Answers
+ * the stored title, or undefined when the text is empty.
+ */
+export const renameSession = createAsyncThunk<
+  string | undefined,
+  { sessionId: string; title: string },
+  ThunkApiType
+>(
+  "session/rename",
+  async ({ sessionId, title }, { dispatch, getState, extra }) => {
+    const normalized = normalizeSessionTitle(title);
+    if (normalized === undefined) return undefined;
+    const before = getState().session;
+    const previous = before.allSessionMetadata.find(
+      (m) => m.sessionId === sessionId,
+    );
+    dispatch(updateSessionMetadata({ sessionId, title: normalized })); // optimistic
+    const isOpen = before.id === sessionId;
+    if (isOpen && (before.isStreaming || before.history.length === 0)) {
+      dispatch(updateSessionTitle(normalized));
+      return normalized;
+    }
+    const result = await extra.ideMessenger.request("history/rename", {
+      id: sessionId,
+      title: normalized,
+    });
+    if (result.status === "error") {
+      if (previous) {
+        dispatch(updateSessionMetadata({ sessionId, title: previous.title }));
+      }
+      throw new Error(result.error);
+    }
+    return result.content.title;
+  },
+);
+
+/** Pin or unpin: pinned sessions are listed first (core keeps the flag). */
+export const pinSession = createAsyncThunk<
+  void,
+  { sessionId: string; pinned: boolean },
+  ThunkApiType
+>("session/pin", async ({ sessionId, pinned }, { dispatch, extra }) => {
+  dispatch(
+    updateSessionMetadata({
+      sessionId,
+      pinned: pinned ? Date.now() : undefined,
+    }),
+  ); // optimistic
+  const result = await extra.ideMessenger.request("history/pin", {
+    id: sessionId,
+    pinned,
+  });
+  if (result.status === "error") {
+    void dispatch(refreshSessionMetadata({}));
+    throw new Error(result.error);
+  }
+  dispatch(updateSessionMetadata({ ...result.content, sessionId }));
 });
 
 export const updateSession = createAsyncThunk<void, Session, ThunkApiType>(

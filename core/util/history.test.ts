@@ -610,3 +610,74 @@ describe("Archiving a session (SES3)", () => {
     );
   });
 });
+
+describe("Renaming and pinning a session", () => {
+  const id = uuidv4();
+  const session: Session = {
+    history: [],
+    title: "first title",
+    workspaceDirectory: "workspaceDir",
+    sessionId: id,
+  };
+
+  beforeAll(() => {
+    historyManager.save(session);
+  });
+
+  afterAll(() => {
+    historyManager.delete(id);
+  });
+
+  test("rename changes the file and the list, and normalizes the title", () => {
+    const entry = historyManager.rename(id, "  Fix\n the   build ");
+    expect(entry.title).toBe("Fix the build");
+    expect(historyManager.load(id).title).toBe("Fix the build");
+    expect(
+      historyManager.list({}).find((s) => s.sessionId === id)?.title,
+    ).toBe("Fix the build");
+  });
+
+  test("renaming to the same title is harmless", () => {
+    expect(historyManager.rename(id, "Fix the build").title).toBe(
+      "Fix the build",
+    );
+  });
+
+  test("an empty title, the placeholder and an unknown id throw", () => {
+    expect(() => historyManager.rename(id, "   ")).toThrow("cannot be empty");
+    expect(() => historyManager.rename(id, NEW_SESSION_TITLE)).toThrow(
+      "cannot be empty",
+    );
+    expect(() => historyManager.rename("no-such-session", "x")).toThrow(
+      "is not in the list",
+    );
+    expect(historyManager.load(id).title).toBe("Fix the build");
+  });
+
+  test("an unsafe id is refused", () => {
+    expect(() => historyManager.rename("../escape", "x")).toThrow(
+      "is not in the list",
+    );
+  });
+
+  test("pinning flags the entry; the first pin time wins; unpin clears it", () => {
+    expect(historyManager.setPinned(id, true, 111).pinned).toBe(111);
+    expect(historyManager.setPinned(id, true, 222).pinned).toBe(111);
+    expect(
+      historyManager.list({}).find((s) => s.sessionId === id)?.pinned,
+    ).toBe(111);
+    expect(historyManager.setPinned(id, false).pinned).toBeUndefined();
+  });
+
+  test("a save keeps the pin, and an unknown id throws", () => {
+    historyManager.setPinned(id, true, 5);
+    historyManager.save({ ...session, title: "after save" });
+    expect(
+      historyManager.list({}).find((s) => s.sessionId === id)?.pinned,
+    ).toBe(5);
+    historyManager.setPinned(id, false);
+    expect(() => historyManager.setPinned("no-such-session", true)).toThrow(
+      "is not in the list",
+    );
+  });
+});

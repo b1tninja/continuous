@@ -273,6 +273,10 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "history/restore": [{ id: string }, BaseSessionMetadata];
   /** Archive or unarchive: hides the session from lists; the file is kept. */
   "history/archive": [{ id: string; archived: boolean }, BaseSessionMetadata];
+  /** Pin or unpin: pinned sessions are listed first; the file is kept as is. */
+  "history/pin": [{ id: string; pinned: boolean }, BaseSessionMetadata];
+  /** Rename in core: the title is normalized and the session file updated. */
+  "history/rename": [{ id: string; title: string }, BaseSessionMetadata];
   "history/listTrash": [undefined, TrashedSession[]];
   /** "Delete permanently" in the trash. */
   "history/deleteFromTrash": [{ id: string }, void];

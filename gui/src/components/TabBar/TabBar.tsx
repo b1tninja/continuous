@@ -3,7 +3,8 @@ import {
   PlusIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import React, { useCallback, useEffect } from "react";
+import { normalizeSessionTitle } from "core/util/sessionTitle";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import styled from "styled-components";
 import { defaultBorderRadius } from "..";
@@ -14,11 +15,12 @@ import {
   removeTab,
   setActiveTab,
   setTabs,
+  updateTab,
 } from "../../redux/slices/tabsSlice";
 import { archiveSessions } from "../../redux/slices/uiSlice";
 import { AppDispatch, RootState } from "../../redux/store";
 import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
-import { loadSession, saveCurrentSession } from "../../redux/thunks/session";
+import { loadSession, renameSession, saveCurrentSession } from "../../redux/thunks/session";
 import { varWithFallback } from "../../styles/theme";
 import { TabActionsMenu } from "./TabActionsMenu";
 
@@ -95,6 +97,16 @@ const TabTitle = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 13px;
+`;
+
+const TabTitleInput = styled.input`
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid ${tabBorderVar};
+  padding: 0 2px;
 `;
 
 const CloseButton = styled.button`
@@ -325,6 +337,33 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     await handleTabClose(id, true);
   };
 
+  // Rename: double-click the title or choose Rename in the tab's menu. Enter
+  // and leaving the box save, Escape does not; an empty title changes nothing.
+  const [editingTabId, setEditingTabId] = useState<string | undefined>();
+  const renameDone = useRef(false);
+  const startTabRename = (id: string) => {
+    if (!tabs.find((t) => t.id === id)?.sessionId) return; // nothing to name yet
+    renameDone.current = false;
+    setEditingTabId(id);
+  };
+  const commitTabRename = async (id: string, value: string) => {
+    if (renameDone.current) return;
+    renameDone.current = true;
+    setEditingTabId(undefined);
+    const tab = tabs.find((t) => t.id === id);
+    const title = normalizeSessionTitle(value);
+    if (!tab?.sessionId || title === undefined || title === tab.title) return;
+    dispatch(updateTab({ id, updates: { title } }));
+    try {
+      await dispatch(
+        renameSession({ sessionId: tab.sessionId, title }),
+      ).unwrap();
+    } catch (error) {
+      console.error("Could not rename the session", error);
+      dispatch(updateTab({ id, updates: { title: tab.title } }));
+    }
+  };
+
   return (
     <TabBarContainer
       ref={ref}
@@ -345,7 +384,35 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
             }
           }}
         >
-          <TabTitle>{tab.title}</TabTitle>
+          {editingTabId === tab.id ? (
+            <TabTitleInput
+              autoFocus
+              aria-label={`Rename ${tab.title}`}
+              data-testid="tab-rename-input"
+              defaultValue={tab.title}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") {
+                  void commitTabRename(tab.id, e.currentTarget.value);
+                } else if (e.key === "Escape") {
+                  renameDone.current = true;
+                  setEditingTabId(undefined);
+                }
+              }}
+              onBlur={(e) => void commitTabRename(tab.id, e.currentTarget.value)}
+            />
+          ) : (
+            <TabTitle
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                startTabRename(tab.id);
+              }}
+            >
+              {tab.title}
+            </TabTitle>
+          )}
           {/* The menu's clicks (its items are in a portal, but React events
               still bubble through it) must not also switch tabs */}
           <span
@@ -357,6 +424,7 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
               title={tab.title}
               sessionId={tab.sessionId}
               isActive={tab.isActive}
+              onRename={() => startTabRename(tab.id)}
             />
           </span>
           <ArchiveButton

@@ -3,11 +3,13 @@ import {
   ArrowDownOnSquareIcon,
   ArrowUturnLeftIcon,
   PencilSquareIcon,
+  MapPinIcon as PinIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { BaseSessionMetadata } from "core";
+import { normalizeSessionTitle } from "core/util/sessionTitle";
 import { getUriPathBasename } from "core/util/uri";
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Input } from "..";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
@@ -16,10 +18,10 @@ import { archiveSessions, restoreSessions } from "../../redux/slices/uiSlice";
 import { exitEdit } from "../../redux/thunks/edit";
 import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
 import {
-  getSession,
   loadSession,
+  pinSession,
+  renameSession,
   trashSession,
-  updateSession,
 } from "../../redux/thunks/session";
 import { isShareSessionSupported } from "../../util";
 import HeaderButtonWithToolTip from "../gui/HeaderButtonWithToolTip";
@@ -52,6 +54,7 @@ export function HistoryTableRow({
     sessionMetadata.title,
   );
   const currentSessionId = useAppSelector((state) => state.session.id);
+  const pinned = sessionMetadata.pinned !== undefined;
 
   useEffect(() => {
     setSessionTitleEditValue(sessionMetadata.title);
@@ -68,24 +71,33 @@ export function HistoryTableRow({
 
   const handleKeyUp = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
-      if (sessionTitleEditValue !== sessionMetadata.title) {
-        // imperfect solution of loading session just to update it
-        // but fine for now, pretty low latency
-        const currentSession = await getSession(
-          ideMessenger,
-          sessionMetadata.sessionId,
-        );
-        await dispatch(
-          updateSession({
-            ...currentSession,
-            title: sessionTitleEditValue,
-          }),
-        );
-      }
-      setEditing(false);
+      await commitTitle();
     } else if (e.key === "Escape") {
+      finishedEditing.current = true;
       setSessionTitleEditValue(sessionMetadata.title);
       setEditing(false);
+    }
+  };
+
+  // Enter and leaving the box both save; Escape does not. An empty title
+  // keeps the old one. Only one of them acts per edit.
+  const finishedEditing = useRef(false);
+  const commitTitle = async () => {
+    if (finishedEditing.current) return;
+    finishedEditing.current = true;
+    const next = normalizeSessionTitle(sessionTitleEditValue);
+    setEditing(false);
+    if (next === undefined || next === sessionMetadata.title) {
+      setSessionTitleEditValue(sessionMetadata.title);
+      return;
+    }
+    try {
+      await dispatch(
+        renameSession({ sessionId: sessionMetadata.sessionId, title: next }),
+      ).unwrap();
+    } catch (error) {
+      console.error("Could not rename the session", error);
+      setSessionTitleEditValue(sessionMetadata.title);
     }
   };
 
@@ -144,7 +156,7 @@ export function HistoryTableRow({
               onChange={(e) => setSessionTitleEditValue(e.target.value)}
               onKeyUp={(e) => handleKeyUp(e)}
               onClick={(e) => e.stopPropagation()}
-              onBlur={() => setEditing(false)}
+              onBlur={() => void commitTitle()}
             />
           </div>
         ) : (
@@ -206,10 +218,26 @@ export function HistoryTableRow({
                 testId={`history-row-edit-${index}`}
                 onClick={async (e) => {
                   e.stopPropagation();
+                  finishedEditing.current = false;
                   setEditing(true);
                 }}
               >
                 <PencilSquareIcon width="1em" height="1em" />
+              </HeaderButtonWithToolTip>
+              <HeaderButtonWithToolTip
+                text={pinned ? "Unpin" : "Pin"}
+                testId={`history-row-pin-${index}`}
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  await dispatch(
+                    pinSession({
+                      sessionId: sessionMetadata.sessionId,
+                      pinned: !pinned,
+                    }),
+                  );
+                }}
+              >
+                <PinIcon width="1em" height="1em" />
               </HeaderButtonWithToolTip>
               {shareSessionSupported && (
                 <HeaderButtonWithToolTip

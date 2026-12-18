@@ -5,8 +5,6 @@ import { BaseSessionMetadata, Session, SessionStorage } from "../index.js";
 import { ListHistoryOptions } from "../protocol/core.js";
 
 import { writeFileAtomicSync } from "./atomicWrite.js";
-import { withoutPrompts } from "./promptLogs.js";
-import { stripPromptsFromSessionBytes } from "./promptLogsFile.js";
 import { NEW_SESSION_TITLE } from "./constants.js";
 import {
   getGlobalDirPath,
@@ -17,16 +15,8 @@ import {
   getSessionsFolderPath,
   getSessionsListPath,
 } from "./paths.js";
-import {
-  blobReader,
-  replaySessionLog,
-  type ReplayResult,
-  type SessionDelta,
-  sessionFromReplay,
-  SESSION_LOG_VERSION,
-  SessionLogWriter,
-  type SessionSaveResult,
-} from "./sessionLog.js";
+import { withoutPrompts } from "./promptLogs.js";
+import { stripPromptsFromSessionBytes } from "./promptLogsFile.js";
 import {
   formatFileSize,
   isOverSessionBudget,
@@ -40,6 +30,17 @@ import {
   markSessionOpen,
   openSessions,
 } from "./sessionLeases.js";
+import {
+  blobReader,
+  replaySessionLog,
+  SESSION_LOG_VERSION,
+  sessionFromReplay,
+  SessionLogWriter,
+  type ReplayResult,
+  type SessionDelta,
+  type SessionSaveResult,
+} from "./sessionLog.js";
+import { normalizeSessionTitle } from "./sessionTitle.js";
 import {
   deleteFromTrash,
   emptyTrash,
@@ -653,6 +654,70 @@ export class HistoryManager {
       return list;
     });
     if (!result) throw new Error(`Session ${sessionId} is not in the list`);
+    return result;
+  }
+
+  /**
+   * Pins or unpins a session: only the list entry changes. Pinned sessions
+   * are shown first. Throws when no session has that id.
+   */
+  setPinned(
+    sessionId: string,
+    pinned: boolean,
+    now: number = Date.now(),
+  ): BaseSessionMetadata {
+    let result: BaseSessionMetadata | undefined;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (!entry) return list;
+      if (pinned) entry.pinned = entry.pinned ?? now;
+      else delete entry.pinned;
+      result = { ...entry };
+      return list;
+    });
+    if (!result) throw new Error(`Session ${sessionId} is not in the list`);
+    return result;
+  }
+
+  /**
+   * Gives a session the title the person typed (see normalizeSessionTitle),
+   * in the session file and the list, without the webview loading it.
+   * Throws when the title is empty, when no session has that id, or when
+   * the session file is damaged or from a newer build (it is left as is).
+   */
+  rename(sessionId: string, title: string): BaseSessionMetadata {
+    const normalized = normalizeSessionTitle(title);
+    if (normalized === undefined) {
+      throw new Error("A session title cannot be empty");
+    }
+    const notListed = () =>
+      new Error(`Session ${sessionId} is not in the list`);
+    if (!isSafeSessionId(sessionId)) throw notListed();
+    const isListed = (): boolean =>
+      readSessionsList(getSessionsListPath()).some(
+        (s) => s.sessionId === sessionId,
+      );
+    if (!isListed()) throw notListed();
+    const loaded = this.loadWithStatus(sessionId);
+    if (loaded.damaged || loaded.newerFormat) {
+      throw new Error(
+        `Session ${sessionId} could not be renamed: its file cannot be changed safely`,
+      );
+    }
+    if (loaded.session.title !== normalized) {
+      this.save({ ...loaded.session, title: normalized });
+    }
+    // The list entry is set whatever the save wrote (a log save skips the
+    // list when nothing it shows changed, and a new-format save may lag)
+    let result: BaseSessionMetadata | undefined;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (!entry) return list;
+      entry.title = normalized;
+      result = { ...entry };
+      return list;
+    });
+    if (!result) throw notListed();
     return result;
   }
 

@@ -1,12 +1,12 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import type { ModelDescription } from "core";
 import { describe, expect, it, vi } from "vitest";
+import { setActive } from "../../../redux/slices/sessionSlice";
 import {
   createMockStore,
   getEmptyRootState,
 } from "../../../util/test/mockStore";
 import { renderWithProviders } from "../../../util/test/render";
-import { setActive } from "../../../redux/slices/sessionSlice";
 import { Toolbox } from "./Toolbox";
 
 const model = {
@@ -50,6 +50,19 @@ const open = async () => {
 };
 
 describe("Toolbox glyph", () => {
+  it("draws its text in the theme foreground on the input surface, not the browser's default", async () => {
+    await setup();
+    await open();
+    const drawer = screen.getByTestId("toolbox-drawer");
+    expect(drawer.className).toContain("text-foreground");
+    expect(drawer.className).toContain("bg-vsc-input-background");
+    for (const part of ["expand", "insert", "send"]) {
+      expect(
+        screen.getByTestId(`toolbox-card-small-loop-${part}`).className,
+      ).toContain("text-foreground");
+    }
+  });
+
   it("is a labelled icon button that reports its state", async () => {
     await setup();
     const glyph = screen.getByTestId("toolbox-toggle");

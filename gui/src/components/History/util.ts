@@ -66,3 +66,66 @@ export function splitArchivedSessions(
   }
   return { active, archived };
 }
+
+/** How the History list is ordered within its groups. */
+export enum HistorySort {
+  Recent = "recent",
+  Title = "title",
+  Messages = "messages",
+}
+
+/** True when the person pinned the session. */
+export const isPinned = (session: BaseSessionMetadata): boolean =>
+  session.pinned !== undefined;
+
+/**
+ * The sessions in the order asked for, as a new list (the input is not
+ * changed). Ties keep their order in the input, so a stable newest-first
+ * input stays newest-first within equal titles or counts.
+ */
+export function sortSessions(
+  sessions: BaseSessionMetadata[],
+  sort: HistorySort,
+): BaseSessionMetadata[] {
+  const indexed = sessions.map((session, index) => ({ session, index }));
+  const compare = (
+    a: BaseSessionMetadata,
+    b: BaseSessionMetadata,
+  ): number => {
+    switch (sort) {
+      case HistorySort.Title:
+        return a.title.localeCompare(b.title, undefined, {
+          sensitivity: "base",
+          numeric: true,
+        });
+      case HistorySort.Messages:
+        return (b.messageCount ?? 0) - (a.messageCount ?? 0);
+      case HistorySort.Recent:
+      default:
+        return parseDate(b.dateCreated).getTime() -
+          parseDate(a.dateCreated).getTime();
+    }
+  };
+  return indexed
+    .sort((x, y) => compare(x.session, y.session) || x.index - y.index)
+    .map(({ session }) => session);
+}
+
+/**
+ * Pinned sessions apart from the rest, the most recently pinned first; the
+ * rest keep the order given.
+ */
+export function splitPinnedSessions(sessions: BaseSessionMetadata[]): {
+  pinned: BaseSessionMetadata[];
+  rest: BaseSessionMetadata[];
+} {
+  const pinned = sessions
+    .map((session, index) => ({ session, index }))
+    .filter(({ session }) => isPinned(session))
+    .sort(
+      (a, b) =>
+        (b.session.pinned ?? 0) - (a.session.pinned ?? 0) || a.index - b.index,
+    )
+    .map(({ session }) => session);
+  return { pinned, rest: sessions.filter((s) => !isPinned(s)) };
+}
