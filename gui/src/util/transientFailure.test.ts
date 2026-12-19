@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeRetries,
   formatWait,
   localServerFailureText,
   transientFailure,
@@ -25,6 +26,43 @@ describe("transientFailure", () => {
       "The server asked to wait 3600 s before trying again (rate limit or overload)",
     );
     expect(f).toMatchObject({ waitSeconds: 3600, waitFromServer: true });
+  });
+
+  it("reads what core's retries did, and says what could differ without asking for the same again", () => {
+    const f = transientFailure(
+      undefined,
+      "Gave up after 5 attempts with 7 s of waits between them (last answer HTTP 429): HTTP 429 Too Many Requests from https://api.example.com/v1/messages",
+    )!;
+    expect(f).toMatchObject({
+      kind: "rate-limit",
+      attempts: 5,
+      waitedSeconds: 7,
+      lastStatus: 429,
+    });
+    const said = describeRetries(f);
+    expect(said).toBe(
+      "Continuous tried 5 times, waiting 7 s in all between tries; the last answer was HTTP 429. Waiting, another model, or more quota on the account may get a different answer.",
+    );
+    expect(said).not.toMatch(/try again|resubmit|same/i);
+
+    const long = transientFailure(
+      undefined,
+      "The server asked to wait 3600 s before trying again (rate limit or overload), longer than Continuous waits on its own; 1 attempt made.",
+    )!;
+    expect(long).toMatchObject({ attempts: 1, waitSeconds: 3600 });
+    expect(describeRetries(long)).toMatch(/^Continuous tried once\./);
+
+    const dropped = transientFailure(
+      undefined,
+      "The connection closed before the response arrived (tried 3 times). The network, a proxy or the server dropped it each time.",
+    )!;
+    expect(describeRetries(dropped)).toBe("Continuous tried 3 times.");
+  });
+
+  it("says nothing of tries when the message does not count them", () => {
+    expect(describeRetries(transientFailure(503, "Service Unavailable")!)).toBe(
+      "Waiting or another model may get a different answer.",
+    );
   });
 
   it("leaves other errors to the usual dialog", () => {

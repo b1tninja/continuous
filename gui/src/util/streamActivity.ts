@@ -8,6 +8,7 @@ import {
 import { isTruncatedJson } from "core/util/truncatedJson";
 import type {
   ChatHistoryItemWithMessageId,
+  RetryNoticeState,
   StreamActivityState,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
@@ -39,6 +40,7 @@ export const HOLD_SECONDS_AFTER_MS = 10_000;
 export type ActivityPhase =
   | "generating"
   | "waiting"
+  | "retrying"
   | "reading"
   | "held"
   | "thinking"
@@ -54,6 +56,8 @@ export interface ActivityInput {
   stream?: StreamActivityState;
   promptProgress?: PromptProgress;
   recoveryHold?: boolean;
+  /** Core waits before trying the request again (core/llm/retryNotice.ts) */
+  retryNotice?: RetryNoticeState;
   compacting?: boolean;
   /** The item the stream is writing into (the last one) */
   last?: ChatHistoryItemWithMessageId;
@@ -239,11 +243,31 @@ function lastGenerating(
   return call ? { call, others: generating.length - 1 } : undefined;
 }
 
-/** Which phase the turn is in. Cheap: it reads no argument text. */
-export function activityPhase(input: ActivityInput): ActivityPhase {
+/** The label for why a request is retried, as the line starts with it. */
+const RETRY_REASON_TEXT: Record<RetryNoticeState["reason"], string> = {
+  "rate limited": "Rate limited",
+  "server overloaded": "Server overloaded",
+  "server error": "Server error",
+  "connection lost": "Connection lost",
+};
+
+/**
+ * Which phase the turn is in. Cheap: it reads no argument text. `now` ends a
+ * retry wait on time; without it a retry notice counts until core clears it.
+ */
+export function activityPhase(
+  input: ActivityInput,
+  now?: number,
+): ActivityPhase {
   const { stream, last } = input;
   if (input.compacting) return "compacting";
   if (input.running.length > 0) return "running";
+  if (
+    input.retryNotice &&
+    (now === undefined || now < input.retryNotice.deadline)
+  ) {
+    return "retrying";
+  }
   if (input.promptProgress) return "reading";
   if (input.recoveryHold) return "held";
   if (!stream) return "generating";
@@ -287,14 +311,15 @@ export function runningText(
  * A key that changes when the phase does, or the call being written or run
  * does: the line's "since" restarts and a screen reader may hear the change.
  */
-export function activityKey(input: ActivityInput): string {
-  const phase = activityPhase(input);
+export function activityKey(input: ActivityInput, now?: number): string {
+  const phase = activityPhase(input, now);
   if (phase === "tool-call") {
     return `${phase}:${lastGenerating(input.last)?.call.toolCallId ?? ""}`;
   }
   if (phase === "running") {
     return `${phase}:${input.running.map((c) => c.toolCallId).join(",")}`;
   }
+  if (phase === "retrying") return `${phase}:${input.retryNotice!.attempt}`;
   return phase;
 }
 
@@ -347,7 +372,7 @@ export function describeActivity(
   now: number,
   phaseSince: number = now,
 ): StreamActivity {
-  const phase = activityPhase(input);
+  const phase = activityPhase(input, now);
   const { stream, last } = input;
   const inPhase = now - phaseSince;
   let text: string;
@@ -361,6 +386,16 @@ export function describeActivity(
     case "running": {
       text = runningText(input.running, now, phaseSince);
       // The tool call's own status change is announced (useChatAnnouncements)
+      break;
+    }
+    case "retrying": {
+      // Every number is core's: the try, the most it makes, and the wait it
+      // computed, counted down from when the notice arrived
+      const n = input.retryNotice!;
+      const label = RETRY_REASON_TEXT[n.reason] ?? "Request failed";
+      const left = Math.ceil((n.deadline - now) / 1000);
+      text = `${label}: retrying in ${left} s (attempt ${n.attempt} of ${n.of})`;
+      announcement = `${label}, retrying (attempt ${n.attempt} of ${n.of})`;
       break;
     }
     case "reading":
@@ -452,6 +487,7 @@ export function selectActivityInput(state: RootState): ActivityInput {
     stream: session.streamActivity,
     promptProgress: session.promptProgress,
     recoveryHold: session.recoveryHold,
+    retryNotice: session.retryNotice,
     compacting: Object.keys(session.compactionLoading).length > 0,
     last: turn.at(-1),
     running,

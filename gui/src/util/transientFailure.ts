@@ -17,6 +17,14 @@ export interface TransientFailure {
   waitSeconds: number;
   /** True when the server said how long. */
   waitFromServer: boolean;
+  /**
+   * What core's retries did, when its message says (retryPolicy.ts,
+   * streamRetry.ts): the tries made, the seconds waited between them and
+   * the last answer's HTTP status.
+   */
+  attempts?: number;
+  waitedSeconds?: number;
+  lastStatus?: number;
 }
 
 const DEFAULT_WAIT_SECONDS: Record<TransientFailure["kind"], number> = {
@@ -55,7 +63,63 @@ export function transientFailure(
   // RetryWaitTooLongError: "The server asked to wait 3600 s ..."
   const asked = /asked to wait (\d+) s/.exec(message ?? "");
   const waitSeconds = asked ? Number(asked[1]) : DEFAULT_WAIT_SECONDS[kind];
-  return { kind, waitSeconds, waitFromServer: !!asked };
+  return {
+    kind,
+    waitSeconds,
+    waitFromServer: !!asked,
+    ...retriesOf(message ?? ""),
+  };
+}
+
+/** The retry history core puts in its final message, where it does. */
+function retriesOf(
+  message: string,
+): Pick<TransientFailure, "attempts" | "waitedSeconds" | "lastStatus"> {
+  const out: Pick<
+    TransientFailure,
+    "attempts" | "waitedSeconds" | "lastStatus"
+  > = {};
+  const gaveUp =
+    /Gave up after (\d+) attempts?(?: with (\d+) s of waits)?/.exec(message);
+  const made = /; (\d+) attempts? made/.exec(message);
+  const tried = /\(tried (\d+) times?\)/.exec(message);
+  const attempts = gaveUp?.[1] ?? made?.[1] ?? tried?.[1];
+  if (attempts) out.attempts = Number(attempts);
+  if (gaveUp?.[2]) out.waitedSeconds = Number(gaveUp[2]);
+  const status = /last answer HTTP (\d{3})/.exec(message);
+  if (status) out.lastStatus = Number(status[1]);
+  return out;
+}
+
+/**
+ * One clause on what the retries did, and what could give a different
+ * answer: never "try the same again", which is what was just done.
+ */
+export function describeRetries(failure: TransientFailure): string {
+  const parts: string[] = [];
+  if (failure.attempts) {
+    const tries = failure.attempts === 1 ? "once" : `${failure.attempts} times`;
+    const waited = failure.waitedSeconds
+      ? `, waiting ${formatWait(failure.waitedSeconds)} in all between tries`
+      : "";
+    const status = failure.lastStatus
+      ? `; the last answer was HTTP ${failure.lastStatus}`
+      : "";
+    parts.push(`Continuous tried ${tries}${waited}${status}.`);
+  }
+  switch (failure.kind) {
+    case "rate-limit":
+      parts.push(
+        "Waiting, another model, or more quota on the account may get a different answer.",
+      );
+      break;
+    case "overloaded":
+      parts.push("Waiting or another model may get a different answer.");
+      break;
+    case "connection":
+      break;
+  }
+  return parts.join(" ");
 }
 
 export function describeTransientFailure(
