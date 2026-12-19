@@ -165,7 +165,14 @@ export async function compactAtToolRound(args: {
   const onAbort = () => extra.ideMessenger.post("abort", undefined, requestId);
   signal?.addEventListener("abort", onAbort);
   dispatch(setCompactionPlan(plan));
-  dispatch(setCompactionLoading({ index, loading: true }));
+  dispatch(
+    setCompactionLoading({
+      index,
+      loading: true,
+      startedAt: Date.now(),
+      spanTokens: plan.tokens.span,
+    }),
+  );
   try {
     // Core reads the span's last message from the saved session
     await checkpointSession(getState, extra.ideMessenger);

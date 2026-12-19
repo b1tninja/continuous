@@ -92,6 +92,7 @@ import {
   waitForSubagentApproval,
   type SubagentInboxMessage,
 } from "./registry";
+import { forgetSubagentActivity, noteSubagentActivity } from "./lastActivity";
 import {
   answerSessionTool,
   sessionToolsFor,
@@ -1000,6 +1001,11 @@ export async function runSubagentTool(
   };
   const update = (patch: Partial<SubagentRunState>) => {
     run = { ...run, ...patch };
+    if (run.status === "running" || run.status === "queued") {
+      noteSubagentActivity(toolCallId);
+    } else {
+      forgetSubagentActivity(toolCallId);
+    }
     dispatch(updateSubagentRun({ toolCallId, run: patch }));
   };
   update(run);

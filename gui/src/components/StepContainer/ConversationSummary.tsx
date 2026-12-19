@@ -2,11 +2,13 @@ import { TrashIcon } from "@heroicons/react/24/outline";
 import { ChevronDownIcon, ChevronUpIcon } from "@heroicons/react/24/solid";
 import { ChatHistoryItem } from "core";
 import { useKeptOpenState } from "../../hooks/useKeptOpenState";
+import { useSecondTick } from "../../hooks/useSecondTick";
 import { useAppSelector } from "../../redux/hooks";
 import { useDeleteCompaction } from "../../util/compactConversation";
 import { AnimatedEllipsis } from "../AnimatedEllipsis";
 import HeaderButtonWithToolTip from "../gui/HeaderButtonWithToolTip";
 import StyledMarkdownPreview from "../StyledMarkdownPreview";
+import { compactionStatusText } from "./compactionStatus";
 
 interface ConversationSummaryProps {
   item: ChatHistoryItem;
@@ -15,9 +17,11 @@ interface ConversationSummaryProps {
 
 export default function ConversationSummary(props: ConversationSummaryProps) {
   const [open, setOpen] = useKeptOpenState("summary", true);
-  const isLoading = useAppSelector(
-    (state) => state.session.compactionLoading[props.index] || false,
+  const progress = useAppSelector(
+    (state) => state.session.compactionLoading[props.index],
   );
+  const isLoading = !!progress;
+  const now = useSecondTick(isLoading);
   const deleteCompaction = useDeleteCompaction();
 
   if (!props.item.conversationSummary && !isLoading) {
@@ -25,12 +29,14 @@ export default function ConversationSummary(props: ConversationSummaryProps) {
   }
 
   // Loading state - much simpler
-  if (isLoading) {
+  if (progress) {
     return (
       <div className="mx-1.5 mt-2 mb-4">
         <div className="rounded-md bg-vsc-input-background shadow-xs">
           <div className="flex items-center justify-start px-3 py-2 text-xs text-description">
-            <span>Generating conversation summary</span>
+            <span data-testid="compaction-status">
+              {compactionStatusText(progress, now)}
+            </span>
             <AnimatedEllipsis />
           </div>
         </div>

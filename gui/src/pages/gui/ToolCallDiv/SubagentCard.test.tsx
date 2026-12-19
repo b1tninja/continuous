@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { SubagentRunState, ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
-import { describe, expect, it, vi } from "vitest";
+import { act } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../util/subagents/registry", () => ({
   stopSubagentRun: vi.fn(),
@@ -12,6 +13,10 @@ import {
   answerSubagentApproval,
   stopSubagentRun,
 } from "../../../util/subagents/registry";
+import {
+  forgetSubagentActivity,
+  noteSubagentActivity,
+} from "../../../util/subagents/lastActivity";
 import { SubagentCard } from "./SubagentCard";
 
 const ID = "call-1";
@@ -191,5 +196,58 @@ describe("SubagentCard", () => {
     );
     expect(jump).toHaveBeenCalledOnce();
     expect(answerSubagentApproval).not.toHaveBeenCalled();
+  });
+});
+
+describe("SubagentCard timing", () => {
+  const timing = () => screen.getByTestId(`subagent-timing-${ID}`).textContent;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+  });
+  afterEach(() => {
+    forgetSubagentActivity(ID);
+    vi.useRealTimers();
+  });
+
+  it("shows run time and last activity, ticking each second", () => {
+    const start = Date.now();
+    noteSubagentActivity(ID, start);
+    render(<SubagentCard toolCallState={callWith({ startedAt: start })} />);
+    expect(timing()).toBe("0 s, last activity 0 s ago");
+    act(() => {
+      vi.advanceTimersByTime(12_000);
+    });
+    expect(timing()).toBe("12 s, last activity 12 s ago");
+    expect(screen.queryByTestId(`subagent-quiet-${ID}`)).toBeNull();
+  });
+
+  it("adds a hint after a long silence", () => {
+    const start = Date.now();
+    noteSubagentActivity(ID, start);
+    render(<SubagentCard toolCallState={callWith({ startedAt: start })} />);
+    act(() => {
+      vi.advanceTimersByTime(130_000);
+    });
+    expect(timing()).toBe("2 min 10 s, last activity 2 min 10 s ago");
+    expect(screen.getByTestId(`subagent-quiet-${ID}`).textContent).toContain(
+      "Stop ends this run",
+    );
+  });
+
+  it("a finished run shows its total only and does not tick", () => {
+    const start = Date.now();
+    const spy = vi.spyOn(globalThis, "setInterval");
+    render(
+      <SubagentCard
+        toolCallState={callWith(
+          { status: "completed", startedAt: start, endedAt: start + 42_000 },
+          "done",
+        )}
+      />,
+    );
+    expect(timing()).toBe("42 s");
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
