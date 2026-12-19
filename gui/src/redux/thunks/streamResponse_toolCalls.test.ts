@@ -268,9 +268,11 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setInlineErrorMessage",
       "session/setIsPruned",
       "session/setContextPercentage",
+      "session/noteStreamSent",
       "symbols/updateFromContextItems/fulfilled",
       "session/streamUpdate",
       "session/streamUpdate",
+      "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setToolGenerated",
       "chat/callTool/pending",
@@ -288,7 +290,9 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setInlineErrorMessage",
       "session/setIsPruned",
       "session/setContextPercentage",
+      "session/noteStreamSent",
       "session/streamUpdate",
+      "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setInactive",
       "session/requestQueuedMessagesSend",
@@ -749,9 +753,11 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setInlineErrorMessage",
       "session/setIsPruned",
       "session/setContextPercentage",
+      "session/noteStreamSent",
       "symbols/updateFromContextItems/fulfilled",
       "session/streamUpdate",
       "session/streamUpdate",
+      "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setToolGenerated",
       "chat/callTool/pending",
@@ -769,7 +775,9 @@ describe("streamResponseThunk - tool calls", () => {
       "session/setInlineErrorMessage",
       "session/setIsPruned",
       "session/setContextPercentage",
+      "session/noteStreamSent",
       "session/streamUpdate",
+      "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setInactive",
       "session/requestQueuedMessagesSend",
@@ -1129,6 +1137,10 @@ describe("streamResponseThunk - tool calls", () => {
         payload: 0.9,
       },
       {
+        type: "session/noteStreamSent",
+        payload: expect.any(Object),
+      },
+      {
         type: "symbols/updateFromContextItems/fulfilled",
         meta: {
           arg: [],
@@ -1164,6 +1176,10 @@ describe("streamResponseThunk - tool calls", () => {
             ],
           },
         ],
+      },
+      {
+        type: "session/noteStreamEnded",
+        payload: undefined,
       },
       {
         type: "session/addPromptCompletionPair",
@@ -1690,6 +1706,10 @@ describe("streamResponseThunk - tool calls", () => {
         payload: 0.85,
       },
       {
+        type: "session/noteStreamSent",
+        payload: expect.any(Object),
+      },
+      {
         type: "symbols/updateFromContextItems/fulfilled",
         meta: {
           arg: [],
@@ -1725,6 +1745,10 @@ describe("streamResponseThunk - tool calls", () => {
             ],
           },
         ],
+      },
+      {
+        type: "session/noteStreamEnded",
+        payload: undefined,
       },
       {
         type: "session/addPromptCompletionPair",
@@ -1990,6 +2014,10 @@ describe("streamResponseThunk - tool calls", () => {
         payload: 0.85,
       },
       {
+        type: "session/noteStreamSent",
+        payload: expect.any(Object),
+      },
+      {
         type: "session/streamUpdate",
         payload: [
           {
@@ -1998,6 +2026,10 @@ describe("streamResponseThunk - tool calls", () => {
               "I found several test functions in your codebase. Here are the main ones I discovered...",
           },
         ],
+      },
+      {
+        type: "session/noteStreamEnded",
+        payload: undefined,
       },
       {
         type: "session/addPromptCompletionPair",

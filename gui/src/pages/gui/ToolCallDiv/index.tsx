@@ -5,6 +5,7 @@ import {
   KeptOpenScope,
   useKeptOpenState,
 } from "../../../hooks/useKeptOpenState";
+import { useThrottledValue } from "../../../hooks/useThrottledValue";
 import { useAppSelector } from "../../../redux/hooks";
 import { RootState } from "../../../redux/store";
 import { MessageTime } from "../../../components/StepContainer/MessageTime";
@@ -15,7 +16,18 @@ import { PlanCard } from "./PlanCard";
 import { SimpleToolCallUI } from "./SimpleToolCallUI";
 import { SubagentCard } from "./SubagentCard";
 import { ToolCallDisplay } from "./ToolCallDisplay";
+import {
+  ToolCallRunningTime,
+  ToolCallStreamProgress,
+} from "./ToolCallStreamProgress";
 import { getIconByName, getStatusIcon } from "./utils";
+
+/**
+ * While a call's arguments stream, the card is redrawn at most this often: a
+ * file being written grows twenty times a second, and drawing all of it each
+ * time (highlighted, as markdown) is the slow part of a long call.
+ */
+export const STREAMING_CARD_UPDATE_MS = 400;
 
 interface ToolCallDivProps {
   toolCallStates: ToolCallState[];
@@ -23,12 +35,17 @@ interface ToolCallDivProps {
 }
 
 export function ToolCallDiv({
-  toolCallStates,
+  toolCallStates: liveStates,
   historyIndex,
 }: ToolCallDivProps) {
   const [open, setOpen] = useKeptOpenState("tool-group", true);
   const availableTools = useAppSelector(
     (state: RootState) => state.config.config.tools,
+  );
+  const toolCallStates = useThrottledValue(
+    liveStates,
+    STREAMING_CARD_UPDATE_MS,
+    !!liveStates?.some((call) => call.status === "generating"),
   );
 
   if (!toolCallStates?.length) return null;
@@ -129,6 +146,14 @@ export function ToolCallDiv({
   // never ran, or from a session saved before times were kept)
   const timed = (toolCallState: ToolCallState) => {
     const { startedAt, endedAt } = toolCallState;
+    if (toolCallState.status === "generating") {
+      return (
+        <>
+          {renderToolCall(toolCallState)}
+          <ToolCallStreamProgress toolCallState={toolCallState} />
+        </>
+      );
+    }
     if (startedAt === undefined) return renderToolCall(toolCallState);
     return (
       <div className="flex items-start gap-2">
@@ -138,6 +163,9 @@ export function ToolCallDiv({
           durationMs={endedAt === undefined ? undefined : endedAt - startedAt}
           className="pt-1"
         />
+        {toolCallState.status === "calling" && (
+          <ToolCallRunningTime toolCallState={toolCallState} />
+        )}
       </div>
     );
   };

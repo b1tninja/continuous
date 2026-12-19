@@ -1,6 +1,7 @@
 import { ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import { EditOperation } from "core/tools/definitions/multiEdit";
+import { memo } from "react";
 import { CreateFile } from "./CreateFile";
 import { EditFile } from "./EditFile";
 import { FindAndReplaceDisplay } from "./FindAndReplace";
@@ -113,4 +114,6 @@ function FunctionSpecificToolCallDiv({
   }
 }
 
-export default FunctionSpecificToolCallDiv;
+// The card's state is throttled while it streams (ToolCallDiv): between two
+// updates the same state comes back, and the contents are not drawn again
+export default memo(FunctionSpecificToolCallDiv);
