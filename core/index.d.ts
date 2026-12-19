@@ -3165,6 +3165,8 @@ export interface ContinueUIConfig {
   keepThinkingExpanded?: boolean;
   /** Show the time beside each message and tool call in the chat, with the full date on hover. Default true. */
   showMessageTimes?: boolean;
+  /** Show a notice in the IDE window when a tool call waits for approval and the chat panel is hidden. Default true. */
+  notifyOnApproval?: boolean;
   /** Read `$…$` in a reply as a formula. `\(…\)` and `$$…$$` are formulas either way. Default true. */
   inlineMath?: boolean;
 }
