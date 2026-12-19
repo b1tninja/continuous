@@ -614,6 +614,127 @@ export const FIXTURES: Record<string, Fixture> = {
     );
     store.dispatch({ type: "session/setActive" });
   },
+  /** The activity line: waiting 12 s for the first token */
+  "stream-waiting": ({ store }) => {
+    store.dispatch(newSession(session([user("Why?"), assistant("")])));
+    store.dispatch({ type: "session/setActive" });
+    store.dispatch({
+      type: "session/noteStreamSent",
+      payload: { sentAt: Date.now() - 12_000, silenceLimitMs: 120_000 },
+    });
+  },
+  /** The activity line and the card while a long create_new_file streams */
+  "stream-tool-call": ({ store }) => {
+    const contents = Array.from(
+      { length: 340 },
+      (_, i) => `export const value${i} = ${i};`,
+    ).join("\n");
+    const raw = JSON.stringify({
+      filepath: "src/generated/values.ts",
+      contents,
+    }).slice(0, -2);
+    store.dispatch(
+      newSession(
+        session([
+          user("Write the values file"),
+          assistant("I will write the file."),
+        ]),
+      ),
+    );
+    store.dispatch({ type: "session/setActive" });
+    store.dispatch({
+      type: "session/noteStreamSent",
+      payload: { sentAt: Date.now() - 20_000, silenceLimitMs: 120_000 },
+    });
+    // The call arrives as the stream sends it: a name, then argument deltas
+    store.dispatch({
+      type: "session/streamUpdate",
+      payload: [
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call-1",
+              type: "function",
+              function: { name: "create_new_file", arguments: raw },
+            },
+          ],
+        },
+      ],
+    });
+  },
+  /** The activity line after 20 s with no data, on a cloud provider */
+  "stream-silent": ({ store }) => {
+    store.dispatch(
+      newSession(
+        session([user("Why?"), assistant(MARKDOWN_REPLY.slice(0, 120))]),
+      ),
+    );
+    store.dispatch({ type: "session/setActive" });
+    store.dispatch({
+      type: "session/noteStreamSent",
+      payload: { sentAt: Date.now() - 40_000, silenceLimitMs: 120_000 },
+    });
+    const realNow = Date.now;
+    Date.now = () => realNow() - 20_000;
+    store.dispatch({ type: "session/streamUpdate", payload: [] });
+    Date.now = realNow;
+  },
+  /** The same silence with Ollama, which sends a tool call only when it is whole */
+  "stream-silent-whole": ({ store }) => {
+    store.dispatch(
+      newSession(session([user("Why?"), assistant("Let me write the file.")])),
+    );
+    store.dispatch({ type: "session/setActive" });
+    store.dispatch({
+      type: "session/noteStreamSent",
+      payload: {
+        sentAt: Date.now() - 40_000,
+        silenceLimitMs: 300_000,
+        toolCallsArriveWhole: true,
+      },
+    });
+    const realNow = Date.now;
+    Date.now = () => realNow() - 25_000;
+    store.dispatch({ type: "session/streamUpdate", payload: [] });
+    Date.now = realNow;
+  },
+  /** A tool that has run for 42 s while the agent goes on by itself */
+  "stream-running": ({ store }) => {
+    store.dispatch(
+      newSession(
+        session([
+          user("Where is parseConfig used?"),
+          assistant("I will look it up.", [
+            {
+              toolCallId: "call-1",
+              toolCall: {
+                id: "call-1",
+                type: "function",
+                function: {
+                  name: "code_navigation",
+                  arguments: JSON.stringify({ symbol: "parseConfig" }),
+                },
+              },
+              status: "generated",
+              parsedArgs: { symbol: "parseConfig" },
+            },
+          ]),
+        ]),
+      ),
+    );
+    // Loading a session marks a call that was running as cut off, so it
+    // starts running here, 42 s ago
+    const realNow = Date.now;
+    Date.now = () => realNow() - 42_000;
+    store.dispatch({
+      type: "session/setToolCallCalling",
+      payload: { toolCallId: "call-1" },
+    });
+    Date.now = realNow;
+    store.dispatch({ type: "session/setActive" });
+  },
   /** A tool call card waiting for approval, then one that finished */
   "tool-call": ({ store }) => {
     store.dispatch(
