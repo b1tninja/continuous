@@ -1589,6 +1589,19 @@ export interface PromptProgress {
   timeMs: number;
 }
 
+/**
+ * A request failed in a way worth retrying and is tried again after
+ * `waitMs`: try number `attempt` of at most `of`. `reason` is a fixed label,
+ * never the provider's error text.
+ */
+export interface RetryNotice {
+  attempt: number;
+  of: number;
+  waitMs: number;
+  reason:
+    "rate limited" | "server overloaded" | "server error" | "connection lost";
+}
+
 export interface AssistantChatMessage {
   role: "assistant";
   content: MessageContent;
@@ -1607,6 +1620,12 @@ export interface AssistantChatMessage {
    * reply. Never sent when recovery is off.
    */
   recoveryHold?: "start" | "end";
+  /**
+   * Set only on the notice that a failed request is tried again after a wait
+   * (core/llm/retryNotice.ts), and `"end"` when the next try starts to stream.
+   * Such a message has no content and is not part of the reply.
+   */
+  retryNotice?: RetryNotice | "end";
   /**
    * The account that answered, for a model with routes (models.yaml). Set
    * on the message that carries the usage.

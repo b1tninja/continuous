@@ -117,7 +117,10 @@ describe("withRetryPolicy", () => {
     const err: any = await withRetryPolicy(fn, { policy: fast }).catch(
       (e: any) => e,
     );
-    expect(err.message).toMatch(/after 4 retries: HTTP 429/);
+    expect(err.message).toMatch(
+      /^Gave up after 4 attempts with \d+ s of waits between them \(last answer HTTP 429\): HTTP 429/,
+    );
+    expect(err.attempts).toBe(4);
     expect(err.cause.message).toBe("HTTP 429");
     expect(fn).toHaveBeenCalledTimes(4);
   });

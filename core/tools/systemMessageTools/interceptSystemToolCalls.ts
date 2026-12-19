@@ -16,9 +16,10 @@ import {
 /**
  * What a streamed assistant message carries besides its text: the token
  * counts (on the final chunk), the account that answered (a model with
- * routes) and a local server's prompt progress. They belong to the message,
- * not to its text, so they are passed on once, after the text, even when the
- * message has no text: the final usage chunk and progress updates have none.
+ * routes), a local server's prompt progress and a retry notice. They belong
+ * to the message, not to its text, so they are passed on once, after the
+ * text, even when the message has no text: the final usage chunk, progress
+ * updates and retry notices have none.
  */
 function messageMeta(message: ChatMessage): ChatMessage | undefined {
   const {
@@ -28,6 +29,7 @@ function messageMeta(message: ChatMessage): ChatMessage | undefined {
     routeModel,
     promptProgress,
     recoveryHold,
+    retryNotice,
   } = message as ChatMessage & {
     usage?: unknown;
     route?: string;
@@ -35,8 +37,11 @@ function messageMeta(message: ChatMessage): ChatMessage | undefined {
     routeModel?: string;
     promptProgress?: unknown;
     recoveryHold?: unknown;
+    retryNotice?: unknown;
   };
-  if (!usage && !promptProgress && !recoveryHold) return undefined;
+  if (!usage && !promptProgress && !recoveryHold && !retryNotice) {
+    return undefined;
+  }
   return {
     role: "assistant",
     content: "",
@@ -46,6 +51,7 @@ function messageMeta(message: ChatMessage): ChatMessage | undefined {
     ...(routeModel ? { routeModel } : {}),
     ...(promptProgress ? { promptProgress } : {}),
     ...(recoveryHold ? { recoveryHold } : {}),
+    ...(retryNotice ? { retryNotice } : {}),
   } as ChatMessage;
 }
 
@@ -58,6 +64,7 @@ function withoutMeta(message: AssistantChatMessage): AssistantChatMessage {
     routeModel: _routeModel,
     promptProgress: _promptProgress,
     recoveryHold: _recoveryHold,
+    retryNotice: _retryNotice,
     ...rest
   } = message;
   return rest;
