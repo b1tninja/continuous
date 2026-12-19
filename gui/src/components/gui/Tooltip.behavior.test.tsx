@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToolTip } from "./Tooltip";
 
@@ -36,6 +42,12 @@ async function openTooltip() {
     () => expect(document.querySelector(".react-tooltip__show")).not.toBeNull(),
     { timeout: 2000 },
   );
+  // react-tooltip adds `react-tooltip__show` first and calls `afterShow` from
+  // an effect after that commit; only then does ToolTip set `open` and attach
+  // its capture-phase keydown listener. waitFor can resolve in that gap, and a
+  // key pressed there is lost (17 of 40 runs under CPU load). Flush the
+  // pending effects so the listener is attached before the test types.
+  await act(async () => {});
 }
 
 describe("ToolTip with react-tooltip", () => {
