@@ -37,6 +37,8 @@ import { telemetryService } from "../../telemetry/telemetryService.js";
 import { formatError } from "../../util/formatError.js";
 import { logger } from "../../util/logger.js";
 import { setUserNoticeSink, userNotice } from "../../util/userNotice.js";
+import { toolCallsArriveWhole } from "../activityStatus.js";
+import { ActivityStore } from "../activityStore.js";
 
 import {
   handleAutoCompaction,
@@ -182,6 +184,8 @@ export function useChat({
   >(undefined);
   // The reasoning of the reply now streaming, shown live; null when none
   const [liveReasoning, setLiveReasoning] = useState<string | null>(null);
+  // What the model's request has delivered, for the spinner row
+  const [activity] = useState(() => new ActivityStore());
   const [responseStartTime, setResponseStartTime] = useState<number | null>(
     null,
   );
@@ -407,6 +411,7 @@ export function useChat({
     const live = services.model?.getState?.();
     const turnModel = live?.model ?? model;
     const turnLlmApi = live?.llmApi ?? llmApi;
+    activity.begin(Date.now(), toolCallsArriveWhole(turnModel));
 
     let failed = false;
     try {
@@ -433,13 +438,23 @@ export function useChat({
       );
       streamCallbacks.onModelStreaming = (streaming: boolean) => {
         modelStreamingRef.current = streaming;
+        if (streaming) activity.begin();
+        else activity.end();
       };
+      const onReasoningChunk = streamCallbacks.onReasoning;
+      streamCallbacks.onReasoning = (text: string) => {
+        activity.data("thinking", text.length);
+        onReasoningChunk(text);
+      };
+      streamCallbacks.onToolCallDelta = (chars: number, name?: string) =>
+        activity.data("tool-call", chars, Date.now(), name);
       // What the request in flight has streamed, for Stop to keep; a reply
       // that completed is written to the history by the stream itself
       partialReplyRef.current = "";
       const onContent = streamCallbacks.onContent;
       streamCallbacks.onContent = (text: string) => {
         partialReplyRef.current += text;
+        activity.data("writing", text.length);
         onContent(text);
       };
       const onContentComplete = streamCallbacks.onContentComplete;
@@ -1165,6 +1180,7 @@ export function useChat({
     isWaitingForResponse,
     isReadingReply,
     promptProgress,
+    activity,
     liveReasoning,
     responseStartTime,
     isCompacting,

@@ -222,6 +222,10 @@ function processChunk(options: ProcessChunkOptions): {
   if (choice.delta.tool_calls) {
     for (const toolCallDelta of choice.delta.tool_calls) {
       processToolCallDelta(toolCallDelta, toolCallsMap, indexToIdMap);
+      callbacks?.onToolCallDelta?.(
+        toolCallDelta.function?.arguments?.length ?? 0,
+        toolCallDelta.function?.name || undefined,
+      );
     }
   }
 
