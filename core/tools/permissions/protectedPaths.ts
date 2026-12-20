@@ -351,33 +351,41 @@ export function isPowerShellProfilePath(p: string): boolean {
 }
 
 /**
- * How many leading segments of `segs` are folders the workspace sits in, and
+ * How many leading segments of `low` are folders the workspace sits in, and
  * not part of it. A folder named `.claude` or `.vscode` above the workspace
- * says nothing about the files inside it: the workspace's own folder (the last
- * segment of `cwd`) and everything under it still count. `cwd` is normalised
- * like `p`; a path outside it has no such prefix.
+ * says nothing about the files inside it. `roots` are the workspace folders
+ * the IDE or CLI was opened on (never a command's working directory, which
+ * the model can move), normalised like the path and lower-cased. The root's
+ * own last segment and everything under it still count, so a root that is
+ * itself inside a config folder (`<repo>/.git`) stays protected. A path in no
+ * root, and a call with no roots, skip nothing: the whole path is judged.
  */
-function ancestorCount(low: string[], cwd: string | undefined): number {
-  if (!cwd) return 0;
-  const base = cwd
-    .split("/")
-    .filter((s) => s !== "" && s !== ".")
-    .map((s) => s.toLowerCase());
-  if (base.length < 2 || base.length > low.length) return 0;
-  return base.every((s, i) => low[i] === s) ? base.length - 1 : 0;
+export function rootAncestorCount(
+  low: string[],
+  roots: readonly string[] | undefined,
+): number {
+  let skip = 0;
+  let found = false;
+  for (const root of roots ?? []) {
+    const base = root
+      .split("/")
+      .filter((s) => s !== "" && s !== ".")
+      .map((s) => s.toLowerCase());
+    if (base.length === 0 || base.length > low.length) continue;
+    if (!base.every((s, i) => low[i] === s)) continue;
+    // Nested roots: the one that skips least protects most.
+    const n = base.length - 1;
+    skip = found ? Math.min(skip, n) : n;
+    found = true;
+  }
+  return skip;
 }
 
-export function isConfigPath(p: string, cwd?: string): boolean {
+export function isConfigPath(p: string, roots?: readonly string[]): boolean {
   const all = p.split("/").filter((s) => s !== "" && s !== ".");
   if (isPowerShellProfilePath(p)) return true;
-  const low = all
-    .map((s) => s.toLowerCase())
-    .slice(
-      ancestorCount(
-        all.map((s) => s.toLowerCase()),
-        cwd,
-      ),
-    );
+  const folded = all.map((s) => s.toLowerCase());
+  const low = folded.slice(rootAncestorCount(folded, roots));
   if (low.some((s) => CONFIG_DIRS.has(s))) return true;
   for (let i = 0; i + 1 < low.length; i++) {
     for (const [a, b] of CONFIG_DIR_PAIRS) {

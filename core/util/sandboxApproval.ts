@@ -100,7 +100,9 @@ function pathProblem(
     entryHits(e, abs),
   );
   if (denied) return `${abs} is denied (${denied})`;
-  const hit = protectedPathHit(abs, ["secret", "config"], plan.homeDir, cwd);
+  const hit = protectedPathHit(abs, ["secret", "config"], plan.homeDir, cwd, [
+    plan.workspace,
+  ]);
   if (hit) return `${abs} is a protected ${hit.kind} path`;
   return undefined;
 }

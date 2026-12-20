@@ -175,6 +175,8 @@ export function protectedPathHit(
   kinds: ProtectedKind[],
   home: string = defaultHome(),
   cwd?: string,
+  /** The workspace folders the session was opened on; see rootAncestorCount. */
+  roots?: readonly string[],
 ): ProtectedHit | undefined {
   if (!raw) return undefined;
   // `$PROFILE` is a PowerShell profile (D-012), whatever it expands to
@@ -189,9 +191,9 @@ export function protectedPathHit(
   if (kinds.includes("secret") && isSecretPath(path)) {
     return { kind: "secret", path };
   }
-  // Folders above the working directory are not part of the workspace.
-  const root = cwd ? normalizeProtectedPath(cwd, home) : undefined;
-  if (kinds.includes("config") && isConfigPath(path, root)) {
+  // Folders above a workspace root are not part of the workspace.
+  const normRoots = roots?.map((r) => normalizeProtectedPath(r, home));
+  if (kinds.includes("config") && isConfigPath(path, normRoots)) {
     return { kind: "config", path };
   }
   // An 8.3 name can be another spelling of a protected file. Judge the path as

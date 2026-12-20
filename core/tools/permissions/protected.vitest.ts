@@ -193,17 +193,16 @@ describe("config paths", () => {
 });
 
 describe("a workspace that sits under a config folder", () => {
-  const cwd = "C:/Users/me/.claude/worktrees/app";
-  const at = (p: string) =>
-    protectedPathHit(p, ["secret", "config"], HOME, cwd);
+  const root = "C:/Users/me/.claude/worktrees/app";
+  const at = (p: string, cwd = root, roots: string[] | null = [root]) =>
+    protectedPathHit(p, ["secret", "config"], HOME, cwd, roots ?? undefined);
 
-  it.each([
-    "a.txt",
-    "src/index.ts",
-    "C:/Users/me/.claude/worktrees/app/docs/readme.md",
-  ])("does not protect %s for being below the .claude folder above it", (p) => {
-    expect(at(p)).toBeUndefined();
-  });
+  it.each(["a.txt", "src/index.ts", `${root}/docs/readme.md`])(
+    "does not protect %s for being below the .claude folder above the root",
+    (p) => {
+      expect(at(p)).toBeUndefined();
+    },
+  );
 
   it.each([
     ".git/hooks/pre-commit",
@@ -211,7 +210,7 @@ describe("a workspace that sits under a config folder", () => {
     ".claude/commands/x.md",
     ".vscode/tasks.json",
     ".github/workflows/ci.yml",
-    "C:/Users/me/.claude/worktrees/app/.husky/pre-commit",
+    `${root}/.husky/pre-commit`,
   ])("still protects the workspace's own %s", (p) => {
     expect(at(p)?.kind).toBe("config");
   });
@@ -225,17 +224,43 @@ describe("a workspace that sits under a config folder", () => {
     expect(at(p)?.kind).toBe("config");
   });
 
-  it("still protects every path when no working directory is known", () => {
+  it("judges the whole path when no workspace root is known", () => {
+    expect(at("a.txt", root, null)?.kind).toBe("config");
+    expect(at("a.txt", root, [])?.kind).toBe("config");
     expect(
-      protectedPathHit("C:/Users/me/.claude/a.txt", ["config"], HOME),
-    ).toEqual({ kind: "config", path: "~/.claude/a.txt" });
+      protectedPathHit("C:/Users/me/.claude/a.txt", ["config"], HOME)?.path,
+    ).toBe("~/.claude/a.txt");
   });
 
-  it("still protects the workspace folder itself when it is a config folder", () => {
-    expect(
-      protectedPathHit("a.txt", ["config"], HOME, "C:/Users/me/proj/.vscode")
-        ?.kind,
-    ).toBe("config");
+  // A command's cwd is the model's to choose. It must not move the exemption.
+  it.each([
+    ["C:/Users/me/proj/.git/hooks", "pre-commit"],
+    ["C:/Users/me/proj/.git/hooks/sub", "../pre-commit"],
+    ["C:/Users/me/proj/.claude/skills/x", "SKILL.md"],
+    ["C:/Users/me/proj/.claude/skills/x/y", "SKILL.md"],
+    ["C:/Users/me/proj/.vscode/sub", "tasks.json"],
+    ["C:/Users/me/proj/.husky/_", "pre-commit"],
+    ["C:/Users/me/proj/.github/workflows/sub", "ci.yml"],
+  ])("keeps %s + %s protected: a cwd inside a config folder", (cwd, p) => {
+    expect(at(p, cwd, ["C:/Users/me/proj"])?.kind).toBe("config");
+  });
+
+  it("keeps the same files protected when the root is under .claude too", () => {
+    expect(at("pre-commit", `${root}/.git/hooks`)?.kind).toBe("config");
+    expect(at("SKILL.md", `${root}/.claude/skills/x`)?.kind).toBe("config");
+    expect(at("tasks.json", `${root}/.vscode/sub`)?.kind).toBe("config");
+    expect(at("ci.yml", `${root}/.github/workflows/sub`)?.kind).toBe("config");
+  });
+
+  it("protects a root that is itself a config folder (opened on <repo>/.git)", () => {
+    const git = "C:/Users/me/proj/.git";
+    expect(at("hooks/pre-commit", git, [git])?.kind).toBe("config");
+    expect(at("a.txt", git, [git])?.kind).toBe("config");
+  });
+
+  it("takes the root that exempts least when roots nest", () => {
+    const inner = `${root}/.git`;
+    expect(at("hooks/x", inner, [root, inner])?.kind).toBe("config");
   });
 });
 
