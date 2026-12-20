@@ -7,6 +7,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { latestToolCallEvidence } from "../../redux/thunks/toolCallEvidence";
 import { useContext, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { parseContextOverflow } from "core/llm/contextOverflow";
 import { parseMissingSecretNames } from "core/util/unresolvedSecrets";
@@ -15,6 +16,7 @@ import { MissingSecretsPanel } from "../../components/config/MissingSecretsPanel
 import { useEditModel } from "../../components/mainInput/Lump/useEditBlock";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
 import { OPEN_MODEL_SELECT_EVENT } from "../../components/modelSelection/ModelSelect";
+import { useProviderSetupDialog } from "../../components/ProviderSetup/useProviderSetupDialog";
 import ToggleDiv from "../../components/ToggleDiv";
 import { useAuth } from "../../context/Auth";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
@@ -28,6 +30,7 @@ import {
   retryPlanFor,
 } from "../../redux/thunks/retryFailedRequest";
 import { analyzeError } from "../../util/errorAnalysis";
+import { CONFIG_ROUTES } from "../../util/navigation";
 import {
   describeRetries,
   describeTransientFailure,
@@ -36,6 +39,22 @@ import {
   localServerFailureText,
   transientFailure,
 } from "../../util/transientFailure";
+
+/**
+ * The provider refused the request's credentials: a bad, expired or revoked
+ * key or token. Bedrock says so in words rather than with a status code.
+ */
+const REFUSED_KEY =
+  /make sure your API Key is valid|Bedrock rejected the API key|invalid api key|incorrect api key|invalid x-api-key|UnrecognizedClientException|security token included in the request is (invalid|expired)|ExpiredToken/i;
+
+export function keyWasRefused(
+  statusCode: number | undefined,
+  message: string | undefined,
+): boolean {
+  return (
+    statusCode === 401 || statusCode === 403 || REFUSED_KEY.test(message ?? "")
+  );
+}
 
 interface StreamErrorProps {
   error: unknown;
@@ -152,6 +171,27 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
   ) : null;
 
   const handleEditModel = useEditModel();
+  const navigate = useNavigate();
+  const { openConnectionOf } = useProviderSetupDialog();
+
+  // Replaces this dialog with the setup flow at the model's key and
+  // endpoint; a model no connection lists is shown under Connections.
+  const editConnectionButton = (
+    <GhostButton
+      className="flex items-center"
+      onClick={() =>
+        openConnectionOf(selectedModel?.title, "credentials", () => {
+          dispatch(setShowDialog(false));
+          dispatch(setDialogMessage(undefined));
+          void navigate(CONFIG_ROUTES.PROVIDERS);
+        })
+      }
+    >
+      <KeyIcon className="mr-1.5 h-3.5 w-3.5" />
+      <span>Edit connection</span>
+    </GhostButton>
+  );
+  const keyRefused = keyWasRefused(statusCode, message);
 
   const configButton = (
     <GhostButton
@@ -275,6 +315,7 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
       <div className="flex flex-col gap-2">
         <span>{`It's possible that your API key is invalid.`}</span>
         <div className="flex flex-row flex-wrap gap-2">
+          {editConnectionButton}
           {checkKeysButton}
           {configButton}
         </div>
@@ -287,6 +328,23 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
       <div className="flex flex-col gap-2">
         <span>{`Likely cause: not authorized to access the model deployment.`}</span>
         <div className="flex flex-row flex-wrap gap-2">
+          {editConnectionButton}
+          {checkKeysButton}
+          {configButton}
+        </div>
+      </div>
+    );
+  }
+
+  // Refused in words (Bedrock): sending it again would be refused again
+  if (keyRefused && statusCode !== 401 && statusCode !== 403) {
+    errorContent = (
+      <div className="flex flex-col gap-2" data-testid="key-refused">
+        <span>
+          {`${providerName ?? "The provider"} refused the key or credentials of ${selectedModel?.title ?? "this model"}. Replace them under Edit connection, then send the message again.`}
+        </span>
+        <div className="flex flex-row flex-wrap gap-2">
+          {editConnectionButton}
           {checkKeysButton}
           {configButton}
         </div>
@@ -433,6 +491,7 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
               <span>View help documentation</span>
             </GhostButton>
           )}
+          {keyRefused && editConnectionButton}
           {apiKeyUrl && (
             <GhostButton
               className="flex items-center"

@@ -28,6 +28,13 @@ export interface ProviderConnectionRowProps {
   onCancelKeyAction: () => void;
   onKeyAction: () => void;
   onConvertToAccount: () => void;
+  /** Opens the config file at this connection's first entry. */
+  onOpenInFile?: () => void;
+  /**
+   * Set when the setup form cannot edit this connection (a provider it has
+   * no page for): why, shown on its disabled buttons.
+   */
+  formUnavailable?: string;
 }
 
 // 24 px high: the row's actions sit side by side and wrap in a narrow panel
@@ -124,12 +131,35 @@ export function ProviderConnectionRow(props: ProviderConnectionRowProps) {
       </div>
 
       <div className="flex flex-wrap gap-1 pl-6">
-        <Button {...ghost} onClick={props.onManageModels}>
+        <Button
+          {...ghost}
+          disabled={!!props.formUnavailable}
+          title={props.formUnavailable}
+          onClick={props.onManageModels}
+        >
           Manage models
         </Button>
-        <Button {...ghost} onClick={props.onEditConnection}>
+        <Button
+          {...ghost}
+          disabled={!!props.formUnavailable}
+          title={props.formUnavailable}
+          onClick={props.onEditConnection}
+        >
           Edit connection
         </Button>
+        {props.onOpenInFile && (
+          <Button
+            {...ghost}
+            title={
+              c.line
+                ? `Opens config.yaml at line ${c.line}, where this connection's first model is`
+                : "Opens config.yaml"
+            }
+            onClick={props.onOpenInFile}
+          >
+            Open in config.yaml
+          </Button>
+        )}
         <Button
           {...ghost}
           disabled={!props.onTestConnection}

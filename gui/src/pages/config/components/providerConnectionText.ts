@@ -85,10 +85,17 @@ export function authLabel(c: ProviderSetupConnection): {
     if (key.storedIn?.env) {
       return { text: `Key ${name} in ~/.continuous/.env`, tone: "ok" };
     }
-    if (key.storedIn) {
-      // Neither store has it: an environment variable, or nothing at all.
+    if (key.storedIn?.process) {
+      // Read last (after secure storage and the .env files), so a key
+      // saved here replaces it without touching the variable.
       return {
-        text: `Key ${name} from the environment (not in secure storage or ~/.continuous/.env)`,
+        text: `Key from the environment variable ${name} of the editor's process, set outside Continuous. Change it there and restart the editor, or Edit connection to save a key here, which is read first.`,
+        tone: "ok",
+      };
+    }
+    if (key.storedIn) {
+      return {
+        text: `Key ${name} not found in secure storage, ~/.continuous/.env or the editor's environment (a workspace .env may still set it). Edit connection to enter it.`,
         tone: "warning",
       };
     }
@@ -100,6 +107,12 @@ export function authLabel(c: ProviderSetupConnection): {
         ? "Key in plain text in providers.yaml"
         : "Key in plain text in config.yaml",
       tone: "warning",
+    };
+  }
+  if (key.envVar) {
+    return {
+      text: `${isBedrock(c.provider) ? "Bedrock API key" : "Key"} from the environment variable ${key.envVar} of the editor's process, set outside Continuous. Change it there and restart the editor, or Edit connection to save a key here, which is used instead.`,
+      tone: "ok",
     };
   }
   if (isBedrock(c.provider)) {

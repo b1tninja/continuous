@@ -2050,7 +2050,7 @@ export class Core {
     on("config/getProviderSetup", async () => {
       const secureStorageAvailable = await isSecureStorageAvailable(this.ide);
       const remembered = this.globalContext.get("preferredKeyStorage");
-      const { connections, editable } = readProviderConnections({
+      const { connections, editable, ...where } = readProviderConnections({
         providers: getGlobalProvidersPath(),
         models: getGlobalModelsPath(),
       });
@@ -2068,6 +2068,7 @@ export class Core {
             ? ("env" as const)
             : ("secure" as const),
         editable,
+        ...where,
       };
     });
 

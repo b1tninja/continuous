@@ -9,6 +9,7 @@ import { Button, Card } from "../../../components/ui";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useAppSelector } from "../../../redux/hooks";
 import { type KeyAction, ProviderConnectionRow } from "./ProviderConnectionRow";
+import { providerInfoFor, providerTitle } from "./providerConnectionText";
 
 /** What can be done about where this connection's key is kept, if anything. */
 function keyActionFor(
@@ -148,7 +149,22 @@ export function ProvidersCard() {
   }
 
   const connections = info?.connections ?? [];
+  const unlisted = info?.unlisted ?? [];
   const closeConfirm = () => setConfirming(undefined);
+
+  /** Opens the selected config file, at a 1-based line when there is one. */
+  function openAt(line: number | undefined) {
+    const uri = info?.configUri;
+    if (!uri) return undefined;
+    return () =>
+      line
+        ? ideMessenger.post("showLines", {
+            filepath: uri,
+            startLine: line - 1,
+            endLine: line - 1,
+          })
+        : ideMessenger.post("openFile", { path: uri });
+  }
 
   return (
     <Card>
@@ -172,9 +188,34 @@ export function ProvidersCard() {
         </Button>
       </div>
       {info && info.editable === false && (
-        <div className="px-3 pb-2 text-xs text-description-muted">
-          Models can only be saved to a local YAML config, and the selected
-          config is not one.
+        <div
+          className="px-3 pb-2 text-xs text-description-muted"
+          data-testid="providers-not-editable"
+        >
+          The selected config is not a local YAML file (for example a hub or
+          remote config), so its providers cannot be changed here. Choose a
+          local config in the config selector at the top of the panel, or change
+          the providers where that config is kept.
+        </div>
+      )}
+      {info?.problem && (
+        <div
+          className="flex flex-col items-start gap-1 px-3 pb-2 text-xs text-error"
+          role="alert"
+          data-testid="providers-problem"
+        >
+          <span>{info.problem}</span>
+          {info.configUri && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="my-0"
+              onClick={openAt(info.problemLine)}
+            >
+              Open config.yaml
+              {info.problemLine ? ` at line ${info.problemLine}` : ""}
+            </Button>
+          )}
         </div>
       )}
       {error && (
@@ -182,25 +223,28 @@ export function ProvidersCard() {
           {error}
         </div>
       )}
-      {info && connections.length === 0 && (
-        <div
-          className="flex flex-col items-start gap-2 px-3 pb-3 text-xs text-description-muted"
-          data-testid="providers-empty"
-        >
-          <span>
-            No providers are set up in this config yet. Connect one to choose
-            which of its models to use.
-          </span>
-          <Button
-            size="sm"
-            className="my-0"
-            onClick={() => openSetup()}
-            data-testid="add-provider-empty"
+      {info &&
+        !info.problem &&
+        connections.length === 0 &&
+        unlisted.length === 0 && (
+          <div
+            className="flex flex-col items-start gap-2 px-3 pb-3 text-xs text-description-muted"
+            data-testid="providers-empty"
           >
-            Add a provider
-          </Button>
-        </div>
-      )}
+            <span>
+              No providers are set up in this config yet. Connect one to choose
+              which of its models to use.
+            </span>
+            <Button
+              size="sm"
+              className="my-0"
+              onClick={() => openSetup()}
+              data-testid="add-provider-empty"
+            >
+              Add a provider
+            </Button>
+          </div>
+        )}
       {connections.length > 0 && (
         <ul className="m-0 list-none p-0" aria-label="Provider connections">
           {connections.map((c) => {
@@ -213,6 +257,11 @@ export function ProvidersCard() {
               initialProvider: c.provider,
               initialConnection: c.connection,
             };
+            // Without a page in the setup form it would open as another
+            // provider's form; the file is the way to edit it.
+            const formUnavailable = providerInfoFor(c)
+              ? undefined
+              : `The setup form has no page for ${providerTitle(c)}. Open its entry in config.yaml to change it.`;
             return (
               <ProviderConnectionRow
                 key={id}
@@ -241,7 +290,46 @@ export function ProvidersCard() {
                 onCancelKeyAction={closeConfirm}
                 onKeyAction={() => action && void runKeyAction(action)}
                 onConvertToAccount={() => void convertToAccount(c)}
+                onOpenInFile={openAt(c.line)}
+                formUnavailable={formUnavailable}
               />
+            );
+          })}
+        </ul>
+      )}
+      {unlisted.length > 0 && (
+        <ul
+          className="m-0 list-none p-0"
+          aria-label="Models defined another way"
+        >
+          {unlisted.map((entry, i) => {
+            const open = openAt(entry.line);
+            return (
+              <li
+                key={`${entry.name}-${entry.line ?? i}`}
+                className="flex flex-col gap-1 border-0 border-t border-solid border-border px-3 py-2 text-xs"
+                data-testid="unlisted-entry"
+              >
+                <span className="text-sm font-medium [overflow-wrap:anywhere]">
+                  {entry.name}
+                </span>
+                <span className="text-description-muted">
+                  {entry.reason}
+                  {entry.line ? ` config.yaml line ${entry.line}.` : ""}
+                </span>
+                {open && (
+                  <div className="flex pl-0">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="my-0 min-h-6"
+                      onClick={open}
+                    >
+                      Open in config.yaml
+                    </Button>
+                  </div>
+                )}
+              </li>
             );
           })}
         </ul>

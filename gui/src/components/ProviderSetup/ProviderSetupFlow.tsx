@@ -88,6 +88,7 @@ import {
   USE_FOR,
   useForLine,
 } from "./providerSetupUtils";
+import { authLabel } from "../../pages/config/components/providerConnectionText";
 import { ReviewStep } from "./ReviewStep";
 import { StartScreen } from "./StartScreen";
 import {
@@ -337,6 +338,34 @@ export function ProviderSetupFlow({
       ? undefined
       : { name: isLocal ? detectedName : undefined };
   const hasStoredKey = (configured?.key.state ?? "none") !== "none";
+
+  // A Bedrock connection opens with the way it signs in today: its profile,
+  // its key (in the config or AWS_BEARER_TOKEN_BEDROCK), or the default
+  // chain. The form's default (a key) would hide the profile and move the
+  // connection off it on save.
+  const authModeSet = useRef(false);
+  useEffect(() => {
+    if (!editing || !isBedrockProvider(provider.provider)) return;
+    if (authModeSet.current) return;
+    if (!editing.profile && !setup) return; // wait for how it signs in
+    authModeSet.current = true;
+    const mode = editing.profile
+      ? "profile"
+      : hasStoredKey || configured?.key.envVar
+        ? "apiKey"
+        : "default";
+    formMethods.setValue("authMode", mode);
+  }, [editing, setup, configured, provider.provider]);
+
+  // A replacement key goes where the current one is read: secure storage
+  // is read before ~/.continuous/.env, so one left there would win.
+  const storageTouched = useRef(false);
+  useEffect(() => {
+    if (storageTouched.current || enterKey) return;
+    const at = configured?.key.storedIn;
+    if (at?.secure) setStorage("secure");
+    else if (at?.env) setStorage("env");
+  }, [configured?.key.storedIn?.secure, configured?.key.storedIn?.env]);
 
   // Reuse the secret name the connection already refers to.
   useEffect(() => {
@@ -799,7 +828,10 @@ export function ProviderSetupFlow({
         <FormSelect
           id="keyStorage"
           value={storage}
-          onChange={(e) => setStorage(e.target.value as KeyStorage)}
+          onChange={(e) => {
+            storageTouched.current = true;
+            setStorage(e.target.value as KeyStorage);
+          }}
         >
           {storageChoices.map((o) => (
             <option key={o.value} value={o.value}>
@@ -808,6 +840,14 @@ export function ProviderSetupFlow({
           ))}
         </FormSelect>
       </div>
+      {configured && !enterKey && (
+        <span
+          className="text-xs [overflow-wrap:anywhere] text-description-muted"
+          data-testid="current-key"
+        >
+          In use now: {authLabel(configured).text}
+        </span>
+      )}
       {enterKey && (
         <span className="text-xs text-description-muted">
           Saved as <code>{enterKey.secretName}</code>. config.yaml already
