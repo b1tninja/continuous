@@ -182,7 +182,10 @@ export function textStreamReport(
   raw: string,
   calls: AssembledCall[],
 ): TextStreamReport {
-  const markers = (raw.match(/TOOL_NAME:|\[TOOL_CALLS\]/g) ?? []).length;
+  // A marker with nothing after it starts no call: Ministral has closed a
+  // call with `END[TOOL_CALLS]` as the last thing in the reply
+  const markers = (raw.match(/(?:TOOL_NAME:|\[TOOL_CALLS\])(?=\s*\S)/g) ?? [])
+    .length;
   const argumentBlocks = (raw.match(/END_ARG/g) ?? []).length;
   const keys = calls.reduce(
     (n, c) => n + Object.keys(argumentsObject(c.args) ?? {}).length,
