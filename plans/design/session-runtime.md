@@ -11,6 +11,15 @@ Status: design note, nothing built. Written 2026-12-20 for phase MS1 (rows MS1a,
 - **A switch is one reducer, `switchSession`.** It parks the runtime on screen and puts the target in its place in one synchronous step. It neither aborts nor saves. `newSession` keeps its current meaning: it replaces the conversation in place and stops it, which is what `onSwitch: stop`, compaction and Edit use.
 - **The rewrite is small where it is risky and new where it is large.** About ten files change behaviour, five UI-hosted drivers are made headless, and the rest is new modules. The work splits into 13 pull requests, each of which leaves one session working.
 
+## 0.1 Corrections from the build (2026-12-20)
+
+Pull requests 0, 1 and 2 are built on branches. Building them showed two statements in this note to be wrong. The code on those branches is right; where this note disagrees with the points below, follow these.
+
+- **`sessionWorkspaceDirectory` is a field of the session, not of the window.** Sections 1.3, 1.7 and the `SESSION_FIELD_SCOPE` listing in 3.1 call it a window field. `newSession` sets it from the loaded session's own folder, and start-up uses it beside `id` to tell whether the stored session belongs to this window. Left as a window field it would keep showing the previous session's folder after a switch. The window has 6 fields and the session 50.
+- **The environment freeze stays one value in the webview.** The row for it in 1.4 proposes a `Set<string>` and marks its reasoning as inferred. Core freezes one terminal shell per process (`setSessionTerminalShell`, `core/util/environmentSession.ts`), so a session that sends after another was asked about must ask core again. With a set, switching A, B, A would leave B's shell in force for A. The real fix is for core to key the freeze by session id and for the request to carry that id; only then can the webview state become per session. That is a later pull request, not part of 2.
+- **Call sites pull request 2 left on today's behaviour**, for pull request 3 and later to pass a session id to: `abortLoopWorkers` in `newSession` (`sessionSlice.ts`) and in Loop's Stop and "Stop now" (`loop.ts`); `runLoopItemSubagent` in `advanceLoop` (`loop.ts`); `isLoopWorkerLive` and `stopLoopWorker` in `AgentsList.tsx` and `LoopItemList.tsx`. Closing a runtime must call `forgetSessionDelta(id)`.
+- **Pull request 1 did not build an empty runtime.** `switchSession`'s "or new" case in pull request 3 needs one.
+
 ## 1. Inventory: everything that assumes one active session
 
 Counts are from Grep on `gui/src` with the pattern `\bgetState\(\)\.session\b|\bstate\.session\b|\b(s|store)\.session\b`.
