@@ -24,6 +24,7 @@ import {
 } from "../../redux/slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import {
+  archiveSession,
   refreshSessionMetadata,
   restoreTrashedSession,
   trashSession,
@@ -40,6 +41,7 @@ import { Button } from "../ui";
 import { HistoryTableRow } from "./HistoryTableRow";
 import { TrashSection } from "./TrashSection";
 import {
+  archiveFailureNotice,
   groupSessionsByDate,
   HistorySort,
   parseDate,
@@ -237,7 +239,7 @@ export function History() {
   const [undo, setUndo] = useState<{ sessionId: string; title: string } | null>(
     null,
   );
-  const [trashError, setTrashError] = useState<string | undefined>();
+  const [actionError, setActionError] = useState<string | undefined>();
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const refreshTrash = useCallback(async () => {
     try {
@@ -262,14 +264,14 @@ export function History() {
     session: BaseSessionMetadata,
     force = false,
   ): Promise<void> => {
-    setTrashError(undefined);
+    setActionError(undefined);
     let result;
     try {
       result = await dispatch(
         trashSession({ id: session.sessionId, force }),
       ).unwrap();
     } catch (error) {
-      setTrashError(
+      setActionError(
         `“${session.title}” could not be deleted: ${error instanceof Error ? error.message : String(error)}`,
       );
       return;
@@ -293,16 +295,34 @@ export function History() {
   };
 
   const restoreFromTrash = async (sessionId: string): Promise<void> => {
-    setTrashError(undefined);
+    setActionError(undefined);
     try {
       await dispatch(restoreTrashedSession(sessionId)).unwrap();
     } catch (error) {
-      setTrashError(
+      setActionError(
         `The session could not be restored: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     setUndo((u) => (u?.sessionId === sessionId ? null : u));
     void refreshTrash();
+  };
+
+  // Archive and Restore: core may refuse, and then the row stays where it
+  // was and the line below the search box says why
+  const archiveOrRestore = async (
+    session: BaseSessionMetadata,
+    archive: boolean,
+  ): Promise<void> => {
+    setActionError(undefined);
+    try {
+      await dispatch(
+        archiveSession({ sessionId: session.sessionId, archived: archive }),
+      ).unwrap();
+    } catch (error) {
+      setActionError(
+        archiveFailureNotice(session.title, archive, error, "history"),
+      );
+    }
   };
 
   const confirmDeletePermanently = (entry: TrashedSession) => {
@@ -420,16 +440,16 @@ export function History() {
               : "")}
       </div>
 
-      {(undo || trashError) && (
+      {(undo || actionError) && (
         <div
           role="status"
           className="mx-1 my-1 flex items-center gap-2 rounded-md bg-input px-2 py-1 text-xs"
           data-testid="history-undo"
         >
           <span className="min-w-0 flex-1 break-all">
-            {trashError ?? `“${undo!.title}” moved to the trash.`}
+            {actionError ?? `“${undo!.title}” moved to the trash.`}
           </span>
-          {undo && !trashError && (
+          {undo && !actionError && (
             <button
               type="button"
               ref={undoButtonRef}
@@ -446,7 +466,7 @@ export function History() {
             className="cursor-pointer border-none bg-transparent p-0 text-description"
             onClick={() => {
               setUndo(null);
-              setTrashError(undefined);
+              setActionError(undefined);
             }}
           >
             <XMarkIcon className="h-4 w-4" />
@@ -530,6 +550,7 @@ export function History() {
                   sessionMetadata={session}
                   index={i}
                   onDelete={deleteToTrash}
+                  onArchive={archiveOrRestore}
                   match={messageMatches.get(session.sessionId)}
                 />
               ))}
@@ -555,6 +576,7 @@ export function History() {
                       sessionMetadata={session}
                       index={sessionIndex}
                       onDelete={deleteToTrash}
+                      onArchive={archiveOrRestore}
                       match={messageMatches.get(session.sessionId)}
                     />
                   ))}
@@ -619,6 +641,7 @@ export function History() {
                             sessionMetadata={session}
                             index={first + i}
                             onDelete={deleteToTrash}
+                            onArchive={archiveOrRestore}
                             match={messageMatches.get(session.sessionId)}
                           />
                         ))}
@@ -649,6 +672,7 @@ export function History() {
                       index={active.length + i}
                       archived
                       onDelete={deleteToTrash}
+                      onArchive={archiveOrRestore}
                       match={messageMatches.get(session.sessionId)}
                     />
                   ))}

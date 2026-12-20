@@ -8,6 +8,28 @@ export const parseDate = (date: string): Date => {
   return dateObj;
 };
 
+/**
+ * What the person is told when core refuses to archive or restore a session,
+ * or the request fails: why, what stayed as it was, and what to do next.
+ */
+export function archiveFailureNotice(
+  title: string,
+  archived: boolean,
+  error: unknown,
+  where: "history" | "tab",
+): string {
+  // unwrap() throws RTK's serialized error, a plain object with a message
+  const message = (error as { message?: unknown } | undefined)?.message;
+  const reason = typeof message === "string" ? message : String(error);
+  const name = `“${title || "Untitled session"}”`;
+  if (!archived) {
+    return `${name} could not be restored: ${reason}. It is still in the Archived group; try Restore again, or check that the session still exists in the Trash.`;
+  }
+  return where === "tab"
+    ? `${name} could not be archived: ${reason}. The tab is still open and the chat is not archived; try again, or open History to check that the chat still exists.`
+    : `${name} could not be archived: ${reason}. It is still in the list; try Archive again, or reopen History if the list is out of date.`;
+}
+
 export interface SessionGroup {
   label: string;
   sessions: BaseSessionMetadata[];

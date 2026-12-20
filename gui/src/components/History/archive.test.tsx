@@ -85,8 +85,29 @@ function archivedAt(
 }
 
 describe("History with archived sessions", () => {
-  async function renderHistory() {
+  async function renderHistory(
+    refuse?: (data: { archived: boolean }) => boolean,
+  ) {
     const mockIdeMessenger = new MockIdeMessenger();
+    if (refuse) {
+      // Core's list, which a refused change is reconciled against
+      const archivedInCore: Record<string, number> = {};
+      mockIdeMessenger.responseHandlers["history/list"] = async () => [
+        session("one", "First chat"),
+        {
+          ...session("two", "Second chat"),
+          ...(archivedInCore.two && { archived: archivedInCore.two }),
+        },
+      ];
+      const answer = mockIdeMessenger.responseHandlers["history/archive"]!;
+      mockIdeMessenger.responseHandlers["history/archive"] = async (data) => {
+        if (refuse(data))
+          throw new Error(`Session ${data.id} is not in the list`);
+        if (data.archived) archivedInCore[data.id] = 7;
+        else delete archivedInCore[data.id];
+        return answer(data);
+      };
+    }
     const rendered = await renderWithProviders(<History />, {
       mockIdeMessenger,
     });
@@ -130,5 +151,42 @@ describe("History with archived sessions", () => {
     expect(archivedAt(store, "two")).toBeUndefined();
     expect(screen.queryByTestId("history-archived")).toBe(null);
     expect(screen.getByText("Second chat")).toBeTruthy();
+  });
+
+  it("a refused Archive leaves the row and says why and what to do", async () => {
+    const { store } = await renderHistory(() => true);
+    const row = screen.getByText("Second chat").closest("tr")!;
+    fireEvent.mouseEnter(row);
+    fireEvent.click(within(row).getByTestId("history-row-archive-1"));
+    await act(async () => {});
+    await act(async () => {});
+    expect(archivedAt(store, "two")).toBeUndefined();
+    expect(screen.queryByTestId("history-archived")).toBe(null);
+    expect(screen.getByText("Second chat")).toBeTruthy();
+    const notice = screen.getByTestId("history-undo");
+    expect(notice.textContent).toContain("“Second chat” could not be archived");
+    expect(notice.textContent).toContain("is not in the list");
+    expect(notice.textContent).toContain("try Archive again");
+  });
+
+  it("a refused Restore keeps the session archived and says why", async () => {
+    const { store } = await renderHistory((d) => !d.archived);
+    const row = screen.getByText("Second chat").closest("tr")!;
+    fireEvent.mouseEnter(row);
+    fireEvent.click(within(row).getByTestId("history-row-archive-1"));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId("history-archived-toggle"));
+    const archivedRow = screen.getByText("Second chat").closest("tr")!;
+    fireEvent.mouseEnter(archivedRow);
+    fireEvent.click(within(archivedRow).getByTestId("history-row-restore-1"));
+    await act(async () => {});
+    await act(async () => {});
+    expect(archivedAt(store, "two")).toEqual(expect.any(Number));
+    expect(screen.getByTestId("history-archived-toggle").textContent).toBe(
+      "Archived (1)",
+    );
+    const notice = screen.getByTestId("history-undo");
+    expect(notice.textContent).toContain("“Second chat” could not be restored");
+    expect(notice.textContent).toContain("try Restore again");
   });
 });

@@ -24,9 +24,10 @@ import {
   updateSessionMetadata,
   updateSessionTitle,
 } from "../slices/sessionSlice";
-import { restoreSessions } from "../slices/uiSlice";
+import { archiveSessions, restoreSessions } from "../slices/uiSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { updateSelectedModelByRole } from "../thunks/updateSelectedModelByRole";
+import { trackPendingSave } from "../util/pendingSaves";
 import { saveSessionToCore } from "../util/sessionDelta";
 
 const MAX_TITLE_LENGTH = 100;
@@ -216,27 +217,48 @@ export const archiveSession = createAsyncThunk<
   void,
   { sessionId: string; archived: boolean },
   ThunkApiType
->("session/archive", async ({ sessionId, archived }, { dispatch, extra }) => {
-  dispatch(
-    updateSessionMetadata({
-      sessionId,
-      archived: archived ? Date.now() : undefined,
-    }),
-  ); // optimistic
-  if (!archived) dispatch(restoreSessions({ sessionIds: [sessionId] }));
-  const result = await extra.ideMessenger.request("history/archive", {
-    id: sessionId,
-    archived,
-  });
-  if (result.status === "error") {
-    void dispatch(refreshSessionMetadata({}));
-    throw new Error(result.error);
-  }
-  // The time core keeps (the first archive's, when it was archived already)
-  dispatch(
-    updateSessionMetadata({ sessionId, archived: result.content.archived }),
-  );
-});
+>(
+  "session/archive",
+  async ({ sessionId, archived }, { dispatch, extra, getState }) => {
+    const before = getState().session.allSessionMetadata.find(
+      (m) => m.sessionId === sessionId,
+    )?.archived;
+    const legacyAt = getState().ui.archivedSessions?.[sessionId];
+    // What was shown before, put back when core does not take the change
+    const revert = () => {
+      dispatch(updateSessionMetadata({ sessionId, archived: before }));
+      if (!archived && legacyAt !== undefined) {
+        dispatch(archiveSessions({ sessionIds: [sessionId], at: legacyAt }));
+      }
+      void dispatch(refreshSessionMetadata({}));
+    };
+    dispatch(
+      updateSessionMetadata({
+        sessionId,
+        archived: archived ? Date.now() : undefined,
+      }),
+    ); // optimistic
+    if (!archived) dispatch(restoreSessions({ sessionIds: [sessionId] }));
+    let result;
+    try {
+      result = await extra.ideMessenger.request("history/archive", {
+        id: sessionId,
+        archived,
+      });
+    } catch (error) {
+      revert();
+      throw error;
+    }
+    if (result.status === "error") {
+      revert();
+      throw new Error(result.error);
+    }
+    // The time core keeps (the first archive's, when it was archived already)
+    dispatch(
+      updateSessionMetadata({ sessionId, archived: result.content.archived }),
+    );
+  },
+);
 
 let archivedSessionsMigrated = false;
 
@@ -281,22 +303,6 @@ export const migrateArchivedSessions = createAsyncThunk<
   }
   return { moved, kept };
 });
-
-/**
- * This window left `sessionId` for another one: core takes it out of the
- * window's open set (history/close), so another window can trash or clean
- * it. Today a window has one live session, so leaving it closes it.
- */
-function closeLeftSession(
-  ideMessenger: IIdeMessenger,
-  sessionId: string,
-  nextId: string | undefined,
-): void {
-  if (!sessionId || sessionId === nextId) return;
-  void ideMessenger.request("history/close", { id: sessionId }).catch(() => {
-    // the lease ages out by itself
-  });
-}
 
 export const updateSession = createAsyncThunk<void, Session, ThunkApiType>(
   "session/update",
@@ -397,16 +403,17 @@ export const loadSession = createAsyncThunk<
     { sessionId, saveCurrentSession: save },
     { extra, dispatch, getState },
   ) => {
-    const leftId = getState().session.id;
     // save the session in the background
-    const saved = save
-      ? dispatch(
-          saveCurrentSession({
-            openNewSession: false,
-            generateTitle: true,
-          }),
-        )
-      : Promise.resolve();
+    // (the session left is closed in core by sessionOpenMiddleware, which
+    // waits for this save)
+    if (save) {
+      void dispatch(
+        saveCurrentSession({
+          openNewSession: false,
+          generateTitle: true,
+        }),
+      );
+    }
     const fetched = await fetchSessionToLoad(
       sessionId,
       () => getSession(extra.ideMessenger, sessionId),
@@ -432,10 +439,6 @@ export const loadSession = createAsyncThunk<
       return;
     }
     dispatch(newSession(session));
-    // Closed once its last save is in, so that save does not mark it open again
-    void Promise.resolve(saved).finally(() =>
-      closeLeftSession(extra.ideMessenger, leftId, sessionId),
-    );
 
     // Restore selected chat model from session, if present
     if (session.chatModelTitle) {
@@ -784,69 +787,72 @@ export const saveCurrentSession = createAsyncThunk<
       return;
     }
 
-    if (openNewSession) {
-      dispatch(newSession());
-    }
+    // Marked before the new session is shown: leaving this one is closed in
+    // core only after the save below (sessionOpenMiddleware waits for it)
+    const saveSettled = trackPendingSave(session.id);
+    try {
+      if (openNewSession) {
+        dispatch(newSession());
+      }
 
-    const selectedChatModel = selectSelectedChatModel(getState());
+      const selectedChatModel = selectSelectedChatModel(getState());
 
-    // New session has already been dispatched
-    // Now save previous session and update chat title if relevant
-    let title = session.title;
-    if (title === NEW_SESSION_TITLE) {
-      if (
-        !getState().config.config?.disableSessionTitles &&
-        selectedChatModel
-      ) {
-        let assistantResponse = session.history
-          ?.filter((h) => h.message.role === "assistant")[0]
-          ?.message?.content?.toString();
+      // New session has already been dispatched
+      // Now save previous session and update chat title if relevant
+      let title = session.title;
+      if (title === NEW_SESSION_TITLE) {
+        if (
+          !getState().config.config?.disableSessionTitles &&
+          selectedChatModel
+        ) {
+          let assistantResponse = session.history
+            ?.filter((h) => h.message.role === "assistant")[0]
+            ?.message?.content?.toString();
 
-        if (assistantResponse && generateTitle) {
-          try {
-            const result = await extra.ideMessenger.request(
-              "chatDescriber/describe",
-              {
-                text: assistantResponse,
-              },
-            );
-            if (result.status === "success" && result.content) {
-              title = result.content;
+          if (assistantResponse && generateTitle) {
+            try {
+              const result = await extra.ideMessenger.request(
+                "chatDescriber/describe",
+                {
+                  text: assistantResponse,
+                },
+              );
+              if (result.status === "success" && result.content) {
+                title = result.content;
+              }
+            } catch (e) {
+              console.error("Error generating chat title", e);
             }
-          } catch (e) {
-            console.error("Error generating chat title", e);
           }
         }
+        // Fallbacks if above doesn't work out or session titles disabled
+        if (title === NEW_SESSION_TITLE) {
+          title = getChatTitleFromMessage(session.history[0].message);
+        }
       }
-      // Fallbacks if above doesn't work out or session titles disabled
-      if (title === NEW_SESSION_TITLE) {
-        title = getChatTitleFromMessage(session.history[0].message);
+      // More fallbacks in case of no title
+      if (!title.length) {
+        const metadata = session.allSessionMetadata.find(
+          (m) => m.sessionId === session.id,
+        );
+        if (metadata?.title) {
+          title = metadata.title;
+        }
       }
-    }
-    // More fallbacks in case of no title
-    if (!title.length) {
-      const metadata = session.allSessionMetadata.find(
-        (m) => m.sessionId === session.id,
+      if (!title.length) {
+        title = NEW_SESSION_TITLE;
+      }
+
+      const updatedSession = sessionToSave(
+        session,
+        title,
+        selectedChatModel?.title ?? null,
       );
-      if (metadata?.title) {
-        title = metadata.title;
-      }
-    }
-    if (!title.length) {
-      title = NEW_SESSION_TITLE;
-    }
 
-    const updatedSession = sessionToSave(
-      session,
-      title,
-      selectedChatModel?.title ?? null,
-    );
-
-    const result = await dispatch(updateSession(updatedSession));
-    if (openNewSession) {
-      // Left for the new session, and its last save is in
-      closeLeftSession(extra.ideMessenger, session.id, getState().session.id);
+      const result = await dispatch(updateSession(updatedSession));
+      unwrapResult(result);
+    } finally {
+      saveSettled();
     }
-    unwrapResult(result);
   },
 );

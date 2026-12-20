@@ -9,7 +9,9 @@ import {
   loadSession,
   migrateArchivedSessions,
   resetArchivedSessionsMigration,
+  restoreWorkspaceSession,
   saveCurrentSession,
+  updateSession,
 } from "./session";
 
 const WORKSPACE = "file:///Users/user/workspace1";
@@ -109,6 +111,108 @@ describe("leaving a session closes it in core", () => {
   });
 });
 
+describe("every way of leaving a session closes it in core", () => {
+  const types = (calls: { type: string; data: any }[]) =>
+    calls.map((c) => `${c.type}:${c.data?.id ?? ""}`);
+
+  it("a bare newSession (error page, fork, edit, tab bar) closes the one left", async () => {
+    const { store, calls } = setup();
+    store.dispatch(newSession(savedSession("left")));
+    store.dispatch(newSession());
+    await settle();
+    expect(types(calls)).toContain("history/close:left");
+  });
+
+  it("waits for a save still in flight before it closes", async () => {
+    const { store, messenger, calls } = setup();
+    store.dispatch(newSession(savedSession("left")));
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    messenger.responseHandlers["history/save"] = async () => {
+      await gate;
+      return { rev: "1" } as any;
+    };
+    const saving = store.dispatch(updateSession(savedSession("left")));
+    await settle();
+    store.dispatch(newSession());
+    await settle();
+    expect(types(calls)).not.toContain("history/close:left");
+    release();
+    await saving;
+    await settle();
+    const t = types(calls);
+    expect(t).toContain("history/close:left");
+    expect(t.indexOf("history/close:left")).toBeGreaterThan(
+      Math.max(
+        t.lastIndexOf("history/save:"),
+        t.lastIndexOf("history/saveDelta:"),
+      ),
+    );
+  });
+
+  it("does not close a session that is shown again before the close", async () => {
+    const { store, calls } = setup();
+    store.dispatch(newSession(savedSession("a")));
+    store.dispatch(newSession(savedSession("b")));
+    store.dispatch(newSession(savedSession("a")));
+    await settle();
+    expect(types(calls)).not.toContain("history/close:a");
+    expect(types(calls)).toContain("history/close:b");
+  });
+
+  it("does not close a session that was never shown with messages", async () => {
+    const { store, calls } = setup();
+    store.dispatch(newSession());
+    store.dispatch(newSession());
+    await settle();
+    expect(calls.map((c) => c.type)).not.toContain("history/close");
+  });
+});
+
+describe("a shown session is opened in core", () => {
+  const opens = (calls: { type: string; data: any }[]) =>
+    calls.filter((c) => c.type === "history/open").map((c) => c.data.id);
+
+  it("opens a loaded session, once", async () => {
+    const { store, calls } = setup();
+    await store.dispatch(
+      loadSession({ sessionId: "next", saveCurrentSession: false }),
+    );
+    await settle();
+    expect(opens(calls)).toEqual(["next"]);
+  });
+
+  it("opens a new session only once it has a message, so no empty session is opened", async () => {
+    const { store, calls } = setup();
+    const empty = store.getState().session.id;
+    store.dispatch(newSession());
+    await settle();
+    expect(opens(calls)).toEqual([]);
+    store.dispatch(newSession(savedSession("with-message")));
+    await settle();
+    expect(opens(calls)).toEqual(["with-message"]);
+    expect(empty).not.toBe("with-message");
+  });
+
+  it("opens the session start-up restores", async () => {
+    const { store, calls } = setup();
+    const id = store.getState().session.id;
+    await store.dispatch(restoreWorkspaceSession({ preferredId: id }));
+    await settle();
+    expect(opens(calls)).toEqual([id]);
+  });
+
+  it("opens a session again after it was left and shown again", async () => {
+    const { store, calls } = setup();
+    store.dispatch(newSession(savedSession("a")));
+    store.dispatch(newSession(savedSession("b")));
+    await settle();
+    store.dispatch(newSession(savedSession("a")));
+    await settle();
+    expect(opens(calls)).toEqual(["a", "b", "a"]);
+  });
+});
+
 describe("archive in core", () => {
   it("archives and restores through history/archive", async () => {
     const { store, calls } = setup();
@@ -125,6 +229,44 @@ describe("archive in core", () => {
     expect(
       store.getState().session.allSessionMetadata[0].archived,
     ).toBeUndefined();
+  });
+
+  it("a refused archive puts the list back as it was and throws", async () => {
+    const { store, messenger } = setup();
+    store.dispatch(setAllSessionMetadata([meta("a")]));
+    messenger.responseHandlers["history/list"] = async () => [meta("a")];
+    messenger.responseHandlers["history/archive"] = async () => {
+      throw new Error("Session a is not in the list");
+    };
+    await expect(
+      store
+        .dispatch(archiveSession({ sessionId: "a", archived: true }))
+        .unwrap(),
+    ).rejects.toMatchObject({ message: "Session a is not in the list" });
+    expect(
+      store.getState().session.allSessionMetadata[0].archived,
+    ).toBeUndefined();
+  });
+
+  it("a refused restore keeps the session archived, in core's list and the webview's own", async () => {
+    const { store, messenger } = setup();
+    store.dispatch(
+      setAllSessionMetadata([{ ...meta("a"), archived: 5 } as any]),
+    );
+    store.dispatch(archiveSessions({ sessionIds: ["a"], at: 5 }));
+    messenger.responseHandlers["history/list"] = async () => [
+      { ...meta("a"), archived: 5 },
+    ];
+    messenger.responseHandlers["history/archive"] = async () => {
+      throw new Error("refused");
+    };
+    await expect(
+      store
+        .dispatch(archiveSession({ sessionId: "a", archived: false }))
+        .unwrap(),
+    ).rejects.toBeTruthy();
+    expect(store.getState().session.allSessionMetadata[0].archived).toBe(5);
+    expect(store.getState().ui.archivedSessions).toEqual({ a: 5 });
   });
 
   it("moves the webview's own archive list to core once, keeping each time", async () => {
