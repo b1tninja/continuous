@@ -29,6 +29,8 @@ import indexingReducer from "./slices/indexingSlice";
 import { profilesReducer } from "./slices/profilesSlice";
 import sessionReducer from "./slices/sessionSlice";
 import tabsReducer from "./slices/tabsSlice";
+import { withRuntimes } from "./sessions/middleware";
+import runtimesReducer from "./sessions/runtimesSlice";
 import uiReducer from "./slices/uiSlice";
 
 const rootReducer = combineReducers({
@@ -40,6 +42,7 @@ const rootReducer = combineReducers({
   tabs: tabsReducer,
   profiles: profilesReducer,
   blockedCalls: blockedCallsReducer,
+  runtimes: runtimesReducer,
 });
 
 const saveSubsetFilters = [
@@ -134,12 +137,18 @@ export const migrations: MigrationManifest = {
       ui: { ...ui, policyLevels: normalizeLevels(ui.policyLevels).levels },
     };
   },
+  // The `runtimes` key is new and is never stored, so saved state needs no
+  // change: it carries over as it is.
+  "4": (state) => state as any,
 };
 
 const persistConfig = {
-  version: 3,
+  version: 4,
   key: "root",
   storage,
+  // Sessions parked in this window hold aborters and whole histories, and
+  // nothing restarts after a reload: they are never written
+  blacklist: ["runtimes"],
   transforms: [...saveSubsetFilters],
   stateReconciler: autoMergeLevel2,
   migrate: createMigrate(migrations, { debug: false }),
@@ -147,7 +156,7 @@ const persistConfig = {
 
 const persistedReducer = persistReducer<ReturnType<typeof rootReducer>>(
   persistConfig,
-  rootReducer,
+  withRuntimes(rootReducer as never) as unknown as typeof rootReducer,
 );
 
 export function setupStore(options: { ideMessenger?: IIdeMessenger }) {
@@ -182,7 +191,11 @@ export function setupStore(options: { ideMessenger?: IIdeMessenger }) {
   });
 }
 
-export type ThunkExtrasType = { ideMessenger: IIdeMessenger };
+export type ThunkExtrasType = {
+  ideMessenger: IIdeMessenger;
+  /** Set when the thunk runs under a session scope (redux/sessions/scope.ts) */
+  sessionId?: string;
+};
 
 export type ThunkApiType = {
   state: RootState;

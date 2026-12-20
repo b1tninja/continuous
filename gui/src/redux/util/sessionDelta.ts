@@ -21,6 +21,12 @@ import type { IIdeMessenger } from "../../context/IdeMessenger";
  *
  * One save runs at a time, in the order asked, so a checkpoint during a
  * stream and the save at the turn's end never race for the same revision.
+ *
+ * The base is kept per session (the core keeps a revision per session too),
+ * so saving two sessions in turn sends each one a delta against its own last
+ * save. At most MAX_SAVED_BASES bases are kept, the least recently saved
+ * dropped first; a session whose base was dropped, or was forgotten with
+ * forgetSessionDelta, is sent whole at its next save, as on its first.
  */
 
 const UNCHANGED_FIELD_KEYS = ["history", "sessionId"];
@@ -35,7 +41,11 @@ interface LastSaved {
   fieldJson: Record<string, string>;
 }
 
-let lastSaved: LastSaved | undefined;
+/** How many sessions keep a delta base: more than run at once in a window. */
+export const MAX_SAVED_BASES = 8;
+
+/** The base of each session's next delta, least recently saved first. */
+const lastSaved = new Map<string, LastSaved>();
 /** Whether the core keeps the session log: learned from its first answer. */
 let coreHasLog: boolean | undefined;
 let queue: Promise<unknown> = Promise.resolve();
@@ -51,9 +61,22 @@ export async function savesSettled(): Promise<void> {
 
 /** For tests: forget what was saved. */
 export function resetSessionDeltaState(): void {
-  lastSaved = undefined;
+  lastSaved.clear();
   coreHasLog = undefined;
   queue = Promise.resolve();
+}
+
+/**
+ * Drops a session's delta base, for a session that is closed: its next save,
+ * if any, is sent whole.
+ */
+export function forgetSessionDelta(sessionId: string): void {
+  lastSaved.delete(sessionId);
+}
+
+/** For tests: the sessions that have a delta base, least recently saved first. */
+export function sessionsWithDeltaBase(): string[] {
+  return [...lastSaved.keys()];
 }
 
 export interface SaveOptions {
@@ -99,8 +122,8 @@ export function buildSessionDelta(
   session: Session,
   options: SaveOptions = {},
 ): SessionDelta | undefined {
-  const last = lastSaved;
-  if (!last || last.sessionId !== session.sessionId) return undefined;
+  const last = lastSaved.get(session.sessionId);
+  if (!last) return undefined;
   const history = session.history;
   const lastIndex = history.length - 1;
   const items: SessionDelta["items"] = [];
@@ -141,10 +164,9 @@ function remember(
   rev: string | null | undefined,
   options: SaveOptions,
 ): void {
-  if (!rev) {
-    lastSaved = undefined;
-    return;
-  }
+  // Re-inserted below, so the map's order is the order of the last saves
+  lastSaved.delete(session.sessionId);
+  if (!rev) return;
   const fields = fieldsOf(session);
   const fieldJson: Record<string, string> = {};
   for (const [k, v] of Object.entries(fields)) {
@@ -154,7 +176,18 @@ function remember(
   const items: (ChatHistoryItem | undefined)[] = [...session.history];
   // The marked copy is not what the store holds: send the item again next time
   if (options.checkpoint && items.length) items[items.length - 1] = undefined;
-  lastSaved = { sessionId: session.sessionId, rev, items, fields, fieldJson };
+  lastSaved.set(session.sessionId, {
+    sessionId: session.sessionId,
+    rev,
+    items,
+    fields,
+    fieldJson,
+  });
+  while (lastSaved.size > MAX_SAVED_BASES) {
+    const oldest = lastSaved.keys().next().value;
+    if (oldest === undefined) break;
+    lastSaved.delete(oldest);
+  }
 }
 
 async function postFull(
