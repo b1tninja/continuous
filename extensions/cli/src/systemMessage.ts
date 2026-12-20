@@ -99,6 +99,37 @@ Today's date and the git status of the working tree are in a <context name="envi
   return cachedBaseSystemMessage;
 }
 
+/**
+ * Whether a rule goes into the system message of every turn. The CLI builds
+ * that message once and has no files in context to match a glob or a regex
+ * against, so a rule scoped by `globs` or `regex`, or one set to
+ * `alwaysApply: false` (pulled in by the agent or by matching files), is not
+ * sent. Only `alwaysApply: true`, or a rule with no scope, applies to every
+ * turn. The same test serves the config.yaml rules and the markdown rules.
+ */
+export function appliesToEveryTurn(rule: {
+  alwaysApply?: boolean;
+  globs?: unknown;
+  regex?: unknown;
+}): boolean {
+  return (
+    rule.alwaysApply === true ||
+    (rule.alwaysApply === undefined && !rule.globs && !rule.regex)
+  );
+}
+
+const warnedScoped = new Set<string>();
+
+/** Says once per process which rule was left out, and how to send it. */
+function warnScopedRule(name: string, file: string): void {
+  const key = `${file}\n${name}`;
+  if (warnedScoped.has(key)) return;
+  warnedScoped.add(key);
+  console.warn(
+    `Warning: The rule "${name}" (${file}) is scoped by globs, regex or alwaysApply: false, so it is not sent: the CLI cannot match files per turn. Set alwaysApply: true on it to send it every turn, or remove its globs and regex.`,
+  );
+}
+
 async function getConfigYamlRules(): Promise<string[]> {
   const configState = await serviceContainer.get<ConfigServiceState>(
     SERVICE_NAMES.CONFIG,
@@ -108,7 +139,11 @@ async function getConfigYamlRules(): Promise<string[]> {
     const rules = configState.config.rules;
     return rules
       .map((rule) => {
-        return typeof rule === "string" ? rule : rule?.rule;
+        if (typeof rule === "string") return rule;
+        if (!rule?.rule) return undefined;
+        if (appliesToEveryTurn(rule)) return rule.rule;
+        warnScopedRule(rule.name ?? "unnamed", "config.yaml");
+        return undefined;
       })
       .filter((rule): rule is string => !!rule);
   }
@@ -160,13 +195,13 @@ export function loadMarkdownRulesWithMetadata(): RuleObject[] {
         if (frontmatter.invokable) continue;
         notices.forEach(warnOnce);
 
-        const isAlwaysApply =
-          frontmatter.alwaysApply === true ||
-          (frontmatter.alwaysApply === undefined &&
-            !frontmatter.globs &&
-            !frontmatter.regex);
-
-        if (isAlwaysApply && markdown.trim()) {
+        if (!appliesToEveryTurn(frontmatter) && markdown.trim()) {
+          warnScopedRule(
+            frontmatter.name || getRuleNameFromPath(String(file)),
+            filePath,
+          );
+        }
+        if (appliesToEveryTurn(frontmatter) && markdown.trim()) {
           const ruleName =
             frontmatter.name || getRuleNameFromPath(String(file));
           rules.push({
