@@ -85,6 +85,7 @@ import { interruptSubagentRuns } from "../../util/subagents/interrupt";
 import { abortLoopWorkers } from "../../util/subagents/loopWorkers";
 import { addToolCallDeltaToState, isEditTool } from "../../util/toolCallState";
 import { liftUnopenedThinking } from "../../util/unopenedThinking";
+import { addRuntimeCases, type RunControl } from "../sessions/runtime";
 import { RootState } from "../store";
 import { streamResponseThunk } from "../thunks/streamResponse";
 import { findChatHistoryItemByToolCallId, findToolCallById } from "../util";
@@ -378,7 +379,12 @@ export interface CompactionProgress {
   spanTokens?: number;
 }
 
-type SessionState = {
+/**
+ * Every field is classified as the window's or the session's in
+ * `SESSION_FIELD_SCOPE` (redux/sessions/runtime.ts); a new field fails the
+ * type check there until it is classified.
+ */
+export type SessionState = {
   /**
    * The session left last, in any window: the webview's storage is shared by
    * every window. Kept to show the reopen action; which session it reopens
@@ -555,6 +561,10 @@ type SessionState = {
   isQueuePaused: boolean;
   /** Set when a turn ends; the chat view then sends the queue and clears it */
   isQueueSendRequested: boolean;
+  /** Pause, Resume and slot waits for this session (MS1). Never persisted. */
+  run?: RunControl;
+  /** This session's own chat model, when it has one (MS1). */
+  modelTitle?: string;
 };
 
 export interface ContextRemovalUndo {
@@ -2245,6 +2255,8 @@ export const sessionSlice = createSlice({
   },
   extraReducers: (builder) => {
     addPassthroughCases(builder, [streamResponseThunk]);
+    // Last: it adds a matcher, and the builder takes no case after one
+    addRuntimeCases(builder);
   },
 });
 
