@@ -98,6 +98,17 @@ describe("planning", () => {
     expect(plan.items.map((i) => i.relative)).toEqual(["trusted-project.json"]);
   });
 
+  it("refuses a folder inside ~/.continue that does not exist yet, when home is a link", () => {
+    const link = path.join(os.tmpdir(), `cn-reset-link-${path.basename(home)}`);
+    fs.symlinkSync(home, link, "junction");
+    try {
+      const missing = path.join(link, ".continue", "not-yet", "deeper");
+      expect(refuseRoot(missing, link)).toMatch(/another product/);
+    } finally {
+      fs.rmSync(link, { recursive: true, force: true });
+    }
+  });
+
   it("refuses ~/.continue, a folder inside it, the home folder and a drive root", () => {
     const legacy = path.join(home, ".continue");
     expect(refuseRoot(legacy, home)).toMatch(/another product/);
@@ -145,7 +156,12 @@ describe("continuous reset", () => {
       io,
     );
     expect(code).toBe(0);
-    const backup = path.join(root, RESET_BACKUP_DIR, backupFolderName(NOW));
+    // The command names the backup by its real path, so compare with the real path
+    const backup = path.join(
+      fs.realpathSync(root),
+      RESET_BACKUP_DIR,
+      backupFolderName(NOW),
+    );
     for (const moved of [
       "sessions/a.json",
       "input_history.json",

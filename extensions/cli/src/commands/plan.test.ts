@@ -85,6 +85,22 @@ describe("plan build preparation", () => {
     expect(preparePlanBuild("d", { force: true }, cwd).ok).toBe(true);
   });
 
+  it("judges a plan in a workspace reached through a link by its to-dos", () => {
+    fs.writeFileSync(path.join(dir, "ok.md"), "# O\n\n## To-dos\n\n- [x] a\n");
+    fs.writeFileSync(path.join(dir, "a.md"), "# A\n\n## To-dos\n\n- [ ] one\n");
+    const link = path.join(os.tmpdir(), `plancmd-link-${path.basename(cwd)}`);
+    fs.symlinkSync(cwd, link, "junction");
+    try {
+      expect(preparePlanBuild("ok", {}, link)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("done"),
+      });
+      expect(preparePlanBuild("a", {}, link).ok).toBe(true);
+    } finally {
+      fs.rmSync(link, { recursive: true, force: true });
+    }
+  });
+
   it("builds an approved plan", () => {
     fs.writeFileSync(path.join(dir, "a.md"), "# A\n\n## To-dos\n\n- [ ] one\n");
     const r = preparePlanBuild("a", {}, cwd);
