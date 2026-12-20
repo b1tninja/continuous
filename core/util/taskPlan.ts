@@ -230,14 +230,7 @@ export function buildTaskPlan(
         error: `Item ${position} is longer than ${TASK_PLAN_LIMITS.maxTextLength} characters. Keep items short.`,
       };
     }
-    const statusUnsent = raw.status === undefined || raw.status === null;
-    const earlierItem =
-      options.keepOpen && statusUnsent
-        ? previousItems.find((item) => item.id === String(raw.id ?? "").trim())
-        : undefined;
-    const status = statusUnsent
-      ? (earlierItem?.status ?? "pending")
-      : raw.status;
+    const status = statusOf(raw, previousItems, options.keepOpen);
     if (!isStatus(status)) {
       return {
         ok: false,
@@ -245,11 +238,7 @@ export function buildTaskPlan(
       };
     }
     if (status === "in_progress") {
-      inProgress.push(
-        raw.id !== undefined && raw.id !== null && raw.id !== ""
-          ? `item ${String(raw.id).trim()}`
-          : `item ${position}`,
-      );
+      inProgress.push(itemLabel(raw, position));
     }
 
     let id: string | undefined;
@@ -434,6 +423,28 @@ function keepUnsentAfter(
     if (kept?.length) item.after = kept;
     else delete item.after;
   }
+}
+
+/**
+ * The status an item gets: the one sent. Left out, it keeps the status of the
+ * previous item its id names when building from a plan (a partial update that
+ * only adds a note must not reset it), and is pending otherwise.
+ */
+function statusOf(
+  raw: TaskItemInput,
+  previous: TaskItem[],
+  keepOpen: boolean | undefined,
+): unknown {
+  if (raw.status !== undefined && raw.status !== null) return raw.status;
+  if (!keepOpen) return "pending";
+  const id = String(raw.id ?? "").trim();
+  return previous.find((item) => item.id === id)?.status ?? "pending";
+}
+
+/** How an item is named in an error: by the id the list sent, else its position. */
+function itemLabel(raw: TaskItemInput, position: number): string {
+  const id = String(raw.id ?? "").trim();
+  return id ? `item ${id}` : `item ${position}`;
 }
 
 /** An item's text, or that of the previous item its id names; undefined if none. */
