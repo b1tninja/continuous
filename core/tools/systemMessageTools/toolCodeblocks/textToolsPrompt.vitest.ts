@@ -258,6 +258,40 @@ describe("calls written in the form of a definition", () => {
     }
   });
 
+  it("reads a heading, with or without TOOL_NAME:, as the name line", async () => {
+    for (const first of [
+      "### read_file",
+      "# read_file",
+      "## TOOL_NAME: read_file",
+      "  ###   read_file  ",
+      "tool_name: read_file",
+      "",
+    ]) {
+      const raw = `Reading.\n\`\`\`tool\n${first}\n${first ? "" : "read_file\n"}BEGIN_ARG: filepath\nREADME.md\nEND_ARG\n\`\`\`\n`;
+      for (const pieces of splits(raw)) {
+        expect(await callsOf(pieces), `${first} ${pieces.length}`).toEqual([
+          { name: "read_file", args: { filepath: "README.md" } },
+        ]);
+      }
+    }
+  });
+
+  it("reads a heading name followed by key: value lines", async () => {
+    const raw = "```tool\n### edit\npath: src/a.ts\n```\n";
+    for (const pieces of splits(raw)) {
+      expect(await callsOf(pieces), `${pieces.length}`).toEqual([
+        { name: "edit", args: { path: "src/a.ts" } },
+      ]);
+    }
+  });
+
+  it("refuses a heading that is not an offered tool's name", async () => {
+    const calls = await callsOf(
+      "```tool\n### nothing_like_it\nBEGIN_ARG: x\ny\nEND_ARG\n```\n",
+    );
+    expect(calls.map((c) => c.name)).not.toContain("nothing_like_it");
+  });
+
   it("does not read a first line that is not an offered tool's name", async () => {
     const raw =
       "```tool\nRead_File\nBEGIN_ARG: filepath\nREADME.md\nEND_ARG\n```\n";

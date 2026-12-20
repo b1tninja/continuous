@@ -189,11 +189,23 @@ export function handleToolCallBuffer(
     case 1:
       if (isNewLine) {
         let name = (line.split(/tool_?name:/i)[1] ?? "").trim();
-        // A name on a line of its own, as a definition starts: accepted when
-        // it is exactly the name of a tool that was offered
-        const bare = line.trim();
-        if (!name && state.tools?.some((t) => t.function.name === bare)) {
-          name = bare;
+        // With the offered tools known, a first line that is the name of one
+        // of them once a heading mark and a `TOOL_NAME:` prefix are taken
+        // off (`ls`, `### ls`, `## TOOL_NAME: ls`) names the call. Models
+        // copy whatever the definition's first line looks like.
+        if (state.tools) {
+          const bare = line
+            .replace(/^[#\s]+/, "")
+            .replace(/^tool_?name\s*:/i, "")
+            .trim();
+          if (bare && state.tools.some((t) => t.function.name === bare)) {
+            name = bare;
+          } else if (!line.trim() && state.fenced) {
+            // Blank lines before the name are not the name line
+            state.lineChunks[lineIndex] = [];
+            state.currentLineIndex = lineIndex;
+            return;
+          }
         }
         if (!name) {
           // Nothing of a call with no name is read, and nothing is emitted
