@@ -1,7 +1,5 @@
 ## New
 
-{/* The retry notice: core/llm/retryNotice.ts, gui/src/util/streamActivity.ts */}
-
 - When a model request is refused with a rate limit, an overloaded server or a dropped connection, the line beside Stop says so while Continuous waits to try again, with the wait counting down and which attempt comes next, for example "Rate limited: retrying in 8 s (attempt 2 of 5)". The numbers are the ones Continuous uses; when the next attempt starts, the line goes back to what the agent is doing. Providers reached through the OpenAI SDK retry a refused request inside the SDK first, without the line; a dropped connection shows it for every provider.
 
 ## Fixes
