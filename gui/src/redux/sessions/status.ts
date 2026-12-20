@@ -15,6 +15,13 @@
  *     (`questionsNeverAsk`) is config, not runtime, and is not applied.
  *   - Live subagent runs and Loop workers are module state, so the caller
  *     passes them in (`liveFlagsOf` reads them for a runtime).
+ *
+ * One addition to the table: `queued` also covers the person's messages
+ * that wait to be sent as the next turn (the turn ended and asked for the
+ * queue, and the queue driver has not taken it yet; with no driver mounted it
+ * stays so). It is checked after `working`, so a message typed while the
+ * agent works leaves the session `working`, and never under a pause, which
+ * holds the queue and reads `paused`.
  */
 import type { ToolCallState } from "core";
 import { findAllCurToolCalls } from "../util";
@@ -112,6 +119,12 @@ function isWorking(
   return !!rt.run?.pauseRequested && rt.run.pausedAt === undefined;
 }
 
+/** The person's queued messages wait to start the next turn */
+function queueWaiting(rt: SessionRuntime): boolean {
+  const paused = !!rt.run?.pauseRequested || rt.run?.pausedAt !== undefined;
+  return rt.isQueueSendRequested && !rt.isQueuePaused && !paused;
+}
+
 export function deriveStatus(
   rt: SessionRuntime,
   live: LiveFlags = NO_LIVE_WORK,
@@ -120,6 +133,7 @@ export function deriveStatus(
   if (needsYou(rt, calls)) return "needs-you";
   if (rt.run?.waitingForSlotSince !== undefined) return "queued";
   if (isWorking(rt, calls, live)) return "working";
+  if (queueWaiting(rt)) return "queued";
   if (rt.run?.pausedAt !== undefined) return "paused";
   const last = rt.history[rt.history.length - 1];
   if (last?.interrupted === "failed" || rt.inlineErrorMessage) return "failed";
