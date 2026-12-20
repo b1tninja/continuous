@@ -172,6 +172,56 @@ const DEFAULT_CHAT_RESPONSE: ChatMessage[] = [
     content: "This is a test",
   },
 ];
+type StreamRequest = ToCoreProtocol["llm/streamChat"][0];
+
+/** Handle returned by `scriptStream`. */
+export interface ScriptedStream {
+  /** Let the stream run to its end (and let later chunks through). */
+  release(): void;
+  /** Let the stream pass its current hold, then hold again after the next chunk. */
+  releaseOne(): void;
+  /** True once this stream's own AbortSignal fired. */
+  aborted(): boolean;
+  /** True once a request was matched to this script. */
+  started(): boolean;
+}
+
+interface StreamScript {
+  match: (msg: StreamRequest) => boolean;
+  chunks: ChatMessage[];
+  consumed: boolean;
+  aborted: boolean;
+  /** Resolvers of the holds currently waiting. */
+  waiters: Array<() => void>;
+  released: boolean;
+  permits: number;
+}
+
+/** The text of the last user message of a request ("" when there is none). */
+export function lastUserText(msg: StreamRequest): string {
+  const messages = msg.messages ?? [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "user") {
+      continue;
+    }
+    if (typeof m.content === "string") {
+      return m.content;
+    }
+    return m.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("");
+  }
+  return "";
+}
+
+/** Matcher: the last user message contains `text`. */
+export function lastUserMessageIncludes(
+  text: string,
+): (msg: StreamRequest) => boolean {
+  return (msg) => lastUserText(msg).includes(text);
+}
+
 export class MockIdeMessenger implements IIdeMessenger {
   ide: IDE;
 
@@ -247,6 +297,91 @@ export class MockIdeMessenger implements IIdeMessenger {
     ]);
   }
 
+  private scripts: StreamScript[] = [];
+
+  /**
+   * Script one chat stream. The first request, in call order, that `match`
+   * accepts and no earlier request has claimed gets `chunks`, each held after it
+   * is yielded until `release()` (or `releaseOne()` once per chunk) or until
+   * that request's own AbortSignal fires. Every script has its own gate, so
+   * releasing one never releases another. A request no script accepts behaves
+   * as before: `chatResponse` and the shared `holdStream` gate.
+   */
+  scriptStream(
+    match: (msg: StreamRequest) => boolean,
+    chunks: ChatMessage[],
+  ): ScriptedStream {
+    const script: StreamScript = {
+      match,
+      chunks,
+      consumed: false,
+      aborted: false,
+      waiters: [],
+      released: false,
+      permits: 0,
+    };
+    this.scripts.push(script);
+    return {
+      release: () => {
+        script.released = true;
+        script.waiters.splice(0).forEach((resolve) => resolve());
+      },
+      releaseOne: () => {
+        const next = script.waiters.shift();
+        if (next) {
+          next();
+        } else {
+          script.permits++;
+        }
+      },
+      aborted: () => script.aborted,
+      started: () => script.consumed,
+    };
+  }
+
+  private waitForScript(
+    script: StreamScript,
+    cancelToken: AbortSignal,
+  ): Promise<void> {
+    if (script.released || cancelToken.aborted) {
+      return Promise.resolve();
+    }
+    if (script.permits > 0) {
+      script.permits--;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      script.waiters.push(resolve);
+      cancelToken.addEventListener("abort", () => resolve(), { once: true });
+    });
+  }
+
+  private async *streamScript(
+    script: StreamScript,
+    cancelToken: AbortSignal,
+  ): AsyncGenerator<ChatMessage[], PromptLog | undefined> {
+    const onAbort = () => {
+      script.aborted = true;
+    };
+    if (cancelToken.aborted) {
+      onAbort();
+    } else {
+      cancelToken.addEventListener("abort", onAbort, { once: true });
+    }
+    try {
+      for (const chunk of script.chunks) {
+        if (cancelToken.aborted) {
+          return undefined;
+        }
+        yield [chunk];
+        await this.waitForScript(script, cancelToken);
+      }
+      return undefined;
+    } finally {
+      cancelToken.removeEventListener("abort", onAbort);
+    }
+  }
+
   setChatResponseText(text: string): void {
     this.chatResponse = [
       {
@@ -260,6 +395,11 @@ export class MockIdeMessenger implements IIdeMessenger {
     msg: ToCoreProtocol["llm/streamChat"][0],
     cancelToken: AbortSignal,
   ): AsyncGenerator<ChatMessage[], PromptLog | undefined> {
+    const script = this.scripts.find((s) => !s.consumed && s.match(msg));
+    if (script) {
+      script.consumed = true;
+      return yield* this.streamScript(script, cancelToken);
+    }
     for (const response of this.chatResponse) {
       if (cancelToken.aborted) {
         console.log("MockIdeMessenger: Stream aborted");
