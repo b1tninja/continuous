@@ -153,7 +153,7 @@ export function defaultWorktreeRoot(): string {
 }
 
 /** A string safe inside a branch name and a folder name. */
-function refPart(value: string): string {
+export function refPart(value: string): string {
   const cleaned = value
     .trim()
     .replace(/[\s~^:?*[\]\\/@{}"'`<>|]+/g, "-")
@@ -167,7 +167,7 @@ export function loopBranchName(slug: string, itemId: string): string {
 }
 
 /** `git diff` and friends print paths with forward slashes; status may quote them. */
-function normalizeRepoPath(file: string): string {
+export function normalizeRepoPath(file: string): string {
   let p = file.trim().replace(/\\/g, "/");
   if (p.startsWith('"') && p.endsWith('"')) {
     p = p.slice(1, -1);
@@ -195,8 +195,8 @@ export function patchFiles(patch: string): string[] {
 
 let patchFileCounter = 0;
 
-/** The runner has no stdin, so a patch goes through a temp file. */
-async function withPatchFile<T>(
+/** The runner has no stdin, so a patch (or a pathspec list) goes through a temp file. */
+export async function withPatchFile<T>(
   fs: WorktreeFs,
   patch: string,
   fn: (file: string) => Promise<T>,
@@ -322,7 +322,12 @@ function repoSetupCommands(
   return { commands };
 }
 
-async function runSetup(
+/**
+ * Runs the user's own setup commands, then the repository's when trusted, in
+ * the new worktree. Answers the notice when the repository's were skipped.
+ * Shared by Loop items and session worktrees.
+ */
+export async function runSetup(
   deps: WorktreeDeps,
   repo: string,
   worktree: string,
@@ -337,6 +342,38 @@ async function runSetup(
     deps.notify?.(notice);
   }
   return notice;
+}
+
+/**
+ * Copies the main checkout's uncommitted state into a fresh worktree: its
+ * diff against HEAD applied (binary included), its untracked, non-ignored
+ * files copied, and the ignored files `.worktreeinclude` names. Nothing is
+ * staged or committed here, and the main checkout is only read.
+ */
+export async function carryUncommittedState(
+  repo: string,
+  dir: string,
+  deps: { git: GitRunner; fs?: WorktreeFs },
+): Promise<void> {
+  const { git } = deps;
+  const fs = deps.fs ?? defaultWorktreeFs;
+  const dirty = await git(["diff", "--binary", "HEAD"], repo);
+  if (dirty.trim() !== "") {
+    await withPatchFile(fs, dirty, (file) =>
+      git(["apply", "--whitespace=nowarn", file], dir),
+    );
+  }
+
+  const untracked = await git(
+    ["ls-files", "--others", "--exclude-standard", "-z"],
+    repo,
+  );
+  for (const rel of untracked.split("\0").filter((f) => f !== "")) {
+    const dest = path.join(dir, rel);
+    await fs.mkdir(path.dirname(dest));
+    await fs.copyFile(path.join(repo, rel), dest);
+  }
+  await copyIncludedFiles(repo, dir, git, fs);
 }
 
 /**
@@ -365,23 +402,7 @@ export async function createItemWorktree(
   await git(["worktree", "add", "-b", branch, dir, "HEAD"], repo);
 
   try {
-    const dirty = await git(["diff", "--binary", "HEAD"], repo);
-    if (dirty.trim() !== "") {
-      await withPatchFile(fs, dirty, (file) =>
-        git(["apply", "--whitespace=nowarn", file], dir),
-      );
-    }
-
-    const untracked = await git(
-      ["ls-files", "--others", "--exclude-standard", "-z"],
-      repo,
-    );
-    for (const rel of untracked.split("\0").filter((f) => f !== "")) {
-      const dest = path.join(dir, rel);
-      await fs.mkdir(path.dirname(dest));
-      await fs.copyFile(path.join(repo, rel), dest);
-    }
-    await copyIncludedFiles(repo, dir, git, fs);
+    await carryUncommittedState(repo, dir, { git, fs });
 
     await git(["add", "-A"], dir);
     await git(
