@@ -5,6 +5,7 @@ import { ToolCallParseState } from "../types";
 import { ARG_END_LINE, ARG_START, startsToolCall } from "./syntax";
 import {
   noArgumentsResult,
+  unclosedArgResult,
   noToolNameResult,
   onlyParameter,
   parameterNames,
@@ -111,13 +112,60 @@ function finishHeldArg(
   );
 }
 
+/** The current argument ends at its END_ARG line. */
+function finishArg(state: ToolCallParseState): ToolCallDelta | undefined {
+  const value = state.currentArgChunks.join("");
+  const name = state.currentArgName ?? "";
+  const held = state.heldArgName;
+  state.currentArgChunks.length = 0;
+  state.currentArgName = undefined;
+  state.heldArgName = false;
+  if (held) return finishHeldArg(state, name, value);
+  state.processedArgNames.add(name);
+  return createDelta("", argValueJson(value), state.toolCallId);
+}
+
+/** Two deltas of one call as one: their arguments follow each other. */
+function joinDeltas(
+  state: ToolCallParseState,
+  first: ToolCallDelta | undefined,
+  second: ToolCallDelta | undefined,
+): ToolCallDelta | undefined {
+  if (!first) return second;
+  if (!second) return first;
+  const joined = createDelta(
+    "",
+    `${first.function?.arguments ?? ""}${second.function?.arguments ?? ""}`,
+    state.toolCallId,
+  );
+  if (second.index !== undefined) joined.index = second.index;
+  return joined;
+}
+
+/**
+ * Where a call starts inside a line, in any accepted spelling: the marker
+ * `[TOOL_CALLS]` or a ```tool fence anywhere, `TOOL_NAME:` at the start of
+ * the line.
+ */
+function callStartIn(line: string): number | undefined {
+  const at = [
+    line.search(/\[tool_calls\]/i),
+    line.search(/```tool\b/),
+    line.search(/^\s*tool_?name:/i),
+  ].filter((i) => i >= 0);
+  return at.length > 0 ? Math.min(...at) : undefined;
+}
+
 /**
  * Ends the call. A call that could not be read gets, in place of the rest
  * of its arguments, the one key that says what was wrong
  * (textToolCallProblem.ts): it is emitted, so it is answered, and the IDE
  * does not run it.
  */
-function closeCall(state: ToolCallParseState): ToolCallDelta | undefined {
+function closeCall(
+  state: ToolCallParseState,
+  leading = "",
+): ToolCallDelta | undefined {
   state.done = true;
   const tool = toolOf(state);
   if (
@@ -132,7 +180,7 @@ function closeCall(state: ToolCallParseState): ToolCallDelta | undefined {
     );
   }
   if (state.problem) {
-    const args = `${argPrefix(state)}${JSON.stringify(TEXT_TOOL_CALL_PROBLEM_KEY)}:${JSON.stringify(state.problem)}}`;
+    const args = `${leading}${argPrefix(state)}${JSON.stringify(TEXT_TOOL_CALL_PROBLEM_KEY)}:${JSON.stringify(state.problem)}}`;
     const delta = createDelta("", args, state.toolCallId);
     // A call with no name is told apart from the call before it by its
     // index: a fragment with no name and no index continues the last call
@@ -248,18 +296,40 @@ export function handleToolCallBuffer(
         }
       } else if (state.currentArgName !== undefined) {
         if (isNewLine) {
-          // Only a line that is the tag itself ends the argument. A file can
-          // contain the letters (backendArgs, appendArgs) without being a tag.
-          if (ARG_END_LINE.test(line)) {
-            const value = state.currentArgChunks.join("");
-            const name = state.currentArgName;
-            const held = state.heldArgName;
+          // In a call with no fence, a call start inside an argument's value
+          // is never kept as value text: it is another call run into this
+          // one (a model that writes no newline between its calls)
+          const start = state.fenced ? undefined : callStartIn(line);
+          if (start !== undefined) {
+            const before = line.slice(0, start);
+            const rest = line.slice(start);
+            if (/^\s*end_?arg\s*$/i.test(before)) {
+              // `END_ARG[TOOL_CALLS]ls`: the argument ends, and this call
+              // with it. What follows is read again as the next call.
+              const ended = finishArg(state);
+              const closed = closeCall(state);
+              state.unconsumed = rest;
+              return joinDeltas(state, ended, closed);
+            }
+            // The call start comes before any END_ARG: the argument was
+            // never closed, so what was read of it is not a value. The call
+            // is refused, and the call start is read again as the next call.
+            const name = state.currentArgName ?? "";
+            // A name that was not held was already emitted, with no value
+            const emitted = !state.heldArgName && name !== "";
             state.currentArgChunks.length = 0;
             state.currentArgName = undefined;
             state.heldArgName = false;
-            if (held) return finishHeldArg(state, name, value);
-            state.processedArgNames.add(name);
-            return createDelta("", argValueJson(value), state.toolCallId);
+            setProblem(state, unclosedArgResult(state.toolName ?? "", name));
+            if (emitted) state.processedArgNames.add(name);
+            const closed = closeCall(state, emitted ? "null" : "");
+            state.unconsumed = rest;
+            return closed;
+          }
+          // Only a line that is the tag itself ends the argument. A file can
+          // contain the letters (backendArgs, appendArgs) without being a tag.
+          if (ARG_END_LINE.test(line)) {
+            return finishArg(state);
           } else {
             state.currentArgChunks.push(line);
           }

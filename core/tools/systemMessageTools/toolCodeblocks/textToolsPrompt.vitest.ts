@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { SystemMessageToolCodeblocksFramework } from ".";
 import { ChatMessage, PromptLog, Tool } from "../../..";
+import { lsTool } from "../../definitions/ls";
 import { readFileTool } from "../../definitions/readFile";
 import { runTerminalCommandTool } from "../../definitions/runTerminalCommand";
 import { matchStreamedToolCall } from "../../streamedToolCalls";
+import { TEXT_TOOL_CALL_PROBLEM_KEY } from "../textToolCallProblem";
 import { generateToolsSystemMessage } from "../buildToolsSystemMessage";
 import { interceptSystemToolCalls } from "../interceptSystemToolCalls";
 
@@ -329,6 +331,66 @@ describe("calls written in the form of a definition", () => {
     for (const pieces of splits(raw)) {
       expect(await callsOf(pieces), `${pieces.length}`).toEqual([
         { name: "edit", args: { path: "count: 5" } },
+      ]);
+    }
+  });
+});
+
+describe("a call start inside an argument of a call with no fence", () => {
+  const WITH_LS = [...TOOLS, lsTool];
+
+  it("ends the argument and the call at END_ARG, and starts the next call there", async () => {
+    // Ministral on Bedrock: no newline between its calls
+    const raw =
+      "[TOOL_CALLS]read_file\nBEGIN_ARG:\nREADME.md\nEND_ARG[TOOL_CALLS]ls\nBEGIN_ARG:\nsrc\nEND_ARG";
+    for (const pieces of splits(raw)) {
+      const calls = await callsOf(pieces, WITH_LS);
+      expect(
+        calls.map((c) => c.name),
+        `${pieces.length}`,
+      ).toEqual(["read_file", "ls"]);
+      expect(calls[0].args).toEqual({ filepath: "README.md" });
+      // ls has two optional parameters: a value with no name is not guessed
+      expect(calls[1].args).toHaveProperty(TEXT_TOOL_CALL_PROBLEM_KEY);
+    }
+  });
+
+  it("refuses the call when the next call starts on a line of its own before END_ARG", async () => {
+    const raw =
+      "[TOOL_CALLS]read_file\nBEGIN_ARG: filepath\nREADME.md\n[TOOL_CALLS]ls\nBEGIN_ARG: dirPath\nsrc\nEND_ARG\n";
+    for (const pieces of splits(raw)) {
+      const calls = await callsOf(pieces, WITH_LS);
+      expect(
+        calls.map((c) => c.name),
+        `${pieces.length}`,
+      ).toEqual(["read_file", "ls"]);
+      expect(calls[0].args).toHaveProperty(TEXT_TOOL_CALL_PROBLEM_KEY);
+      expect(calls[0].args).not.toHaveProperty("filepath", "README.md");
+      expect(calls[1].args).toEqual({ dirPath: "src" });
+    }
+  });
+
+  it("refuses the call when the next call starts in the middle of a line", async () => {
+    const raw =
+      "[TOOL_CALLS]read_file\nBEGIN_ARG: filepath\nREADME.md [TOOL_CALLS]ls\nBEGIN_ARG: dirPath\nsrc\nEND_ARG\n";
+    for (const pieces of splits(raw)) {
+      const calls = await callsOf(pieces, WITH_LS);
+      expect(
+        calls.map((c) => c.name),
+        `${pieces.length}`,
+      ).toEqual(["read_file", "ls"]);
+      expect(calls[0].args).toHaveProperty(TEXT_TOOL_CALL_PROBLEM_KEY);
+      expect(calls[1].args).toEqual({ dirPath: "src" });
+    }
+  });
+
+  it("keeps such text as the value inside a fenced call", async () => {
+    const value =
+      "line\nEND_ARG[TOOL_CALLS]ls\n[TOOL_CALLS]read_file\nmid [TOOL_CALLS] line";
+    const raw = `\`\`\`tool\nTOOL_NAME: edit\nBEGIN_ARG: path\n${value}\nEND_ARG\n\`\`\`\n`;
+    for (const pieces of splits(raw)) {
+      expect(await callsOf(pieces, WITH_LS), `${pieces.length}`).toEqual([
+        { name: "edit", args: { path: value } },
       ]);
     }
   });
