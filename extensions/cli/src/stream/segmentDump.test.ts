@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  SCENARIO_SETUP_TIMEOUT_MS,
   SCENARIOS,
   buildCliScenario,
   enterScenarioDir,
@@ -15,7 +16,15 @@ vi.mock("../services/ServiceContainer.js", () => ({
   },
 }));
 
-beforeAll(() => enterScenarioDir());
+beforeAll(async () => {
+  enterScenarioDir();
+  // Each test loads these again after resetModules. Transforming them is the slow part, and a
+  // test has 30 s for the load and the scenario together; here they are transformed once, under
+  // the hook's own budget, before the first test starts.
+  await import("./segmentDump.js");
+  await vi.importActual("../systemMessage.js");
+  await import("./requestBody.js");
+}, SCENARIO_SETUP_TIMEOUT_MS);
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
