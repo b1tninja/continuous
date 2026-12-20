@@ -83,8 +83,23 @@ export interface VercelStreamConverterOptions {
 export function convertVercelStreamPart(
   part: VercelStreamPart,
   options: VercelStreamConverterOptions,
+  /**
+   * The stream index of each call by its id, kept for the whole stream so
+   * parallel calls get their own index and a later part (the thought
+   * signature that follows `tool-call`) is tied to the call it belongs to.
+   * Without it every call is index 0.
+   */
+  toolIndexes: Map<string, number> = new Map(),
 ): ChatCompletionChunk | null {
   const { model } = options;
+  const indexOf = (id: string, create: boolean): number => {
+    let at = toolIndexes.get(id);
+    if (at === undefined) {
+      at = create ? toolIndexes.size : Math.max(toolIndexes.size - 1, 0);
+      if (create) toolIndexes.set(id, at);
+    }
+    return at;
+  };
 
   switch (part.type) {
     case "text-delta":
@@ -111,7 +126,7 @@ export function convertVercelStreamPart(
         delta: {
           tool_calls: [
             {
-              index: 0,
+              index: indexOf(part.id, true),
               id: part.id,
               type: "function" as const,
               function: {
@@ -129,7 +144,7 @@ export function convertVercelStreamPart(
         delta: {
           tool_calls: [
             {
-              index: 0,
+              index: indexOf(part.id, false),
               function: {
                 arguments: part.delta,
               },
@@ -151,7 +166,7 @@ export function convertVercelStreamPart(
         delta: {
           tool_calls: [
             {
-              index: 0,
+              index: indexOf(part.toolCallId, false),
               extra_content: {
                 google: { thought_signature: thoughtSignature },
               },
@@ -238,8 +253,9 @@ export async function* convertVercelStream(
   stream: AsyncIterable<VercelStreamPart>,
   options: VercelStreamConverterOptions,
 ): AsyncGenerator<ChatCompletionChunk, void, unknown> {
+  const toolIndexes = new Map<string, number>();
   for await (const part of stream) {
-    const chunk = convertVercelStreamPart(part, options);
+    const chunk = convertVercelStreamPart(part, options, toolIndexes);
     if (chunk !== null) {
       yield chunk;
     }

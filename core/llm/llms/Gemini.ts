@@ -424,6 +424,9 @@ class Gemini extends BaseLLM {
             if ("text" in part) {
               textParts.push({ type: "text", text: part.text });
             } else if ("functionCall" in part) {
+              // A call with no name cannot run, and with no name a delta
+              // continues the call before it, mixing in its arguments
+              if (!part.functionCall.name) continue;
               const thoughtSignature = part.thoughtSignature;
               toolCalls.push({
                 type: "function",

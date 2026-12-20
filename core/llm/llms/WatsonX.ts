@@ -369,6 +369,17 @@ class WatsonX extends BaseLLM {
             toolName = chunk.toolCalls[0].function.name;
             continue;
           }
+          if (!toolName) {
+            // No call has been named in this stream, so this fragment (or a
+            // call that arrived with no name) belongs to nothing that can
+            // run. Forwarded as it was it started a call with no name,
+            // answered with "There is no tool named ."
+            if (message.usage) {
+              const { toolCalls: _dropped, ...rest } = chunk;
+              yield rest;
+            }
+            continue;
+          }
           if (!!toolName) {
             if (value?.choices?.[0]?.finish_reason === "tool_calls") {
               // If final assistant message has "tool_calls" as finish_reason

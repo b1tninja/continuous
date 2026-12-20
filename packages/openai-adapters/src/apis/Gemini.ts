@@ -482,6 +482,8 @@ export class GeminiApi implements BaseLlmApi {
     // but no finishReason was cut off by something in between.
     let sawContent = false;
     let finishReason: string | undefined;
+    // Each call in the reply has its own stream index, as in OpenAI's format
+    let toolCallIndex = 0;
 
     for await (const chunk of response) {
       finishReason = chunk?.candidates?.[0]?.finishReason ?? finishReason;
@@ -548,17 +550,23 @@ export class GeminiApi implements BaseLlmApi {
               model,
             });
           } else if (part.functionCall) {
+            // Gemini sends a call whole, name and arguments in one part
+            // (`partialArgs` and `willContinue` are Vertex only, and this
+            // adapter does not read them). A part with no name is not a call
+            // that can run, and forwarded with `name: ""` it was answered
+            // with "There is no tool named ."
+            if (!part.functionCall.name) continue;
             const thoughtSignature = (part as any)?.thoughtSignature;
             yield chatChunkFromDelta({
               model,
               delta: {
                 tool_calls: [
                   {
-                    index: 0,
+                    index: toolCallIndex++,
                     id: (part.functionCall as any).id ?? uuidv4(),
                     type: "function",
                     function: {
-                      name: part.functionCall.name ?? "",
+                      name: part.functionCall.name,
                       arguments: JSON.stringify(part.functionCall.args ?? {}),
                     },
                     ...(thoughtSignature && {
