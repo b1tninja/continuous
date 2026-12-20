@@ -3149,6 +3149,7 @@ export class Core {
             errorMessage: unknownToolResult(
               toolName,
               config.tools.map((t) => t.function.name),
+              args,
             ),
           };
         }
@@ -3241,6 +3242,7 @@ export class Core {
         unknownToolResult(
           toolCall.function.name,
           config.tools.map((t) => t.function.name),
+          toolCall.function.arguments,
         ),
       );
     }

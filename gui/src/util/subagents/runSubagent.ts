@@ -59,10 +59,12 @@ import {
   setProcessedToolCallArgs,
   setRepairedToolCallArgs,
   setToolGenerated,
+  dropPhantomToolCalls,
   streamUpdate,
   updateSubagentRun,
   updateToolCallOutput,
 } from "../../redux/slices/sessionSlice";
+import { isPhantomToolCall } from "core/tools/streamedToolCalls";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool";
 import { evaluateToolPolicy } from "../../redux/thunks/evaluateToolPolicies";
 import { findToolCallById } from "../../redux/util";
@@ -608,6 +610,17 @@ async function driveSubagentTurns(
       );
     }
 
+    // A stray delta with no name and no arguments is no call
+    if (
+      lastToolCalls(local).some((c) =>
+        isPhantomToolCall(
+          c.toolCall.function.name,
+          c.toolCall.function.arguments,
+        ),
+      )
+    ) {
+      reduce(dropPhantomToolCalls());
+    }
     const calls = lastToolCalls(local);
     if (calls.length === 0) {
       // Would finish: messages still queued keep the run going, one more
@@ -704,6 +717,7 @@ async function driveSubagentTurns(
         unknownToolResult(
           name,
           tools.map((t) => t.function.name),
+          call.parsedArgs ?? call.toolCall.function.arguments,
         ),
       );
       return false;
