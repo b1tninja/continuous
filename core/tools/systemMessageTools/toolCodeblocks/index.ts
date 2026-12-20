@@ -1,13 +1,15 @@
 import { Tool, ToolCallState } from "../../..";
 import { SystemMessageToolsFramework } from "../types";
-import { handleToolCallBuffer } from "./parseSystemToolCall";
+import {
+  finishToolCallBuffer,
+  handleToolCallBuffer,
+} from "./parseSystemToolCall";
+import { ACCEPTED_TOOL_CALL_STARTS } from "./syntax";
 
 export class SystemMessageToolCodeblocksFramework implements SystemMessageToolsFramework {
-  // Poor models are really bad at following instructions, alternate starts allowed:
-  acceptedToolCallStarts: [string, string][] = [
-    ["```tool\n", "```tool\n"],
-    ["tool_name:", "```tool\nTOOL_NAME:"],
-  ];
+  // Poor models are really bad at following instructions, alternate starts
+  // allowed (syntax.ts)
+  acceptedToolCallStarts: [string, string][] = [...ACCEPTED_TOOL_CALL_STARTS];
 
   toolCallStateToSystemToolCall(state: ToolCallState): string {
     let parts = ["```tool"];
@@ -27,6 +29,8 @@ export class SystemMessageToolCodeblocksFramework implements SystemMessageToolsF
   }
 
   handleToolCallBuffer = handleToolCallBuffer;
+
+  finishToolCallBuffer = finishToolCallBuffer;
 
   toolToSystemToolDefinition(tool: Tool): string {
     let toolDefinition = `\`\`\`tool_definition\nTOOL_NAME: ${tool.function.name}\n`;

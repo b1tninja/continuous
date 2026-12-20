@@ -58,6 +58,23 @@ describe("detectToolCallStart", () => {
     expect(result.modifiedBuffer).toBe(buffer);
   });
 
+  it("detects Ministral's [TOOL_CALLS] marker as a call with no fence", () => {
+    // mistral.ministral-3-8b-instruct on Bedrock wrote this in place of the
+    // fence and the TOOL_NAME line
+    const result = detectToolCallStart("[TOOL_CALLS]read_file", framework);
+
+    expect(result.isInToolCall).toBe(true);
+    expect(result.isAlternateStart).toBe(true);
+    expect(result.modifiedBuffer).toBe("```tool\nTOOL_NAME:read_file");
+    expect(detectToolCallStart("[TOOL_", framework).isInPartialStart).toBe(
+      true,
+    );
+    // A bracket that goes on as something else is text
+    const text = detectToolCallStart("[1] see the notes", framework);
+    expect(text.isInToolCall).toBe(false);
+    expect(text.isInPartialStart).toBe(false);
+  });
+
   it("does not detect tool call in unrelated text", () => {
     const buffer = "This is some regular text.";
     const result = detectToolCallStart(buffer, framework);

@@ -38,6 +38,7 @@ import {
 import { withLeadingText } from "core/util/environmentMessages";
 import { addSystemMessageToolsToSystemMessage } from "core/tools/systemMessageTools/buildToolsSystemMessage";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
+import { textToolCallProblem } from "core/tools/systemMessageTools/textToolCallProblem";
 import { SystemMessageToolCodeblocksFramework } from "core/tools/systemMessageTools/toolCodeblocks";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 import { renderChatMessage } from "core/util/messageContent";
@@ -52,6 +53,7 @@ import {
   acceptToolCall,
   addRequestUsageToSession,
   cancelToolCall,
+  clearToolCallArguments,
   errorToolCall,
   INITIAL_SESSION_STATE,
   renameToolCall,
@@ -67,6 +69,7 @@ import {
 import { isPhantomToolCall } from "core/tools/streamedToolCalls";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool";
 import { evaluateToolPolicy } from "../../redux/thunks/evaluateToolPolicies";
+import { unreadableToolCallItem } from "../../redux/thunks/refuseUnreadableTextToolCalls";
 import { findToolCallById } from "../../redux/util";
 import { constructMessages } from "../../redux/util/constructMessages";
 import { environmentInUse } from "../../redux/util/environmentInUse";
@@ -568,7 +571,7 @@ async function driveSubagentTurns(
         turnSignal,
       );
       if (framework) {
-        gen = interceptSystemToolCalls(gen, turnController, framework);
+        gen = interceptSystemToolCalls(gen, turnController, framework, tools);
       }
       let next = await gen.next();
       while (!next.done) {
@@ -677,11 +680,18 @@ async function driveSubagentTurns(
 
   /** Runs one call; true when it ends the run (HandledCall.endRun). */
   async function runChildToolCall(given: ToolCallState): Promise<boolean> {
-    const call = aliasedCall(given);
+    // A call in the text tool format that could not be read: its arguments
+    // are only the parser's note, which is the answer
+    const unreadable = textToolCallProblem(
+      given.parsedArgs ?? given.toolCall.function.arguments,
+    );
+    const call = unreadable ? given : aliasedCall(given);
     const name = call.toolCall.function.name;
     const summary: SubagentToolCallSummary = {
       name,
-      summary: maskCommandForDisplay(summarizeToolArgs(call.parsedArgs)),
+      summary: unreadable
+        ? ""
+        : maskCommandForDisplay(summarizeToolArgs(call.parsedArgs)),
       status: "calling",
     };
     const index = toolCalls.length;
@@ -711,6 +721,18 @@ async function driveSubagentTurns(
       reduce(acceptToolCall({ toolCallId: call.toolCallId }));
       setCallStatus("done");
     };
+
+    if (unreadable) {
+      reduce(clearToolCallArguments({ toolCallId: call.toolCallId }));
+      reduce(
+        errorToolCall({
+          toolCallId: call.toolCallId,
+          output: [unreadableToolCallItem(unreadable)],
+        }),
+      );
+      setCallStatus("errored");
+      return false;
+    }
 
     if (!tools.some((t) => t.function.name === name)) {
       fail(
