@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import FeedbackDialog from "../components/dialogs/FeedbackDialog";
 import { useParkedToolTimers } from "../components/mainInput/Lump/LumpToolbar/useToolTimers";
 import { useAppDispatch, useAppSelector } from "../redux/hooks";
+import { mayStartRequest } from "../redux/sessions/runControl";
 import { selectLiveRuntimeIds, selectRuntime } from "../redux/sessions/scope";
 import { setDialogMessage, setShowDialog } from "../redux/slices/uiSlice";
 import type { AppDispatch } from "../redux/store";
@@ -40,15 +41,27 @@ function useQueueDriver(sessionId: string, onNoModel?: () => void) {
   const isStreaming = useAppSelector(
     (state) => !!selectRuntime(state, sessionId)?.isStreaming,
   );
+  // Paused (runControl.ts): the queue waits for Resume, which asks again
+  const paused = useAppSelector((state) => {
+    const runtime = selectRuntime(state, sessionId);
+    return !!runtime && !mayStartRequest(runtime);
+  });
 
   useEffect(() => {
-    if (!isQueueSendRequested || isStreaming) return;
+    if (!isQueueSendRequested || isStreaming || paused) return;
     const outcome = dispatch(sendQueuedSessionMessages(sessionId));
     if (outcome === "no-model") onNoModel?.();
     else if (outcome === "sent" || outcome === "edit-sent") {
       countMainTextEntry(dispatch);
     }
-  }, [isQueueSendRequested, isStreaming, sessionId, dispatch, onNoModel]);
+  }, [
+    isQueueSendRequested,
+    isStreaming,
+    paused,
+    sessionId,
+    dispatch,
+    onNoModel,
+  ]);
 }
 
 /**

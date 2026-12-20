@@ -10,6 +10,7 @@ import {
   selectScopedRoot,
   withSession,
 } from "../redux/sessions/scope";
+import { mayStartRequest } from "../redux/sessions/runControl";
 import { advanceLoop, syncLoopPolicy } from "../redux/thunks/loop";
 
 /**
@@ -59,11 +60,17 @@ export function useLoopDriver(sessionId: string) {
   const policyKey = useAppSelector((s) =>
     JSON.stringify(selectLoopPolicy(selectScopedRoot(s, sessionId))),
   );
+  // Paused (runControl.ts): the step in flight finishes, the next one waits
+  // for Resume
+  const paused = useAppSelector((s) => {
+    const runtime = selectRuntime(s, sessionId);
+    return !!runtime && !mayStartRequest(runtime);
+  });
   const busy = useRef(false);
   const [tick, setTick] = useState(0);
 
   const active = loopStatus === "running" || loopStatus === "replanning";
-  const ready = active && !isStreaming && !toolBusy && !personQueued;
+  const ready = active && !isStreaming && !toolBusy && !personQueued && !paused;
 
   useEffect(() => {
     if (!ready || busy.current) return;
@@ -78,7 +85,7 @@ export function useLoopDriver(sessionId: string) {
   }, [ready, loopCurrent, loopParallel, tick, sessionId, dispatch, store]);
 
   useEffect(() => {
-    if (loopStatus !== "waiting" || !waitingSince) return;
+    if (loopStatus !== "waiting" || !waitingSince || paused) return;
     const loop = loopOf(store.getState());
     if (!loop) return;
     const wait = loopAutonomy(loop).waitTimeoutMs;
@@ -96,7 +103,7 @@ export function useLoopDriver(sessionId: string) {
       Math.max(0, due),
     );
     return () => clearTimeout(timer);
-  }, [loopStatus, waitingSince, policyKey, sessionId, dispatch, store]);
+  }, [loopStatus, waitingSince, policyKey, paused, sessionId, dispatch, store]);
 
   // Moving Plan edits or Questions in the toolbar changes the running loop
   useEffect(() => {

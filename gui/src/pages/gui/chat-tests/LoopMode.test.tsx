@@ -23,8 +23,16 @@ import {
   setProfiles,
   setSelectedProfile,
 } from "../../../redux/slices/profilesSlice";
-import { setLoop, setPlanFile } from "../../../redux/slices/sessionSlice";
-import { selectRuntime } from "../../../redux/sessions/scope";
+import {
+  newSession,
+  setLoop,
+  setPlanFile,
+} from "../../../redux/slices/sessionSlice";
+import { selectRuntime, withSession } from "../../../redux/sessions/scope";
+import {
+  pauseSession,
+  resumeSession,
+} from "../../../redux/sessions/runControl";
 import { switchSession } from "../../../redux/sessions/runtimesSlice";
 import { setPolicyLevel } from "../../../redux/slices/uiSlice";
 import { startLoopFromPlan } from "../../../redux/thunks/loop";
@@ -2486,5 +2494,129 @@ describe("a Loop in a session that is not on screen", () => {
     expect(h.store.getState().session.id).toBe(shown.id);
     expect(h.store.getState().session.loop).toBeUndefined();
     expect(h.store.getState().session.history).toHaveLength(0);
+  });
+});
+
+describe("a paused Loop", () => {
+  /**
+   * Paused with nothing running (the pause takes effect at once), then the
+   * loop is started, so its first step is the driver's to take. Parked: the
+   * session then leaves the screen, so the parked session's driver is the
+   * one that must hold.
+   */
+  async function pausedLoop(where: "shown" | "parked") {
+    const h = await setup(["Write the lexer", "Add tests"]);
+    h.turns.push(
+      finish("done", "lexer written"),
+      finish("done", "tests added"),
+    );
+    // A session with a conversation: an empty one is closed, not parked, when
+    // it leaves the screen (runtimesSlice isWorthParking)
+    await act(async () => {
+      h.store.dispatch(
+        newSession({
+          sessionId: "loop-session",
+          title: "Loop session",
+          workspaceDirectory: "",
+          history: [
+            {
+              message: { role: "user", content: "plan it", id: "u1" },
+              contextItems: [],
+            },
+            {
+              message: { role: "assistant", content: "planned", id: "a1" },
+              contextItems: [],
+            },
+          ],
+        }),
+      );
+    });
+    const loopSession = h.store.getState().session.id;
+    const runtime = () => selectRuntime(h.store.getState(), loopSession)!;
+    await act(async () => {
+      h.store.dispatch(pauseSession());
+    });
+    expect(runtime().run?.pausedAt).toBeDefined();
+    await h.start();
+    if (where === "parked") {
+      await act(async () => {
+        h.store.dispatch(switchSession({}));
+      });
+      expect(h.store.getState().session.id).not.toBe(loopSession);
+    }
+    expect(runtime().loop?.status).toBe("running");
+    return { h, loopSession, runtime };
+  }
+
+  for (const where of ["shown", "parked"] as const) {
+    test(`takes no step while paused, and Resume lets it (${where})`, async () => {
+      const { h, loopSession, runtime } = await pausedLoop(where);
+      // Long enough for the driver to have stepped if it were going to
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      expect(h.requests).toHaveLength(0);
+      expect(runtime().loop?.items.map((i) => i.status)).toEqual([
+        "pending",
+        "pending",
+      ]);
+
+      await act(async () => {
+        await h.store.dispatch(withSession(loopSession, resumeSession()));
+      });
+      await waitFor(() => expect(h.requests).toHaveLength(2));
+      expect(h.prompt(1)).toContain("only this item: Add tests");
+      await waitFor(() => expect(runtime().loop?.status).toBe("stopped"));
+      expect(runtime().loop?.items.map((i) => i.status)).toEqual([
+        "done",
+        "done",
+      ]);
+      expect(runtime().run?.pausedAt).toBeUndefined();
+    });
+  }
+
+  test("a pause asked for mid-item holds after its tool round; Resume finishes the item and goes on (parked)", async () => {
+    const h = await setup(["Write the lexer", "Add tests"]);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    h.turns.push(
+      async function* () {
+        yield [{ role: "assistant", content: "Working" }];
+        await held;
+        yield* finish("done", "lexer written")(new AbortController().signal);
+      },
+      finish("done", "tests added"),
+    );
+    await h.start();
+    await waitFor(() => expect(h.requests).toHaveLength(1));
+    const loopSession = h.store.getState().session.id;
+    await act(async () => {
+      h.store.dispatch(switchSession({}));
+    });
+    const runtime = () => selectRuntime(h.store.getState(), loopSession)!;
+
+    await act(async () => {
+      h.store.dispatch(withSession(loopSession, (d) => d(pauseSession())));
+    });
+    await act(async () => release());
+    await waitFor(() => expect(runtime().run?.pausedAt).toBeDefined());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(h.requests).toHaveLength(1);
+    expect(runtime().loop?.items.map((i) => i.status)).toEqual([
+      "running",
+      "pending",
+    ]);
+
+    await act(async () => {
+      await h.store.dispatch(withSession(loopSession, resumeSession()));
+    });
+    await waitFor(() => expect(h.requests).toHaveLength(2));
+    await waitFor(() => expect(runtime().loop?.status).toBe("stopped"));
+    expect(runtime().loop?.items.map((i) => i.status)).toEqual([
+      "done",
+      "done",
+    ]);
   });
 });

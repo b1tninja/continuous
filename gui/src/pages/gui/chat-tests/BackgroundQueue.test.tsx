@@ -10,11 +10,23 @@ import {
   lastUserMessageIncludes,
 } from "../../../context/MockIdeMessenger";
 import { RuntimeDrivers } from "../../../hooks/useRuntimeDrivers";
-import { selectRuntime } from "../../../redux/sessions/scope";
+import { QUEUE_SAVE_DELAY_MS } from "../../../hooks/useRuntimeRouting";
+import { selectRuntime, withSession } from "../../../redux/sessions/scope";
+import {
+  pauseSession,
+  resumeSession,
+} from "../../../redux/sessions/runControl";
 import { switchSession } from "../../../redux/sessions/runtimesSlice";
 import { setConfigResult } from "../../../redux/slices/configSlice";
+import {
+  enqueueMessage,
+  requestQueuedMessagesSend,
+  setActive,
+  setInactive,
+} from "../../../redux/slices/sessionSlice";
 import { sendSessionInput } from "../../../redux/thunks/sendSessionInput";
 import { setupStore } from "../../../redux/store";
+import { renderWithProviders } from "../../../util/test/render";
 import { scriptTurns } from "../../../util/test/sessions";
 
 vi.mock("../../../redux/util/getBaseSystemMessage", () => ({
@@ -248,5 +260,138 @@ describe("a message queued in a session that is not on screen", () => {
     expect(a.history.at(-1)?.message.content).toBe("part-one part-two");
     expect(store.getState().session.id).toBe(B);
     expect(store.getState().session.history).toHaveLength(0);
+  });
+});
+
+/*
+ * With the whole app's always-mounted listeners (ParallelListeners: the
+ * queue savers) and the drivers: each thing happens once per live session.
+ */
+describe("a parked session's queue, with every listener mounted", () => {
+  beforeEach(() => {
+    vi.mocked(resolveEditorContent).mockReset();
+  });
+
+  /** A finished turn in A, then B takes the screen. Counts requests and saves. */
+  async function parkedIdleSession() {
+    const { store, ideMessenger, configure } = setup();
+    const saves: string[] = [];
+    ideMessenger.responseHandlers["history/save"] = async (s: any) => {
+      saves.push(s.sessionId);
+      return undefined;
+    };
+    ideMessenger.responseHandlers["history/saveDelta"] = async (d: any) => {
+      saves.push(d.sessionId);
+      return { rev: null };
+    };
+    const prompts: string[] = [];
+    const stream = ideMessenger.llmStreamChat.bind(ideMessenger);
+    ideMessenger.llmStreamChat = ((msg: any, signal: AbortSignal) => {
+      prompts.push(textOf(msg.messages.at(-1)));
+      return stream(msg, signal);
+    }) as typeof ideMessenger.llmStreamChat;
+    const [alpha, later] = scriptTurns(ideMessenger, [
+      { prompt: "alpha", reply: "reply-alpha" },
+      { prompt: "later", reply: "reply-later" },
+    ]);
+    await renderWithProviders(<RuntimeDrivers />, {
+      store,
+      mockIdeMessenger: ideMessenger,
+    });
+    configure();
+    const A = store.getState().session.id;
+    expect(send(store, A, "alpha")).toBe("sent");
+    await act(async () => {
+      alpha.release();
+    });
+    await waitFor(() => {
+      expect(store.getState().session.isStreaming).toBe(false);
+      expect(textOf(store.getState().session.history)).toContain("reply-alpha");
+    });
+    await act(async () => {
+      store.dispatch(switchSession({}));
+    });
+    expect(selectRuntime(store.getState(), A)).toBeDefined();
+    expect(store.getState().session.id).not.toBe(A);
+    // Let the saves of the turn end settle before counting
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, QUEUE_SAVE_DELAY_MS + 100));
+    });
+    saves.length = 0;
+    return { store, saves, prompts, later, A };
+  }
+
+  const inA =
+    (store: ReturnType<typeof setupStore>, A: string) =>
+    (action: Parameters<typeof store.dispatch>[0]) =>
+      store.dispatch(withSession(A, (d) => d(action as never)) as never);
+
+  it("one queued message is saved once and sent once", async () => {
+    const { store, saves, prompts, later, A } = await parkedIdleSession();
+    await act(async () => {
+      inA(
+        store,
+        A,
+      )(enqueueMessage({ editorState: editorStateOf("later"), modifiers }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, QUEUE_SAVE_DELAY_MS * 3));
+    });
+    expect(saves.filter((id) => id === A)).toHaveLength(1);
+
+    await act(async () => {
+      inA(store, A)(requestQueuedMessagesSend());
+    });
+    await waitFor(() => expect(later.started()).toBe(true));
+    await act(async () => {
+      later.release();
+    });
+    await waitFor(() =>
+      expect(selectRuntime(store.getState(), A)?.isStreaming).toBe(false),
+    );
+    expect(prompts.filter((p) => p.includes("later"))).toHaveLength(1);
+    const a = selectRuntime(store.getState(), A)!;
+    expect(a.queuedMessages).toHaveLength(0);
+    expect(
+      a.history.filter(
+        (i) => i.message.role === "user" && textOf(i.message).includes("later"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("a send asked for as the last step ends waits while paused; Resume sends it once", async () => {
+    const { store, prompts, later, A } = await parkedIdleSession();
+    const dispatchInA = inA(store, A);
+    await act(async () => {
+      dispatchInA(
+        enqueueMessage({ editorState: editorStateOf("later"), modifiers }),
+      );
+      // The turn end asks for the queue while the step is still marked as
+      // running (a plan awaiting Build does this), and a pause comes in
+      // before the step is over
+      dispatchInA(setActive());
+      dispatchInA(requestQueuedMessagesSend());
+      dispatchInA(pauseSession());
+      dispatchInA(setInactive());
+    });
+    const a = () => selectRuntime(store.getState(), A)!;
+    expect(a().run?.pausedAt).toBeDefined();
+    expect(a().isQueueSendRequested).toBe(true);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(later.started()).toBe(false);
+    expect(a().queuedMessages).toHaveLength(1);
+
+    await act(async () => {
+      await store.dispatch(withSession(A, resumeSession()) as never);
+    });
+    await waitFor(() => expect(later.started()).toBe(true));
+    await act(async () => {
+      later.release();
+    });
+    await waitFor(() => expect(a().isStreaming).toBe(false));
+    expect(prompts.filter((p) => p.includes("later"))).toHaveLength(1);
+    expect(a().queuedMessages).toHaveLength(0);
   });
 });
