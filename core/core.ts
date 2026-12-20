@@ -1555,6 +1555,11 @@ export class Core {
   private registerAutoReviewHandlers() {
     const on = this.messenger.on.bind(this.messenger);
 
+    // A slow tool check, as the webview measured it (no argument values)
+    on("tools/checkTiming", async ({ data }) => {
+      Logger.warn(formatToolCheckTiming(data));
+    });
+
     on("tools/autoReview", async ({ data }) => {
       const { config } = await this.configHandler.loadConfigForToolCheck();
       if (!config) {
@@ -3202,11 +3207,6 @@ export class Core {
         }
       },
     );
-
-    // A slow tool check, as the webview measured it (no argument values)
-    on("tools/checkTiming", async ({ data }) => {
-      Logger.warn(formatToolCheckTiming(data));
-    });
 
     on("isItemTooBig", async ({ data: { item } }) => {
       return this.isItemTooBig(item);
