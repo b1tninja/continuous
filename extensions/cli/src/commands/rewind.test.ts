@@ -44,7 +44,9 @@ const deps = (): RewindDeps => ({
 let a: string;
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cli-rewind-"));
+  tmp = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cli-rewind-")),
+  );
   work = path.join(tmp, "work");
   fs.mkdirSync(work);
   store = new CheckpointStore(path.join(tmp, "checkpoints"), "s1");
