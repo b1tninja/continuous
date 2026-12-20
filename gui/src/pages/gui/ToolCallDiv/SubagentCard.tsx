@@ -7,6 +7,9 @@ import {
 import type { SubagentRunState, ToolCallState } from "core";
 import type { SubagentRunStatus } from "core/subagents/result";
 import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
+import { useSecondTick } from "../../../hooks/useSecondTick";
+import { subagentLastActivity } from "../../../util/subagents/lastActivity";
+import { subagentTimingText } from "./subagentTiming";
 import { Button } from "../../../components/ui";
 import {
   answerSubagentApproval,
@@ -117,6 +120,14 @@ export function SubagentCard({
       : toolCallState.status === "errored"
         ? "Failed"
         : "Starting";
+  const now = useSecondTick(live && started);
+  const timing = subagentTimingText({
+    live: live && started,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    lastActivityAt: subagentLastActivity(id),
+    now,
+  });
   const tokens = run.usage ? run.usage.inputTokens + run.usage.outputTokens : 0;
 
   return (
@@ -155,6 +166,14 @@ export function SubagentCard({
             {formatTokens(tokens)} tokens
           </span>
         )}
+        {(timing.run || timing.last) && (
+          <span
+            className="text-description-muted"
+            data-testid={`subagent-timing-${id}`}
+          >
+            {[timing.run, timing.last].filter(Boolean).join(", ")}
+          </span>
+        )}
         {started && live && !readOnly && (
           <Button
             variant="ghost"
@@ -169,6 +188,15 @@ export function SubagentCard({
           </Button>
         )}
       </div>
+
+      {timing.hint && (
+        <div
+          className="break-words text-description"
+          data-testid={`subagent-quiet-${id}`}
+        >
+          {timing.hint}
+        </div>
+      )}
 
       {run.notices?.map((notice, i) => (
         <div key={i} className="break-words text-warning">

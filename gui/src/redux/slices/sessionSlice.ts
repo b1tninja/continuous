@@ -372,6 +372,12 @@ export interface EditUndo {
   saved: "pending" | "saved" | "failed";
 }
 
+/** One running compaction. `spanTokens` is absent when it was not known. */
+export interface CompactionProgress {
+  startedAt: number;
+  spanTokens?: number;
+}
+
 type SessionState = {
   /**
    * The session left last, in any window: the webview's storage is shared by
@@ -491,7 +497,11 @@ type SessionState = {
   /** Tokens and estimated cost of this session's requests, saved with it. */
   usage?: SessionUsage;
   inlineErrorMessage?: InlineErrorMessageType;
-  compactionLoading: Record<number, boolean>; // Track compaction loading by message index
+  /**
+   * Compactions in flight, by message index: when each began and, when the
+   * plan that started it said so, how many tokens it summarises. Not saved.
+   */
+  compactionLoading: Record<number, CompactionProgress>;
   /**
    * Planned compaction (C103): the plan for this conversation, passed back to
    * the planner so its boundary stays put. Kept by prepareCompaction while
@@ -2186,11 +2196,23 @@ export const sessionSlice = createSlice({
     },
     setCompactionLoading: (
       state,
-      action: PayloadAction<{ index: number; loading: boolean }>,
+      action: PayloadAction<
+        | {
+            index: number;
+            loading: true;
+            startedAt: number;
+            spanTokens?: number;
+          }
+        | { index: number; loading: false }
+      >,
     ) => {
-      const { index, loading } = action.payload;
-      if (loading) {
-        state.compactionLoading[index] = true;
+      const { index } = action.payload;
+      if (action.payload.loading) {
+        const { startedAt, spanTokens } = action.payload;
+        state.compactionLoading[index] = {
+          startedAt,
+          ...(spanTokens !== undefined && { spanTokens }),
+        };
       } else {
         delete state.compactionLoading[index];
       }

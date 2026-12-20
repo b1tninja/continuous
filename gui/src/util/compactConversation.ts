@@ -40,7 +40,17 @@ export const useCompactConversation = () => {
 
     try {
       // Set loading state
-      dispatch(setCompactionLoading({ index, loading: true }));
+      // The size is known only when the current plan ends at this item
+      const plan = store.getState().session.compactionPlan;
+      dispatch(
+        setCompactionLoading({
+          index,
+          loading: true,
+          startedAt: Date.now(),
+          ...(plan &&
+            plan.spanEnd - 1 === index && { spanTokens: plan.tokens.span }),
+        }),
+      );
 
       // While the prompt cache is warm, the summary request is the conversation
       // plus the summary prompt, so it reads the cache. Otherwise it is sent
