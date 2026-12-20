@@ -16,13 +16,19 @@ export interface EmptyReplyState {
 /**
  * Whether the request that just came back answered a tool result. Tool
  * results live on the assistant item that made the calls, and an empty reply
- * adds nothing to the history, so that item is still the last one.
+ * adds nothing to the history, so that item is still the last one. A message
+ * the person steered with, delivered right after those results, sits after
+ * that item and does not change what is being answered: the request still
+ * ends with the results (Nova Lite answered such a request with nothing in 4
+ * of 10, 2026-12-20).
  */
 export function repliedToToolResult(history: readonly TurnItem[]): boolean {
   const last = history[history.length - 1];
-  return (
-    last?.message.role === "assistant" && (last.toolCallStates?.length ?? 0) > 0
-  );
+  const calls = (item: TurnItem | undefined) =>
+    item?.message.role === "assistant" &&
+    (item.toolCallStates?.length ?? 0) > 0;
+  if (last?.message.role === "user") return calls(history[history.length - 2]);
+  return calls(last);
 }
 
 /**

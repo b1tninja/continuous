@@ -22,6 +22,17 @@ describe("turnFollowsToolResult", () => {
     expect(turnFollowsToolResult([user, empty])).toBe(false);
     expect(turnFollowsToolResult([])).toBe(false);
   });
+  it("is true when a steer sits between the tool result and the reply", () => {
+    expect(turnFollowsToolResult([user, call, tool, user, empty])).toBe(true);
+    expect(
+      turnFollowsToolResult([user, call, tool, user, thinking, empty]),
+    ).toBe(true);
+  });
+  it("is false for a new message after a finished turn", () => {
+    expect(turnFollowsToolResult([user, call, tool, answer, user, empty])).toBe(
+      false,
+    );
+  });
 });
 
 describe("shouldRetryEmptyTurn", () => {
@@ -37,6 +48,14 @@ describe("shouldRetryEmptyTurn", () => {
   it("retries a turn that only thought", () => {
     expect(
       shouldRetryEmptyTurn({ history: [user, call, tool, thinking, empty] }),
+    ).toBe(true);
+  });
+
+  it("retries a turn that only thought after a steer (Nova Lite, 4 of 10)", () => {
+    expect(
+      shouldRetryEmptyTurn({
+        history: [user, call, tool, user, thinking, empty],
+      }),
     ).toBe(true);
   });
 

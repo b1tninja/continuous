@@ -30,7 +30,7 @@ import {
   noteRequestSent,
   noteTurnEnded,
 } from "../../util/chatDebugLog";
-import { stopWasOutputLimit } from "core/util/turnEnd";
+import { stopAllowsEmptyRetry, stopWasOutputLimit } from "core/util/turnEnd";
 import { emptyStopDetail, shouldRetryEmptyTurn } from "../../util/emptyStop";
 import { sentHistoryItems } from "../../util/forkCost";
 import { localCacheWarmMs } from "../../util/localWarmWindow";
@@ -861,6 +861,8 @@ export const streamNormalInput = createAsyncThunk<
         setInlineErrorMessage({
           kind: "out-of-context",
           detail,
+          // Asking again can help unless a limit or a filter stopped it
+          retry: stopAllowsEmptyRetry(lastStopReason),
         }),
       );
     }
