@@ -1,0 +1,401 @@
+import type { ToolCallState } from "core";
+import { describe, expect, it } from "vitest";
+import type { ChatHistoryItemWithMessageId } from "../redux/slices/sessionSlice";
+import {
+  activityKey,
+  activityPhase,
+  describeActivity,
+  formatCount,
+  formatElapsed,
+  runningText,
+  SILENCE_HINT_MS,
+  toolCallProgress,
+  toolCallsArriveWhole,
+  type ActivityInput,
+} from "./streamActivity";
+
+const T0 = 1_000_000;
+
+function input(over: Partial<ActivityInput> = {}): ActivityInput {
+  return {
+    stream: { sentAt: T0, silenceLimitMs: 120_000 },
+    running: [],
+    generated: 0,
+    done: 0,
+    ...over,
+  };
+}
+
+function assistant(
+  content: string,
+  extra: Partial<ChatHistoryItemWithMessageId> = {},
+): ChatHistoryItemWithMessageId {
+  return {
+    message: { id: "a", role: "assistant", content },
+    contextItems: [],
+    createdAt: T0,
+    ...extra,
+  };
+}
+
+function call(
+  name: string,
+  args: string,
+  parsedArgs: Record<string, unknown>,
+  over: Partial<ToolCallState> = {},
+): ToolCallState {
+  return {
+    toolCallId: `id-${name}`,
+    status: "generating",
+    toolCall: {
+      id: `id-${name}`,
+      type: "function",
+      function: { name, arguments: args },
+    },
+    parsedArgs,
+    ...over,
+  };
+}
+
+describe("formatting", () => {
+  it("counts at a glance and keeps seconds whole", () => {
+    expect(formatCount(900)).toBe("900");
+    expect(formatCount(1200)).toBe("1.2k");
+    expect(formatCount(2000)).toBe("2k");
+    expect(formatCount(34_400)).toBe("34k");
+    expect(formatCount(1_250_000)).toBe("1.3M");
+    expect(formatElapsed(12_900)).toBe("12 s");
+    expect(formatElapsed(125_000)).toBe("2 min 5 s");
+    expect(formatElapsed(120_000)).toBe("2 min");
+  });
+});
+
+describe("describeActivity", () => {
+  it("says Generating with no number when the request set no clock", () => {
+    const a = describeActivity(input({ stream: undefined }), T0 + 60_000);
+    expect(a.phase).toBe("generating");
+    expect(a.text).toBe("Generating");
+  });
+
+  it("waits for the first token, with seconds only from 3 s on", () => {
+    const i = input({ last: assistant("") });
+    expect(describeActivity(i, T0 + 2_900).text).toBe(
+      "Waiting for the first token",
+    );
+    expect(describeActivity(i, T0 + 12_000).text).toBe(
+      "Waiting for the first token, 12 s",
+    );
+  });
+
+  it("never gives a silence hint before the first data: reading a prompt can take minutes", () => {
+    const a = describeActivity(input({ last: assistant("") }), T0 + 600_000);
+    expect(a.hint).toBeUndefined();
+  });
+
+  it("shows the server's prompt progress while it reads", () => {
+    const a = describeActivity(
+      input({
+        promptProgress: {
+          total: 300_000,
+          cache: 120_000,
+          processed: 180_000,
+          timeMs: 20_000,
+        },
+      }),
+      T0 + 5_000,
+    );
+    expect(a.phase).toBe("reading");
+    expect(a.text).toContain("Reading the prompt: 60k of 180k tokens");
+  });
+
+  it("thinks, timed from the thinking block's start", () => {
+    const thinking: ChatHistoryItemWithMessageId = {
+      message: { id: "t", role: "thinking", content: "hmm" },
+      contextItems: [],
+      createdAt: T0 + 1_000,
+    };
+    const a = describeActivity(
+      input({
+        stream: { sentAt: T0, lastDataAt: T0 + 9_000 },
+        last: thinking,
+      }),
+      T0 + 9_000,
+    );
+    expect(a.phase).toBe("thinking");
+    expect(a.text).toBe("Thinking, 8 s");
+    expect(a.announcement).toBe("Thinking");
+  });
+
+  it("thinks inside <think> tags, timed from the reasoning start", () => {
+    const a = describeActivity(
+      input({
+        stream: { sentAt: T0, lastDataAt: T0 + 4_000 },
+        last: assistant("", {
+          reasoning: { active: true, text: "x", startAt: T0 },
+        }),
+      }),
+      T0 + 4_000,
+    );
+    expect(a.text).toBe("Thinking, 4 s");
+  });
+
+  it("writes a reply, counting the characters that arrived", () => {
+    const a = describeActivity(
+      input({
+        stream: { sentAt: T0, lastDataAt: T0 + 2_000 },
+        last: assistant("x".repeat(1234)),
+      }),
+      T0 + 2_000,
+    );
+    expect(a.phase).toBe("writing");
+    expect(a.text).toBe("Writing a reply, 1.2k characters");
+  });
+
+  it("writes a tool call: its target once whole, and the lines so far", () => {
+    const contents = Array.from({ length: 340 }, (_, i) => `line ${i}`).join(
+      "\n",
+    );
+    const raw = JSON.stringify({ filepath: "src/foo.ts", contents }).slice(
+      0,
+      -2,
+    );
+    const a = describeActivity(
+      input({
+        stream: { sentAt: T0, lastDataAt: T0 + 20_000 },
+        last: assistant("", {
+          toolCallStates: [
+            call("create_new_file", raw, { filepath: "src/foo.ts", contents }),
+          ],
+        }),
+      }),
+      T0 + 20_000,
+      T0 + 6_000,
+    );
+    expect(a.phase).toBe("tool-call");
+    expect(a.text).toBe(
+      "Writing create_new_file src/foo.ts: 340 lines so far, 14 s",
+    );
+    expect(a.announcement).toBe("Writing a create_new_file call");
+  });
+
+  it("does not show a path that is still being written", () => {
+    const p = toolCallProgress(
+      call("create_new_file", '{"filepath": "src/fo', { filepath: "src/fo" }),
+    );
+    expect(p.target).toBeUndefined();
+    expect(p.complete).toBe(false);
+  });
+
+  it("shows a terminal command's first line, masked", () => {
+    const command = "API_TOKEN=sk-abcdefghijklmnopqrstuvwx npm test\necho done";
+    const raw = JSON.stringify({ command });
+    const p = toolCallProgress(call("run_terminal_command", raw, { command }));
+    expect(p.target).toContain("npm test");
+    expect(p.target).not.toContain("sk-abcdefghijklmnopqrstuvwx");
+    expect(p.target).not.toContain("echo done");
+    expect(p.complete).toBe(true);
+    expect(p.lines).toBe(2);
+  });
+
+  it("counts characters for a tool it knows no content of", () => {
+    const raw = '{"query": "foo", "limit": 1';
+    const p = toolCallProgress(call("grep_search", raw, { query: "foo" }));
+    expect(p.chars).toBe(raw.length);
+    expect(p.lines).toBeUndefined();
+  });
+
+  it("says a call that arrived whole was received, with no running count", () => {
+    const raw = JSON.stringify({ filepath: "a.ts", contents: "a\nb" });
+    const a = describeActivity(
+      input({
+        stream: {
+          sentAt: T0,
+          lastDataAt: T0 + 30_000,
+          toolCallsArriveWhole: true,
+        },
+        last: assistant("", {
+          toolCallStates: [
+            call("create_new_file", raw, {
+              filepath: "a.ts",
+              contents: "a\nb",
+            }),
+          ],
+        }),
+      }),
+      T0 + 30_000,
+    );
+    expect(a.text).toBe("Received create_new_file a.ts: 2 lines");
+    expect(a.text).not.toContain("so far");
+  });
+
+  it("hints at a silence after the stall threshold, as a hint, with the turn's limit", () => {
+    const i = input({
+      stream: { sentAt: T0, lastDataAt: T0 + 1_000, silenceLimitMs: 120_000 },
+      last: assistant("hello"),
+    });
+    expect(
+      describeActivity(i, T0 + 1_000 + SILENCE_HINT_MS - 1).hint,
+    ).toBeUndefined();
+    const a = describeActivity(i, T0 + 21_000);
+    expect(a.text).toBe("Writing a reply, 5 characters");
+    expect(a.hint).toBe("nothing for 20 s, the server may be stalled");
+    expect(a.hintDetail).toContain("ends on its own after 2 minutes");
+    // Never asks for the same thing again
+    expect(`${a.hint} ${a.hintDetail}`).not.toMatch(/retry|try again/i);
+    // The announcement has no number, so it is said once per silence
+    expect(a.announcement).not.toMatch(/\d/);
+    expect(describeActivity(i, T0 + 40_000).announcement).toBe(a.announcement);
+  });
+
+  it("with a provider that sends tool calls whole, says the silence may be a call being written", () => {
+    const a = describeActivity(
+      input({
+        stream: {
+          sentAt: T0,
+          lastDataAt: T0 + 1_000,
+          toolCallsArriveWhole: true,
+        },
+        last: assistant("Let me write the file."),
+      }),
+      T0 + 31_000,
+    );
+    expect(a.phase).toBe("writing");
+    expect(a.hint).toBe("nothing for 30 s, tool calls arrive whole");
+    // No size or rate is made up for the call that has not arrived
+    expect(a.text).toBe("Writing a reply, 22 characters");
+  });
+
+  it("runs a tool, timed from when it started", () => {
+    const running = call(
+      "read_file",
+      "{}",
+      {},
+      {
+        status: "calling",
+        startedAt: T0 + 1_000,
+      },
+    );
+    const a = describeActivity(input({ running: [running] }), T0 + 5_000);
+    expect(a.phase).toBe("running");
+    expect(a.text).toBe("Running read_file, 4 s");
+    expect(a.hint).toBeUndefined();
+  });
+
+  it("checks written calls after the stream ends, then sends their results", () => {
+    const ended = { sentAt: T0, lastDataAt: T0 + 1_000, endedAt: T0 + 1_000 };
+    expect(
+      describeActivity(input({ stream: ended, generated: 2 }), T0 + 2_000).text,
+    ).toBe("Checking the tool calls before they run");
+    expect(
+      describeActivity(input({ stream: ended, done: 1 }), T0 + 2_000).text,
+    ).toBe("Sending the tool results to the model");
+    // A stream that ended is not silent
+    expect(
+      describeActivity(input({ stream: ended }), T0 + 60_000).hint,
+    ).toBeUndefined();
+  });
+
+  it("compacts, timed from when the line saw it start", () => {
+    const a = describeActivity(input({ compacting: true }), T0 + 9_000, T0);
+    expect(a.text).toBe("Compacting the conversation, 9 s");
+  });
+
+  it("keeps the recovery hold's line and adds seconds after 10 s", () => {
+    const i = input({ recoveryHold: true });
+    expect(describeActivity(i, T0 + 9_000, T0).text).toBe(
+      "Checking the reply for a tool request",
+    );
+    expect(describeActivity(i, T0 + 12_000, T0).text).toBe(
+      "Checking the reply for a tool request (12 s)",
+    );
+  });
+
+  it("changes its key when the phase or the call being written changes, not as it grows", () => {
+    const one = call("create_new_file", '{"a', {});
+    const grown = { ...one, toolCall: { ...one.toolCall } };
+    grown.toolCall.function = { name: "create_new_file", arguments: '{"ab' };
+    const base = { stream: { sentAt: T0, lastDataAt: T0 } };
+    const k1 = activityKey(
+      input({ ...base, last: assistant("", { toolCallStates: [one] }) }),
+    );
+    const k2 = activityKey(
+      input({ ...base, last: assistant("", { toolCallStates: [grown] }) }),
+    );
+    const k3 = activityKey(input({ ...base, last: assistant("hi") }));
+    expect(k1).toBe(k2);
+    expect(k3).not.toBe(k1);
+    expect(activityPhase(input({ ...base, last: assistant("hi") }))).toBe(
+      "writing",
+    );
+  });
+});
+
+describe("toolCallsArriveWhole", () => {
+  it("knows the providers whose adapters send a call only when it is whole", () => {
+    expect(toolCallsArriveWhole({ provider: "ollama", model: "qwen3" })).toBe(
+      true,
+    );
+    expect(toolCallsArriveWhole({ provider: "gemini", model: "x" })).toBe(true);
+    expect(
+      toolCallsArriveWhole({ provider: "vertexai", model: "gemini-2.5-pro" }),
+    ).toBe(true);
+    expect(
+      toolCallsArriveWhole({ provider: "vertexai", model: "claude-sonnet" }),
+    ).toBe(false);
+    expect(toolCallsArriveWhole({ provider: "anthropic", model: "x" })).toBe(
+      false,
+    );
+    expect(toolCallsArriveWhole({ provider: "openai", model: "x" })).toBe(
+      false,
+    );
+    expect(toolCallsArriveWhole(undefined)).toBe(false);
+  });
+});
+
+describe("runningText", () => {
+  const running = (id: string, name: string, startedAt?: number, args = {}) =>
+    call(name, JSON.stringify(args), args, {
+      toolCallId: id,
+      status: "calling",
+      startedAt,
+    });
+
+  it("names the tool that started first and counts the rest", () => {
+    const text = runningText(
+      [
+        running("b", "grep_search", T0 + 5_000),
+        running("a", "code_navigation", T0),
+        running("c", "fetch_url_content", T0 + 9_000),
+      ],
+      T0 + 42_000,
+    );
+    expect(text).toBe("Running code_navigation and 2 more, 42 s");
+  });
+
+  it("gives no seconds before 3 s, and uses the line's own start when a call has no startedAt", () => {
+    expect(runningText([running("a", "read_file", T0)], T0 + 2_000)).toBe(
+      "Running read_file",
+    );
+    expect(
+      runningText([running("a", "read_file", undefined)], T0 + 9_000, T0),
+    ).toBe("Running read_file, 9 s");
+  });
+
+  it("says how long read_command_output may wait, and only when it says so", () => {
+    expect(
+      runningText(
+        [running("r", "read_command_output", T0, { waitSeconds: 60 })],
+        T0 + 12_000,
+      ),
+    ).toBe("Waiting up to 60 s for the command to finish, 12 s");
+    expect(
+      runningText(
+        [running("r", "read_command_output", T0, { waitSeconds: "300" })],
+        T0 + 1_000,
+      ),
+    ).toBe("Waiting up to 5 min for the command to finish");
+    expect(
+      runningText([running("r", "read_command_output", T0)], T0 + 1_000),
+    ).toBe("Running read_command_output");
+  });
+});

@@ -32,6 +32,22 @@ Each code section in the AI response includes action buttons:
 - **Insert at cursor** - Add code at cursor position
 - **Copy** - Copy code to clipboard
 
+## What the agent is doing
+
+While the agent works, the line beside **Stop** above the input says what it is doing, in place of a plain "Generating":
+
+- **Waiting for the first token**, with the seconds since the request was sent (from 3 s on). A local server that reports it shows how far it is in reading the prompt instead.
+- **Thinking**, with how long the thinking has gone on.
+- **Writing a reply**, with how many characters have arrived.
+- **Writing** a tool call: its name, the file or command once that part has arrived, and how many lines (or characters) so far. A call that arrived in one piece says **Received** instead.
+- **Running** a tool, with how long it has run; when several run at once, the one that started first and how many more. `read_command_output` says how long it may wait for the command.
+- **Checking the tool calls** before they run, and **Sending the tool results to the model** after.
+- **Compacting the conversation** when the conversation is being summarised mid-turn.
+
+Every number is counted or timed by Continuous; nothing is estimated. When nothing has arrived for 15 seconds, a short note says so: the server may be busy or stalled, and the reply ends on its own after the stream's silence limit. Ollama and Gemini send a tool call only when it is complete, so for them the note says the model may be writing one: there is no size to show until it arrives.
+
+While a tool call's arguments arrive, its card shows the same: the target and the size so far, and it redraws the contents a few times a second, not on every token. **Stop** stays in place and works in every phase. The line is not read out on every change: a screen reader hears a phase change (thinking, writing a tool call, a silence) politely, at most once every 5 seconds.
+
 ## Copy a reply
 
 Copy under a reply copies that reply with its formatting: headings, lists, bold, tables, code blocks and links keep their look when you paste into Word, Outlook, Google Docs or Slack. An app that takes only text, such as an editor or a GitHub comment box, gets the Markdown source instead. The menu beside Copy lists three choices:

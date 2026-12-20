@@ -49,6 +49,7 @@ import {
 } from "../../util/promptPartsMemory";
 import { splitPromptProgress } from "../../util/promptProgress";
 import { nextWithDeadline, stallLimitMs } from "../../util/streamDeadline";
+import { toolCallsArriveWhole } from "../../util/streamActivity";
 import { selectCacheSetting } from "../selectors/selectCacheSetting";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
@@ -58,6 +59,8 @@ import {
   clearContextRemovalUndo,
   dropTrailingEmptyAssistant,
   errorToolCall,
+  noteStreamEnded,
+  noteStreamSent,
   recordCacheMiss,
   recordCacheRequest,
   requestQueuedMessagesSend,
@@ -409,6 +412,20 @@ export const streamNormalInput = createAsyncThunk<
     // tool call cut off at the output limit from one that arrived incomplete
     let lastStopReason: string | undefined;
     let lastUsage: { promptTokens?: number; completionTokens?: number } = {};
+    // The activity line's clock for this request (util/streamActivity.ts)
+    dispatch(
+      noteStreamSent({
+        sentAt: start,
+        // A tool call written as text streams line by line whatever the
+        // provider does with native calls
+        toolCallsArriveWhole:
+          !systemToolsFramework && toolCallsArriveWhole(selectedChatModel),
+        silenceLimitMs: stallLimitMs({
+          sawChunk: true,
+          local: modelUsesLocalPrefixCache(selectedChatModel),
+        }),
+      }),
+    );
     try {
       let gen = extra.ideMessenger.llmStreamChat(
         {
@@ -657,6 +674,7 @@ export const streamNormalInput = createAsyncThunk<
         }
         next = await readNext();
       }
+      dispatch(noteStreamEnded());
       if (getState().session.promptProgress) {
         dispatch(setPromptProgress(undefined));
       }
@@ -723,6 +741,7 @@ export const streamNormalInput = createAsyncThunk<
         }
       }
     } catch (e) {
+      dispatch(noteStreamEnded());
       const toolCallsToCancel = selectCurrentToolCalls(getState());
       if (
         toolCallsToCancel.length > 0 &&

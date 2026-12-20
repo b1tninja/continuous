@@ -206,6 +206,14 @@ function applyToolCallDelta(
   }
 }
 
+/** A batch of the current request's stream arrived (SessionState.streamActivity) */
+function noteStreamData(state: SessionState): void {
+  const activity = state.streamActivity;
+  if (activity && activity.endedAt === undefined) {
+    activity.lastDataAt = Date.now();
+  }
+}
+
 /**
  * Handles incremental updates to tool calls during streaming responses.
  * This function processes streaming deltas for tool calls, updating existing
@@ -424,6 +432,12 @@ type SessionState = {
   /** The reply is held while recovery looks for a tool call written as text */
   recoveryHold?: boolean;
   /**
+   * The current model request's clock, for the activity line above the input
+   * (util/streamActivity.ts): when it was sent, when the last batch of the
+   * stream arrived and when the stream ended. Not saved.
+   */
+  streamActivity?: StreamActivityState;
+  /**
    * For a model with routes: the account that answered the last request.
    * Not saved.
    */
@@ -547,6 +561,23 @@ export interface QueuedMessage {
    * (LoopAnswer.id). It is only ever steered in; the turn-end send skips it.
    */
   loopAnswerId?: string;
+}
+
+/** See SessionState.streamActivity */
+export interface StreamActivityState {
+  /** The request was handed to the IDE (client clock) */
+  sentAt: number;
+  /** The last batch of the stream arrived: text, a tool call or prompt progress */
+  lastDataAt?: number;
+  /** The stream ended; tool calls may still be checked or run */
+  endedAt?: number;
+  /**
+   * The provider sends a tool call only once it is complete (Ollama, Gemini),
+   * so a long call shows nothing until it arrives
+   */
+  toolCallsArriveWhole?: boolean;
+  /** How long the stream may stay silent before the turn ends (streamDeadline) */
+  silenceLimitMs?: number;
 }
 
 export const INITIAL_SESSION_STATE: SessionState = {
@@ -1125,6 +1156,22 @@ export const sessionSlice = createSlice({
       // Stopped or failed while the prompt was still being read
       state.promptProgress = undefined;
       state.recoveryHold = undefined;
+      state.streamActivity = undefined;
+    },
+    /** A model request was sent: the activity line starts its clock */
+    noteStreamSent: (
+      state,
+      {
+        payload,
+      }: PayloadAction<Omit<StreamActivityState, "lastDataAt" | "endedAt">>,
+    ) => {
+      state.streamActivity = { ...payload };
+    },
+    /** The model request's stream ended (done, stopped or failed) */
+    noteStreamEnded: (state) => {
+      if (state.streamActivity && state.streamActivity.endedAt === undefined) {
+        state.streamActivity.endedAt = Date.now();
+      }
     },
     /**
      * A turn that never reached the model (compaction could not free room,
@@ -1182,6 +1229,7 @@ export const sessionSlice = createSlice({
       state.streamAborter = new AbortController();
     },
     streamUpdate: (state, action: PayloadAction<ChatMessage[]>) => {
+      noteStreamData(state);
       if (state.history.length) {
         for (const message of action.payload) {
           let lastItem = state.history[state.history.length - 1];
@@ -1386,6 +1434,7 @@ export const sessionSlice = createSlice({
       abortLoopWorkers("The session changed");
 
       state.isStreaming = false;
+      state.streamActivity = undefined;
       state.symbols = {};
       // The queue belongs to its session and is saved with it. A loaded
       // session (including the one reopened after a reload or crash) brings
@@ -1964,9 +2013,11 @@ export const sessionSlice = createSlice({
       action: PayloadAction<PromptProgress | undefined>,
     ) => {
       state.promptProgress = action.payload;
+      if (action.payload) noteStreamData(state);
     },
     setRecoveryHold: (state, action: PayloadAction<boolean>) => {
       state.recoveryHold = action.payload || undefined;
+      if (action.payload) noteStreamData(state);
     },
     setAnsweredRoute: (
       state,
@@ -2203,6 +2254,8 @@ export const {
   dropTrailingEmptyAssistant,
   discardPartialReply,
   streamUpdate,
+  noteStreamSent,
+  noteStreamEnded,
   newSession,
   updateSessionTitle,
   setLoadingSessionId,

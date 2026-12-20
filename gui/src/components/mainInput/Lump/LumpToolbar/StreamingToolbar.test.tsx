@@ -1,19 +1,27 @@
-import { act, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../../../context/MockIdeMessenger";
 import {
+  newSession,
+  setToolCallCalling,
+  updateHistoryItemAtIndex,
+  noteStreamEnded,
+  noteStreamSent,
+  setActive,
   setInactive,
   setPromptProgress,
   setRecoveryHold,
+  streamUpdate,
 } from "../../../../redux/slices/sessionSlice";
 import { setupStore } from "../../../../redux/store";
 import { renderWithProviders } from "../../../../util/test/render";
+import { getAnnouncement, resetAnnouncer } from "../../../a11y/announcer";
 import { StreamingToolbar } from "./StreamingToolbar";
 
-async function setup() {
+async function setup(onStop: (fromKeyboard: boolean) => void = vi.fn()) {
   const ideMessenger = new MockIdeMessenger();
   const store = setupStore({ ideMessenger });
-  await renderWithProviders(<StreamingToolbar onStop={vi.fn()} />, {
+  await renderWithProviders(<StreamingToolbar onStop={onStop} />, {
     store,
     mockIdeMessenger: ideMessenger,
   });
@@ -99,5 +107,258 @@ describe("StreamingToolbar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("StreamingToolbar activity line", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetAnnouncer();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const line = () => screen.getByTestId("stream-activity");
+  const tick = async (ms: number) => {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  /** A turn with the person's message and an empty reply, request sent */
+  async function streaming(
+    options: {
+      toolCallsArriveWhole?: boolean;
+      onStop?: (fromKeyboard: boolean) => void;
+    } = {},
+  ) {
+    const store = await setup(options.onStop);
+    await act(async () => {
+      store.dispatch(
+        newSession({
+          sessionId: "s",
+          title: "t",
+          workspaceDirectory: "",
+          history: [
+            { message: { role: "user", content: "hi" }, contextItems: [] },
+            { message: { role: "assistant", content: "" }, contextItems: [] },
+          ],
+        } as any),
+      );
+      store.dispatch(setActive());
+      store.dispatch(
+        noteStreamSent({
+          sentAt: Date.now(),
+          silenceLimitMs: 120_000,
+          toolCallsArriveWhole: options.toolCallsArriveWhole,
+        }),
+      );
+    });
+    return store;
+  }
+
+  const toolDelta = (args: string, withName = false) => ({
+    role: "assistant" as const,
+    content: "",
+    toolCalls: [
+      {
+        ...(withName && { id: "c1" }),
+        type: "function" as const,
+        function: {
+          ...(withName && { name: "create_new_file" }),
+          arguments: args,
+        },
+      },
+    ],
+  });
+
+  it("waits for the first token and counts the seconds from 3 s on", async () => {
+    await streaming();
+    expect(line().textContent).toContain("Waiting for the first token");
+    await tick(2_000);
+    expect(line().textContent).not.toContain(" s");
+    await tick(10_000);
+    expect(line().textContent).toContain("Waiting for the first token, 12 s");
+  });
+
+  it("follows a tool call as its arguments stream: name, path, lines so far", async () => {
+    const store = await streaming();
+    await act(async () => {
+      store.dispatch(
+        streamUpdate([toolDelta('{"filepath": "src/foo.ts", ', true)]),
+      );
+    });
+    expect(line().dataset.phase).toBe("tool-call");
+    expect(line().textContent).toContain("Writing create_new_file src/foo.ts");
+
+    // Many deltas between two ticks: the numbers follow the tick, not each one
+    await act(async () => {
+      store.dispatch(streamUpdate([toolDelta('"contents": "a')]));
+      for (let i = 0; i < 9; i++) {
+        store.dispatch(streamUpdate([toolDelta("\\nline")]));
+      }
+    });
+    await tick(500);
+    expect(line().textContent).toContain(
+      "Writing create_new_file src/foo.ts: 10 lines so far",
+    );
+  });
+
+  it("hints at a silence without moving or disabling Stop, and Stop still stops", async () => {
+    const onStop = vi.fn();
+    const store = await streaming({ onStop });
+    await act(async () => {
+      store.dispatch(
+        streamUpdate([{ role: "assistant", content: "Working on it" }]),
+      );
+    });
+    const stop = screen.getByRole("button", { name: /stop/i });
+    await tick(16_000);
+    expect(screen.getByTestId("activity-hint").textContent).toContain(
+      "Nothing for 16 s, the server may be stalled",
+    );
+    // The same button, still there, and a pointer click stops at once
+    expect(screen.getByRole("button", { name: /stop/i })).toBe(stop);
+    expect(stop.className).toContain("shrink-0");
+    fireEvent.click(stop, { detail: 1 });
+    expect(onStop).toHaveBeenCalledWith(false);
+  });
+
+  it("with a provider that sends tool calls whole, says so instead of a count", async () => {
+    const store = await streaming({ toolCallsArriveWhole: true });
+    await act(async () => {
+      store.dispatch(streamUpdate([{ role: "assistant", content: "Ok." }]));
+    });
+    await tick(20_000);
+    expect(line().textContent).toContain("Writing a reply, 3 characters");
+    expect(line().textContent).toContain(
+      "Nothing for 20 s, tool calls arrive whole",
+    );
+  });
+
+  it("checks the written calls once the stream has ended", async () => {
+    const store = await streaming();
+    await act(async () => {
+      store.dispatch(streamUpdate([{ role: "assistant", content: "Done." }]));
+      store.dispatch(noteStreamEnded());
+    });
+    await tick(60_000);
+    expect(line().textContent).toContain("Finishing the reply");
+    expect(screen.queryByTestId("activity-hint")).toBeNull();
+  });
+
+  it("is not a live region, and announces phase changes politely, at most every 5 s", async () => {
+    const store = await streaming();
+    expect(line().closest("[aria-live]")).toBeNull();
+    expect(line().getAttribute("role")).toBeNull();
+
+    await act(async () => {
+      store.dispatch(
+        streamUpdate([{ role: "thinking", content: "Let me see" } as any]),
+      );
+    });
+    await tick(0);
+    expect(getAnnouncement("polite").text).toBe("Thinking");
+    expect(getAnnouncement("assertive").text).toBe("");
+    const seq = getAnnouncement("polite").seq;
+
+    // A tool call right after: said when 5 s have passed, not before
+    await act(async () => {
+      store.dispatch(
+        streamUpdate([toolDelta('{"filepath": "a.ts", "contents": "x', true)]),
+      );
+    });
+    await tick(1_000);
+    expect(getAnnouncement("polite").seq).toBe(seq);
+    await tick(4_500);
+    expect(getAnnouncement("polite").text).toBe(
+      "Writing a create_new_file call",
+    );
+
+    // Growing arguments are not announced
+    const after = getAnnouncement("polite").seq;
+    await act(async () => {
+      store.dispatch(streamUpdate([toolDelta("more")]));
+    });
+    await tick(6_000);
+    expect(getAnnouncement("polite").seq).toBe(after);
+  });
+
+  it("names a running tool and its time from when it started, ticking each second, oldest first", async () => {
+    const store = await streaming();
+    const running = (id: string, name: string, args: object) =>
+      ({
+        toolCallId: id,
+        status: "generated",
+        toolCall: {
+          id,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        },
+        parsedArgs: args,
+      }) as any;
+    await act(async () => {
+      store.dispatch(
+        updateHistoryItemAtIndex({
+          index: 1,
+          updates: {
+            toolCallStates: [
+              running("a", "code_navigation", { symbol: "x" }),
+              running("b", "grep_search", { query: "y" }),
+            ],
+          },
+        } as any),
+      );
+      store.dispatch(noteStreamEnded());
+      store.dispatch(setToolCallCalling({ toolCallId: "a" }));
+    });
+    await tick(2_000);
+    await act(async () => {
+      store.dispatch(setToolCallCalling({ toolCallId: "b" }));
+    });
+    expect(line().textContent).toContain("Running code_navigation and 1 more");
+    await tick(40_000);
+    expect(line().textContent).toContain(
+      "Running code_navigation and 1 more, 42 s",
+    );
+    await tick(1_000);
+    expect(line().textContent).toContain(", 43 s");
+    // A running tool is not a silent stream
+    expect(screen.queryByTestId("activity-hint")).toBeNull();
+  });
+
+  it("says how long read_command_output may wait, from its argument", async () => {
+    const store = await streaming();
+    await act(async () => {
+      store.dispatch(
+        updateHistoryItemAtIndex({
+          index: 1,
+          updates: {
+            toolCallStates: [
+              {
+                toolCallId: "r",
+                status: "generated",
+                toolCall: {
+                  id: "r",
+                  type: "function",
+                  function: {
+                    name: "read_command_output",
+                    arguments: '{"waitSeconds": 60}',
+                  },
+                },
+                parsedArgs: { waitSeconds: 60 },
+              },
+            ],
+          },
+        } as any),
+      );
+      store.dispatch(noteStreamEnded());
+      store.dispatch(setToolCallCalling({ toolCallId: "r" }));
+    });
+    await tick(12_000);
+    expect(line().textContent).toContain(
+      "Waiting up to 60 s for the command to finish, 12 s",
+    );
   });
 });

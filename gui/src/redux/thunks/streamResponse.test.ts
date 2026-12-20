@@ -241,6 +241,10 @@ describe("streamResponseThunk", () => {
         payload: 0.8,
       },
       {
+        type: "session/noteStreamSent",
+        payload: expect.any(Object),
+      },
+      {
         type: "symbols/updateFromContextItems/fulfilled",
         meta: expect.objectContaining({
           arg: [],
@@ -265,6 +269,10 @@ describe("streamResponseThunk", () => {
             content: "Second chunk",
           },
         ],
+      },
+      {
+        type: "session/noteStreamEnded",
+        payload: undefined,
       },
       {
         type: "session/addPromptCompletionPair",
@@ -623,9 +631,11 @@ describe("streamResponseThunk", () => {
       "session/setInlineErrorMessage",
       "session/setIsPruned",
       "session/setContextPercentage",
+      "session/noteStreamSent",
       "symbols/updateFromContextItems/fulfilled",
       "session/streamUpdate",
       "session/streamUpdate",
+      "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setToolGenerated",
       "chat/callTool/pending",
@@ -643,7 +653,9 @@ describe("streamResponseThunk", () => {
       "session/setInlineErrorMessage",
       "session/setIsPruned",
       "session/setContextPercentage",
+      "session/noteStreamSent",
       "session/streamUpdate",
+      "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setInactive",
       "session/requestQueuedMessagesSend",
@@ -1075,6 +1087,10 @@ describe("streamResponseThunk", () => {
         payload: 0.8,
       },
       {
+        type: "session/noteStreamSent",
+        payload: expect.any(Object),
+      },
+      {
         type: "symbols/updateFromContextItems/fulfilled",
         meta: {
           arg: [],
@@ -1099,6 +1115,10 @@ describe("streamResponseThunk", () => {
       // Stream abort dispatch (called by implementation)
       {
         type: "session/abortStream",
+        payload: undefined,
+      },
+      {
+        type: "session/noteStreamEnded",
         payload: undefined,
       },
       {
