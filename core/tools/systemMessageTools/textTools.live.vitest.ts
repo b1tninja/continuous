@@ -29,10 +29,10 @@ import { SystemMessageToolCodeblocksFramework } from "./toolCodeblocks";
  *   writes `[TOOL_CALLS]name`);
  * - a call was recognised but its arguments are cut off (`{"dirPath":`,
  *   Ministral, seen once in 12 requests: reported, not asserted).
- * The known-failure tests use it.fails: when the parser is fixed they go red
- * with "expected to fail", and the `.fails` and the KNOWN pattern are then
- * removed. A model's format varies from run to run, so a known failure that
- * goes red once may only mean it was not seen: run again before removing.
+ * The parser reads the first two forms now (2026-12-20), so the models that
+ * showed them are asserted like the others; they stay as separate tests so a
+ * regression names the model. A model's format varies from run to run: a
+ * single failure is worth a second run before it is believed.
  *
  * Opt-in, and paid: 5 models x 6 requests of under 26k input tokens (the 266
  * tools), well under a dollar. It is beside the parser it exercises, not the
@@ -157,6 +157,9 @@ async function run(
       ),
       new AbortController(),
       framework,
+      // The parser binds a value written without its parameter's name only
+      // when it knows the tools
+      [...REAL_TOOLS, ...fillerTools(263)],
     );
     for await (const batch of stream) {
       for (const m of batch) {
@@ -221,9 +224,9 @@ live("text-format tool calls (live)", () => {
         defects((r) => r.lostArguments, KNOWN_LOSE_ARGUMENTS, false),
       ).toEqual([]);
     });
-    // Known failure, found 2026-12-20: TOOL_ARG written for BEGIN_ARG. Fixed
-    // by fix/text-tool-parsing; this goes red then: remove .fails and KNOWN.
-    it.fails("models known to lose them (qwen3-coder, Nova Lite)", (ctx) => {
+    // Found 2026-12-20: TOOL_ARG written for BEGIN_ARG. The parser reads it
+    // now, so these models are held to the same result as the others.
+    it("models that used to lose them (qwen3-coder, Nova Lite)", (ctx) => {
       if (!ranAny(KNOWN_LOSE_ARGUMENTS, true)) ctx.skip();
       expect(
         defects((r) => r.lostArguments, KNOWN_LOSE_ARGUMENTS, true),
@@ -238,8 +241,8 @@ live("text-format tool calls (live)", () => {
         [],
       );
     });
-    // Known failure, found 2026-12-20: Ministral's [TOOL_CALLS]name form.
-    it.fails("models known to write one that is not (Ministral)", (ctx) => {
+    // Found 2026-12-20: Ministral's [TOOL_CALLS]name form. Read now.
+    it("models that used to write one that is not (Ministral)", (ctx) => {
       if (!ranAny(KNOWN_UNRECOGNISED, true)) ctx.skip();
       expect(defects((r) => r.unrecognised, KNOWN_UNRECOGNISED, true)).toEqual(
         [],
