@@ -11,6 +11,26 @@ export const VIEWS = {
     note: "a finished exchange with markdown and a code block",
   },
   streaming: { fixture: "streaming", note: "a reply that is still arriving" },
+  "stream-waiting": {
+    fixture: "stream-waiting",
+    note: "the activity line: 12 s waiting for the first token",
+  },
+  "stream-tool-call": {
+    fixture: "stream-tool-call",
+    note: "the activity line and the card while a long create_new_file streams",
+  },
+  "stream-silent": {
+    fixture: "stream-silent",
+    note: "the activity line after 20 s with no data",
+  },
+  "stream-silent-whole": {
+    fixture: "stream-silent-whole",
+    note: "the same silence with a provider that sends tool calls whole",
+  },
+  "stream-running": {
+    fixture: "stream-running",
+    note: "a tool that has run for 42 s in an agent turn",
+  },
   "tool-call": {
     fixture: "tool-call",
     note: "a terminal command card waiting for approval",

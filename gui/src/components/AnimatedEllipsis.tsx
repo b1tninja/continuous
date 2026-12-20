@@ -19,6 +19,16 @@ export const AnimatedEllipsis = styled.span`
     animation: ${ellipsisAnimation} 2s infinite;
     width: 0;
   }
+
+  /* Reduced motion stops the animation (index.css): the dots stay, still */
+  body.vscode-reduce-motion &::after {
+    width: 1em;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      width: 1em;
+    }
+  }
 `;
 
 export default AnimatedEllipsis;
