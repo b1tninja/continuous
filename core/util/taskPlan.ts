@@ -284,22 +284,16 @@ export function buildTaskPlan(
     }
     afterPositions.push(extras.after);
 
-    const earlier =
-      options.keepUnsentFields && id !== undefined
-        ? previousItems.find((item) => item.id === id)
-        : undefined;
-    if (earlier) {
-      for (const key of ["check", "model", "files", "budget"] as const) {
-        if (
-          (raw[key] === undefined || raw[key] === null) &&
-          earlier[key] !== undefined
-        ) {
-          Object.assign(extras.fields, { [key]: earlier[key] });
-        }
-      }
-      if (raw.after === undefined || raw.after === null) {
-        afterUnsent.add(id!);
-      }
+    if (
+      options.keepUnsentFields &&
+      id !== undefined &&
+      keepEarlierFields(
+        previousItems.find((item) => item.id === id),
+        raw,
+        extras.fields,
+      )
+    ) {
+      afterUnsent.add(id);
     }
 
     if (id !== undefined) {
@@ -385,6 +379,28 @@ export function buildTaskPlan(
       updatedBy: options.updatedBy ?? "model",
     },
   };
+}
+
+/**
+ * Copies the earlier item's check, model, files and budget into `fields` where
+ * the list did not send them (absent or null). Returns true when the list did
+ * not send `after` either, so the caller keeps the earlier one.
+ */
+function keepEarlierFields(
+  earlier: TaskItem | undefined,
+  raw: TaskItemInput,
+  fields: Partial<TaskItem>,
+): boolean {
+  if (!earlier) return false;
+  for (const key of ["check", "model", "files", "budget"] as const) {
+    if (
+      (raw[key] === undefined || raw[key] === null) &&
+      earlier[key] !== undefined
+    ) {
+      Object.assign(fields, { [key]: earlier[key] });
+    }
+  }
+  return raw.after === undefined || raw.after === null;
 }
 
 /**
