@@ -1,30 +1,46 @@
 import type { ChatHistoryItem, Session } from "core";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
-import { resetSessionDeltaState, saveSessionToCore } from "./sessionDelta";
+import {
+  forgetSessionDelta,
+  MAX_SAVED_BASES,
+  resetSessionDeltaState,
+  saveSessionToCore,
+  sessionsWithDeltaBase,
+} from "./sessionDelta";
 
 function item(role: "user" | "assistant", content: string): ChatHistoryItem {
   return { message: { role, content }, contextItems: [] };
 }
 
-/** Records what was posted; answers like a core with the session log on. */
+/**
+ * Records what was posted; answers like a core with the session log on,
+ * which keeps a revision per session.
+ */
 function fakeCore(opts: { log?: boolean; refuseDeltas?: boolean } = {}) {
   const posted: { type: string; data: any }[] = [];
-  let rev = 0;
+  const revs = new Map<string, number>();
+  const next = (sessionId: string) => {
+    const rev = (revs.get(sessionId) ?? 0) + 1;
+    revs.set(sessionId, rev);
+    return `${sessionId}:r${rev}`;
+  };
   const messenger = {
     request: async (type: string, data: any) => {
       posted.push({ type, data });
       if (type === "history/save") {
         return {
           status: "success",
-          content: opts.log === false ? undefined : { rev: `r${++rev}` },
+          content:
+            opts.log === false ? undefined : { rev: next(data.sessionId) },
         };
       }
       if (type === "history/saveDelta") {
-        if (opts.refuseDeltas || data.baseRev !== `r${rev}`) {
+        const current = `${data.sessionId}:r${revs.get(data.sessionId) ?? 0}`;
+        if (opts.refuseDeltas || data.baseRev !== current) {
           return { status: "success", content: { rev: null, needFull: true } };
         }
-        return { status: "success", content: { rev: `r${++rev}` } };
+        return { status: "success", content: { rev: next(data.sessionId) } };
       }
       throw new Error(type);
     },
@@ -124,6 +140,67 @@ describe("saveSessionToCore", () => {
     expect(JSON.stringify(posted[0].data)).not.toContain(
       "the whole conversation",
     );
+  });
+
+  describe("several sessions", () => {
+    it("saving A, then B, then A sends A a delta against its own base", async () => {
+      const { messenger, posted } = fakeCore();
+      const qa = item("user", "qa");
+      const qb = item("user", "qb");
+      await saveSessionToCore(messenger, session([qa], { sessionId: "A" }));
+      await saveSessionToCore(messenger, session([qb], { sessionId: "B" }));
+      const ra = item("assistant", "ra");
+      const report = await saveSessionToCore(
+        messenger,
+        session([qa, ra], { sessionId: "A" }),
+      );
+      expect(report.kind).toBe("delta");
+      expect(posted.map((p) => [p.type, p.data.sessionId])).toEqual([
+        ["history/save", "A"],
+        ["history/save", "B"],
+        ["history/saveDelta", "A"],
+      ]);
+      expect(posted[2].data.baseRev).toBe("A:r1");
+      expect(posted[2].data.items).toEqual([{ index: 1, item: ra }]);
+      // And B still has its own base
+      const rb = item("assistant", "rb");
+      const reportB = await saveSessionToCore(
+        messenger,
+        session([qb, rb], { sessionId: "B" }),
+      );
+      expect(reportB.kind).toBe("delta");
+      expect(posted[3].data).toMatchObject({ sessionId: "B", baseRev: "B:r1" });
+    });
+
+    it("keeps at most MAX_SAVED_BASES bases, dropping the least recently saved", async () => {
+      const { messenger } = fakeCore();
+      const ids = Array.from(
+        { length: MAX_SAVED_BASES + 1 },
+        (_, i) => `s${i}`,
+      );
+      for (const id of ids) {
+        await saveSessionToCore(
+          messenger,
+          session([item("user", id)], { sessionId: id }),
+        );
+      }
+      expect(sessionsWithDeltaBase()).toEqual(ids.slice(1));
+      // The dropped one is sent whole, as on its first save
+      const report = await saveSessionToCore(
+        messenger,
+        session([item("user", ids[0])], { sessionId: ids[0] }),
+      );
+      expect(report.kind).toBe("full");
+    });
+
+    it("a forgotten session is sent whole at its next save", async () => {
+      const { messenger } = fakeCore();
+      const s = session([item("user", "q")], { sessionId: "A" });
+      await saveSessionToCore(messenger, s);
+      forgetSessionDelta("A");
+      expect(sessionsWithDeltaBase()).toEqual([]);
+      expect((await saveSessionToCore(messenger, s)).kind).toBe("full");
+    });
   });
 
   describe("checkpoints during a turn", () => {

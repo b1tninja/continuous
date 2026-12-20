@@ -43,9 +43,11 @@ export const cancelStream = createAsyncThunk<
   }
 
   // Stop during Loop mode stops the loop too; the item goes back to pending.
-  // A wave's workers are ended with it.
-  const loop = getState().session.loop;
-  if (loop?.parallel?.length && options?.loop !== "keep") abortLoopWorkers();
+  // A wave's workers are ended with it: this session's only.
+  const { loop, id: sessionId } = getState().session;
+  if (loop?.parallel?.length && options?.loop !== "keep") {
+    abortLoopWorkers(undefined, sessionId);
+  }
   if ((loop?.current || loop?.parallel?.length) && options?.loop !== "keep") {
     commitLoop(
       dispatch,
