@@ -23,6 +23,36 @@ function extras(taskPlan?: TaskPlan, itemRunning = false) {
 }
 
 describe("taskListImpl", () => {
+  it("keeps the check, files and after of items the model resends whole", async () => {
+    const previous: TaskPlan = {
+      items: [
+        {
+          id: "1",
+          text: "A",
+          status: "pending",
+          check: "node a",
+          files: ["a"],
+        },
+        { id: "2", text: "B", status: "pending", after: ["1"] },
+      ],
+      updatedAt: "2026-11-06T12:00:00.000Z",
+    };
+    const { dispatch, extras: x } = extras(previous);
+    await taskListImpl(
+      {
+        items: [
+          { id: "1", text: "A", status: "in_progress" },
+          { id: "2", text: "B", status: "pending" },
+        ],
+      },
+      "call-1",
+      x,
+    );
+    const items = dispatch.mock.calls[0][0].payload.items;
+    expect(items[0]).toMatchObject({ check: "node a", files: ["a"] });
+    expect(items[1].after).toEqual(["1"]);
+  });
+
   it("stores the list and answers with a confirmation, not the list", async () => {
     const { dispatch, extras: x } = extras();
     const out = await taskListImpl(

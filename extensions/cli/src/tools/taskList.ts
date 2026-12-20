@@ -44,6 +44,8 @@ export function planFromToolArgs(args: {
     previous: getSessionTaskPlan(),
     reset: planning && (args.reset === true || args.reset === "true"),
     keepOpen: !planning,
+    // The tool's schema has no check, files or after; keep what the list had.
+    keepUnsentFields: true,
     updatedBy: "model",
     // The item being run cannot replace the check that will decide it.
     lockChecks: getSessionLoop()?.current?.kind === "item",
