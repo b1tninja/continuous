@@ -9,6 +9,8 @@ import {
   vi,
 } from "vitest";
 import { IDE } from "../..";
+import { TEST_DIR } from "../../test/testDir";
+import FileSystemIde from "../../util/filesystem";
 import { LocalPlatformClient } from "./LocalPlatformClient";
 
 vi.mock("../../util/paths", { spy: true });
@@ -35,10 +37,13 @@ describe("LocalPlatformClient", () => {
 
   let testIde: IDE;
   beforeEach(
-    /**dynamic import before each test for test isolation */
-    async () => {
-      const testFixtures = await import("../../test/fixtures");
-      testIde = testFixtures.testIde;
+    /**
+     * A new IDE for each test, so the file methods a test replaces do not reach the next one.
+     * `test/fixtures` is not imported for it: that module builds a ConfigHandler and an LLM,
+     * which took 8 to 9 s to load in this hook on a loaded machine against the 10 s hook budget.
+     */
+    () => {
+      testIde = new FileSystemIde(TEST_DIR);
     },
   );
 
