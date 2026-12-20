@@ -5,12 +5,12 @@ import * as path from "path";
 import { parseMarkdownRule, RuleObject } from "@continuedev/config-yaml";
 import type { InstructionFileNotice } from "core/config/markdown/instructionFiles.js";
 import { CLI_TURN_TOOL_NAMES } from "core/llm/prompts/turns.js";
-import { rulesEnabledForMode } from "core/llm/rules/rulesByMode.js";
 import {
   actTurnTextFor,
   planTurnTextFor,
   type PromptChoice,
 } from "core/llm/prompts/usePrompts.js";
+import { rulesEnabledForMode } from "core/llm/rules/rulesByMode.js";
 
 import {
   attributionInstructions,
