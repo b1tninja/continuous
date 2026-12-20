@@ -72,6 +72,7 @@ class MessageTypes {
             "mcp/elicit",
             "mcp/elicit/withdraw",
             "mcp/elicit/notice",
+            "history/diverged",
         )
 
         // Note: If updating these values, make a corresponding update in

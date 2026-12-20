@@ -296,4 +296,36 @@ describe("HistoryManager.trash and restore", () => {
     m.clearAll();
     expect(m.listTrash()).toEqual([]);
   });
+
+  it("delete refuses a session open in another process, and deletes it with force", () => {
+    const m = new HistoryManager();
+    const s = session([user("busy")]);
+    m.save(s);
+    leaseOfAnotherProcess(s.sessionId);
+    expect(() => m.delete(s.sessionId)).toThrow(
+      /open in another window or terminal/,
+    );
+    expect(fs.existsSync(getSessionFilePath(s.sessionId))).toBe(true);
+    m.delete(s.sessionId, { force: true });
+    expect(fs.existsSync(getSessionFilePath(s.sessionId))).toBe(false);
+  });
+
+  it("Clear chats keeps the sessions open in another process", () => {
+    const m = new HistoryManager();
+    m.setSessionLog(true);
+    const busy = session([user("busy")]);
+    const idle = session([user("idle")]);
+    m.save(busy);
+    m.save(idle);
+    leaseOfAnotherProcess(busy.sessionId);
+    return m.flush().then(() => {
+      expect(m.clearAll()).toEqual({ kept: 1 });
+      expect(fs.existsSync(getSessionLogFilePath(busy.sessionId))).toBe(true);
+      expect(fs.existsSync(getSessionLogFilePath(idle.sessionId))).toBe(false);
+      expect(m.list({}).map((e) => e.sessionId)).toEqual([busy.sessionId]);
+      // With force, everything goes
+      expect(m.clearAll({ force: true })).toEqual({ kept: 0 });
+      expect(fs.existsSync(getSessionLogFilePath(busy.sessionId))).toBe(false);
+    });
+  });
 });

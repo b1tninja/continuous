@@ -333,6 +333,17 @@ function ParallelListeners() {
     },
     [ideMessenger],
   );
+  // Another window changed this session while this one had turns for it:
+  // they were saved as a copy (core/util/sessionLog.ts). One sentence, and
+  // the copy appears in the session list.
+  useWebviewListener(
+    "history/diverged",
+    async ({ text }) => {
+      ideMessenger.post("showToast", ["warning", text]);
+      void dispatch(refreshSessionMetadata({}));
+    },
+    [ideMessenger, dispatch],
+  );
   useWebviewListener(
     "mcp/elicit/withdraw",
     async ({ requestId }) => {

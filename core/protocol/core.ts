@@ -243,7 +243,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
 
   // History
   "history/list": [ListHistoryOptions, BaseSessionMetadata[]];
-  "history/delete": [{ id: string }, void];
+  /** Refused while another window or terminal has it open, unless `force`. */
+  "history/delete": [{ id: string; force?: boolean }, void];
   "history/load": [{ id: string }, Session];
   "history/save": [Session, SessionSaveResult | void];
   "history/saveDelta": [SessionDelta, SessionSaveResult];

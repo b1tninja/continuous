@@ -187,6 +187,7 @@ import { getFetchLog } from "./util/fetchRecord";
 import { GlobalContext } from "./util/GlobalContext";
 import historyManager, {
   damagedSessionNotice,
+  divergedSessionNotice,
   newerSessionNotice,
 } from "./util/history";
 import {
@@ -704,6 +705,16 @@ export class Core {
   /** The session trash and message-text search of the History page (NI10). */
   private registerHistoryTrashHandlers() {
     const on = this.messenger.on.bind(this.messenger);
+    // Another window changed a session while this one had turns for it:
+    // those were saved as a copy, and the chat says so in one sentence
+    historyManager.onSessionDiverged((event) => {
+      void this.messenger.send("history/diverged", {
+        sessionId: event.sessionId,
+        copyId: event.copyId,
+        copyTitle: event.copyTitle,
+        text: divergedSessionNotice(event),
+      });
+    });
     on("history/trash", (msg) => {
       // The session's fetched pages go with it, whether or not it is restored
       webContentStore.deleteSession(msg.data.id);
@@ -1825,8 +1836,9 @@ export class Core {
     });
 
     on("history/delete", (msg) => {
+      // Refused (throws) while another window or terminal has it open
+      historyManager.delete(msg.data.id, { force: msg.data.force });
       webContentStore.deleteSession(msg.data.id);
-      historyManager.delete(msg.data.id);
       // A deleted session's web grants and blocks go with it (WB45)
       forgetWebGrants(msg.data.id);
     });

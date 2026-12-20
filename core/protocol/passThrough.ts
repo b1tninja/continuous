@@ -224,4 +224,5 @@ export const CORE_TO_WEBVIEW_PASS_THROUGH: (keyof ToWebviewFromCoreProtocol)[] =
     "mcp/elicit",
     "mcp/elicit/withdraw",
     "mcp/elicit/notice",
+    "history/diverged",
   ];
