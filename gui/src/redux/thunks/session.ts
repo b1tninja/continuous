@@ -25,7 +25,7 @@ import {
   updateSessionTitle,
 } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
-import { updateSelectedModelByRole } from "../thunks/updateSelectedModelByRole";
+import { chooseChatModel } from "../thunks/chooseChatModel";
 import { saveSessionToCore } from "../util/sessionDelta";
 
 const MAX_TITLE_LENGTH = 100;
@@ -360,13 +360,7 @@ export const selectChatModelForProfile = createAsyncThunk<
     );
     const selectedProfile = selectSelectedProfile(state);
     if (selectedProfile && modelMatch) {
-      await dispatch(
-        updateSelectedModelByRole({
-          role: "chat",
-          modelTitle: modelTitle,
-          selectedProfile,
-        }),
-      );
+      await dispatch(chooseChatModel({ modelTitle, selectedProfile }));
     }
   },
 );
@@ -687,11 +681,13 @@ export const saveCurrentSession = createAsyncThunk<
       return;
     }
 
+    // The model of the session being saved, read before `newSession` replaces
+    // it: a pin belongs to the session that is leaving
+    const selectedChatModel = selectSelectedChatModel(getState());
+
     if (openNewSession) {
       dispatch(newSession());
     }
-
-    const selectedChatModel = selectSelectedChatModel(getState());
 
     // New session has already been dispatched
     // Now save previous session and update chat title if relevant

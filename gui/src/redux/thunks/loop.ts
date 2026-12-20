@@ -22,6 +22,7 @@ import { finishItemNudge, presentPlanNudge } from "core/util/turnEnd";
 import type { PlanBudgetSetup } from "core/util/planBudget";
 import { applyBudgetStep, applyLimitAfterRun } from "./loopBudget";
 import { applyModeModel } from "./applyModeModel";
+import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   acceptReplan,
   answerLoop,
@@ -616,7 +617,7 @@ function chooseItemModel(state: RootState, loop: LoopState, item: TaskItem) {
   const loopModel =
     configured ??
     chatModels.find((m) => m.title === loop.modelBefore) ??
-    state.config.config.selectedModelByRole.chat ??
+    selectSelectedChatModel(state) ??
     undefined;
   return {
     configured,

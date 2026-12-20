@@ -8,6 +8,7 @@ import {
   selectDoneApplyStates,
   selectPendingToolCalls,
 } from "../selectors/selectToolCalls";
+import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   cancelToolCall,
   enqueueMessage,
@@ -126,8 +127,8 @@ export function sendSessionInput(
       }
     });
     const model = isCurrentlyInEdit
-      ? (selectedModelByRole.edit ?? selectedModelByRole.chat)
-      : selectedModelByRole.chat;
+      ? (selectedModelByRole.edit ?? selectSelectedChatModel(stateSnapshot))
+      : selectSelectedChatModel(stateSnapshot);
 
     // The caller leaves the editor as it is, so the message is not lost
     if (!model) return "no-model";
