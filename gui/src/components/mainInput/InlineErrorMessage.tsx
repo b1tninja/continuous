@@ -3,9 +3,16 @@ import { useContext } from "react";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { setInlineErrorMessage } from "../../redux/slices/sessionSlice";
+import { retryEmptyReply } from "../../redux/thunks/retryEmptyReply";
 
 export type InlineErrorMessageType =
-  "out-of-context" | { kind: "out-of-context"; detail: string };
+  | "out-of-context"
+  | {
+      kind: "out-of-context";
+      detail: string;
+      /** The turn ended with no reply and asking again can help: show Retry. */
+      retry?: boolean;
+    };
 
 function outOfContextDetail(
   message: InlineErrorMessageType | undefined,
@@ -34,6 +41,8 @@ export default function InlineErrorMessage() {
     (state) => state.session.inlineErrorMessage,
   );
   const detail = outOfContextDetail(inlineErrorMessage);
+  const canRetry =
+    typeof inlineErrorMessage === "object" && inlineErrorMessage.retry === true;
   // Buttons that look like the links they replace
   const linkButton =
     "cursor-pointer border-none bg-transparent p-0 [font-family:inherit] text-xs text-inherit hover:underline";
@@ -49,6 +58,21 @@ export default function InlineErrorMessage() {
           {detail}
         </p>
         <div className="flex flex-row items-center justify-center gap-1.5 px-3 text-description">
+          {canRetry && (
+            <>
+              <button
+                type="button"
+                aria-label="Retry"
+                className={linkButton}
+                onClick={() => {
+                  void dispatch(retryEmptyReply());
+                }}
+              >
+                Retry
+              </button>
+              |
+            </>
+          )}
           <button
             type="button"
             aria-label="Open config"

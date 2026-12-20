@@ -39,6 +39,7 @@ import {
   recoveredCallId,
   recoverFromText,
   repairConverseTurns,
+  textBeforeToolResults,
   type RecoveredCall,
   type TextToolRecovery,
 } from "@continuedev/openai-adapters";
@@ -1510,19 +1511,24 @@ class Bedrock extends BaseLLM {
       });
     }
 
-    const convertedMessages = normalizeToolUseIds(
-      fillMissingToolResults(
-        this._convertMessages(
-          messages,
-          availableTools,
-          {
-            conversation: parts.conversation,
-            ttl: cacheTtl,
-            afterTextOnly: bedrockCachePointAfterTextOnly(options.model),
-          },
-          options.model,
+    // The person's text goes ahead of the tool results for the models that
+    // end their turn with nothing otherwise (textBeforeToolResults)
+    const convertedMessages = textBeforeToolResults(
+      normalizeToolUseIds(
+        fillMissingToolResults(
+          this._convertMessages(
+            messages,
+            availableTools,
+            {
+              conversation: parts.conversation,
+              ttl: cacheTtl,
+              afterTextOnly: bedrockCachePointAfterTextOnly(options.model),
+            },
+            options.model,
+          ),
+          CANCELLED_TOOL_CALL_MESSAGE,
         ),
-        CANCELLED_TOOL_CALL_MESSAGE,
+        options.model,
       ),
       options.model,
     );

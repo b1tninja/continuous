@@ -61,11 +61,18 @@ export function modelTurnLacksReply(history: readonly TurnItem[]): boolean {
   return measureModelTurn(history).lacksReply;
 }
 
-/** Whether the model turn at the end of the history answers a tool result. */
+/**
+ * Whether the model turn at the end of the history answers a tool result.
+ * A message the person steered with, sent right after the results, does not
+ * change that: the request still ends with them (Nova Lite answered such a
+ * request with nothing in 4 of 10, 2026-12-20). A user message after a
+ * finished turn does: the item before it is not a tool result.
+ */
 export function turnFollowsToolResult(history: readonly TurnItem[]): boolean {
   for (let i = history.length - 1; i >= 0; i--) {
     const role = history[i].message.role;
     if (role === "assistant" || role === "thinking") continue;
+    if (role === "user") return history[i - 1]?.message.role === "tool";
     return role === "tool";
   }
   return false;
