@@ -1,4 +1,4 @@
-import type { ChatHistoryItem, Session } from "core";
+import type { ChatHistoryItem, ChatMessage, Session } from "core";
 import { act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../context/MockIdeMessenger";
@@ -6,6 +6,7 @@ import { closeRuntime, switchSession } from "../redux/sessions/runtimesSlice";
 import { selectRuntime, withSession } from "../redux/sessions/scope";
 import { enqueueMessage, newSession } from "../redux/slices/sessionSlice";
 import { setupStore } from "../redux/store";
+import { addAndSelectMockLlm } from "../util/test/config";
 import { renderWithProviders } from "../util/test/render";
 import { QUEUE_SAVE_DELAY_MS } from "./useRuntimeRouting";
 
@@ -111,6 +112,60 @@ describe("host messages and saves with a parked session", () => {
         (s) => s.streamId,
       ),
     ).toEqual(["stream-A"]);
+  });
+
+  it("a closed apply for a parked session's call finishes the call and continues the turn in that session", async () => {
+    const { store, ideMessenger } = await setup();
+    await act(async () => {
+      addAndSelectMockLlm(store, ideMessenger);
+    });
+    ideMessenger.responseHandlers["llm/compileChat"] = async (data: any) => ({
+      compiledChatMessages: data.messages,
+      didPrune: false,
+      contextPercentage: 0.1,
+    });
+    const requests: ChatMessage[][] = [];
+    const after = ideMessenger.scriptStream(
+      (msg) => {
+        requests.push(msg.messages);
+        return true;
+      },
+      [{ role: "assistant", content: "continued-in-A" }],
+    );
+    after.release();
+    const shownBefore = store.getState().session.history;
+
+    await act(async () => {
+      hostSends("updateApplyState", {
+        streamId: "stream-A",
+        toolCallId: "call-A",
+        status: "closed",
+        filepath: "a.ts",
+      });
+    });
+    await waitFor(() => expect(after.started()).toBe(true));
+    await waitFor(() => {
+      const a = selectRuntime(store.getState(), "A")!;
+      expect(a.isStreaming).toBe(false);
+      expect(a.history.at(-1)?.message.content).toBe("continued-in-A");
+    });
+    const a = selectRuntime(store.getState(), "A")!;
+    // (Loading A marked its running call interrupted, so its result is that)
+    expect(
+      a.history.some(
+        (i) => i.message.role === "tool" && i.message.toolCallId === "call-A",
+      ),
+    ).toBe(true);
+    // The request after the tools was A's: A's reply and its tool's result
+    // (sent as text here, as the test config offers no tools)
+    expect(requests).toHaveLength(1);
+    const sent = JSON.stringify(requests[0]);
+    expect(sent).toContain("editing");
+    expect(sent).toContain("Tool output for edit_existing_file");
+    // B, on screen, did not move
+    expect(store.getState().session.id).toBe("B");
+    expect(store.getState().session.history).toBe(shownBefore);
+    expect(store.getState().session.isStreaming).toBe(false);
   });
 
   it("a parked session's partial tool output lands in its call, with no chat mounted", async () => {
