@@ -274,6 +274,14 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "history/restore": [{ id: string }, BaseSessionMetadata];
   /** Archive or unarchive: hides the session from lists; the file is kept. */
   "history/archive": [{ id: string; archived: boolean }, BaseSessionMetadata];
+  /**
+   * This window has the session open (it shows it, or runs it in the
+   * background) until `history/close`: a cleanup or a trash in another
+   * window or terminal leaves it alone, however long ago it was saved.
+   */
+  "history/open": [{ id: string }, void];
+  /** This window no longer has the session open (it left it). */
+  "history/close": [{ id: string }, void];
   /** Pin or unpin: pinned sessions are listed first; the file is kept as is. */
   "history/pin": [{ id: string; pinned: boolean }, BaseSessionMetadata];
   /** Rename in core: the title is normalized and the session file updated. */

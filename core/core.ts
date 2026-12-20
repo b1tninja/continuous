@@ -724,6 +724,11 @@ export class Core {
     on("history/archive", (msg) =>
       historyManager.setArchived(msg.data.id, msg.data.archived),
     );
+    // The window's open set: what a cleanup elsewhere must leave alone
+    on("history/open", (msg) => {
+      historyManager.openSession(msg.data.id);
+    });
+    on("history/close", (msg) => historyManager.closeSession(msg.data.id));
     on("history/pin", (msg) =>
       historyManager.setPinned(msg.data.id, msg.data.pinned),
     );

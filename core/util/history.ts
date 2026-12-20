@@ -27,8 +27,10 @@ import {
   SLOW_SESSION_SAVE_MS,
 } from "./sessionFile.js";
 import {
+  closeSession as closeSessionLease,
   forgetSessionOpen,
   markSessionOpen,
+  openSession as openSessionLease,
   openSessions,
 } from "./sessionLeases.js";
 import {
@@ -700,7 +702,34 @@ export class HistoryManager {
       return list;
     });
     if (!result) throw new Error(`Session ${sessionId} is not in the list`);
+    // An archived session is put away: this process no longer holds it open
+    if (archived) closeSessionLease(sessionId);
     return result;
+  }
+
+  /**
+   * This process has the session open (a window shows it, an agent runs it)
+   * for as long as it runs, until `closeSession`: a cleanup or a trash in
+   * another process leaves it alone, however long ago it was saved.
+   */
+  openSession(sessionId: string): void {
+    if (!isSafeSessionId(sessionId)) return;
+    openSessionLease(sessionId);
+  }
+
+  /**
+   * This process no longer has the session open (the window left it). What
+   * this process still has queued for it is written first, so another
+   * process that trashes it next moves the whole session.
+   */
+  async closeSession(sessionId: string): Promise<void> {
+    if (!isSafeSessionId(sessionId)) return;
+    try {
+      await this.log.flush(sessionId);
+    } catch {
+      // closed all the same: the queued write reports its own failure
+    }
+    closeSessionLease(sessionId);
   }
 
   /**

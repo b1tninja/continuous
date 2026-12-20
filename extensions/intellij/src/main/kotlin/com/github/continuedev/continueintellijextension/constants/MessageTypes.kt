@@ -85,6 +85,8 @@ class MessageTypes {
             "history/save",
             "history/saveDelta",
             "history/archive",
+            "history/open",
+            "history/close",
             "history/pin",
             "history/rename",
             "environment/session",

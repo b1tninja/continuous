@@ -6,10 +6,28 @@
  * `<global folder>/sessions-open/<host>-<pid>.json`, listing the sessions it
  * touched and when.
  *
- * A session counts as open when a live process on this machine listed it as
- * its newest, or touched it within `OPEN_WITHIN_MS`. Files of processes that
- * are gone are removed by the next reader. Nothing here is ever a reason to
- * fail a load or a save.
+ * Two ways a session gets into that file:
+ *
+ * - `openSession` puts it in the process's open set (`open` in the file). A
+ *   session in the open set of a live process on this machine is open,
+ *   however long ago it was saved and whichever session of the process was
+ *   saved last. A timer re-touches every session in the set every
+ *   `LEASE_HEARTBEAT_MS` while the set is not empty. `closeSession` takes it
+ *   out, as do a trash, an archive and the process's exit.
+ * - A load or save marks it implicitly (`markSessionOpen`), as before the open
+ *   set existed: such a session counts as open when it was touched within
+ *   `OPEN_WITHIN_MS`, or when it is the newest entry of a live process that
+ *   has nothing in its open set.
+ *
+ * Files of processes that are gone are removed by the next reader. Nothing
+ * here is ever a reason to fail a load or a save.
+ *
+ * The file stays readable by builds older than the open set: they read only
+ * `sessions` and treat a session as open when it was touched within 2 hours
+ * or is the newest entry of a live process. The heartbeat keeps every session
+ * in the open set touched well within those 2 hours, and a closed session is
+ * removed from `sessions` too, so an older reader sees the same sessions open
+ * as this one does, plus at most the newest implicit entry of a process.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -20,6 +38,7 @@ import { getGlobalDirPath } from "./paths.js";
 export const OPEN_WITHIN_MS = 2 * 60 * 60 * 1000;
 /** Entries older than this are dropped from a process's own file. */
 const FORGET_AFTER_MS = 24 * 60 * 60 * 1000;
+/** Implicit entries kept in a process's own file (the open set is never cut). */
 const MAX_ENTRIES = 50;
 /**
  * A session that is already this process's newest is written again only
@@ -27,12 +46,23 @@ const MAX_ENTRIES = 50;
  * the record only has to stay newer than `OPEN_WITHIN_MS`.
  */
 export const LEASE_REFRESH_MS = 60 * 1000;
+/**
+ * How often the sessions of the open set are touched again. Far below
+ * `OPEN_WITHIN_MS`, so a reader on another machine and a reader of an older
+ * build, which go by the time alone, still see them as open.
+ */
+export const LEASE_HEARTBEAT_MS = 10 * 60 * 1000;
 
 interface LeaseFile {
   pid: number;
   host: string;
-  /** sessionId -> last load or save, epoch ms. */
+  /** sessionId -> last load, save or heartbeat, epoch ms. */
   sessions: Record<string, number>;
+  /**
+   * The sessions this process holds open (`openSession`), each also listed in
+   * `sessions`. Absent in files written before the open set existed.
+   */
+  open?: string[];
 }
 
 export function leaseDir(root: string = getGlobalDirPath()): string {
@@ -45,6 +75,10 @@ function safeHost(): string {
 
 let own: LeaseFile | undefined;
 let ownFile: string | undefined;
+/** This process's open set (`open` in its file). */
+const openSet = new Set<string>();
+let heartbeat: ReturnType<typeof setInterval> | undefined;
+let exitHookAdded = false;
 
 /** True when `sessionId` is the newest entry of `lease`. */
 function isNewest(lease: LeaseFile, sessionId: string): boolean {
@@ -53,65 +87,175 @@ function isNewest(lease: LeaseFile, sessionId: string): boolean {
   return Object.values(lease.sessions).every((other) => other <= at);
 }
 
-/** Records that this process has `sessionId` open. Best effort. */
+interface WriteOptions {
+  root?: string;
+  now?: number;
+  pid?: number;
+}
+
+/** The own record for this pid and folder, started afresh when either changed. */
+function ownFor(options: WriteOptions): { lease: LeaseFile; file: string } {
+  const pid = options.pid ?? process.pid;
+  const file = path.join(leaseDir(options.root), `${safeHost()}-${pid}.json`);
+  if (!own || own.pid !== pid) {
+    own = { pid, host: os.hostname(), sessions: {} };
+    openSet.clear();
+  }
+  return { lease: own, file };
+}
+
+/** Writes the own record: the open set whole, then the newest implicit entries. */
+function writeOwn(lease: LeaseFile, file: string, now: number): void {
+  for (const id of openSet) lease.sessions[id] ??= now;
+  const implicit = Object.entries(lease.sessions)
+    .filter(([id, at]) => !openSet.has(id) && now - at < FORGET_AFTER_MS)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, MAX_ENTRIES);
+  lease.sessions = Object.fromEntries([
+    ...[...openSet].map((id) => [id, lease.sessions[id]] as const),
+    ...implicit,
+  ]);
+  lease.open = [...openSet];
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${now}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(lease), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  ownFile = file;
+  addExitHook();
+}
+
+/** On exit the process's record goes: nothing it had is open any more. */
+function addExitHook(): void {
+  if (exitHookAdded) return;
+  exitHookAdded = true;
+  process.once("exit", () => {
+    try {
+      if (ownFile && own?.pid === process.pid) fs.rmSync(ownFile);
+    } catch {
+      // the next reader removes it once the process is gone
+    }
+  });
+}
+
+/** Records that this process has `sessionId` open (a load or a save). Best effort. */
 export function markSessionOpen(
   sessionId: string,
-  options: { root?: string; now?: number; pid?: number } = {},
+  options: WriteOptions = {},
 ): void {
   try {
     const now = options.now ?? Date.now();
-    const pid = options.pid ?? process.pid;
-    const dir = leaseDir(options.root);
-    const file = path.join(dir, `${safeHost()}-${pid}.json`);
+    const { lease, file } = ownFor(options);
     if (
-      own &&
-      own.pid === pid &&
       ownFile === file &&
-      isNewest(own, sessionId) &&
-      now - own.sessions[sessionId] < LEASE_REFRESH_MS &&
+      isNewest(lease, sessionId) &&
+      now - lease.sessions[sessionId] < LEASE_REFRESH_MS &&
       fs.existsSync(file)
     ) {
       // Already recorded as this process's newest, and recently
       return;
     }
-    if (!own || own.pid !== pid)
-      own = { pid, host: os.hostname(), sessions: {} };
-    own.sessions[sessionId] = now;
-    const kept = Object.entries(own.sessions)
-      .filter(([, at]) => now - at < FORGET_AFTER_MS)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, MAX_ENTRIES);
-    own.sessions = Object.fromEntries(kept);
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${now}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(own), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-    ownFile = file;
+    lease.sessions[sessionId] = now;
+    writeOwn(lease, file, now);
   } catch {
     // a session that cannot be marked is still loaded and saved
   }
 }
 
 /**
- * Drops `sessionId` from this process's record (it was moved to the trash),
- * so another process does not see it as open here. Best effort.
+ * Puts `sessionId` in this process's open set: it counts as open for as long
+ * as this process runs, until `closeSession`. Starts the heartbeat. Best
+ * effort.
  */
-export function forgetSessionOpen(sessionId: string): void {
+export function openSession(
+  sessionId: string,
+  options: WriteOptions = {},
+): void {
   try {
-    if (!own || !ownFile || own.sessions[sessionId] === undefined) return;
-    delete own.sessions[sessionId];
-    const tmp = `${ownFile}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(own), { mode: 0o600 });
-    fs.renameSync(tmp, ownFile);
+    const now = options.now ?? Date.now();
+    const { lease, file } = ownFor(options);
+    openSet.add(sessionId);
+    lease.sessions[sessionId] = now;
+    writeOwn(lease, file, now);
+    startHeartbeat();
   } catch {
-    // the record ages out by itself
+    // the implicit mark of the next load or save still applies
   }
 }
 
-/** Forget this process's own record (for tests). */
+/**
+ * Takes `sessionId` out of this process's record, open set and implicit
+ * entry alike, so another process no longer sees it as open here (the
+ * person left it, it was moved to the trash or archived). Stops the heartbeat
+ * when the open set is empty. Best effort.
+ */
+export function closeSession(
+  sessionId: string,
+  options: WriteOptions = {},
+): void {
+  try {
+    const wasOpen = openSet.delete(sessionId);
+    if (openSet.size === 0) stopHeartbeat();
+    if (!own || !ownFile) return;
+    if (!wasOpen && own.sessions[sessionId] === undefined) return;
+    delete own.sessions[sessionId];
+    writeOwn(own, ownFile, options.now ?? Date.now());
+  } catch {
+    // the implicit entry ages out by itself
+  }
+}
+
+/** Drops `sessionId` from this process's record (it was moved to the trash). */
+export function forgetSessionOpen(sessionId: string): void {
+  closeSession(sessionId);
+}
+
+/** The sessions in this process's open set. */
+export function ownOpenSessions(): string[] {
+  return [...openSet];
+}
+
+/**
+ * Touches every session of the open set again and writes the record. The
+ * heartbeat calls it; tests call it with a clock of their own.
+ */
+export function refreshOpenSessions(options: { now?: number } = {}): void {
+  try {
+    if (openSet.size === 0 || !own || !ownFile) {
+      stopHeartbeat();
+      return;
+    }
+    const now = options.now ?? Date.now();
+    for (const id of openSet) own.sessions[id] = now;
+    writeOwn(own, ownFile, now);
+  } catch {
+    // tried again at the next beat
+  }
+}
+
+function startHeartbeat(): void {
+  if (heartbeat) return;
+  heartbeat = setInterval(() => refreshOpenSessions(), LEASE_HEARTBEAT_MS);
+  // The heartbeat never keeps a process alive on its own
+  heartbeat.unref?.();
+}
+
+function stopHeartbeat(): void {
+  if (!heartbeat) return;
+  clearInterval(heartbeat);
+  heartbeat = undefined;
+}
+
+/** True while the heartbeat timer runs (for tests). */
+export function isLeaseHeartbeatRunning(): boolean {
+  return heartbeat !== undefined;
+}
+
+/** Forget this process's own record and open set (for tests). */
 export function resetOwnLease(): void {
   own = undefined;
   ownFile = undefined;
+  openSet.clear();
+  stopHeartbeat();
 }
 
 function isAlive(pid: number): boolean {
@@ -173,15 +317,30 @@ export function openSessions(
       }
       continue;
     }
+    const held = new Set(
+      Array.isArray(lease.open)
+        ? lease.open.filter((id): id is string => typeof id === "string")
+        : [],
+    );
     const entries = Object.entries(lease.sessions).filter(
       ([, at]) => typeof at === "number",
     );
-    const newest = entries.reduce(
-      (best, e) => (e[1] > best ? e[1] : best),
-      -Infinity,
-    );
+    // The newest entry stands in for an open set only in a process that
+    // keeps none (an older build, or a caller that only loads and saves)
+    const newest =
+      held.size > 0
+        ? Infinity
+        : entries.reduce((best, e) => (e[1] > best ? e[1] : best), -Infinity);
+    for (const id of held) {
+      // On another machine (a shared home folder) only recent use counts
+      const at = lease.sessions[id];
+      const atMs = typeof at === "number" ? at : 0;
+      if (local || now - atMs < OPEN_WITHIN_MS) {
+        result.set(id, { pid: lease.pid, host: lease.host, at: atMs });
+      }
+    }
     for (const [id, at] of entries) {
-      // On another machine (a shared home folder) only recent use counts.
+      if (held.has(id)) continue;
       const open = now - at < OPEN_WITHIN_MS || (local && at === newest);
       if (open) result.set(id, { pid: lease.pid, host: lease.host, at });
     }

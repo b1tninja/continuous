@@ -206,6 +206,22 @@ export const pinSession = createAsyncThunk<
   dispatch(updateSessionMetadata({ ...result.content, sessionId }));
 });
 
+/**
+ * This window left `sessionId` for another one: core takes it out of the
+ * window's open set (history/close), so another window can trash or clean
+ * it. Today a window has one live session, so leaving it closes it.
+ */
+function closeLeftSession(
+  ideMessenger: IIdeMessenger,
+  sessionId: string,
+  nextId: string | undefined,
+): void {
+  if (!sessionId || sessionId === nextId) return;
+  void ideMessenger.request("history/close", { id: sessionId }).catch(() => {
+    // the lease ages out by itself
+  });
+}
+
 export const updateSession = createAsyncThunk<void, Session, ThunkApiType>(
   "session/update",
   async (session, { extra, dispatch }) => {
@@ -305,15 +321,16 @@ export const loadSession = createAsyncThunk<
     { sessionId, saveCurrentSession: save },
     { extra, dispatch, getState },
   ) => {
-    if (save) {
-      // save the session in the background
-      void dispatch(
-        saveCurrentSession({
-          openNewSession: false,
-          generateTitle: true,
-        }),
-      );
-    }
+    const leftId = getState().session.id;
+    // save the session in the background
+    const saved = save
+      ? dispatch(
+          saveCurrentSession({
+            openNewSession: false,
+            generateTitle: true,
+          }),
+        )
+      : Promise.resolve();
     const fetched = await fetchSessionToLoad(
       sessionId,
       () => getSession(extra.ideMessenger, sessionId),
@@ -339,6 +356,10 @@ export const loadSession = createAsyncThunk<
       return;
     }
     dispatch(newSession(session));
+    // Closed once its last save is in, so that save does not mark it open again
+    void Promise.resolve(saved).finally(() =>
+      closeLeftSession(extra.ideMessenger, leftId, sessionId),
+    );
 
     // Restore selected chat model from session, if present
     if (session.chatModelTitle) {
@@ -746,6 +767,10 @@ export const saveCurrentSession = createAsyncThunk<
     );
 
     const result = await dispatch(updateSession(updatedSession));
+    if (openNewSession) {
+      // Left for the new session, and its last save is in
+      closeLeftSession(extra.ideMessenger, session.id, getState().session.id);
+    }
     unwrapResult(result);
   },
 );

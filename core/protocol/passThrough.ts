@@ -21,6 +21,8 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "history/trash",
     "history/restore",
     "history/archive",
+    "history/open",
+    "history/close",
     "history/pin",
     "history/rename",
     "history/listTrash",
