@@ -275,6 +275,9 @@ describe("streamResponseThunk - tool calls", () => {
       "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setToolGenerated",
+      "session/noteToolCheckStep",
+      "session/noteToolCheckStep",
+      "session/noteToolCheckStep",
       "chat/callTool/pending",
       "session/setToolCallCalling",
       "session/updateToolCallOutput",
@@ -760,6 +763,9 @@ describe("streamResponseThunk - tool calls", () => {
       "session/noteStreamEnded",
       "session/addPromptCompletionPair",
       "session/setToolGenerated",
+      "session/noteToolCheckStep",
+      "session/noteToolCheckStep",
+      "session/noteToolCheckStep",
       "chat/callTool/pending",
       "session/setToolCallCalling",
       "session/updateToolCallOutput",
@@ -1198,6 +1204,18 @@ describe("streamResponseThunk - tool calls", () => {
           toolCallId: "tool-approval-1",
           tools: [grepTool],
         },
+      },
+      {
+        type: "session/noteToolCheckStep",
+        payload: "arguments",
+      },
+      {
+        type: "session/noteToolCheckStep",
+        payload: "rules",
+      },
+      {
+        type: "session/noteToolCheckStep",
+        payload: undefined,
       },
       {
         type: "session/setInactive",
@@ -1767,6 +1785,18 @@ describe("streamResponseThunk - tool calls", () => {
           toolCallId: "tool-approval-flow-1",
           tools: [grepTool],
         },
+      },
+      {
+        type: "session/noteToolCheckStep",
+        payload: "arguments",
+      },
+      {
+        type: "session/noteToolCheckStep",
+        payload: "rules",
+      },
+      {
+        type: "session/noteToolCheckStep",
+        payload: undefined,
       },
       {
         type: "session/setInactive",

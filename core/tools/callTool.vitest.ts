@@ -11,6 +11,7 @@ vi.mock("../context/mcp/MCPManagerSingleton", () => ({
     getInstance: () => ({
       getConnection: () => ({
         options: {},
+        status: "connected",
         recordToolUse: async () => {},
         client: {
           callTool: async (request: unknown) => {

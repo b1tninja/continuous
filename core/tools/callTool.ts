@@ -2,6 +2,7 @@ import type { RepairNote } from "@continuedev/openai-adapters";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ContextItem, McpUiState, Tool, ToolCall, ToolExtras } from "..";
 import { MCPManagerSingleton } from "../context/mcp/MCPManagerSingleton";
+import { mcpCallReady } from "../context/mcp/mcpCallReady";
 import { elicitationPending } from "../context/mcp/mcpElicitation";
 import {
   mcpToolCallTimeout,
@@ -120,6 +121,9 @@ async function callToolFromUri(
       if (!client) {
         throw new Error("MCP connection not found");
       }
+      // A reconnect in progress is waited for, bounded; a server that is
+      // down answers with its name and state (mcpCallReady.ts)
+      await mcpCallReady(client, toolName);
       const coercedArgs = coerceArgsToSchema(
         args,
         extras.tool?.function?.parameters,

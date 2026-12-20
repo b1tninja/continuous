@@ -92,6 +92,7 @@ import { liftUnopenedThinking } from "../../util/unopenedThinking";
 import { addRuntimeCases, type RunControl } from "../sessions/runtime";
 import { RootState } from "../store";
 import { streamResponseThunk } from "../thunks/streamResponse";
+import type { ToolCheckStep } from "../thunks/toolCheck";
 import { findChatHistoryItemByToolCallId, findToolCallById } from "../util";
 
 /**
@@ -632,6 +633,11 @@ export interface StreamActivityState {
   toolCallsArriveWhole?: boolean;
   /** How long the stream may stay silent before the turn ends (streamDeadline) */
   silenceLimitMs?: number;
+  /**
+   * After the stream ended: the step of the tool calls' check that is
+   * running, and since when (thunks/toolCheck.ts), for the activity line
+   */
+  checkStep?: { step: ToolCheckStep; since: number };
 }
 
 export const INITIAL_SESSION_STATE: SessionState = {
@@ -1221,6 +1227,18 @@ export const sessionSlice = createSlice({
       }: PayloadAction<Omit<StreamActivityState, "lastDataAt" | "endedAt">>,
     ) => {
       state.streamActivity = { ...payload };
+    },
+    /** The tool calls' check moved to a step, or ended (undefined) */
+    noteToolCheckStep: (
+      state,
+      { payload }: PayloadAction<ToolCheckStep | undefined>,
+    ) => {
+      if (!state.streamActivity) return;
+      if (payload) {
+        state.streamActivity.checkStep = { step: payload, since: Date.now() };
+      } else {
+        delete state.streamActivity.checkStep;
+      }
     },
     /** The model request's stream ended (done, stopped or failed) */
     noteStreamEnded: (state) => {
@@ -2386,6 +2404,7 @@ export const {
   streamUpdate,
   noteStreamSent,
   noteStreamEnded,
+  noteToolCheckStep,
   newSession,
   updateSessionTitle,
   setLoadingSessionId,

@@ -34,6 +34,12 @@ import {
   updateToolCallOutput,
 } from "../slices/sessionSlice";
 import { AppThunkDispatch } from "../store";
+import {
+  boundText,
+  isTimedOut,
+  requestWithin,
+  type ToolCheckStep,
+} from "./toolCheck";
 
 /**
  * A call whose arguments stop part-way is not run. The lenient parser would
@@ -124,24 +130,64 @@ function withUsage(text: string, tool: ToolCallState["tool"]): string {
   return usage ? `${text}\n${usage}` : text;
 }
 
+/** The result of a call whose arguments check did not answer in time */
+export function argumentsCheckTimedOut(toolName: string): string {
+  return `${toolName} did not run: the editor did not finish checking its arguments within ${boundText("arguments")}, so nothing was read, written or run. The arguments were not found wrong. Carry on with steps that do not need this call, or stop and report that tool calls are not being checked.`;
+}
+
 export async function preprocessToolCalls(
   dispatch: AppThunkDispatch,
   ideMessenger: IIdeMessenger,
   generatedToolCalls: ToolCallState[],
   allowOutsideWorkspace = false,
   priorSteps: readonly EditStep[] = [],
+  /** The step that runs, for the activity line (toolCheck.ts) */
+  onStep?: (step: ToolCheckStep) => void,
 ): Promise<void> {
+  if (generatedToolCalls.length === 0) return;
+  // An edit tool reads its file here, which is the step worth naming
+  onStep?.(
+    generatedToolCalls.some((tc) => isIdeEditTool(tc.toolCall.function.name))
+      ? "edit-file"
+      : "arguments",
+  );
   // Tool call pre-processing
   await Promise.all(
     generatedToolCalls.map(async (tcState) => {
       let errorReason: ContinueErrorReason | undefined = undefined;
       let errorMessage: string | undefined = undefined;
       let preprocessedArgs: Record<string, unknown> | undefined = undefined;
-      const result = await ideMessenger.request("tools/preprocessArgs", {
-        toolName: tcState.toolCall.function.name,
-        args: tcState.parsedArgs,
-        ...(allowOutsideWorkspace ? { allowOutsideWorkspace } : {}),
-      });
+      const result = await requestWithin(
+        ideMessenger,
+        "arguments",
+        "tools/preprocessArgs",
+        {
+          toolName: tcState.toolCall.function.name,
+          args: tcState.parsedArgs,
+          ...(allowOutsideWorkspace ? { allowOutsideWorkspace } : {}),
+        },
+      );
+      if (isTimedOut(result)) {
+        // Not run: its arguments and file were not checked. Not the model's
+        // fault, so the result says the arguments were not found wrong.
+        const toolName = tcState.toolCall.function.name;
+        dispatch(errorToolCall({ toolCallId: tcState.toolCallId }));
+        dispatch(
+          updateToolCallOutput({
+            toolCallId: tcState.toolCallId,
+            contextItems: [
+              {
+                icon: "problems",
+                name: "Not checked in time",
+                description: `The editor did not check the call within ${boundText("arguments")}; not run`,
+                content: argumentsCheckTimedOut(toolName),
+                hidden: false,
+              },
+            ],
+          }),
+        );
+        return;
+      }
       if (result.status === "success") {
         if (result.content.args && result.content.argRepairs) {
           dispatch(

@@ -240,6 +240,7 @@ class MessageTypes {
             "tools/evaluatePolicy",
             "tools/autoReview",
             "tools/preprocessArgs",
+            "tools/checkTiming",
             "controlPlane/getEnvironment",
             "controlPlane/getCreditStatus",
             "controlPlane/openUrl",

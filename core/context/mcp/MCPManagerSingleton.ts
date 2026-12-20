@@ -6,6 +6,7 @@ import {
   MCPServerStatus,
 } from "../..";
 import MCPConnection, { MCPExtras } from "./MCPConnection";
+import type { PromptTextCache } from "./promptContents";
 
 /**
  * How long shutdown waits for one server to close. The SDK gives a local
@@ -37,7 +38,61 @@ export class MCPManagerSingleton {
    * stopped: reload the config, which is what sends the statuses to the GUI.
    */
   private watchTools(connection: MCPConnection) {
-    connection.onToolsChanged = () => this.onConnectionsRefreshed?.();
+    connection.onToolsChanged = () => this.notifyIfChanged();
+    // The end of a held server's grace changes what is offered: notice it
+    connection.onLost = () => this.scheduleGraceEnd(connection);
+  }
+
+  /** What the config was last told, for notifyIfChanged */
+  private lastNotified: string | undefined;
+  private graceTimers = new Map<MCPConnection, ReturnType<typeof setTimeout>>();
+
+  /**
+   * What the config reads of the servers (getStatuses plus the approval
+   * marks), as text: two states that read the same give the same config.
+   */
+  offeredSignature(now: number = Date.now()): string {
+    return JSON.stringify(
+      Array.from(this.connections.entries()).map(([id, connection]) => {
+        const view = connection.offeredView(now);
+        const status = view?.status ?? connection.getStatus();
+        return [
+          id,
+          status,
+          [...(view?.changedTools ?? connection.changedTools).entries()],
+          [...(view?.pendingTools ?? connection.pendingTools).entries()],
+        ];
+      }),
+    );
+  }
+
+  /**
+   * Tell the config (a reload) only when what it reads changed. A server that
+   * drops and reconnects with the same lists inside MCP_RECONNECT_GRACE_MS,
+   * or that re-sends an identical tool list, reloads nothing, so no check
+   * waits behind a reload and the model's tool list does not churn.
+   */
+  notifyIfChanged() {
+    const signature = this.offeredSignature();
+    if (signature === this.lastNotified) return;
+    this.lastNotified = signature;
+    this.onConnectionsRefreshed?.();
+  }
+
+  private scheduleGraceEnd(connection: MCPConnection) {
+    const until = connection.heldUntil();
+    if (until === undefined) return;
+    clearTimeout(this.graceTimers.get(connection));
+    const timer = setTimeout(
+      () => {
+        this.graceTimers.delete(connection);
+        this.notifyIfChanged();
+      },
+      Math.max(0, until - Date.now()) + 50,
+    );
+    // Never keeps the process alive
+    (timer as { unref?: () => void }).unref?.();
+    this.graceTimers.set(connection, timer);
   }
 
   async setEnabled(serverId: string, enabled: boolean) {
@@ -212,9 +267,7 @@ export class MCPManagerSingleton {
       throw new Error(`MCP Connection ${serverId} not found`);
     }
     await connection.connectClient(true, this.abortController.signal);
-    if (this.onConnectionsRefreshed) {
-      this.onConnectionsRefreshed();
-    }
+    this.notifyIfChanged();
   }
 
   async refreshConnections(force: boolean) {
@@ -232,22 +285,49 @@ export class MCPManagerSingleton {
             await connection.connectClient(force, this.abortController.signal);
           }),
         );
-        if (this.onConnectionsRefreshed) {
-          this.onConnectionsRefreshed();
-        }
+        this.notifyIfChanged();
       })(),
     ]);
   }
 
-  getStatuses(): (MCPServerStatus & { client: Client })[] {
-    return Array.from(this.connections.values()).map((connection) => ({
-      ...connection.getStatus(),
-      client: connection.client,
-    }));
+  /**
+   * Each server as the config sees it: live, or for a server that left
+   * "connected" within MCP_RECONNECT_GRACE_MS, as it was then
+   * (MCPConnection.offeredView), so a brief drop does not take its tools away.
+   */
+  getStatuses(
+    now: number = Date.now(),
+  ): (MCPServerStatus & { client: Client; held?: boolean })[] {
+    return Array.from(this.connections.values()).map((connection) => {
+      const view = connection.offeredView(now);
+      return {
+        ...(view?.status ?? connection.getStatus()),
+        client: connection.client,
+        ...(view?.held ? { held: true } : {}),
+      };
+    });
   }
 
   setStatus(serverId: string, status: MCPServerStatus["status"]) {
     this.connections.get(serverId)!.status = status;
+  }
+
+  /** The last text each MCP prompt gave a config load (promptContents.ts) */
+  public promptTextCache: PromptTextCache = new Map();
+
+  /**
+   * The approval marks the config reads for a server's tools: the ones it had
+   * when last connected while it is held, so a tool waiting for approval is
+   * not offered because a reconnect cleared the live map.
+   */
+  offeredMarks(serverId: string) {
+    const connection = this.connections.get(serverId);
+    if (!connection) return undefined;
+    const view = connection.offeredView();
+    return {
+      changedTools: view?.changedTools ?? connection.changedTools,
+      pendingTools: view?.pendingTools ?? connection.pendingTools,
+    };
   }
 
   async getPrompt(
