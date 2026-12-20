@@ -291,6 +291,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "history/open": [{ id: string }, void];
   /** This window no longer has the session open (it left it). */
   "history/close": [{ id: string }, void];
+  /**
+   * A window started or reloaded: it holds open only the sessions in `keep`,
+   * and sessions an earlier webview of this process left open are closed.
+   */
+  "history/closeOthers": [{ keep: string[] }, void];
   /** Pin or unpin: pinned sessions are listed first; the file is kept as is. */
   "history/pin": [{ id: string; pinned: boolean }, BaseSessionMetadata];
   /** Rename in core: the title is normalized and the session file updated. */

@@ -281,4 +281,19 @@ describe("HistoryManager and the open set", () => {
     expect(openSessions().has(s.sessionId)).toBe(false);
     expect(m.load(s.sessionId).history).toHaveLength(1);
   });
+
+  it("closeOtherSessions drops what an earlier webview left open and keeps the named", async () => {
+    const m = new HistoryManager();
+    const [a, b, c] = [1, 2, 3].map(() => session([user("q")]));
+    for (const s of [a, b, c]) {
+      m.save(s);
+      m.openSession(s.sessionId);
+    }
+    await m.closeOtherSessions([b.sessionId]);
+    expect(ownOpenSessions()).toEqual([b.sessionId]);
+    expect(openSessions().has(a.sessionId)).toBe(false);
+    expect(openSessions().has(b.sessionId)).toBe(true);
+    await m.closeOtherSessions([]);
+    expect(ownOpenSessions()).toEqual([]);
+  });
 });

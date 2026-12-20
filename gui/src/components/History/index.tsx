@@ -1,4 +1,5 @@
 import { BaseSessionMetadata } from "core";
+import type { FromWebviewProtocol } from "core/protocol";
 import type { SessionSearchResult } from "core/util/sessionSearch";
 import type { TrashedSession } from "core/util/sessionTrash";
 import MiniSearch from "minisearch";
@@ -42,6 +43,11 @@ import { HistoryTableRow } from "./HistoryTableRow";
 import { TrashSection } from "./TrashSection";
 import {
   archiveFailureNotice,
+  clearFailureNotice,
+  deleteFromTrashFailureNotice,
+  emptyTrashFailureNotice,
+  restoreTrashFailureNotice,
+  trashFailureNotice,
   groupSessionsByDate,
   HistorySort,
   parseDate,
@@ -271,9 +277,7 @@ export function History() {
         trashSession({ id: session.sessionId, force }),
       ).unwrap();
     } catch (error) {
-      setActionError(
-        `“${session.title}” could not be deleted: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      setActionError(trashFailureNotice(session.title, error));
       return;
     }
     if (result.status === "open-elsewhere") {
@@ -299,9 +303,10 @@ export function History() {
     try {
       await dispatch(restoreTrashedSession(sessionId)).unwrap();
     } catch (error) {
-      setActionError(
-        `The session could not be restored: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      const title =
+        trash.find((t) => t.sessionId === sessionId)?.metadata.title ??
+        (undo?.sessionId === sessionId ? undo.title : undefined);
+      setActionError(restoreTrashFailureNotice(title, error));
     }
     setUndo((u) => (u?.sessionId === sessionId ? null : u));
     void refreshTrash();
@@ -325,6 +330,15 @@ export function History() {
     }
   };
 
+  /** A direct request to core, thrown when core answers with an error */
+  const requestOrThrow = async <T extends keyof FromWebviewProtocol>(
+    type: T,
+    data: FromWebviewProtocol[T][0],
+  ): Promise<void> => {
+    const response = await ideMessenger.request(type, data);
+    if (response.status === "error") throw new Error(response.error);
+  };
+
   const confirmDeletePermanently = (entry: TrashedSession) => {
     dispatch(
       setDialogMessage(
@@ -333,9 +347,18 @@ export function History() {
           text={`Delete “${entry.metadata.title || "Untitled session"}” permanently? It cannot be restored.`}
           confirmText="Delete permanently"
           onConfirm={async () => {
-            await ideMessenger.request("history/deleteFromTrash", {
-              id: entry.sessionId,
-            });
+            setActionError(undefined);
+            try {
+              await requestOrThrow("history/deleteFromTrash", {
+                id: entry.sessionId,
+              });
+            } catch (error) {
+              setActionError(
+                deleteFromTrashFailureNotice(entry.metadata.title, error),
+              );
+              void refreshTrash();
+              return;
+            }
             setUndo((u) => (u?.sessionId === entry.sessionId ? null : u));
             void refreshTrash();
           }}
@@ -353,7 +376,14 @@ export function History() {
           text={`Delete the ${trash.length} session(s) in the trash permanently? They cannot be restored.`}
           confirmText="Empty trash"
           onConfirm={async () => {
-            await ideMessenger.request("history/emptyTrash", undefined);
+            setActionError(undefined);
+            try {
+              await requestOrThrow("history/emptyTrash", undefined);
+            } catch (error) {
+              setActionError(emptyTrashFailureNotice(error));
+              void refreshTrash();
+              return;
+            }
             setUndo(null);
             void refreshTrash();
           }}
@@ -374,7 +404,16 @@ export function History() {
             dispatch(setAllSessionMetadata([]));
 
             // actual update + refresh
-            await ideMessenger.request("history/clear", undefined);
+            setActionError(undefined);
+            try {
+              await requestOrThrow("history/clear", undefined);
+            } catch (error) {
+              // Show what is really left, and stay on this page
+              setActionError(clearFailureNotice(error));
+              void dispatch(refreshSessionMetadata({}));
+              void refreshTrash();
+              return;
+            }
             // The sessions' unsent drafts go with them
             clearDraftsExcept([]);
             void dispatch(refreshSessionMetadata({}));
