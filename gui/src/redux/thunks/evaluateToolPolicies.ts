@@ -30,6 +30,12 @@ import {
 } from "../slices/sessionSlice";
 import { DEFAULT_TOOL_SETTING, ToolPolicies } from "../slices/uiSlice";
 import { AppThunkDispatch } from "../store";
+import {
+  boundText,
+  isTimedOut,
+  requestWithin,
+  type ToolCheckStep,
+} from "./toolCheck";
 
 /** Set when Auto mode is on and usable (see selectAutoApproval). */
 export interface AutoReviewContext {
@@ -44,8 +50,11 @@ export interface AutoReviewContext {
 export interface EvaluatedPolicy {
   policy: ToolPolicy;
   displayValue?: string;
-  /** Why core decided, when the user has toolPermissions rules. "auto" means the reviewer model. */
-  source?: DecisionSource | "auto" | "once";
+  /**
+   * Why core decided, when the user has toolPermissions rules. "auto" means
+   * the reviewer model; "check-timeout" that core did not answer in time.
+   */
+  source?: DecisionSource | "auto" | "once" | "check-timeout";
   /** The reviewer's named reason (Auto mode). */
   category?: string;
   reason?: string;
@@ -169,14 +178,26 @@ async function evaluateBasePolicy(
   // rule changes nothing here: the diff review already is the ask.
   if (isEditTool(toolName)) {
     try {
-      const result = await ideMessenger.request("tools/evaluatePolicy", {
-        toolName,
-        basePolicy: "allowedWithoutPermission",
-        parsedArgs: toolCallState.parsedArgs,
-        processedArgs: toolCallState.processedArgs,
-        ...(approval ? { approval } : {}),
-        ...auditIds,
-      });
+      const result = await requestWithin(
+        ideMessenger,
+        "rules",
+        "tools/evaluatePolicy",
+        {
+          toolName,
+          basePolicy: "allowedWithoutPermission",
+          parsedArgs: toolCallState.parsedArgs,
+          processedArgs: toolCallState.processedArgs,
+          ...(approval ? { approval } : {}),
+          ...auditIds,
+        },
+      );
+      if (isTimedOut(result)) {
+        console.error(`Could not check rules for ${toolName}: ${result.error}`);
+        return editUnchecked(
+          toolCallState,
+          `Your rules were not checked: the editor did not answer within ${boundText("rules")}, so this edit waits for you.`,
+        );
+      }
       if (result.status === "success") {
         const { policy, source } = result.content;
         if (policy === "disabled") {
@@ -207,15 +228,31 @@ async function evaluateBasePolicy(
       ?.defaultToolPolicy ??
     DEFAULT_TOOL_SETTING;
 
-  const result = await ideMessenger.request("tools/evaluatePolicy", {
-    toolName,
-    basePolicy,
-    parsedArgs: toolCallState.parsedArgs,
-    processedArgs: toolCallState.processedArgs,
-    ...(approval ? { approval } : {}),
-    ...auditIds,
-    ...shadowHistory,
-  });
+  const result = await requestWithin(
+    ideMessenger,
+    "rules",
+    "tools/evaluatePolicy",
+    {
+      toolName,
+      basePolicy,
+      parsedArgs: toolCallState.parsedArgs,
+      processedArgs: toolCallState.processedArgs,
+      ...(approval ? { approval } : {}),
+      ...auditIds,
+      ...shadowHistory,
+    },
+  );
+
+  // No answer in time: refused, as when core cannot decide, and said so
+  if (isTimedOut(result)) {
+    console.error(`Could not check rules for ${toolName}: ${result.error}`);
+    return {
+      policy: "disabled",
+      source: "check-timeout",
+      reason: `the editor did not answer the rules check within ${boundText("rules")}`,
+      toolCallState,
+    };
+  }
 
   // Evaluate the policy dynamically
   if (result.status === "error") {
@@ -249,12 +286,14 @@ async function evaluateBasePolicy(
 }
 
 /** An edit whose rules could not be checked waits for the person. */
-function editUnchecked(toolCallState: ToolCallState): EvaluatedPolicy {
+function editUnchecked(
+  toolCallState: ToolCallState,
+  reason = "Could not check this edit against your rules, so it waits for you.",
+): EvaluatedPolicy {
   return {
     policy: "allowedWithPermission",
     source: "manual",
-    reason:
-      "Could not check this edit against your rules, so it waits for you.",
+    reason,
     toolCallState,
   };
 }
@@ -302,6 +341,7 @@ async function reviewOpenCalls(
   dispatch: AppThunkDispatch,
   approval?: ApprovalSettings,
   planMode?: boolean,
+  onStep?: (step: ToolCheckStep) => void,
 ): Promise<EvaluatedPolicy[]> {
   return Promise.all(
     results.map(async (r) => {
@@ -348,20 +388,34 @@ async function reviewOpenCalls(
         };
       }
       let reply: AutoReviewReply;
+      onStep?.("reviewer");
       try {
-        const res = await ideMessenger.request("tools/autoReview", {
-          sessionId: auto.sessionId,
-          callId: r.toolCallState.toolCallId,
-          ...(auto.agent ? { agent: auto.agent } : {}),
-          toolName,
-          basePolicy,
-          parsedArgs: r.toolCallState.parsedArgs,
-          processedArgs: r.toolCallState.processedArgs,
-          history: auto.history,
-          ...(approval ? { approval } : {}),
-          // In a Plan turn core leaves a call that changes things to the person
-          ...(planMode ? { planMode: true } : {}),
-        });
+        const res = await requestWithin(
+          ideMessenger,
+          "reviewer",
+          "tools/autoReview",
+          {
+            sessionId: auto.sessionId,
+            callId: r.toolCallState.toolCallId,
+            ...(auto.agent ? { agent: auto.agent } : {}),
+            toolName,
+            basePolicy,
+            parsedArgs: r.toolCallState.parsedArgs,
+            processedArgs: r.toolCallState.processedArgs,
+            history: auto.history,
+            ...(approval ? { approval } : {}),
+            // In a Plan turn core leaves a call that changes things to the person
+            ...(planMode ? { planMode: true } : {}),
+          },
+        );
+        if (isTimedOut(res)) {
+          // As when the reviewer fails: the call waits for the person
+          return {
+            ...r,
+            source: "auto" as const,
+            reason: `Auto: the reviewer did not answer within ${boundText("reviewer")}, so this call waits for you.`,
+          };
+        }
         if (res.status !== "success") return r;
         reply = res.content;
       } catch (e) {
@@ -427,6 +481,11 @@ export function refusalMessage(
         description: "Tool turned off",
         content: refusalText.toolOff(command, reason),
       };
+    case "check-timeout":
+      return {
+        description: "Rules not checked in time",
+        content: `${command} was not run: ${reason ?? "your rules were not checked in time"}, and a call is never run unchecked. Nothing ran. Carry on with steps that do not need this call, or stop and report that tool calls are not being checked.`,
+      };
     case "shell-hint":
       return {
         description: "Command was not run",
@@ -459,7 +518,10 @@ export async function evaluateToolPolicies(
   sessionId?: string,
   agent?: AuditAgent,
   history?: ReviewHistory,
+  /** The step that runs, for the activity line (toolCheck.ts) */
+  onStep?: (step: ToolCheckStep) => void,
 ): Promise<EvaluatedPolicy[]> {
+  if (generatedToolCalls.length > 0) onStep?.("rules");
   // Check if ALL tool calls are auto-approved using dynamic evaluation
   let policyResults = await Promise.all(
     generatedToolCalls.map((toolCallState) =>
@@ -486,6 +548,7 @@ export async function evaluateToolPolicies(
       dispatch,
       approval,
       mode === "plan",
+      onStep,
     );
   }
 

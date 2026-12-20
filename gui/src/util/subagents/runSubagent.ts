@@ -64,7 +64,12 @@ import {
   updateToolCallOutput,
 } from "../../redux/slices/sessionSlice";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool";
-import { evaluateToolPolicy } from "../../redux/thunks/evaluateToolPolicies";
+import {
+  evaluateToolPolicy,
+  refusalMessage,
+} from "../../redux/thunks/evaluateToolPolicies";
+import { argumentsCheckTimedOut } from "../../redux/thunks/preprocessToolCallArgs";
+import { isTimedOut, requestWithin } from "../../redux/thunks/toolCheck";
 import { findToolCallById } from "../../redux/util";
 import { constructMessages } from "../../redux/util/constructMessages";
 import { environmentInUse } from "../../redux/util/environmentInUse";
@@ -717,14 +722,25 @@ async function driveSubagentTurns(
       }
 
       let current = findLocalCall(call.toolCallId) ?? call;
-      const pre = await ideMessenger.request("tools/preprocessArgs", {
-        toolName: name,
-        args: current.parsedArgs ?? {},
-        ...(input.workspaceDirs ? { workspaceDirs: input.workspaceDirs } : {}),
-        ...(allowOutsideWorkspaceOf(getState())
-          ? { allowOutsideWorkspace: true }
-          : {}),
-      });
+      const pre = await requestWithin(
+        ideMessenger,
+        "arguments",
+        "tools/preprocessArgs",
+        {
+          toolName: name,
+          args: current.parsedArgs ?? {},
+          ...(input.workspaceDirs
+            ? { workspaceDirs: input.workspaceDirs }
+            : {}),
+          ...(allowOutsideWorkspaceOf(getState())
+            ? { allowOutsideWorkspace: true }
+            : {}),
+        },
+      );
+      if (isTimedOut(pre)) {
+        fail(argumentsCheckTimedOut(name));
+        return false;
+      }
       if (pre.status === "success") {
         if (pre.content.errorMessage) {
           fail(pre.content.errorMessage);
@@ -760,6 +776,10 @@ async function driveSubagentTurns(
         input.audit?.sessionId,
         input.audit?.agent,
       );
+      if (policy.source === "check-timeout") {
+        fail(refusalMessage(name, policy.source, policy.reason).content);
+        return false;
+      }
       if (policy.policy === "disabled") {
         fail(
           `${name} was refused by the person's tool policies${

@@ -1105,6 +1105,20 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     },
     void,
   ];
+  /**
+   * The webview's record of a slow tool check (stream end to tool start):
+   * per-step milliseconds, the tool names, no argument values. Written to
+   * core's log.
+   */
+  "tools/checkTiming": [
+    {
+      totalMs: number;
+      steps: { step: string; ms: number }[];
+      tools: string[];
+      outcome: string;
+    },
+    void,
+  ];
   "tools/preprocessArgs": [
     {
       toolName: string;

@@ -12,6 +12,7 @@ import type {
   StreamActivityState,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
+import type { ToolCheckStep } from "../redux/thunks/toolCheck";
 import { formatPromptProgress, RECOVERY_HOLD_TEXT } from "./promptProgress";
 
 /**
@@ -363,6 +364,40 @@ function silenceHint(
   };
 }
 
+const CHECK_STEP_TEXT: Record<ToolCheckStep, (calls: string) => string> = {
+  arguments: (calls) =>
+    calls === "the tool call"
+      ? "Checking the tool call's arguments"
+      : `Checking the arguments of ${calls}`,
+  "edit-file": () => "Reading the file for the edit",
+  rules: (calls) => `Checking your rules for ${calls}`,
+  reviewer: (calls) => `Asking the reviewer model about ${calls}`,
+  audit: () => "Recording the refused tool call",
+};
+
+/**
+ * Written calls after the stream ended. While the check runs (toolCheck.ts)
+ * the line names its step and counts from when that step began, so a report
+ * of a long wait says which one. Otherwise (a call left waiting while
+ * nothing checks it) the general line counts from the end of the stream.
+ */
+function checkingText(
+  generated: number,
+  stream: StreamActivityState,
+  now: number,
+): string {
+  const step = stream.checkStep;
+  if (step) {
+    const calls =
+      generated === 1
+        ? "the tool call"
+        : `${formatCount(generated)} tool calls`;
+    return `${CHECK_STEP_TEXT[step.step](calls)}${seconds(now - step.since)}`;
+  }
+  const since = stream.endedAt ?? now;
+  return `Checking the tool ${generated === 1 ? "call" : "calls"} before ${generated === 1 ? "it runs" : "they run"}${seconds(now - since)}`;
+}
+
 /**
  * The line for the current state. `phaseSince` is when the line first saw
  * this phase (activityKey), for phases that carry no time of their own.
@@ -414,7 +449,7 @@ export function describeActivity(
     case "checking":
       text =
         input.generated > 0
-          ? `Checking the tool ${input.generated === 1 ? "call" : "calls"} before ${input.generated === 1 ? "it runs" : "they run"}${seconds(inPhase)}`
+          ? checkingText(input.generated, stream!, now)
           : input.done > 0
             ? `Sending the tool results to the model${seconds(inPhase)}`
             : `Finishing the reply${seconds(inPhase)}`;

@@ -13,7 +13,8 @@ export async function* llmStreamChat(
   ide: IDE,
   messenger: IMessenger<ToCoreProtocol, FromCoreProtocol>,
 ): AsyncGenerator<ChatMessage, PromptLog> {
-  const { config } = await configHandler.loadConfig();
+  // Not held by a reload an MCP server's change started (loadConfigForRequest)
+  const { config } = await configHandler.loadConfigForRequest();
   if (!config) {
     throw new Error("Config not loaded");
   }

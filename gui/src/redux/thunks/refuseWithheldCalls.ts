@@ -4,6 +4,7 @@ import { withheldToolRefusal } from "core/tools/toolListHold";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 import { errorToolCall, updateToolCallOutput } from "../slices/sessionSlice";
 import { AppThunkDispatch } from "../store";
+import { isTimedOut, requestWithin, type ToolCheckStep } from "./toolCheck";
 
 /**
  * Withheld, not removed (C88): a tool turned off while the prompt cache was
@@ -18,6 +19,7 @@ export async function refuseWithheldCalls(
   calls: ToolCallState[],
   withheld: { name: string; gone: boolean }[],
   audit: { sessionId?: string; agent?: AuditAgent },
+  onStep?: (step: ToolCheckStep) => void,
 ): Promise<ToolCallState[]> {
   if (withheld.length === 0) return [];
   const refused: ToolCallState[] = [];
@@ -27,16 +29,28 @@ export async function refuseWithheldCalls(
     if (!hit) continue;
     const content = withheldToolRefusal(name, hit.gone);
     refused.push(call);
+    onStep?.("audit");
     try {
-      await ideMessenger.request("tools/evaluatePolicy", {
-        toolName: name,
-        basePolicy: "disabled",
-        parsedArgs: call.parsedArgs ?? {},
-        callId: call.toolCallId,
-        ...(audit.sessionId ? { sessionId: audit.sessionId } : {}),
-        ...(audit.agent ? { agent: audit.agent } : {}),
-        withheld: content.split("\n\n")[0],
-      });
+      // Bounded: the refusal stands whether or not the record is written
+      const recorded = await requestWithin(
+        ideMessenger,
+        "audit",
+        "tools/evaluatePolicy",
+        {
+          toolName: name,
+          basePolicy: "disabled",
+          parsedArgs: call.parsedArgs ?? {},
+          callId: call.toolCallId,
+          ...(audit.sessionId ? { sessionId: audit.sessionId } : {}),
+          ...(audit.agent ? { agent: audit.agent } : {}),
+          withheld: content.split("\n\n")[0],
+        },
+      );
+      if (isTimedOut(recorded)) {
+        console.warn(
+          `The refusal of withheld ${name} was not written to the audit trail: ${recorded.error}`,
+        );
+      }
     } catch {
       // the audit never blocks a refusal
     }

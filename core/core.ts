@@ -321,6 +321,7 @@ import {
   validateSaveRequest,
 } from "./config/providerSetup";
 import { reloadConfigWhenLearned } from "./config/reloadConfigWhenLearned";
+import { coalesceRuns } from "./util/coalesceRuns";
 import {
   annotateKeyStorage,
   isSecureStorageAvailable,
@@ -356,6 +357,7 @@ import { loadSubagentDefinitions } from "./subagents/loadSubagents";
 import { ContinueError, ContinueErrorReason } from "./util/errors";
 import { shareSession } from "./util/historyUtils";
 import { Logger } from "./util/Logger.js";
+import { formatToolCheckTiming } from "./tools/checkTiming";
 import { MessageAbortControllers } from "./util/messageAbortControllers";
 import { webContentStore } from "./util/web/contentStore";
 import { setWebAgentVersion } from "./web/webHeaders";
@@ -456,8 +458,20 @@ export class Core {
         this.messenger,
       );
 
+      // One reload at a time for MCP changes, a burst folded into one after
+      // it; a tool check does not wait for it (the change is a server's
+      // tools, not a rule), and uses the config loaded before
+      const reloadForMcp = coalesceRuns(() =>
+        this.configHandler.reloadConfig(
+          "MCP Connections refreshed",
+          undefined,
+          {
+            toolCheckGraceMs: 0,
+          },
+        ),
+      );
       MCPManagerSingleton.getInstance().onConnectionsRefreshed = () => {
-        void this.configHandler.reloadConfig("MCP Connections refreshed");
+        reloadForMcp();
 
         // Refresh @mention dropdown submenu items for MCP providers
         const mcpManager = MCPManagerSingleton.getInstance();
@@ -1542,7 +1556,7 @@ export class Core {
     const on = this.messenger.on.bind(this.messenger);
 
     on("tools/autoReview", async ({ data }) => {
-      const { config } = await this.configHandler.loadConfig();
+      const { config } = await this.configHandler.loadConfigForToolCheck();
       if (!config) {
         throw new Error("Config not loaded");
       }
@@ -2515,7 +2529,7 @@ export class Core {
 
     on("llm/compileChat", async (msg) => {
       const { messages, options } = msg.data;
-      const model = (await this.configHandler.loadConfig()).config
+      const model = (await this.configHandler.loadConfigForRequest()).config
         ?.selectedModelByRole.chat;
 
       if (!model) {
@@ -3021,7 +3035,7 @@ export class Core {
           recordedDecisions.record(callId, toolName, parsedArgs, "deny");
           return refused;
         }
-        const { config } = await this.configHandler.loadConfig();
+        const { config } = await this.configHandler.loadConfigForToolCheck();
         if (!config) {
           throw new Error("Config not loaded");
         }
@@ -3134,7 +3148,7 @@ export class Core {
       async ({
         data: { toolName, args, workspaceDirs, allowOutsideWorkspace },
       }) => {
-        const { config } = await this.configHandler.loadConfig();
+        const { config } = await this.configHandler.loadConfigForToolCheck();
         if (!config) {
           throw new Error("Config not loaded");
         }
@@ -3189,6 +3203,11 @@ export class Core {
       },
     );
 
+    // A slow tool check, as the webview measured it (no argument values)
+    on("tools/checkTiming", async ({ data }) => {
+      Logger.warn(formatToolCheckTiming(data));
+    });
+
     on("isItemTooBig", async ({ data: { item } }) => {
       return this.isItemTooBig(item);
     });
@@ -3227,7 +3246,7 @@ export class Core {
     allowSecretFiles?: boolean,
     abortSignal?: AbortSignal,
   ) {
-    const { config } = await this.configHandler.loadConfig();
+    const { config } = await this.configHandler.loadConfigForToolCheck();
     if (!config) {
       throw new Error("Config not loaded");
     }
