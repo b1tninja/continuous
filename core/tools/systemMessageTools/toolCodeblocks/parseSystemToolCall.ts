@@ -40,6 +40,27 @@ function toolOf(state: ToolCallParseState): Tool | undefined {
   return state.tools?.find((t) => t.function.name === state.toolName);
 }
 
+/**
+ * A line `key: value` outside any argument block, where key is exactly one
+ * of the called tool's parameters (not yet given). Needs the offered tools:
+ * without them there is nothing to tell a parameter from other text.
+ */
+function keyValueArg(
+  state: ToolCallParseState,
+  text: string,
+): { key: string; value: string } | undefined {
+  const tool = toolOf(state);
+  if (!tool || state.nameless) return undefined;
+  const at = text.indexOf(":");
+  if (at <= 0) return undefined;
+  const key = text.slice(0, at).trim();
+  if (!parameterNames(tool).includes(key) || state.processedArgNames.has(key)) {
+    return undefined;
+  }
+  const value = text.slice(at + 1).trim();
+  return value ? { key, value } : undefined;
+}
+
 function argPrefix(state: ToolCallParseState): string {
   return state.processedArgNames.size === 0 ? "{" : ",";
 }
@@ -167,7 +188,13 @@ export function handleToolCallBuffer(
     // Tool name line - process once line 2 is reached
     case 1:
       if (isNewLine) {
-        const name = (line.split(/tool_?name:/i)[1] ?? "").trim();
+        let name = (line.split(/tool_?name:/i)[1] ?? "").trim();
+        // A name on a line of its own, as a definition starts: accepted when
+        // it is exactly the name of a tool that was offered
+        const bare = line.trim();
+        if (!name && state.tools?.some((t) => t.function.name === bare)) {
+          name = bare;
+        }
         if (!name) {
           // Nothing of a call with no name is read, and nothing is emitted
           // until it ends: it is answered with what to write instead
@@ -241,6 +268,18 @@ export function handleToolCallBuffer(
         // A blank line ends the call, as does the fence with spaces around it
         if (text.trim() === "" || text.trim() === "```") {
           return closeCall(state);
+        }
+        // `key: value` under the name, with key one of the tool's parameters
+        // (the form a definition lists them in), is that argument
+        const keyed = keyValueArg(state, text);
+        if (keyed) {
+          const prefix = argPrefix(state);
+          state.processedArgNames.add(keyed.key);
+          return createDelta(
+            "",
+            `${prefix}${JSON.stringify(keyed.key)}:${argValueJson(keyed.value)}`,
+            state.toolCallId,
+          );
         }
         // Inside a fence, a line that is not an argument is part of the call
         if (state.fenced) {

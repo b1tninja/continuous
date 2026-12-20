@@ -131,7 +131,9 @@ describe("generateToolsSystemMessage", () => {
     const result = generateToolsSystemMessage(tools, framework);
 
     // Check for key elements without requiring exact wording
-    expect(result).includes(`\`\`\`tool_definition\n${toolName}\n${toolDesc}`);
+    expect(result).includes(
+      `\`\`\`tool_definition\n### ${toolName}\n${toolDesc}`,
+    );
     expect(result).includes(`- param1 (string, required): ${paramDesc}`);
 
     // Check for dynamic tool section without exact text matching
@@ -180,7 +182,7 @@ describe("generateToolsSystemMessage", () => {
 
     // Check for both types of tools
     expect(result).includes(customMsg);
-    expect(result).includes("tool_definition\ntool_without_description\n");
+    expect(result).includes("tool_definition\n### tool_without_description\n");
 
     // Verify structure without exact text matching
     const hasAvailableToolsSection = /tools are available to you/i.test(result);
@@ -263,6 +265,6 @@ describe("addSystemMessageToolsToSystemMessage", () => {
 
     expect(result.startsWith(baseMessage)).toBe(true);
     expect(result).includes(TOOL_INSTRUCTIONS_TAG);
-    expect(result).includes(`tool_definition\n${toolName}\n`);
+    expect(result).includes(`tool_definition\n### ${toolName}\n`);
   });
 });

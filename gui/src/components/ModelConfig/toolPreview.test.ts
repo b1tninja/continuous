@@ -54,7 +54,7 @@ describe("toolPromptPreview", () => {
   it("shows the system-message text the chat adds for prompted tools", () => {
     const text = toolPromptPreview("systemMessage");
     expect(text).toContain("<tool_use_instructions>");
-    expect(text).toContain(`tool_definition\n${SAMPLE_TOOL_NAME}`);
+    expect(text).toContain(`tool_definition\n### ${SAMPLE_TOOL_NAME}`);
     expect(text).toContain("```tool");
   });
 });

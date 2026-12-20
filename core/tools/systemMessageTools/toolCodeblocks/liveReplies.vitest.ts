@@ -314,15 +314,15 @@ describe("text tool calls from live Bedrock replies", () => {
 });
 
 describe("text tool calls that cannot be read", () => {
-  it("a call whose only line after the name is not an argument is refused, and the line does not leak", async () => {
+  it("a call whose only line after the name is not an argument (nor a parameter as `key: value`) is refused, and the line does not leak", async () => {
     // Made up: no live reply had this shape once TOOL_ARG was read
     await expectReply(
-      "Reading it now.\n```tool\nTOOL_NAME: read_file\nfilepath: README.md\n```\nDone.",
+      "Reading it now.\n```tool\nTOOL_NAME: read_file\npath: README.md\n```\nDone.",
       {
         calls: [
           {
             name: "read_file",
-            args: problem(`The read_file call was not run: no arguments were read from it, because the line "filepath: README.md" is not an argument. Each argument is a line "BEGIN_ARG: <parameter name>", the value on the lines below it, then a line "END_ARG". The parameters of read_file: filepath (string, required). Write it like this:
+            args: problem(`The read_file call was not run: no arguments were read from it, because the line "path: README.md" is not an argument. Each argument is a line "BEGIN_ARG: <parameter name>", the value on the lines below it, then a line "END_ARG". The parameters of read_file: filepath (string, required). Write it like this:
 \`\`\`tool
 TOOL_NAME: read_file
 BEGIN_ARG: filepath

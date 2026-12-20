@@ -40,7 +40,7 @@ export class SystemMessageToolCodeblocksFramework implements SystemMessageToolsF
    * once, in its worked example. Repeated for every tool, so it is short.
    */
   toolToSystemToolDefinition(tool: Tool): string {
-    let toolDefinition = `\`\`\`tool_definition\n${tool.function.name}`;
+    let toolDefinition = `\`\`\`tool_definition\n### ${tool.function.name}`;
 
     if (tool.function.description) {
       toolDefinition += `\n${tool.function.description}`;
@@ -93,7 +93,7 @@ A tool_definition block only describes a tool; it is not a call. A call is a too
 
   exampleDynamicToolDefinition = `
 \`\`\`tool_definition
-example_tool
+### example_tool
 Shows how a definition becomes a call.
 - arg_1 (string, required): Description of the first argument
 - arg_2 (number, optional)

@@ -56,12 +56,14 @@ function definitionBlocks(text: string): string[] {
   );
 }
 
-async function callsOf(reply: string, tools: Tool[] = TOOLS) {
+async function callsOf(reply: string | string[], tools: Tool[] = TOOLS) {
   async function* stream(): AsyncGenerator<
     ChatMessage[],
     PromptLog | undefined
   > {
-    yield [{ role: "assistant", content: reply }];
+    for (const piece of typeof reply === "string" ? [reply] : reply) {
+      yield [{ role: "assistant", content: piece }];
+    }
     return undefined;
   }
   const calls: { name: string; args: string }[] = [];
@@ -100,7 +102,7 @@ describe("tool definitions in the text tools system message", () => {
     const blocks = definitionBlocks(message);
     // The tool with no call example of its own, and the worked example's
     expect(blocks.length).toBeGreaterThanOrEqual(2);
-    expect(blocks.some((b) => b.includes("\nedit\n"))).toBe(true);
+    expect(blocks.some((b) => b.includes("\n### edit\n"))).toBe(true);
     for (const block of blocks) {
       expect(block).not.toMatch(CALL_KEYWORDS);
     }
@@ -116,7 +118,7 @@ describe("tool definitions in the text tools system message", () => {
     expect(definition).toBe(
       [
         "```tool_definition",
-        "edit",
+        "### edit",
         "Edit a file.",
         "Second line of the description.",
         "- path (string, required): The file.",
@@ -232,5 +234,68 @@ describe("where a fence may start", () => {
     expect(await callsOf(reply)).toEqual([
       { name: "read_file", args: { filepath: "a.ts" } },
     ]);
+  });
+});
+
+/** The reply whole, and in pieces of 1, 2, 3, 5, 8 and 13 characters. */
+function splits(raw: string): string[][] {
+  return [
+    raw,
+    ...[1, 2, 3, 5, 8, 13].map((n) =>
+      raw.match(new RegExp(`[\\s\\S]{1,${n}}`, "g"))!,
+    ),
+  ] as string[][];
+}
+
+describe("calls written in the form of a definition", () => {
+  it("reads a bare tool name as the first line", async () => {
+    const raw =
+      "```tool\nread_file\nBEGIN_ARG: filepath\nREADME.md\nEND_ARG\n```\n";
+    for (const pieces of splits(raw)) {
+      expect(await callsOf(pieces), `${pieces.length}`).toEqual([
+        { name: "read_file", args: { filepath: "README.md" } },
+      ]);
+    }
+  });
+
+  it("does not read a first line that is not an offered tool's name", async () => {
+    const raw =
+      "```tool\nRead_File\nBEGIN_ARG: filepath\nREADME.md\nEND_ARG\n```\n";
+    const calls = await callsOf(raw);
+    expect(calls.map((c) => c.name)).not.toContain("read_file");
+    expect((await callsOf(raw, [])).map((c) => c.name)).not.toContain(
+      "read_file",
+    );
+  });
+
+  it("reads `key: value` lines of the tool's parameters under the name", async () => {
+    const raw =
+      "Listing.\n```tool\nTOOL_NAME: edit\npath: src/a.ts\ncount: 3\n```\n";
+    for (const pieces of splits(raw)) {
+      expect(await callsOf(pieces), `${pieces.length}`).toEqual([
+        { name: "edit", args: { path: "src/a.ts", count: 3 } },
+      ]);
+    }
+  });
+
+  it("does not read a key that is not a parameter, or any key without the tools", async () => {
+    const raw = "```tool\nTOOL_NAME: edit\nother: x\n```\n";
+    const [call] = await callsOf(raw);
+    expect(call.args).not.toHaveProperty("other");
+    expect(call.args).not.toHaveProperty("path");
+    const noTools = "```tool\nTOOL_NAME: edit\npath: a\n```\n";
+    expect((await callsOf(noTools, []))[0]?.args ?? {}).not.toHaveProperty(
+      "path",
+    );
+  });
+
+  it("keeps a value line that looks like `key: value` inside BEGIN_ARG as text", async () => {
+    const raw =
+      "```tool\nTOOL_NAME: edit\nBEGIN_ARG: path\ncount: 5\nEND_ARG\n```\n";
+    for (const pieces of splits(raw)) {
+      expect(await callsOf(pieces), `${pieces.length}`).toEqual([
+        { name: "edit", args: { path: "count: 5" } },
+      ]);
+    }
   });
 });

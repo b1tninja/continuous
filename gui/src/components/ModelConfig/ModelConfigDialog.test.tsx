@@ -260,7 +260,7 @@ describe("ModelConfigDialog", () => {
       screen.getByRole("radio", { name: "Described in the system message" }),
     );
     expect(screen.getByTestId("tool-prompt-preview").textContent).toContain(
-      `tool_definition\n${SAMPLE_TOOL_NAME}`,
+      `tool_definition\n### ${SAMPLE_TOOL_NAME}`,
     );
     await user.click(screen.getByRole("radio", { name: "Native tool calls" }));
     expect(screen.getByTestId("tool-prompt-preview").textContent).toContain(

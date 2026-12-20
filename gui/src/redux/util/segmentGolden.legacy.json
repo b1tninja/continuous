@@ -13,7 +13,7 @@
   },
   "ide-agent-qwen-prompted": {
     "turn.agent@tailored": "318c4dd200eb",
-    "format.agent": "8277026f22fb"
+    "format.agent": "009641f40263"
   },
   "ide-agent-nova": {
     "tools.builtin@agent": "23490dae7dbf",
