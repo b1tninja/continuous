@@ -489,6 +489,58 @@ export interface Session {
    * message, a prompt or a key.
    */
   requestFailures?: SessionRequestFailure[];
+  /** Optional: see SessionRunFields. Kept by a save that leaves it out. */
+  status?: SessionStatus;
+  /** Optional: when `status` was last set, epoch ms. */
+  statusAt?: number;
+  /** Optional: see SessionRunFields. Kept by a save that leaves it out. */
+  parent?: SessionParent;
+  /** Optional: see SessionRunFields. Kept by a save that leaves it out. */
+  agent?: string;
+  /** Optional: see SessionRunFields. Kept by a save that leaves it out. */
+  workspace?: SessionWorkspace;
+}
+
+/**
+ * Where a session stands while sessions run side by side
+ * (plans/multi-session.md, Design §2): working, waiting for the person
+ * (an approval, a question, a held plan), ended well or badly, stopped by
+ * someone, or paused.
+ */
+export type SessionStatus =
+  "working" | "needs-you" | "done" | "failed" | "stopped" | "paused";
+
+/** The session and tool call that started a session (a subagent's parent). */
+export interface SessionParent {
+  sessionId: string;
+  toolCallId?: string;
+}
+
+/**
+ * Where a session writes (plans/multi-session.md, Design §4): the person's
+ * own checkout (`shared`), a worktree of its own on a branch (`worktree`),
+ * or no git repository at all (`none`).
+ */
+export interface SessionWorkspace {
+  kind: "shared" | "worktree" | "none";
+  path?: string;
+  branch?: string;
+}
+
+/**
+ * The fields of a session that say how it runs rather than what was said:
+ * set by core (`HistoryManager.setRunFields`), never required of a client.
+ * A save that leaves one out keeps the stored value; only a save that sends
+ * a different value, or `setRunFields`, changes it. Mirrored in the session's
+ * entry in sessions.json. No feature writes them yet (multi-session MS0b).
+ */
+export interface SessionRunFields {
+  status?: SessionStatus;
+  statusAt?: number;
+  parent?: SessionParent;
+  /** The name of the agent definition the session runs as. */
+  agent?: string;
+  workspace?: SessionWorkspace;
 }
 
 /** A request that failed (the IDE's and `cn`'s record of it). */
@@ -1288,6 +1340,12 @@ export interface BaseSessionMetadata {
    * pinned. Pinned sessions are listed first.
    */
   pinned?: number;
+  /** As in the session file (SessionRunFields). */
+  status?: SessionStatus;
+  statusAt?: number;
+  parent?: SessionParent;
+  agent?: string;
+  workspace?: SessionWorkspace;
 }
 
 /** `json`: one `<id>.json` rewritten whole; `log`: an append-only `<id>.jsonl` with blobs. */

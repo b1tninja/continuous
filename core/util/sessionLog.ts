@@ -79,6 +79,47 @@ export const SESSION_META_ORDER: MetaKey[] = [
   "idgafAreas",
   "environment",
   "requestFailures",
+  "status",
+  "statusAt",
+  "parent",
+  "agent",
+  "workspace",
+];
+
+/**
+ * The fields that say how a session runs (SessionRunFields in index.d.ts).
+ * Core sets them; a client's whole save that leaves one out keeps it, where
+ * any other field left out is removed. An older build that reads a log with
+ * them does not know them: its next whole save of the session removes them.
+ */
+export const SESSION_RUN_FIELDS = [
+  "status",
+  "statusAt",
+  "parent",
+  "agent",
+  "workspace",
+] as const satisfies readonly MetaKey[];
+
+export type SessionRunFieldKey = (typeof SESSION_RUN_FIELDS)[number];
+
+const RUN_FIELD_SET: ReadonlySet<string> = new Set(SESSION_RUN_FIELDS);
+
+/** True for a field a save keeps when the client leaves it out. */
+export function isSessionRunField(key: string): key is SessionRunFieldKey {
+  return RUN_FIELD_SET.has(key);
+}
+
+/**
+ * The run fields a copy of a session does not take over: it was not started
+ * by the original's parent, has not done anything yet, and must not write to
+ * the original's worktree. The agent stays: like the mode, it picks the
+ * system prompt and the tools, so a copy keeps its prompt cache.
+ */
+export const RUN_FIELDS_NOT_COPIED: readonly SessionRunFieldKey[] = [
+  "status",
+  "statusAt",
+  "parent",
+  "workspace",
 ];
 
 /**
@@ -116,6 +157,11 @@ export function orderSessionForSave(session: Session): Session {
   if (session.requestFailures?.length) {
     ordered.requestFailures = session.requestFailures;
   }
+  if (session.status !== undefined) ordered.status = session.status;
+  if (session.statusAt !== undefined) ordered.statusAt = session.statusAt;
+  if (session.parent !== undefined) ordered.parent = session.parent;
+  if (session.agent !== undefined) ordered.agent = session.agent;
+  if (session.workspace !== undefined) ordered.workspace = session.workspace;
   return ordered;
 }
 
@@ -612,6 +658,21 @@ export class SessionLogWriter {
     return typeof v === "string" ? v : undefined;
   }
 
+  /**
+   * The run fields (SESSION_RUN_FIELDS) as this process will have written
+   * them, or undefined when it holds no state for the session.
+   */
+  runFields(sessionId: string): Partial<Session> | undefined {
+    const s = this.states.get(sessionId);
+    if (!s || s.dropped || s.jsonFallback) return undefined;
+    const fields: Record<string, unknown> = {};
+    for (const k of SESSION_RUN_FIELDS) {
+      const json = s.metaJson.get(k);
+      if (json !== undefined) fields[k] = JSON.parse(json);
+    }
+    return fields as Partial<Session>;
+  }
+
   listEntry(sessionId: string): SessionListEntry | undefined {
     return this.states.get(sessionId)?.listed;
   }
@@ -748,6 +809,12 @@ export class SessionLogWriter {
   setMeta(sessionId: string, key: string, value: unknown): boolean {
     const s = this.states.get(sessionId);
     if (!s || s.dropped || s.jsonFallback) return false;
+    if (value === undefined) {
+      // Removed (a run field set back to unset)
+      if (s.metaJson.has(key)) this.queueMetaUnset(s, key);
+      this.afterQueue(s);
+      return true;
+    }
     this.queueMeta(
       s,
       new Map([[key, value]]),
@@ -1026,6 +1093,12 @@ export class SessionLogWriter {
       title,
       forkedFrom: { sessionId: s.sessionId },
     };
+    // A copy keeps the agent (the client may not hold it) and no other run field
+    for (const k of RUN_FIELDS_NOT_COPIED) delete copy[k];
+    const agent = s.metaJson.get("agent");
+    if (copy.agent === undefined && agent !== undefined) {
+      copy.agent = JSON.parse(agent) as string;
+    }
     // The client still holds its own title and no `forkedFrom`: those of the
     // copy are not written back by its next save
     const clientMeta = new Map(
@@ -1107,6 +1180,8 @@ export class SessionLogWriter {
     if (complete && fromClient) {
       for (const k of [...s.clientMeta.keys()]) {
         if (meta.has(k)) continue;
+        // A run field is core's: a client that leaves it out did not remove it
+        if (isSessionRunField(k)) continue;
         // The client removed it
         s.clientMeta.delete(k);
         if (s.metaJson.has(k)) this.queueMetaUnset(s, k);
@@ -1533,6 +1608,8 @@ export class SessionLogWriter {
     const title = copyTitle(String(meta.get("title") ?? ""));
     meta.set("title", title);
     meta.set("forkedFrom", { sessionId: fromId });
+    // A copy keeps the agent and no other run field (RUN_FIELDS_NOT_COPIED)
+    for (const k of RUN_FIELDS_NOT_COPIED) meta.delete(k);
 
     let text = headerLine(copyId);
     const headerBytes = Buffer.byteLength(text, "utf8");
@@ -1581,6 +1658,7 @@ export class SessionLogWriter {
     s.blobBytes = storedBlobBytes(copyBlobDir, refs);
     s.metaJson.set("title", JSON.stringify(title));
     s.metaJson.set("forkedFrom", JSON.stringify({ sessionId: fromId }));
+    for (const k of RUN_FIELDS_NOT_COPIED) s.metaJson.delete(k);
     s.metaBytes = metaBytes;
     s.headerBytes = headerBytes;
     s.itemBytes = itemBytes;

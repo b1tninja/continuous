@@ -36,8 +36,9 @@ export function forkTitle(title: string): string {
  *
  * - the history up to the fork point, unchanged, so the fork's requests start
  *   with the same bytes as the parent's and can read its prompt cache;
- * - the mode and the chat model, which pick the system prompt, the tools and
- *   the model: a change to any of them would rebuild the cache;
+ * - the mode, the agent definition (`agent`) and the chat model, which pick
+ *   the system prompt, the tools and the model: a change to any of them
+ *   would rebuild the cache;
  * - the task plan, as a copy (it is sent at the tail of each request, and in
  *   Agent mode its presence decides whether the task list tool is offered);
  * - the cache record, so the fork can tell whether its cache is warm; the
@@ -53,7 +54,9 @@ export function forkTitle(title: string): string {
  * workers and worktrees belong to the parent), queued messages (typed for the
  * parent), file checkpoints (they describe the workspace both share, so a
  * restore in one would undo the other's edits) and usage (cost belongs to
- * the session that spent it). Permission levels are not session data: they
+ * the session that spent it), and the run fields `parent`, `status` and
+ * `workspace` (the fork was not started by the parent's parent, has not run
+ * yet, and must not write to the parent's worktree). Permission levels are not session data: they
  * stay with the window or the CLI process that set them.
  *
  * Pure: it does not save anything.
@@ -90,6 +93,8 @@ export function forkSession(
   if (parent.taskPlan?.items.length) {
     fork.taskPlan = structuredClone(parent.taskPlan);
   }
+  // The agent definition, like the mode, picks the system prompt and tools
+  if (parent.agent !== undefined) fork.agent = parent.agent;
   if (parent.environment) {
     const userTurns = fork.history.filter(
       (h) => h.message.role === "user",

@@ -142,6 +142,8 @@ export interface ListHistoryOptions {
   workspaceDirectory?: string;
   /** Leave out sessions the person archived (the terminal agent's picker). */
   excludeArchived?: boolean;
+  /** Leave out sessions started by another session (those with a `parent`). */
+  excludeChildren?: boolean;
 }
 
 /** Connection settings the add-model form sends to try out Bedrock before saving. */

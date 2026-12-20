@@ -70,6 +70,12 @@ export function orderSession(session: Session): Session {
   if (session.requestFailures?.length) {
     ordered.requestFailures = session.requestFailures;
   }
+  // How the session runs (SessionRunFields), last as in the log
+  if (session.status !== undefined) ordered.status = session.status;
+  if (session.statusAt !== undefined) ordered.statusAt = session.statusAt;
+  if (session.parent !== undefined) ordered.parent = session.parent;
+  if (session.agent !== undefined) ordered.agent = session.agent;
+  if (session.workspace !== undefined) ordered.workspace = session.workspace;
   return ordered;
 }
 

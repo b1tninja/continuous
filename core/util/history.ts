@@ -1,7 +1,12 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { BaseSessionMetadata, Session, SessionStorage } from "../index.js";
+import {
+  BaseSessionMetadata,
+  Session,
+  SessionRunFields,
+  SessionStorage,
+} from "../index.js";
 import { ListHistoryOptions } from "../protocol/core.js";
 
 import { writeFileAtomicSync } from "./atomicWrite.js";
@@ -37,6 +42,7 @@ import {
   blobReader,
   replaySessionLog,
   SESSION_LOG_VERSION,
+  SESSION_RUN_FIELDS,
   sessionFromReplay,
   SessionLogWriter,
   type ReplayResult,
@@ -354,10 +360,39 @@ function metadataFromSessionFile(
       dateCreated: String(fs.statSync(file).mtimeMs),
       workspaceDirectory: session.workspaceDirectory ?? "",
       messageCount,
+      ...runFieldsOf(session),
     };
   } catch {
     return undefined;
   }
+}
+
+/** The run fields (SessionRunFields) `source` holds, unset ones absent. */
+export function runFieldsOf(source: object): SessionRunFields {
+  const fields: Record<string, unknown> = {};
+  for (const k of SESSION_RUN_FIELDS) {
+    const v = (source as Record<string, unknown>)[k];
+    if (v !== undefined) fields[k] = v;
+  }
+  return fields as SessionRunFields;
+}
+
+/** `entry` with exactly the run fields of `fields`; true when that changed it. */
+function setListRunFields(
+  entry: BaseSessionMetadata,
+  fields: SessionRunFields,
+): boolean {
+  let changed = false;
+  const target = entry as unknown as Record<string, unknown>;
+  const from = fields as Record<string, unknown>;
+  for (const k of SESSION_RUN_FIELDS) {
+    const v = from[k];
+    if (JSON.stringify(target[k]) === JSON.stringify(v)) continue;
+    changed = true;
+    if (v === undefined) delete target[k];
+    else target[k] = v;
+  }
+  return changed;
 }
 
 /** Rebuild the list from the session files when sessions.json cannot be read. */
@@ -445,6 +480,12 @@ export class HistoryManager {
   private readonly divergedListeners = new Set<
     (event: SessionDivergedEvent) => void
   >();
+  /**
+   * The run fields (SessionRunFields) of each session as this process last
+   * loaded, saved or set them. A client's whole save leaves them out; they
+   * are put back from here, so a `.json` save does not drop them.
+   */
+  private readonly runFields = new Map<string, SessionRunFields>();
 
   /** `budgetBytes`: when a save logs that the file is too large. */
   constructor(
@@ -527,6 +568,10 @@ export class HistoryManager {
 
     if (options.excludeArchived) {
       sessions = sessions.filter((session) => session.archived === undefined);
+    }
+
+    if (options.excludeChildren) {
+      sessions = sessions.filter((session) => session.parent === undefined);
     }
 
     // Apply limit and offset
@@ -733,6 +778,66 @@ export class HistoryManager {
   }
 
   /**
+   * Sets the run fields of a session (SessionRunFields): `undefined` for a
+   * key removes it, a key left out is kept. Written to the session file and
+   * its entry in sessions.json. Throws when no session has that id, or when
+   * its file is damaged or from a newer build (it is left as is). Nothing
+   * calls it yet (multi-session MS0b).
+   */
+  setRunFields(
+    sessionId: string,
+    fields: { [K in keyof SessionRunFields]?: SessionRunFields[K] | undefined },
+  ): BaseSessionMetadata {
+    const notListed = () =>
+      new Error(`Session ${sessionId} is not in the list`);
+    if (!isSafeSessionId(sessionId)) throw notListed();
+    if (
+      !readSessionsList(getSessionsListPath()).some(
+        (s) => s.sessionId === sessionId,
+      )
+    ) {
+      throw notListed();
+    }
+    let current: SessionRunFields;
+    let loaded: Session | undefined;
+    if (this.log.has(sessionId)) {
+      current = this.log.runFields(sessionId) ?? {};
+    } else {
+      const read = this.loadWithStatus(sessionId, { markOpen: false });
+      if (read.damaged || read.newerFormat) {
+        throw new Error(
+          `Session ${sessionId} could not be changed: its file cannot be changed safely`,
+        );
+      }
+      loaded = read.session;
+      current = runFieldsOf(read.session);
+    }
+    const next = runFieldsOf({ ...current, ...fields });
+    this.runFields.set(sessionId, next);
+    if (this.log.has(sessionId)) {
+      for (const k of SESSION_RUN_FIELDS) {
+        if (!(k in fields)) continue;
+        this.log.setMeta(sessionId, k, (fields as Record<string, unknown>)[k]);
+      }
+    } else if (loaded) {
+      const base: Record<string, unknown> = { ...loaded };
+      for (const k of SESSION_RUN_FIELDS) delete base[k];
+      // A `.json` (or one migrated to a log by this save): written whole
+      this.save({ ...(base as unknown as Session), ...next });
+    }
+    let result: BaseSessionMetadata | undefined;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (!entry) return list;
+      setListRunFields(entry, next);
+      result = { ...entry };
+      return list;
+    });
+    if (!result) throw notListed();
+    return result;
+  }
+
+  /**
    * Pins or unpins a session: only the list entry changes. Pinned sessions
    * are shown first. Throws when no session has that id.
    */
@@ -884,7 +989,14 @@ export class HistoryManager {
     return result.session;
   }
 
-  loadWithStatus(sessionId: string): SessionLoadResult {
+  /**
+   * `markOpen: false` reads the session without recording it as open in
+   * this process (core changing a field, not a window showing it).
+   */
+  loadWithStatus(
+    sessionId: string,
+    options: { markOpen?: boolean } = {},
+  ): SessionLoadResult {
     const logFile = getSessionLogFilePath(sessionId);
     const overlay = this.log.overlay(sessionId);
     const useLogFile = !!overlay || fs.existsSync(logFile);
@@ -916,7 +1028,8 @@ export class HistoryManager {
     }
     read.session.sessionId = sessionId;
     // A cleanup run in another process leaves an open session alone
-    markSessionOpen(sessionId);
+    if (options.markOpen !== false) markSessionOpen(sessionId);
+    this.runFields.set(sessionId, runFieldsOf(read.session));
     if (read.log && !overlay) this.continueLog(sessionId, logFile, read.log);
     return { session: read.session };
   }
@@ -972,9 +1085,17 @@ export class HistoryManager {
    */
   save(full: Session): SessionSaveResult & { fileBytes?: number } {
     if (this.readOnlySessions.has(full.sessionId)) return { rev: null };
+    // The run fields the client sent; those it left out are kept as they
+    // were (SessionRunFields), not removed
+    const sent = runFieldsOf(full);
+    const kept = { ...this.runFields.get(full.sessionId), ...sent };
     // No prompt is written: each repeats the conversation before it, so
     // keeping them made the file grow with the square of its length
-    const session = { ...full, history: withoutPrompts(full.history) };
+    const session = {
+      ...full,
+      ...kept,
+      history: withoutPrompts(full.history),
+    };
     if (this.savesToLog(session.sessionId)) {
       flushOnExit(this.log);
       const started = Date.now();
@@ -989,11 +1110,32 @@ export class HistoryManager {
           messageCount: this.log.messageCount(savedAs),
           fileBytes,
         });
+        // What the log holds: another window's value wins over a stale one
+        const held = this.log.runFields(savedAs) ?? kept;
+        this.runFields.set(savedAs, held);
+        if (Object.keys(sent).length > 0) this.listRunFields(savedAs, held);
         return { ...result, fileBytes };
       }
     }
+    this.runFields.set(session.sessionId, kept);
     const fileBytes = this.saveJson(session);
+    if (Object.keys(sent).length > 0) {
+      this.listRunFields(session.sessionId, kept);
+    }
     return { rev: null, fileBytes };
+  }
+
+  /** The run fields of the session's entry in sessions.json, when they differ. */
+  private listRunFields(sessionId: string, fields: SessionRunFields): void {
+    const listed = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === sessionId,
+    );
+    if (!listed || !setListRunFields({ ...listed }, fields)) return;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (entry) setListRunFields(entry, fields);
+      return list;
+    });
   }
 
   /**
@@ -1026,6 +1168,16 @@ export class HistoryManager {
       messageCount: this.log.messageCount(savedAs),
       fileBytes,
     });
+    const sentRun =
+      Object.keys(runFieldsOf(delta.meta)).length > 0 ||
+      (delta.unset ?? []).some((k) =>
+        (SESSION_RUN_FIELDS as readonly string[]).includes(k),
+      );
+    const held = this.log.runFields(savedAs);
+    if (held) {
+      this.runFields.set(savedAs, held);
+      if (sentRun) this.listRunFields(savedAs, held);
+    }
     return { ...result, fileBytes };
   }
 
