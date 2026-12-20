@@ -16,7 +16,7 @@ const SPELLED: Record<string, readonly string[]> = {
   "runControl.ts SPELLED_SESSION_ACTION_TYPES": SPELLED_SESSION_ACTION_TYPES,
 };
 
-const realTypes = new Set(
+const realTypes = new Set<string>(
   Object.values(sessionSlice.actions).map((creator) => creator.type),
 );
 

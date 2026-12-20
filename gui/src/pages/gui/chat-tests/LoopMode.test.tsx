@@ -2520,11 +2520,11 @@ describe("a paused Loop", () => {
           workspaceDirectory: "",
           history: [
             {
-              message: { role: "user", content: "plan it", id: "u1" },
+              message: { role: "user", content: "plan it" },
               contextItems: [],
             },
             {
-              message: { role: "assistant", content: "planned", id: "a1" },
+              message: { role: "assistant", content: "planned" },
               contextItems: [],
             },
           ],
