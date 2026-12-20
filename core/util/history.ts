@@ -914,7 +914,9 @@ export class HistoryManager {
       replay,
       blobReader(blobDirOfLog(file)),
     ).history;
-    if (this.useLog) this.log.adopt(sessionId, replay, decoded, log.ino);
+    if (this.log.adopt(sessionId, replay, decoded, log.ino) !== undefined) {
+      flushOnExit(this.log);
+    }
   }
 
   /**
@@ -924,7 +926,12 @@ export class HistoryManager {
    * written over it).
    */
   private savesToLog(sessionId: string): boolean {
-    return this.useLog && !this.log.isJsonFallback(sessionId);
+    if (this.log.isJsonFallback(sessionId)) return false;
+    return (
+      this.useLog ||
+      this.log.has(this.log.resolve(sessionId)) ||
+      fs.existsSync(getSessionLogFilePath(sessionId))
+    );
   }
 
   /**
@@ -968,7 +975,9 @@ export class HistoryManager {
    */
   saveDelta(delta: SessionDelta): SessionSaveResult & { fileBytes?: number } {
     if (this.readOnlySessions.has(delta.sessionId)) return { rev: null };
-    if (!this.useLog) return { rev: null, needFull: true };
+    if (!this.useLog && !this.log.has(this.log.resolve(delta.sessionId))) {
+      return { rev: null, needFull: true };
+    }
     const started = Date.now();
     const result = this.log.saveDelta({
       ...delta,
@@ -1054,20 +1063,8 @@ export class HistoryManager {
     markSessionOpen(session.sessionId);
     this.warnIfLarge(session.sessionId, fileBytes, elapsed);
 
-    // The .json is now the newer copy: a .jsonl of the same session (the
-    // log was turned off) would shadow it. A session whose migration check
-    // failed keeps its state, so it is not tried again in this process.
-    if (!this.log.isJsonFallback(session.sessionId)) {
-      this.log.drop(session.sessionId);
-    }
-    const logFile = getSessionLogFilePath(session.sessionId);
-    if (fs.existsSync(logFile)) {
-      fs.rmSync(logFile, { force: true });
-      fs.rmSync(getSessionBlobFolderPath(session.sessionId), {
-        recursive: true,
-        force: true,
-      });
-    }
+    // A .jsonl of the session is never removed here: a session that has
+    // one is saved to it (savesToLog), and another process may be writing it
 
     const messageCount = session.history.filter(
       (item) => item.message.role === "assistant",

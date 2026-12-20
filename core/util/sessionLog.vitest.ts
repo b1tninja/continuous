@@ -330,16 +330,43 @@ describe("session log: migration from .json", () => {
     ).toBe(true);
   });
 
-  it("turning the log off writes .json and removes the log", async () => {
+  it("a session read from a log stays a log with the log off (the CLI)", async () => {
     const m = logManager();
     const s = session([user("q"), ...toolRound("c", [big("o")])]);
     m.save(s);
     await m.flush(s.sessionId);
+    const blobs = blobFiles(s.sessionId);
     const off = new HistoryManager();
-    off.save(off.load(s.sessionId));
-    expect(fs.existsSync(getSessionLogFilePath(s.sessionId))).toBe(false);
-    expect(blobFiles(s.sessionId)).toEqual([]);
-    expect(asSaved(off.load(s.sessionId))).toEqual(asSaved(s));
+    const loaded = off.load(s.sessionId);
+    const next = { ...loaded, history: [...loaded.history, user("more")] };
+    off.save(next);
+    await off.flush(s.sessionId);
+    // Appended to the log the IDE writes; no .json beside it, blobs kept
+    expect(fs.existsSync(getSessionFilePath(s.sessionId))).toBe(false);
+    expect(blobFiles(s.sessionId)).toEqual(blobs);
+    expect(asSaved(new HistoryManager().load(s.sessionId))).toEqual(
+      asSaved(next),
+    );
+  });
+
+  it("a .json save never removes a .jsonl it did not read", async () => {
+    const m = logManager();
+    const s = session([user("q"), ...toolRound("c", [big("o")])]);
+    m.save(s);
+    await m.flush(s.sessionId);
+    const before = fs.readFileSync(getSessionLogFilePath(s.sessionId), "utf8");
+    // A process with the log off saves the same id without reading it
+    const off = new HistoryManager();
+    off.save({ ...s, history: [...s.history, user("from the CLI")] });
+    await off.flush(s.sessionId);
+    const after = fs.readFileSync(getSessionLogFilePath(s.sessionId), "utf8");
+    expect(after.startsWith(before)).toBe(true);
+    expect(blobFiles(s.sessionId).length).toBeGreaterThan(0);
+    expect(
+      new HistoryManager()
+        .load(s.sessionId)
+        .history.map((h) => h.message.content),
+    ).toContain("from the CLI");
   });
 });
 
