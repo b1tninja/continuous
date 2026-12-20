@@ -11,6 +11,7 @@ import {
 } from "../../../context/MockIdeMessenger";
 import { RuntimeDrivers } from "../../../hooks/useRuntimeDrivers";
 import { QUEUE_SAVE_DELAY_MS } from "../../../hooks/useRuntimeRouting";
+import { pinChatModel } from "../../../redux/sessions/modelPin";
 import { selectRuntime, withSession } from "../../../redux/sessions/scope";
 import {
   pauseSession,
@@ -393,5 +394,90 @@ describe("a parked session's queue, with every listener mounted", () => {
     await waitFor(() => expect(a().isStreaming).toBe(false));
     expect(prompts.filter((p) => p.includes("later"))).toHaveLength(1);
     expect(a().queuedMessages).toHaveLength(0);
+  });
+});
+
+describe("a parked session's queued send and its own model", () => {
+  beforeEach(() => {
+    vi.mocked(resolveEditorContent).mockReset();
+  });
+
+  it("goes out on the model that session is pinned to, not the shown one's", async () => {
+    const { store, ideMessenger } = setup();
+    const model = (title: string) => ({
+      model: "mock",
+      provider: "mock",
+      title,
+      underlyingProviderName: "mock",
+    });
+    const config = copyOf(store.getState().config.config);
+    config.modelsByRole.chat.push(model("Model X"), model("Model Y"));
+    config.selectedModelByRole.chat = model("Model X");
+    store.dispatch(
+      setConfigResult({ config, configLoadInterrupted: false, errors: [] }),
+    );
+    const titles: Record<string, string | undefined> = {};
+    const scripted = (prompt: string) =>
+      ideMessenger.scriptStream(
+        (msg) => {
+          if (!lastUserMessageIncludes(prompt)(msg)) return false;
+          titles[prompt] = msg.title;
+          return true;
+        },
+        [{ role: "assistant", content: `reply-${prompt}` }],
+      );
+    const alpha = scripted("alpha");
+    const later = scripted("later");
+    const beta = scripted("beta");
+    await act(async () => {
+      render(
+        <IdeMessengerProvider messenger={ideMessenger}>
+          <Provider store={store}>
+            <RuntimeDrivers />
+          </Provider>
+        </IdeMessengerProvider>,
+      );
+    });
+
+    // A is pinned to X, works on "alpha", and has "later" queued
+    const A = store.getState().session.id;
+    store.dispatch(pinChatModel({ title: "Model X" }));
+    expect(send(store, A, "alpha")).toBe("sent");
+    await waitFor(() => expect(alpha.started()).toBe(true));
+    expect(send(store, A, "later")).toBe("queued");
+
+    // B takes the screen; the window's model becomes Y there
+    await act(async () => {
+      store.dispatch(switchSession({}));
+    });
+    const B = store.getState().session.id;
+    const toY = copyOf(store.getState().config.config);
+    toY.selectedModelByRole.chat = model("Model Y");
+    store.dispatch(
+      setConfigResult({
+        config: toY,
+        configLoadInterrupted: false,
+        errors: [],
+      }),
+    );
+    expect(send(store, B, "beta")).toBe("sent");
+    await waitFor(() => expect(beta.started()).toBe(true));
+    beta.release();
+
+    // A's turn ends with nobody looking: its queue goes out, on X
+    await act(async () => {
+      alpha.release();
+    });
+    await waitFor(() => expect(later.started()).toBe(true));
+    later.release();
+    await waitFor(() =>
+      expect(selectRuntime(store.getState(), A)?.isStreaming).toBe(false),
+    );
+    expect(titles).toEqual({
+      alpha: "Model X",
+      beta: "Model Y",
+      later: "Model X",
+    });
+    expect(store.getState().session.id).toBe(B);
   });
 });
