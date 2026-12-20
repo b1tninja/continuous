@@ -1,7 +1,26 @@
 // core/util/GlobalContext.test.ts
 import fs from "node:fs";
+import path from "node:path";
 import { GlobalContext } from "./GlobalContext";
 import { getGlobalContextFilePath } from "./paths";
+
+/** The bytes of each `globalContext.json.corrupt-*` copy beside the file. */
+function corruptCopies(): string[] {
+  const file = getGlobalContextFilePath();
+  return fs
+    .readdirSync(path.dirname(file))
+    .filter((n) => n.startsWith(`${path.basename(file)}.corrupt-`))
+    .map((n) => fs.readFileSync(path.join(path.dirname(file), n), "utf8"));
+}
+
+function removeCorruptCopies(): void {
+  const file = getGlobalContextFilePath();
+  for (const n of fs.readdirSync(path.dirname(file))) {
+    if (n.startsWith(`${path.basename(file)}.corrupt-`)) {
+      fs.rmSync(path.join(path.dirname(file), n), { force: true });
+    }
+  }
+}
 
 describe("GlobalContext", () => {
   let globalContext: GlobalContext;
@@ -12,6 +31,7 @@ describe("GlobalContext", () => {
     if (fs.existsSync(globalContextFilePath)) {
       fs.unlinkSync(globalContextFilePath);
     }
+    removeCorruptCopies();
     globalContext = new GlobalContext();
   });
 
@@ -20,6 +40,7 @@ describe("GlobalContext", () => {
     if (fs.existsSync(globalContextFilePath)) {
       fs.unlinkSync(globalContextFilePath);
     }
+    removeCorruptCopies();
   });
 
   it("should update and get a boolean value correctly", () => {
@@ -69,7 +90,7 @@ describe("GlobalContext", () => {
     expect(value).toBeUndefined();
     expect(consoleWarnMock).toHaveBeenCalledWith(
       expect.stringContaining(
-        "Error parsing global context, deleting corrupted file",
+        "Error parsing global context, the file is not valid JSON",
       ),
     );
 
@@ -77,7 +98,7 @@ describe("GlobalContext", () => {
     consoleWarnMock.mockRestore();
   });
 
-  it("should delete corrupted file on get and allow fresh start", () => {
+  it("moves a corrupted file aside on get, keeping its bytes, and allows a fresh start", () => {
     // Write invalid JSON to the file
     fs.writeFileSync(globalContextFilePath, "{ invalid json }");
     expect(fs.existsSync(globalContextFilePath)).toBe(true);
@@ -86,12 +107,13 @@ describe("GlobalContext", () => {
       .spyOn(console, "warn")
       .mockImplementation(() => {});
 
-    // Try to get a value - this should delete the corrupted file
+    // Try to get a value - this should move the corrupted file aside
     const value = globalContext.get("indexingPaused");
     expect(value).toBeUndefined();
 
-    // File should be deleted after corruption is detected
+    // The file is gone from its name, and its bytes are kept beside it
     expect(fs.existsSync(globalContextFilePath)).toBe(false);
+    expect(corruptCopies()).toEqual(["{ invalid json }"]);
 
     // Now we should be able to update and get values normally
     globalContext.update("indexingPaused", true);
@@ -127,7 +149,7 @@ describe("GlobalContext", () => {
     consoleWarnMock.mockRestore();
   });
 
-  it("should delete and recreate corrupted file on update", () => {
+  it("moves a corrupted file aside on update and recreates it", () => {
     // Write invalid JSON to the file
     fs.writeFileSync(globalContextFilePath, "{ invalid json }");
     expect(fs.existsSync(globalContextFilePath)).toBe(true);
@@ -136,8 +158,9 @@ describe("GlobalContext", () => {
       .spyOn(console, "warn")
       .mockImplementation(() => {});
 
-    // Try to update - this should delete the corrupted file and recreate it
+    // Try to update - this should move the corrupted file aside and recreate it
     globalContext.update("indexingPaused", true);
+    expect(corruptCopies()).toEqual(["{ invalid json }"]);
 
     // File should still exist but with valid JSON now
     expect(fs.existsSync(globalContextFilePath)).toBe(true);
