@@ -92,6 +92,7 @@ import FeedbackDialog from "../../components/dialogs/FeedbackDialog";
 import { FatalErrorIndicator } from "../../components/config/FatalErrorNotice";
 import InlineErrorMessage from "../../components/mainInput/InlineErrorMessage";
 import { resolveEditorContent } from "../../components/mainInput/TipTapEditor/utils/resolveEditorContent";
+import { selectSelectedChatModel } from "../../redux/slices/configSlice";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import { RootState } from "../../redux/store";
 import { interruptStream } from "../../redux/thunks/cancelStream";
@@ -283,8 +284,8 @@ export function Chat() {
         }
       });
       const model = isCurrentlyInEdit
-        ? (selectedModelByRole.edit ?? selectedModelByRole.chat)
-        : selectedModelByRole.chat;
+        ? (selectedModelByRole.edit ?? selectSelectedChatModel(stateSnapshot))
+        : selectSelectedChatModel(stateSnapshot);
 
       if (!model) {
         // The editor is left as it is, so the message is not lost
