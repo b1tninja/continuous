@@ -9,7 +9,16 @@ import type { AppDispatch, RootState } from "../store";
 import { buildChatRequest } from "../util/buildChatRequest";
 import { environmentInUse } from "../util/environmentInUse";
 
-/** The session core was last asked about from this webview. */
+/**
+ * The session core was last asked about from this webview. One value, not
+ * one per session, on purpose: core freezes the terminal executor's shell
+ * for the session it was last asked about, and that freeze is one per core
+ * process (core/util/environmentSession.ts, setSessionTerminalShell). A
+ * session that sends after another one was asked about must ask again, so
+ * the executor runs with its shell; a set of sessions already asked would
+ * leave the other session's shell in force. Keying it by session belongs
+ * with a freeze keyed by session in core.
+ */
 let askedFor: string | undefined;
 
 /** For tests: forget which session was asked about. */
