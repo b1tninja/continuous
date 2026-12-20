@@ -14,6 +14,7 @@ import {
 import type { ChatCompletionFunctionTool } from "openai/resources";
 
 import { logger } from "../util/logger.js";
+
 import { reasoningEffortForModel } from "./requestBody.js";
 
 /** What the CLI merged from a reply, to a record of its shape. */
@@ -49,11 +50,14 @@ export function recordCliToolCallEvidence(input: {
     const named = call.name.trim() !== "";
     const params = tool?.function.parameters as
       { required?: string[] } | undefined;
-    const result = !named
-      ? namelessToolCallResult(toolArgumentKeys(call.argumentsStr))
-      : names.length > 0 && !tool
-        ? unknownToolResult(call.name, names)
-        : undefined;
+    let result: string | undefined;
+    if (named) {
+      if (names.length > 0 && !tool) {
+        result = unknownToolResult(call.name, names);
+      }
+    } else {
+      result = namelessToolCallResult(toolArgumentKeys(call.argumentsStr));
+    }
     return {
       name: call.name,
       args: call.argumentsStr,

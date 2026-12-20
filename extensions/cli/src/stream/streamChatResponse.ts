@@ -3,6 +3,7 @@ import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, ModelUse } from "core/index.js";
 import { expandOrphanedReadNotes } from "core/tools/readDedupWindow.js";
+import { ToolCallDeltaRecorder } from "core/tools/toolCallEvidence.js";
 import { isLeakedToolCall } from "core/util/toolDialectLeak.js";
 import {
   ACT_TURN_NUDGE,
@@ -33,8 +34,6 @@ import { getCurrentSession } from "../session.js";
 import { telemetryService } from "../telemetry/telemetryService.js";
 import { applyChatCompletionToolOverrides } from "../tools/applyToolOverrides.js";
 import { ToolCall } from "../tools/index.js";
-import { recordCliToolCallEvidence } from "./toolCallEvidence.js";
-import { ToolCallDeltaRecorder } from "core/tools/toolCallEvidence.js";
 import { logCliDebugPrompt } from "../util/debugPromptLog.js";
 import {
   chatCompletionStreamWithBackoff,
@@ -101,6 +100,7 @@ import {
   withStallDeadline,
 } from "./streamStall.js";
 import { taskListBlockForRequest } from "./taskListBlock.js";
+import { recordCliToolCallEvidence } from "./toolCallEvidence.js";
 import { hintToolDialectLeak } from "./toolDialectLeak.js";
 import {
   historyForHeldTools,
