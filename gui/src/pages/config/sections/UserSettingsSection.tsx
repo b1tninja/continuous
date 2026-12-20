@@ -4,6 +4,7 @@ import {
 } from "core/config/sharedConfig";
 import {
   DEDUP_FILE_READS_DEFAULT,
+  NOTIFY_ON_APPROVAL_DEFAULT,
   SESSION_LOG_STORAGE_DEFAULT,
   SHOW_MESSAGE_TIMES_DEFAULT,
 } from "core/util/constants";
@@ -69,6 +70,8 @@ export function UserSettingsSection() {
   const keepThinkingExpanded = config.ui?.keepThinkingExpanded ?? false;
   const showMessageTimes =
     config.ui?.showMessageTimes ?? SHOW_MESSAGE_TIMES_DEFAULT;
+  const notifyOnApproval =
+    config.ui?.notifyOnApproval ?? NOTIFY_ON_APPROVAL_DEFAULT;
   const inlineMath = config.ui?.inlineMath ?? true;
   const readResponseTTS = config.experimental?.readResponseTTS ?? false;
   const displayRawMarkdown = config.ui?.displayRawMarkdown ?? false;
@@ -160,6 +163,15 @@ export function UserSettingsSection() {
                   value={showMessageTimes}
                   onChange={(value) =>
                     handleUpdate({ showMessageTimes: value })
+                  }
+                />
+                <UserSetting
+                  type="toggle"
+                  title="Notify When Approval Is Needed"
+                  description="Shows a notice in the IDE, naming only the tool, when the assistant waits for your approval while the chat panel is hidden. Default: on. Off: no notice."
+                  value={notifyOnApproval}
+                  onChange={(value) =>
+                    handleUpdate({ notifyOnApproval: value })
                   }
                 />
                 <UserSetting

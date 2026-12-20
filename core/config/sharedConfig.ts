@@ -39,6 +39,7 @@ export const sharedConfigSchema = z
     dedupFileReads: z.boolean(),
     keepThinkingExpanded: z.boolean(),
     showMessageTimes: z.boolean(),
+    notifyOnApproval: z.boolean(),
     inlineMath: z.boolean(),
     permissionsIntroDismissed: z.boolean(),
 
@@ -183,6 +184,9 @@ export function modifyAnyConfigWithSharedConfig<
   }
   if (sharedConfig.showMessageTimes !== undefined) {
     configCopy.ui.showMessageTimes = sharedConfig.showMessageTimes;
+  }
+  if (sharedConfig.notifyOnApproval !== undefined) {
+    configCopy.ui.notifyOnApproval = sharedConfig.notifyOnApproval;
   }
   if (sharedConfig.inlineMath !== undefined) {
     configCopy.ui.inlineMath = sharedConfig.inlineMath;
