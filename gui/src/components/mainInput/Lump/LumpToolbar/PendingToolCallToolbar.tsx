@@ -1,4 +1,5 @@
 import { BuiltInToolNames } from "core/tools/builtIn";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { proposalLine } from "core/tools/permissions/decisionTimer";
 import { useLayoutEffect, useRef } from "react";
 
@@ -89,7 +90,7 @@ export function PendingToolCallToolbar() {
   }
 
   const handleAccept = (toolCallId: string) => {
-    void dispatch(callToolById({ toolCallId }));
+    void dispatch(pinToShown(callToolById({ toolCallId })));
   };
 
   const handleReject = (toolCallId: string) => {
@@ -97,7 +98,7 @@ export function PendingToolCallToolbar() {
     if (pendingToolCalls.length === 1) {
       editor.mainEditor?.commands.focus();
     }
-    void dispatch(cancelToolCallThunk({ toolCallId }));
+    void dispatch(pinToShown(cancelToolCallThunk({ toolCallId })));
   };
 
   return (

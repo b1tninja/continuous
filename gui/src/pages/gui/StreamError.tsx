@@ -5,6 +5,7 @@ import {
   Cog6ToothIcon,
   KeyIcon,
 } from "@heroicons/react/24/outline";
+import { pinToShown } from "../../redux/thunks/sendSessionInput";
 import { useContext, useEffect, useMemo, useState } from "react";
 
 import { parseContextOverflow } from "core/llm/contextOverflow";
@@ -166,7 +167,7 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
   const resubmit = () => {
     const input = mainEditor?.getJSON();
     const plan = retryPlanFor(history, inputHasText(input));
-    void dispatch(retryFailedRequest({ input }));
+    void dispatch(pinToShown(retryFailedRequest({ input })));
     if (plan.kind === "send-input") mainEditor?.commands.clearContent(false);
     closeDialog();
   };

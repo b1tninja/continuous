@@ -24,6 +24,8 @@ import {
   setSelectedProfile,
 } from "../../../redux/slices/profilesSlice";
 import { setLoop, setPlanFile } from "../../../redux/slices/sessionSlice";
+import { selectRuntime } from "../../../redux/sessions/scope";
+import { switchSession } from "../../../redux/sessions/runtimesSlice";
 import { setPolicyLevel } from "../../../redux/slices/uiSlice";
 import { startLoopFromPlan } from "../../../redux/thunks/loop";
 import {
@@ -2438,5 +2440,51 @@ describe("Loop mode's parallel waves", () => {
     );
     expect(calls.some((c) => c.startsWith("apply"))).toBe(false);
     expect(h.requests).toHaveLength(2);
+  });
+});
+
+describe("a Loop in a session that is not on screen", () => {
+  test("a parked Loop takes its next step", async () => {
+    const h = await setup(["Write the lexer", "Add tests"]);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    h.turns.push(
+      async function* () {
+        yield [{ role: "assistant", content: "Working" }];
+        await held;
+        yield* finish("done", "lexer written")(new AbortController().signal);
+      },
+      finish("done", "tests added"),
+    );
+    await h.start();
+    await waitFor(() => expect(h.requests).toHaveLength(1));
+
+    // The person leaves for another session while item 1 runs
+    const loopSession = h.store.getState().session.id;
+    await act(async () => {
+      h.store.dispatch(switchSession({}));
+    });
+    const shown = h.store.getState().session;
+    expect(shown.id).not.toBe(loopSession);
+    expect(selectRuntime(h.store.getState(), loopSession)?.loop).toBeDefined();
+
+    // Item 1 ends with nobody looking: the Loop finishes it, then takes the
+    // step for item 2
+    await act(async () => release());
+    await waitFor(() => expect(h.requests).toHaveLength(2));
+    expect(h.prompt(1)).toContain("only this item: Add tests");
+    await waitFor(() =>
+      expect(selectRuntime(h.store.getState(), loopSession)?.loop?.status).toBe(
+        "stopped",
+      ),
+    );
+    const parked = selectRuntime(h.store.getState(), loopSession)!;
+    expect(parked.loop?.stopReason).toBe("done");
+    expect(parked.loop?.items.map((i) => i.status)).toEqual(["done", "done"]);
+
+    // The session on screen took no part
+    expect(h.store.getState().session.id).toBe(shown.id);
+    expect(h.store.getState().session.loop).toBeUndefined();
+    expect(h.store.getState().session.history).toHaveLength(0);
   });
 });

@@ -1,4 +1,5 @@
 import { BuiltInToolNames } from "core/tools/builtIn";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { useEffect } from "react";
 import { useAppDispatch, useAppSelector } from "../../../../redux/hooks";
 import {
@@ -121,7 +122,9 @@ export function LumpToolbar() {
         event.stopPropagation();
 
         void dispatch(
-          callToolById({ toolCallId: firstPendingToolCall.toolCallId }),
+          pinToShown(
+            callToolById({ toolCallId: firstPendingToolCall.toolCallId }),
+          ),
         );
       }
     };
