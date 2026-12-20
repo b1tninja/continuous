@@ -1866,6 +1866,13 @@ interface ToolCallState {
   /** What was changed in the arguments to fit the tool's schema, when anything was */
   argRepairs?: ToolArgRepair[];
   processedArgs?: Record<string, any>; // Added in preprocesing step
+  /**
+   * The shape of the reply this call came in, when the reply was malformed (a
+   * call with no name, an unknown tool, arguments that are not an object, a
+   * parse failure): text the card offers as "Copy details"
+   * (core/tools/toolCallEvidence.ts). Shapes and lengths only.
+   */
+  evidence?: string;
   /** Why this call is waiting for approval, when a rule or protected path says so. */
   policyNote?: string;
   /** The rule (as written in config.yaml) and the kind of check that made the call wait. */

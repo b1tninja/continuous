@@ -92,6 +92,10 @@ import { toolStepsOf } from "../util/toolSteps";
 
 import { mainAuditAgent } from "core/tools/permissions/audit/identity";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
+import {
+  isTextFormatParseError,
+  ToolCallDeltaRecorder,
+} from "core/tools/toolCallEvidence";
 
 import { countingSafetyBuffer } from "core/llm/contextThresholds";
 import { isLocalApiBase } from "core/llm/localServers";
@@ -125,6 +129,11 @@ import {
 import { refuseRoleCalls } from "./refuseRoleCalls";
 import { refuseWithheldCalls } from "./refuseWithheldCalls";
 import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
+import {
+  recordToolCallEvidence,
+  ReplyEvidenceMeta,
+  snapshotCalls,
+} from "./toolCallEvidence";
 import { checkpointSession } from "./session";
 import {
   ensureSessionEnvironment,
@@ -411,6 +420,20 @@ export const streamNormalInput = createAsyncThunk<
 
     const start = Date.now();
     const streamAborter = state.session.streamAborter;
+    // The shapes of this reply's tool-call deltas, for the evidence record of
+    // a malformed reply (core/tools/toolCallEvidence.ts). Fed from the chunks
+    // here, never from the reducer; nothing is kept when the reply is clean.
+    const evidenceRecorder = new ToolCallDeltaRecorder();
+    const evidenceMeta = (): ReplyEvidenceMeta => ({
+      provider: selectedChatModel.provider,
+      model: selectedChatModel.model,
+      format: systemToolsFramework ? "text" : "native",
+      dialect:
+        selectedChatModel.toolDialect ??
+        (systemToolsFramework ? "codeblocks" : undefined),
+      reasoning: completionOptions.reasoning,
+      offered: activeTools,
+    });
     // The reply's stop reason, from the usage on its last chunk: it tells a
     // tool call cut off at the output limit from one that arrived incomplete
     let lastStopReason: string | undefined;
@@ -619,6 +642,14 @@ export const streamNormalInput = createAsyncThunk<
           dispatch(setRetryNotice(undefined));
         }
         if (reply.length > 0) {
+          for (const part of reply) {
+            if (part.role === "thinking") evidenceRecorder.noteThinking();
+            else if (part.role === "assistant" && part.toolCalls) {
+              for (const delta of part.toolCalls) {
+                evidenceRecorder.noteDelta(delta);
+              }
+            }
+          }
           dispatch(streamUpdate(reply));
           // The partial answer, saved every few seconds or KB (STOR6)
           checkpointChars += JSON.stringify(reply).length;
@@ -789,6 +820,18 @@ export const streamNormalInput = createAsyncThunk<
           );
         }
       } else {
+        // The text-format parser gave up: the shapes it was given go in the
+        // record before the error reaches the person
+        if (isTextFormatParseError(e)) {
+          const calls = selectCurrentToolCalls(getState());
+          recordToolCallEvidence(dispatch, {
+            before: snapshotCalls(calls),
+            after: calls,
+            recorder: evidenceRecorder,
+            meta: evidenceMeta(),
+            parseError: e,
+          });
+        }
         throw e;
       }
     }
@@ -807,6 +850,7 @@ export const streamNormalInput = createAsyncThunk<
     // A call with no name and no arguments is a stray delta: it goes before
     // anything answers or counts it, and a reply left with no call is a
     // reply with no tool call
+    const callsAsMerged = snapshotCalls(selectCurrentToolCalls(state1));
     if (
       selectCurrentToolCalls(state1).some(
         (tc) =>
@@ -887,6 +931,14 @@ export const streamNormalInput = createAsyncThunk<
     resolveUnknownToolCalls(dispatch, selectPendingToolCalls(getState()), {
       offered: activeTools,
       known: [...state1.config.config.tools, ...toolList.tools],
+    });
+
+    // What arrived, if it was malformed: one record, shapes only
+    recordToolCallEvidence(dispatch, {
+      before: callsAsMerged,
+      after: selectCurrentToolCalls(getState()),
+      recorder: evidenceRecorder,
+      meta: evidenceMeta(),
     });
 
     // A call to a tool the mode's role may not use is refused, offered or not

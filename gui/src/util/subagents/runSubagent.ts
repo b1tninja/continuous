@@ -38,6 +38,11 @@ import {
 import { withLeadingText } from "core/util/environmentMessages";
 import { addSystemMessageToolsToSystemMessage } from "core/tools/systemMessageTools/buildToolsSystemMessage";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
+import { ToolCallDeltaRecorder } from "core/tools/toolCallEvidence";
+import {
+  recordToolCallEvidence,
+  snapshotCalls,
+} from "../../redux/thunks/toolCallEvidence";
 import { SystemMessageToolCodeblocksFramework } from "core/tools/systemMessageTools/toolCodeblocks";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 import { renderChatMessage } from "core/util/messageContent";
@@ -461,6 +466,8 @@ async function driveSubagentTurns(
   } = input;
   let autoCacheState: PromptCacheSessionState | undefined;
   const signal = controller.signal;
+  // The shapes of each reply's tool-call deltas (core/tools/toolCallEvidence.ts)
+  const evidenceRecorder = new ToolCallDeltaRecorder();
   // Aborted by Stop (with the run) or by an interrupt (this turn only)
   let turnController = new AbortController();
   let turnSignal = turnController.signal;
@@ -570,13 +577,24 @@ async function driveSubagentTurns(
       if (framework) {
         gen = interceptSystemToolCalls(gen, turnController, framework);
       }
+      evidenceRecorder.reset();
       let next = await gen.next();
       while (!next.done) {
         gate?.opened();
         if (turnSignal.aborted) break;
         // A server's prompt-reading updates are not part of the reply
         const { reply } = splitPromptProgress(next.value);
-        if (reply.length > 0) reduce(streamUpdate(reply));
+        if (reply.length > 0) {
+          for (const part of reply) {
+            if (part.role === "thinking") evidenceRecorder.noteThinking();
+            else if (part.role === "assistant" && part.toolCalls) {
+              for (const delta of part.toolCalls) {
+                evidenceRecorder.noteDelta(delta);
+              }
+            }
+          }
+          reduce(streamUpdate(reply));
+        }
         for (const message of next.value) {
           if (message.role === "assistant" && message.usage) {
             update({ usage: addUsage(usage, message.usage) });
@@ -610,6 +628,7 @@ async function driveSubagentTurns(
       );
     }
 
+    const callsAsMerged = snapshotCalls(lastToolCalls(local));
     // A stray delta with no name and no arguments is no call
     if (
       lastToolCalls(local).some((c) =>
@@ -635,6 +654,20 @@ async function driveSubagentTurns(
     for (const call of calls) {
       reduce(setToolGenerated({ toolCallId: call.toolCallId, tools }));
     }
+    // What arrived, if it was malformed: one record, shapes only
+    recordToolCallEvidence(reduce, {
+      before: callsAsMerged,
+      after: lastToolCalls(local),
+      recorder: evidenceRecorder,
+      meta: {
+        provider: model.provider,
+        model: model.model,
+        format: framework ? "text" : "native",
+        dialect: model.toolDialect ?? (framework ? "codeblocks" : undefined),
+        reasoning: completionOptions.reasoning,
+        offered: tools,
+      },
+    });
     let ended = false;
     for (const call of lastToolCalls(local)) {
       if (turnSignal.aborted) {
