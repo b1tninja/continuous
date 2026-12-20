@@ -211,3 +211,77 @@ describe("model picker: Edit connection", () => {
     expect(store.getState().ui.showDialog).toBe(false);
   });
 });
+
+describe("model picker: Enter on a row does what a click does", () => {
+  const connection = {
+    provider: "bedrock-mantle",
+    connection: { region: "us-east-2" },
+    models: [{ name: "Daybreak", model: "openai.gpt-daybreak" }],
+  };
+
+  // The non-model rows, last to first from End
+  const FROM_END = [
+    "Providers...",
+    "Edit connection...",
+    "Manage models...",
+    "Add a model...",
+  ];
+
+  async function enterOn(user: any, label: string) {
+    await user.keyboard("{End}");
+    for (let i = 0; i < FROM_END.indexOf(label); i++) {
+      await user.keyboard("{ArrowUp}");
+    }
+    const options = screen.getByRole("listbox");
+    const active = document.getElementById(
+      options.getAttribute("aria-activedescendant") ?? "",
+    );
+    expect(active?.textContent).toContain(label);
+    await user.keyboard("{Enter}");
+  }
+
+  it("Manage models opens the setup flow on the model checklist and picks no model", async () => {
+    const m = model("Daybreak");
+    const { user, store } = await setup([m], m, [connection]);
+    await enterOn(user, "Manage models...");
+    await waitFor(() =>
+      expect(store.getState().ui.dialogMessage?.props).toMatchObject({
+        initialProvider: "bedrock-mantle",
+        initialConnection: { region: "us-east-2" },
+        initialStep: "models",
+      }),
+    );
+    expect(store.getState().ui.modeModelOverrides).toEqual({});
+  });
+
+  it("Add a model opens the setup flow at its start and picks no model", async () => {
+    const m = model("Daybreak");
+    const { user, store } = await setup([m], m, [connection]);
+    await enterOn(user, "Add a model...");
+    await waitFor(() => expect(store.getState().ui.showDialog).toBe(true));
+    expect(
+      store.getState().ui.dialogMessage?.props.initialStep,
+    ).toBeUndefined();
+    expect(store.getState().ui.modeModelOverrides).toEqual({});
+  });
+
+  it("Edit connection opens the connection at its key and picks no model", async () => {
+    const m = model("Daybreak");
+    const { user, store } = await setup([m], m, [connection]);
+    await enterOn(user, "Edit connection...");
+    await waitFor(() =>
+      expect(store.getState().ui.dialogMessage?.props).toMatchObject({
+        initialStep: "credentials",
+      }),
+    );
+    expect(store.getState().ui.modeModelOverrides).toEqual({});
+  });
+
+  it("Providers picks no model", async () => {
+    const m = model("Daybreak");
+    const { user, store } = await setup([m], m, [connection]);
+    await enterOn(user, "Providers...");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(store.getState().ui.modeModelOverrides).toEqual({});
+  });
+});
