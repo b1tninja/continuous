@@ -18,14 +18,21 @@ const skillFrontmatterSchema = z.object({
 const SKILLS_DIR = "skills";
 
 /**
- * Get skills from .claude/skills directory
+ * Get skills from a `<folder>/skills` directory of each workspace dir, and
+ * from the global skills folder when asked
  */
-async function getClaudeSkillsDir(ide: IDE) {
+async function getSkillsDirsIn(
+  ide: IDE,
+  folder: string,
+  includeGlobal: boolean,
+) {
   const fullDirs = (await ide.getWorkspaceDirs()).map((dir) =>
-    joinPathsToUri(dir, ".claude", SKILLS_DIR),
+    joinPathsToUri(dir, folder, SKILLS_DIR),
   );
 
-  fullDirs.push(localPathToUri(getGlobalFolderWithName(SKILLS_DIR)));
+  if (includeGlobal) {
+    fullDirs.push(localPathToUri(getGlobalFolderWithName(SKILLS_DIR)));
+  }
 
   return (
     await Promise.all(
@@ -33,7 +40,7 @@ async function getClaudeSkillsDir(ide: IDE) {
         const exists = await ide.fileExists(dir);
         if (!exists) return [];
         const uris = await walkDir(dir, ide, {
-          source: "get .claude skills files",
+          source: `get ${folder} skills files`,
         });
         // filter markdown files only
         return uris.filter((uri) => uri.endsWith(".md"));
@@ -59,7 +66,10 @@ export async function loadMarkdownSkills(ide: IDE) {
           SKILLS_DIR,
         )
       ).map((file) => file.path),
-      ...(await getClaudeSkillsDir(ide)),
+      // Order is precedence (plans/decisions-2026-11-15.md, D-106):
+      // .continuous > .agents > .claude
+      ...(await getSkillsDirsIn(ide, ".agents", false)),
+      ...(await getSkillsDirsIn(ide, ".claude", true)),
     ];
 
     const skillFiles = yamlAndMarkdownFileUris.filter((path) =>

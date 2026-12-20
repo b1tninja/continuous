@@ -272,19 +272,12 @@ export const uiSlice = createSlice({
       state.ruleSettings[action.payload.name!] = DEFAULT_RULE_SETTING;
     },
     toggleRuleSetting: (state, action: PayloadAction<string>) => {
-      const setting = state.ruleSettings[action.payload];
+      // No stored policy means the card shows DEFAULT_RULE_SETTING, so the
+      // click moves on from that state
+      const setting =
+        state.ruleSettings[action.payload] ?? DEFAULT_RULE_SETTING;
 
-      switch (setting) {
-        case "on":
-          state.ruleSettings[action.payload] = "off";
-          break;
-        case "off":
-          state.ruleSettings[action.payload] = "on";
-          break;
-        default:
-          state.ruleSettings[action.payload] = DEFAULT_RULE_SETTING;
-          break;
-      }
+      state.ruleSettings[action.payload] = setting === "on" ? "off" : "on";
     },
     setPolicyLevel: (
       state,

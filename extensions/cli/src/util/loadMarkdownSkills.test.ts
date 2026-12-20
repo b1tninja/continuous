@@ -121,4 +121,38 @@ Content
     const names = result.skills.map((s) => s.name).sort();
     expect(names).toEqual(["Skill One", "Skill Two"]);
   });
+
+  describe(".agents/skills", () => {
+    const writeSkill = (root: string, dir: string, name: string, d: string) => {
+      const skillDir = path.join(tmpDir, root, "skills", dir);
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(skillDir, "SKILL.md"),
+        `---\nname: ${name}\ndescription: ${d}\n---\n\nbody ${d}\n`,
+      );
+    };
+
+    it("reads skills from .agents/skills", async () => {
+      writeSkill(".agents", "a", "agent-skill", "from agents");
+      const result = await loadMarkdownSkills();
+      expect(result.errors).toEqual([]);
+      expect(result.skills.map((s) => s.name)).toEqual(["agent-skill"]);
+    });
+
+    it("lists .continuous before .agents before .claude, so the first of a duplicate name wins", async () => {
+      writeSkill(".claude", "x", "same", "claude");
+      writeSkill(".agents", "x", "same", "agents");
+      writeSkill(".continuous", "x", "same", "continuous");
+      writeSkill(".claude", "y", "other-claude", "c");
+      writeSkill(".agents", "y", "other-agents", "a");
+      const result = await loadMarkdownSkills();
+      expect(result.skills.map((s) => s.description)).toEqual([
+        "continuous",
+        "agents",
+        "a",
+        "claude",
+        "c",
+      ]);
+    });
+  });
 });

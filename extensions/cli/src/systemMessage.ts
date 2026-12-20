@@ -5,6 +5,7 @@ import * as path from "path";
 import { parseMarkdownRule, RuleObject } from "@continuedev/config-yaml";
 import type { InstructionFileNotice } from "core/config/markdown/instructionFiles.js";
 import { CLI_TURN_TOOL_NAMES } from "core/llm/prompts/turns.js";
+import { rulesEnabledForMode } from "core/llm/rules/rulesByMode.js";
 import {
   actTurnTextFor,
   planTurnTextFor,
@@ -216,9 +217,21 @@ export async function constructSystemMessage(
     typeof turn === "string" ? { model: turn } : (turn ?? {});
   let agentContent = "";
 
+  // The per-mode switch `rulesByMode:` in config.yaml, the one the IDE uses
+  // (core/llm/rules/rulesByMode.ts): off for this mode means the agent file,
+  // the config rules and the rules folders are left out. A rule given with
+  // --rule is the person's own choice for this run and stays.
+  const configState = await serviceContainer.get<ConfigServiceState>(
+    SERVICE_NAMES.CONFIG,
+  );
+  const rulesOn = rulesEnabledForMode(
+    configState.config?.rulesByMode,
+    mode === "plan" ? "plan" : "agent",
+  );
+
   try {
     // --safe: no agent file (AGENTS.md and the like) is read
-    for (const fileName of isSafeMode() ? [] : AGENT_FILES) {
+    for (const fileName of isSafeMode() || !rulesOn ? [] : AGENT_FILES) {
       const filePath = path.join(process.cwd(), fileName);
 
       if (fs.existsSync(filePath)) {
@@ -246,11 +259,11 @@ export async function constructSystemMessage(
     }
   }
 
-  const configYamlRules = await getConfigYamlRules();
+  const configYamlRules = rulesOn ? await getConfigYamlRules() : [];
   processedRules.push(...configYamlRules);
 
   // Load markdown rules from .continue/rules/ directories
-  const markdownRules = loadMarkdownRulesWithMetadata();
+  const markdownRules = rulesOn ? loadMarkdownRulesWithMetadata() : [];
   // Deduplicate against already-loaded rules
   const existingRulesSet = new Set(processedRules);
   for (const rule of markdownRules) {

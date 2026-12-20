@@ -28,12 +28,22 @@ export const SKILLS_TOOL_META: Tool = {
 
 export const skillsTool = async (): Promise<Tool> => {
   const { skills } = await loadMarkdownSkills();
+  // Sorted by name (a stable sort, so of two with one name the folder that
+  // loaded first stays first) and joined without a separator: the description
+  // is part of every request's cached prefix and must not change with the
+  // order the skill folders were read in
+  const listing = [...skills]
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map(
+      (skill) => `\nname: ${skill.name}\ndescription: ${skill.description}\n`,
+    )
+    .join("");
 
   return {
     ...SKILLS_TOOL_META,
 
     description: `Use this tool to read the content of a skill by its name. Skills contain detailed instructions for specific tasks. The skill name should match one of the available skills listed below:
-${skills.map((skill) => `\nname: ${skill.name}\ndescription: ${skill.description}\n`)}`,
+${listing}`,
 
     preprocess: async (args: any) => {
       const { skill_name } = args;
