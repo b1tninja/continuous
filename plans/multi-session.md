@@ -89,7 +89,7 @@ Each session has a workspace of one of three kinds, recorded in its metadata and
 The coordinator is the parent session:
 
 - It divides the work in the prompts it writes. The subagent tool's description says when to use a writing child and that two children should not be given the same files.
-- When a child ends, its report carries the branch, the files changed and the diff size. The parent calls `merge_session` to bring the branch into its own checkout. A clean merge is shown to the person as one diff to review, the same review a Loop worker's patch gets today. A conflict stops and lists the files; the parent may resolve it in its own checkout, under its own edit policy, or hand it to the person.
+- When a child ends, its report carries the branch, the files changed and the diff size. The parent calls `merge_session` to bring the branch into its own checkout. A clean merge is shown to the person as one diff to review. That is stricter than Loop today, where a worker's patch is applied to the checkout with no review. A conflict stops and lists the files; the parent may resolve it in its own checkout, under its own edit policy, or hand it to the person.
 - Nothing merges without that step. Discarding a child removes its worktree and branch after a warning that names unmerged commits.
 
 This is O3 (worktree service) grown from `core/util/worktree.ts`, with merge-by-branch in place of patch-apply (decision D3), plus O4 and A4 (the `isolation: worktree` and `background` fields that agent files already carry and the loader drops).
