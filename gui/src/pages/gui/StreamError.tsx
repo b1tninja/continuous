@@ -5,6 +5,7 @@ import {
   Cog6ToothIcon,
   KeyIcon,
 } from "@heroicons/react/24/outline";
+import { latestToolCallEvidence } from "../../redux/thunks/toolCallEvidence";
 import { useContext, useEffect, useMemo, useState } from "react";
 
 import { parseContextOverflow } from "core/llm/contextOverflow";
@@ -129,7 +130,13 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
   };
 
   const copyErrorToClipboard = () => {
-    void navigator.clipboard.writeText(parsedError);
+    // A text-format parse failure carries the shapes of what was streamed
+    const evidence = /^Invalid (tool name|begin arg line)/.test(message ?? "")
+      ? latestToolCallEvidence()
+      : undefined;
+    void navigator.clipboard.writeText(
+      evidence ? `${parsedError}\n\n${evidence}` : parsedError,
+    );
   };
 
   const history = useAppSelector((store) => store.session.history);

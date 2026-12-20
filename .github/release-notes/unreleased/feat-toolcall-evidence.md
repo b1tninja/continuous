@@ -1,0 +1,3 @@
+## New
+
+- When a reply's tool call is malformed (no tool name, a tool that was not offered, arguments that are not an object or are empty for a tool with required parameters, or a text-format tool call the parser could not read), the IDE and the terminal agent now keep one record of the shape of what arrived: the provider, the model, how many tools were offered, and for each streamed fragment whether it carried an id, a name, an index or arguments, and how long each was. It holds no argument values, ids or message text. In the IDE the affected tool call offers "Copy details", and the stream error's "Copy details" adds the record for a text-format parse failure. The terminal agent writes it to its log as a warning.

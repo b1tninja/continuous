@@ -1810,6 +1810,26 @@ export const sessionSlice = createSlice({
     // here (core/tools/unknownTool): it becomes a call to that tool, in the
     // call's state and in the assistant message, so every later check, the
     // run and the next request see the tool that ran
+    // The evidence record of a malformed reply (core/tools/toolCallEvidence.ts),
+    // kept on the calls that survived it so their cards can offer "Copy details"
+    setToolCallEvidence: (
+      state,
+      { payload }: PayloadAction<{ toolCallIds: string[]; evidence: string }>,
+    ) => {
+      const ids = new Set(payload.toolCallIds);
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const states = state.history[i].toolCallStates;
+        if (!states) continue;
+        let found = false;
+        for (const tc of states) {
+          if (ids.has(tc.toolCallId)) {
+            tc.evidence = payload.evidence;
+            found = true;
+          }
+        }
+        if (found) return;
+      }
+    },
     renameToolCall: (
       state,
       {
@@ -2398,6 +2418,7 @@ export const {
   acceptToolCall,
   setToolGenerated,
   dropPhantomToolCalls,
+  setToolCallEvidence,
   renameToolCall,
   updateToolCallOutput,
   setProcessedToolCallArgs,
