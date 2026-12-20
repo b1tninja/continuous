@@ -36,7 +36,9 @@ function exists(relative: string): boolean {
 }
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), "cn-reset-"));
+  home = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cn-reset-")),
+  );
   root = path.join(home, ".continuous");
   fs.mkdirSync(root);
   out = [];
@@ -158,7 +160,7 @@ describe("continuous reset", () => {
     expect(code).toBe(0);
     // The command names the backup by its real path, so compare with the real path
     const backup = path.join(
-      fs.realpathSync(root),
+      fs.realpathSync.native(root),
       RESET_BACKUP_DIR,
       backupFolderName(NOW),
     );
