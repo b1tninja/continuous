@@ -52,17 +52,21 @@ export const groupSessionsByDate = (
 /**
  * Sessions the person archived, apart from the rest, each in the order given.
  * Archiving only hides a session from the date groups: its file is kept.
+ * Core's flag (`archived` on the list entry) decides; `legacyArchivedIds` is
+ * the webview's own list from before core kept the flag, shown the same
+ * until it is moved to core (migrateArchivedSessions).
  */
 export function splitArchivedSessions(
   sessions: BaseSessionMetadata[],
-  archivedIds: Record<string, number> | undefined,
+  legacyArchivedIds?: Record<string, number>,
 ): { active: BaseSessionMetadata[]; archived: BaseSessionMetadata[] } {
   const active: BaseSessionMetadata[] = [];
   const archived: BaseSessionMetadata[] = [];
   for (const session of sessions) {
-    (archivedIds?.[session.sessionId] !== undefined ? archived : active).push(
-      session,
-    );
+    const isArchived =
+      session.archived !== undefined ||
+      legacyArchivedIds?.[session.sessionId] !== undefined;
+    (isArchived ? archived : active).push(session);
   }
   return { active, archived };
 }

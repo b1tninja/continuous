@@ -24,6 +24,7 @@ import {
   updateSessionMetadata,
   updateSessionTitle,
 } from "../slices/sessionSlice";
+import { restoreSessions } from "../slices/uiSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { updateSelectedModelByRole } from "../thunks/updateSelectedModelByRole";
 import { saveSessionToCore } from "../util/sessionDelta";
@@ -204,6 +205,81 @@ export const pinSession = createAsyncThunk<
     throw new Error(result.error);
   }
   dispatch(updateSessionMetadata({ ...result.content, sessionId }));
+});
+
+/**
+ * Archive or restore: core keeps the flag in the session list
+ * (history/archive), so the terminal agent's picker and other windows see
+ * it too. An entry left in the webview's own list from before is cleared.
+ */
+export const archiveSession = createAsyncThunk<
+  void,
+  { sessionId: string; archived: boolean },
+  ThunkApiType
+>("session/archive", async ({ sessionId, archived }, { dispatch, extra }) => {
+  dispatch(
+    updateSessionMetadata({
+      sessionId,
+      archived: archived ? Date.now() : undefined,
+    }),
+  ); // optimistic
+  if (!archived) dispatch(restoreSessions({ sessionIds: [sessionId] }));
+  const result = await extra.ideMessenger.request("history/archive", {
+    id: sessionId,
+    archived,
+  });
+  if (result.status === "error") {
+    void dispatch(refreshSessionMetadata({}));
+    throw new Error(result.error);
+  }
+  // The time core keeps (the first archive's, when it was archived already)
+  dispatch(
+    updateSessionMetadata({ sessionId, archived: result.content.archived }),
+  );
+});
+
+let archivedSessionsMigrated = false;
+
+/** For tests: let `migrateArchivedSessions` run again. */
+export function resetArchivedSessionsMigration(): void {
+  archivedSessionsMigrated = false;
+}
+
+/**
+ * Sessions archived before core kept the flag were listed only in this
+ * webview's storage (`ui.archivedSessions`). Once per start, each is
+ * archived in core with the time it was archived, then dropped from that
+ * list. One core refuses (a session it no longer lists) stays in the list
+ * and is shown as before; it is tried again at the next start, not now.
+ */
+export const migrateArchivedSessions = createAsyncThunk<
+  { moved: string[]; kept: string[] },
+  void,
+  ThunkApiType
+>("session/migrateArchived", async (_, { dispatch, extra, getState }) => {
+  if (archivedSessionsMigrated) return { moved: [], kept: [] };
+  archivedSessionsMigrated = true;
+  const legacy = getState().ui.archivedSessions ?? {};
+  const moved: string[] = [];
+  const kept: string[] = [];
+  for (const [id, at] of Object.entries(legacy)) {
+    try {
+      const result = await extra.ideMessenger.request("history/archive", {
+        id,
+        archived: true,
+        ...(typeof at === "number" && { at }),
+      });
+      if (result.status === "success") moved.push(id);
+      else kept.push(id);
+    } catch {
+      kept.push(id);
+    }
+  }
+  if (moved.length > 0) {
+    dispatch(restoreSessions({ sessionIds: moved }));
+    await dispatch(refreshSessionMetadata({}));
+  }
+  return { moved, kept };
 });
 
 /**

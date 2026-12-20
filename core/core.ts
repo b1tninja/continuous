@@ -722,7 +722,13 @@ export class Core {
     });
     on("history/restore", (msg) => historyManager.restore(msg.data.id));
     on("history/archive", (msg) =>
-      historyManager.setArchived(msg.data.id, msg.data.archived),
+      historyManager.setArchived(
+        msg.data.id,
+        msg.data.archived,
+        typeof msg.data.at === "number" && Number.isFinite(msg.data.at)
+          ? msg.data.at
+          : Date.now(),
+      ),
     );
     // The window's open set: what a cleanup elsewhere must leave alone
     on("history/open", (msg) => {

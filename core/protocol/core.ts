@@ -274,8 +274,15 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   /** Delete now: to the trash, restorable for 7 days (NI10). */
   "history/trash": [{ id: string; force?: boolean }, TrashSessionResult];
   "history/restore": [{ id: string }, BaseSessionMetadata];
-  /** Archive or unarchive: hides the session from lists; the file is kept. */
-  "history/archive": [{ id: string; archived: boolean }, BaseSessionMetadata];
+  /**
+   * Archive or unarchive: hides the session from lists; the file is kept.
+   * `at`: when it was archived, for an archive made earlier (the webview's
+   * own archive list, moved to core once); now when absent.
+   */
+  "history/archive": [
+    { id: string; archived: boolean; at?: number },
+    BaseSessionMetadata,
+  ];
   /**
    * This window has the session open (it shows it, or runs it in the
    * background) until `history/close`: a cleanup or a trash in another

@@ -195,7 +195,8 @@ export function History() {
   }, [allSessionMetadata, searchTerm, minisearch, messageMatches]);
 
   // Archived sessions leave the date groups for a group of their own,
-  // collapsed until opened; a search looks through both
+  // collapsed until opened; a search looks through both. Core's flag
+  // decides; the webview's own list counts until it is moved to core
   const archivedIds = useAppSelector((state) => state.ui.archivedSessions);
   const [showArchived, setShowArchived] = useState(false);
   const { active, archived } = useMemo(

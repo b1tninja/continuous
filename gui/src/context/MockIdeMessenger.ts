@@ -160,6 +160,14 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
 };
 
 const DEFAULT_MOCK_CORE_RESPONSE_HANDLERS: MockResponseHandlers = {
+  // As core answers: the list entry, with the archive time when archived
+  "history/archive": async ({ id, archived, at }) => ({
+    sessionId: id,
+    title: "",
+    dateCreated: "0",
+    workspaceDirectory: "",
+    ...(archived && { archived: at ?? Date.now() }),
+  }),
   "tools/evaluatePolicy": async (data) => {
     return {
       policy: data.basePolicy,

@@ -17,10 +17,10 @@ import {
   setTabs,
   updateTab,
 } from "../../redux/slices/tabsSlice";
-import { archiveSessions } from "../../redux/slices/uiSlice";
 import { AppDispatch, RootState } from "../../redux/store";
 import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
 import {
+  archiveSession,
   loadSession,
   renameSession,
   saveCurrentSession,
@@ -336,7 +336,11 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
       );
     }
     if (sessionId && (!tab.isActive || hasHistory)) {
-      dispatch(archiveSessions({ sessionIds: [sessionId] }));
+      try {
+        await dispatch(archiveSession({ sessionId, archived: true })).unwrap();
+      } catch (error) {
+        console.error("Could not archive the session", error);
+      }
     }
     await handleTabClose(id, true);
   };

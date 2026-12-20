@@ -39,6 +39,7 @@ import { expectsStartupResume } from "../pages/gui/resumingSession";
 import { cancelStream } from "../redux/thunks/cancelStream";
 import { handleApplyStateUpdate } from "../redux/thunks/handleApplyStateUpdate";
 import {
+  migrateArchivedSessions,
   refreshSessionMetadata,
   restoreWorkspaceSession,
   saveCurrentSession,
@@ -211,6 +212,8 @@ function ParallelListeners() {
         ideMessenger.post("docs/initStatuses", undefined);
         void dispatch(updateFileSymbolsFromHistory());
         void dispatch(refreshSessionMetadata({}));
+        // Sessions archived only in this webview's storage move to core once
+        void dispatch(migrateArchivedSessions());
 
         // This triggers sending pending status to the GUI for relevant docs indexes
         clearInterval(interval);

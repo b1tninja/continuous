@@ -14,10 +14,10 @@ import { useNavigate } from "react-router-dom";
 import { Input } from "..";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
-import { archiveSessions, restoreSessions } from "../../redux/slices/uiSlice";
 import { exitEdit } from "../../redux/thunks/edit";
 import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
 import {
+  archiveSession,
   loadSession,
   pinSession,
   renameSession,
@@ -256,9 +256,10 @@ export function HistoryTableRow({
                   testId={`history-row-restore-${index}`}
                   onClick={async (e) => {
                     e.stopPropagation();
-                    dispatch(
-                      restoreSessions({
-                        sessionIds: [sessionMetadata.sessionId],
+                    void dispatch(
+                      archiveSession({
+                        sessionId: sessionMetadata.sessionId,
+                        archived: false,
                       }),
                     );
                   }}
@@ -271,9 +272,10 @@ export function HistoryTableRow({
                   testId={`history-row-archive-${index}`}
                   onClick={async (e) => {
                     e.stopPropagation();
-                    dispatch(
-                      archiveSessions({
-                        sessionIds: [sessionMetadata.sessionId],
+                    void dispatch(
+                      archiveSession({
+                        sessionId: sessionMetadata.sessionId,
+                        archived: true,
                       }),
                     );
                   }}
