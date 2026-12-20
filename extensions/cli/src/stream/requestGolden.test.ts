@@ -9,6 +9,7 @@ import {
   enterScenarioDir,
   normalize,
   SCENARIOS,
+  SCENARIO_SETUP_TIMEOUT_MS,
 } from "./segmentScenarios.js";
 
 vi.mock("../services/ServiceContainer.js", () => ({
@@ -44,7 +45,7 @@ describe("CLI requests are byte-identical to the recorded goldens", () => {
     if (process.env.WRITE_GOLDEN) {
       writeFileSync(GOLDEN_FILE, JSON.stringify(actual, null, 2) + "\n");
     }
-  });
+  }, SCENARIO_SETUP_TIMEOUT_MS);
   for (const name of Object.keys(SCENARIOS)) {
     it(name, () => {
       const golden = existsSync(GOLDEN_FILE)

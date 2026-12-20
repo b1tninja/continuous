@@ -19,6 +19,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { describeCliRequest } from "./promptSegments.js";
 import {
   SCENARIO_DIR,
+  SCENARIO_SETUP_TIMEOUT_MS,
   SCENARIOS,
   buildCliScenario,
   enterScenarioDir,
@@ -68,7 +69,7 @@ beforeAll(async () => {
   for (const [name, spec] of Object.entries(SCENARIOS)) {
     manifests[name] = await manifest(spec);
   }
-});
+}, SCENARIO_SETUP_TIMEOUT_MS);
 
 describe("CLI segment manifests", () => {
   for (const name of Object.keys(SCENARIOS)) {

@@ -28,11 +28,10 @@ describe("loadMarkdownSkills", () => {
 
     originalCwd = process.cwd();
     const os = await import("os");
-    tmpDir = path.join(os.tmpdir(), "skills-test");
-    if (fs.existsSync(tmpDir)) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-    fs.mkdirSync(tmpDir, { recursive: true });
+    // A folder of its own: a fixed name was shared with every other run on the machine
+    tmpDir = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "skills-test-")),
+    );
     process.chdir(tmpDir);
   });
 

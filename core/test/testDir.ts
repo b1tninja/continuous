@@ -3,11 +3,45 @@ import os from "os";
 import path from "path";
 import { localPathOrUriToPath, localPathToUri } from "../util/pathToUri";
 
-// Want this outside of the git repository so we can change branches in tests
-export const TEST_DIR_PATH = path.join(os.tmpdir(), "testWorkspaceDir");
+// Want this outside of the git repository so we can change branches in tests.
+// One folder per test process: every vitest worker, worktree and agent on a machine used to set
+// up, write into and remove one shared "testWorkspaceDir", so two runs at once deleted each
+// other's fixtures (ENOENT in files that pass alone). The native realpath gives the spelling the
+// product compares against: os.tmpdir() can be an 8.3 short path on Windows.
+export function testDirPathFor(processId: string | number): string {
+  return path.join(
+    fs.realpathSync.native(os.tmpdir()),
+    `testWorkspaceDir-${processId}`,
+  );
+}
+
+export const TEST_DIR_PATH = testDirPathFor(process.pid);
 export const TEST_DIR = localPathToUri(TEST_DIR_PATH); // URI
 
+/** A killed worker cannot remove its folder: one that is a day old is not a live run's. */
+function removeStaleTestDirs() {
+  const tmp = path.dirname(TEST_DIR_PATH);
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  try {
+    for (const name of fs.readdirSync(tmp)) {
+      if (!name.startsWith("testWorkspaceDir")) continue;
+      const dir = path.join(tmp, name);
+      if (dir === TEST_DIR_PATH) continue;
+      try {
+        if (fs.statSync(dir).mtimeMs < cutoff) {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      } catch {
+        // gone, or in use
+      }
+    }
+  } catch {
+    // the temp folder cannot be listed
+  }
+}
+
 export function setUpTestDir() {
+  removeStaleTestDirs();
   if (fs.existsSync(TEST_DIR_PATH)) {
     fs.rmSync(TEST_DIR_PATH, { recursive: true });
   }
