@@ -3,7 +3,6 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -52,9 +51,9 @@ import { setLocalStorage } from "../util/localStorage";
 import { mcpElicitationQueue } from "../util/mcpElicitationQueue";
 import { migrateLocalStorage } from "../util/migrateLocalStorage";
 import { currentWorkspaceDirs } from "../util/sessionWorkspace";
-import { selectLiveRuntimeIds } from "../redux/sessions/scope";
 import {
   useApplyStateRouting,
+  useLiveSessionIds,
   useRuntimeQueueSave,
   useWebStoreClose,
 } from "./useRuntimeRouting";
@@ -73,13 +72,7 @@ function ParallelListeners() {
     (store) => store.ui.reasoningSettings,
   );
   const modelUse = useAppSelector(selectModelUse);
-  const liveSessionIdsKey = useAppSelector((state) =>
-    selectLiveRuntimeIds(state).join("\n"),
-  );
-  const liveSessionIds = useMemo(
-    () => liveSessionIdsKey.split("\n"),
-    [liveSessionIdsKey],
-  );
+  const liveSessionIds = useLiveSessionIds();
   const hasDoneInitialConfigLoad = useRef(false);
 
   // Load symbols for chat on any session change

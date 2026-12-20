@@ -10,10 +10,10 @@
  */
 import type { ApplyState } from "core";
 import { EDIT_MODE_STREAM_ID } from "core/edit/constants";
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
 import { IdeMessengerContext } from "../context/IdeMessenger";
-import { useStore } from "react-redux";
-import { useAppDispatch, useAppSelector } from "../redux/hooks";
+import { useSelector, useStore } from "react-redux";
+import { useAppDispatch } from "../redux/hooks";
 import {
   scopeFor,
   selectLiveRuntimeIds,
@@ -96,8 +96,8 @@ export function useApplyStateRouting() {
 export function useRuntimeQueueSave(sessionId: string) {
   const store = useStore<RootState>() as unknown as ScopableStore;
   const ideMessenger = useContext(IdeMessengerContext);
-  const queued = useAppSelector(
-    (state) => selectRuntime(state, sessionId)?.queuedMessages,
+  const queued = useSelector(
+    (state: RootState) => selectRuntime(state, sessionId)?.queuedMessages,
   );
   const last = useRef(queued);
   useEffect(() => {
@@ -119,13 +119,21 @@ export function useRuntimeQueueSave(sessionId: string) {
   }, [queued, store, sessionId, ideMessenger]);
 }
 
+/** The ids of the sessions alive in this window, in a stable array */
+export function useLiveSessionIds(): string[] {
+  const key = useSelector((state: RootState) =>
+    selectLiveRuntimeIds(state).filter(Boolean).join("\n"),
+  );
+  return useMemo(() => (key ? key.split("\n") : []), [key]);
+}
+
 /**
  * Tells core a session's fetched pages can go, when the session is closed:
  * it left the live set. A parked session is still open and keeps them.
  */
 export function useWebStoreClose() {
   const ideMessenger = useContext(IdeMessengerContext);
-  const live = useAppSelector((state) =>
+  const live = useSelector((state: RootState) =>
     selectLiveRuntimeIds(state).filter(Boolean).join("\n"),
   );
   const previous = useRef(live);
