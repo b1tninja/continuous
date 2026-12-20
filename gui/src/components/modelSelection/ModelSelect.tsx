@@ -3,6 +3,7 @@ import {
   ChevronDownIcon,
   Cog6ToothIcon,
   CubeIcon,
+  KeyIcon,
   PlusIcon,
   ServerStackIcon,
 } from "@heroicons/react/24/outline";
@@ -205,7 +206,7 @@ export const OPEN_MODEL_SELECT_EVENT = "continuous:openModelSelect";
 
 function ModelSelect() {
   const dispatch = useAppDispatch();
-  const { openSetup } = useProviderSetupDialog();
+  const { openSetup, openConnectionOf } = useProviderSetupDialog();
   const ideMessenger = useContext(IdeMessengerContext);
   const navigate = useNavigate();
 
@@ -421,6 +422,27 @@ function ModelSelect() {
       .catch(() => openSetup());
   }
 
+  /**
+   * "Edit connection": the current model's connection at its key and
+   * endpoint. A model no connection lists is shown, with where it is
+   * defined, under Connections.
+   */
+  function editCurrentConnection() {
+    closeDropDown(buttonRef.current);
+    const title =
+      (isInEdit ? config.selectedModelByRole.edit : undefined)?.title ??
+      config.selectedModelByRole.chat?.title;
+    openConnectionOf(title, "credentials", () =>
+      navigate(CONFIG_ROUTES.PROVIDERS),
+    );
+  }
+
+  function onClickEditConnection(e: MouseEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    editCurrentConnection();
+  }
+
   function onClickProviders(e: MouseEvent) {
     e.stopPropagation();
     e.preventDefault();
@@ -450,7 +472,9 @@ function ModelSelect() {
           ? navigate(CONFIG_ROUTES.PROVIDERS)
           : val === "addNewModel"
             ? openSetup()
-            : chooseModel(val)
+            : val === "editConnection"
+              ? editCurrentConnection()
+              : chooseModel(val)
       }
     >
       <div className="relative flex min-w-0">
@@ -606,6 +630,23 @@ function ModelSelect() {
                   Manage models...
                 </span>
               </ListboxOption>
+              {selectedModel && (
+                <ListboxOption
+                  key={options.length + 3}
+                  onClick={onClickEditConnection}
+                  value={"editConnection" as any}
+                  fontSizeModifier={-2}
+                  className="px-2 py-2"
+                >
+                  <span
+                    className="flex flex-row items-center text-2xs text-description"
+                    title={`The key and endpoint of the provider ${selectedModel.title} uses`}
+                  >
+                    <KeyIcon className="mr-1.5 h-3.5 w-3.5" />
+                    Edit connection...
+                  </span>
+                </ListboxOption>
+              )}
               <ListboxOption
                 key={options.length + 1}
                 onClick={onClickProviders}

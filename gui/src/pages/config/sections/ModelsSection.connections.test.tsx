@@ -94,12 +94,12 @@ describe("Settings > Models: Connections and Accounts", () => {
     );
 
     // An "openai" connection elsewhere is the local server entry; its key is
-    // in neither store, which is flagged
+    // in neither store nor the editor's environment, which is flagged
     const local = await row("openai");
     expect(local.textContent).toContain("Local server (OpenAI-compatible)");
     expect(local.textContent).toContain("http://localhost:1234/v1");
     const auth = within(local).getByTestId("provider-auth");
-    expect(auth.textContent).toMatch(/LOCAL_KEY from the environment/);
+    expect(auth.textContent).toMatch(/LOCAL_KEY not found/);
     expect(auth.className).toContain("text-warning");
 
     expect(screen.getByText("Provider accounts")).toBeTruthy();

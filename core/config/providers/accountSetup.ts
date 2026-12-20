@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import path from "node:path";
 
 import type { ConfigYaml } from "@continuedev/config-yaml";
 import * as YAML from "yaml";
@@ -12,6 +13,7 @@ import {
 import { editYamlText } from "../../util/yamlEdit";
 import {
   ProviderConnectionKey,
+  ProviderSetupError,
   removeFromModeModels,
   SaveProviderModelsRequest,
   secretReference,
@@ -485,7 +487,7 @@ export function saveAccountSetup(
     {
       providers: parse(readDoc(getGlobalProvidersPath())),
       models: parse(readDoc(getGlobalModelsPath())),
-      config: parse(readDoc(configPath)) as ConfigYaml,
+      config: parseConfig(configPath, parse),
     },
     req,
   );
@@ -503,7 +505,7 @@ export function saveAccountSetup(
   );
 
   let saved: { account: string; added: string[] } | undefined;
-  editConfigFile(
+  const edit = editConfigFile(
     (config) => config, // config.json is not edited
     (config) => {
       const result = applyAccountSetup(
@@ -514,5 +516,21 @@ export function saveAccountSetup(
       return result.config;
     },
   );
+  if (edit && !edit.ok) throw new ProviderSetupError(edit.error);
   return saved;
+}
+
+/** The config, or a ProviderSetupError that names the file and what is wrong. */
+function parseConfig(
+  configPath: string,
+  parse: (s: string | undefined) => Doc,
+): ConfigYaml {
+  try {
+    return parse(readDoc(configPath)) as ConfigYaml;
+  } catch (e) {
+    const what = (e instanceof Error ? e.message : String(e)).split("\n")[0];
+    throw new ProviderSetupError(
+      `${path.basename(configPath)} cannot be read: ${what}. Fix the file and save again.`,
+    );
+  }
 }

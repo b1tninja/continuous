@@ -2,6 +2,8 @@ import type { ConfigYaml } from "@continuedev/config-yaml";
 
 import type { JSONModelDescription } from "..";
 import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import * as YAML from "yaml";
 
@@ -59,8 +61,19 @@ export interface ProviderSetupConnection {
      * Where the secret's value is found on this machine, filled in by core
      * (not by `describeProviderConnections`). Never the value itself.
      */
-    storedIn?: { secure: boolean; env: boolean };
-  }; /**
+    storedIn?: { secure: boolean; env: boolean; process?: boolean };
+    /**
+     * No key is written in the config, and the provider falls back to this
+     * environment variable, which is set in the editor's process. Filled in
+     * by core; never the value.
+     */
+    envVar?: string;
+  };
+  /** 1-based line of the connection's first entry in the config file. */
+  line?: number;
+  /** Its entries carry AWS access keys (`env.accessKeyId`). Never a value. */
+  accessKeys?: boolean;
+  /**
    * How the AWS profile of a Bedrock connection signs in, from the key names
    * of its section in ~/.aws/config; filled in by core. Never a value.
    */
@@ -74,6 +87,24 @@ export interface ProviderSetupInfo {
   preferredKeyStorage: "secure" | "env";
   /** False when the selected config is not a local YAML file. */
   editable: boolean;
+  /** The file read, as a file URI, for opening it at an entry. */
+  configUri?: string;
+  /** The file could not be read: what is wrong and where. Never a key. */
+  problem?: string;
+  /** 1-based line the problem is on, when known. */
+  problemLine?: number;
+  /** Model entries no connection above describes, with where they are. */
+  unlisted?: UnlistedModelEntry[];
+}
+
+/** A model entry the Connections card cannot describe as a connection. */
+export interface UnlistedModelEntry {
+  name: string;
+  provider?: string;
+  /** 1-based line in the config file. */
+  line?: number;
+  /** Why it is not a connection row, and what to change. */
+  reason: string;
 }
 
 export interface SaveProviderModelsRequest {
@@ -218,19 +249,27 @@ function connectionOf(entry: YamlModel): ProviderConnectionKey {
   return connection;
 }
 
-/** The entries written inline in config.yaml (not `uses:` blocks). */
-function inlineModels(config: ConfigYaml): YamlModel[] {
-  return (config.models ?? []).filter(
-    (m: any) => m && typeof m === "object" && typeof m.provider === "string",
-  ) as YamlModel[];
-}
+/** `models:` as a list; anything else (a hand-edit gone wrong) as none. */
+const modelEntries = (config: ConfigYaml): YamlModel[] =>
+  Array.isArray(config.models) ? (config.models as YamlModel[]) : [];
 
-/** Configured models grouped by provider connection. Never includes a key. */
+/** An entry written inline in config.yaml (not a `uses:` block). */
+const isInline = (m: any): boolean =>
+  !!m && typeof m === "object" && typeof m.provider === "string";
+
+/**
+ * Configured models grouped by provider connection. Never includes a key.
+ * `lines` holds the 1-based line of each entry of `config.models`.
+ */
 export function describeProviderConnections(
   config: ConfigYaml,
+  lines?: (number | undefined)[],
 ): ProviderSetupConnection[] {
   const groups = new Map<string, ProviderSetupConnection>();
-  for (const entry of inlineModels(config)) {
+  const all = modelEntries(config);
+  for (let i = 0; i < all.length; i++) {
+    const entry = all[i];
+    if (!isInline(entry)) continue;
     const id = connectionKeyOf(entry);
     let group = groups.get(id);
     if (!group) {
@@ -240,9 +279,11 @@ export function describeProviderConnections(
         models: [],
         key: { state: "none" },
       };
+      if (lines?.[i] !== undefined) group.line = lines[i];
       groups.set(id, group);
     }
     group.models.push({ name: entry.name, model: entry.model });
+    if (entry.env?.accessKeyId || entry.accessKeyId) group.accessKeys = true;
     if (group.key.state === "none" && typeof entry.apiKey === "string") {
       const ref = SECRET_REFERENCE.exec(entry.apiKey);
       if (ref) group.key = { state: "secret", secretName: ref[1] };
@@ -508,14 +549,16 @@ export function saveProviderModelsNamed(
   req: SaveProviderModelsRequest,
 ): string[] | undefined {
   let added: string[] | undefined;
-  editConfigFile(
+  const result = editConfigFile(
     (config) => config, // config.json is not edited
     (config) => {
-      const result = applyProviderModelsNamed(config, req);
-      added = result.added;
-      return result.config;
+      const applied = applyProviderModelsNamed(config, req);
+      added = applied.added;
+      return applied.config;
     },
   );
+  // A YAML file that cannot be parsed is not "not a YAML config": say what
+  if (result && !result.ok) throw new ProviderSetupError(result.error);
   return added;
 }
 
@@ -527,11 +570,14 @@ export function describeAccountConnections(
   config: ConfigYaml,
   accounts: YamlModel[],
   catalog: YamlModel[],
+  lines?: (number | undefined)[],
 ): ProviderSetupConnection[] {
   const byAccount = new Map(accounts.map((a) => [a?.name, a]));
   const byModel = new Map(catalog.map((m) => [m?.name, m]));
   const groups = new Map<string, ProviderSetupConnection>();
-  for (const entry of (config.models ?? []) as YamlModel[]) {
+  const all = modelEntries(config);
+  for (let i = 0; i < all.length; i++) {
+    const entry = all[i];
     if (!entry || typeof entry !== "object") continue;
     let accountName: string | undefined;
     let modelId: string | undefined;
@@ -565,6 +611,7 @@ export function describeAccountConnections(
             ? { state: "inline" }
             : { state: "none" },
       };
+      if (lines?.[i] !== undefined) group.line = lines[i];
       groups.set(account.name, group);
     }
     group.models.push({ name: shown, model: modelId });
@@ -582,35 +629,167 @@ function readYamlList(file: string, key: string): YamlModel[] {
   }
 }
 
-/** The connections in the selected config, or none when it cannot be edited. */
+/**
+ * The model entries that neither `describeProviderConnections` nor
+ * `describeAccountConnections` turns into a connection, each with why and
+ * what to change, so the Connections card can still show and open them.
+ */
+export function describeUnlistedEntries(
+  config: ConfigYaml,
+  accounts: YamlModel[],
+  catalog: YamlModel[],
+  lines?: (number | undefined)[],
+): UnlistedModelEntry[] {
+  const byAccount = new Map(accounts.map((a) => [a?.name, a]));
+  const byModel = new Map(catalog.map((m) => [m?.name, m]));
+  const out: UnlistedModelEntry[] = [];
+  const all = modelEntries(config);
+  for (let i = 0; i < all.length; i++) {
+    const entry = all[i];
+    if (isInline(entry)) continue;
+    const line = lines?.[i];
+    const at = line !== undefined ? { line } : {};
+    if (!entry || typeof entry !== "object") {
+      out.push({
+        name: `Entry ${i + 1}`,
+        ...at,
+        reason: "This entry is not a model. Remove it or write a model there.",
+      });
+      continue;
+    }
+    if (typeof entry.uses === "string") {
+      out.push({
+        name: entry.uses,
+        ...at,
+        reason: `Comes from the block ${entry.uses}, so its key and endpoint are set in that block (or its \`with:\` values), not here.`,
+      });
+      continue;
+    }
+    if (typeof entry.from === "string") {
+      const base = byModel.get(entry.from.split("#")[0]);
+      const accountName = entry.connection ?? base?.connection;
+      if (!base) {
+        out.push({
+          name: entry.name ?? entry.from,
+          ...at,
+          reason: `Uses the catalog model ${entry.from}, which is not in ~/.continuous/models.yaml. Add it there, or give this entry its own provider and model.`,
+        });
+        continue;
+      }
+      if (!accountName || !byAccount.get(accountName)) {
+        out.push({
+          name: entry.name ?? entry.from,
+          provider: base.provider,
+          ...at,
+          reason: accountName
+            ? `Uses the provider account ${accountName}, which is not in ~/.continuous/providers.yaml. Add the account under Provider accounts, or change \`connection:\`.`
+            : `The catalog model ${entry.from} names no provider account. Set \`connection:\` on it or on this entry.`,
+        });
+      }
+      continue;
+    }
+    if (typeof entry.connection === "string") {
+      if (!byAccount.get(entry.connection) || !entry.model || !entry.name) {
+        out.push({
+          name: entry.name ?? entry.model ?? `Entry ${i + 1}`,
+          ...at,
+          reason: byAccount.get(entry.connection)
+            ? "Needs both `name` and `model`."
+            : `Uses the provider account ${entry.connection}, which is not in ~/.continuous/providers.yaml. Add the account under Provider accounts, or change \`connection:\`.`,
+        });
+      }
+      continue;
+    }
+    out.push({
+      name: entry.name ?? `Entry ${i + 1}`,
+      ...at,
+      reason: "Has no `provider`, so it cannot be used. Set its provider.",
+    });
+  }
+  return out;
+}
+
+/** The 1-based line of each entry of `models:` in a parsed document. */
+function modelEntryLines(
+  doc: YAML.Document,
+  counter: YAML.LineCounter,
+): (number | undefined)[] {
+  const seq = doc.get("models", true);
+  if (!YAML.isSeq(seq)) return [];
+  return seq.items.map((item) => {
+    const start = (item as { range?: [number, number, number] } | null)
+      ?.range?.[0];
+    return start === undefined ? undefined : counter.linePos(start).line;
+  });
+}
+
+export interface ProviderConnectionsRead {
+  connections: ProviderSetupConnection[];
+  editable: boolean;
+  configUri?: string;
+  problem?: string;
+  problemLine?: number;
+  unlisted?: UnlistedModelEntry[];
+}
+
+/**
+ * The connections in the selected config. `editable` is false only when
+ * there is no local YAML file to edit; a file that cannot be read or parsed
+ * is reported in `problem`, with the line where known.
+ */
 export function readProviderConnections(paths?: {
   providers: string;
   models: string;
-}): {
-  connections: ProviderSetupConnection[];
-  editable: boolean;
-} {
+}): ProviderConnectionsRead {
+  const file = getEditableConfigYamlPath();
+  if (!file) return { connections: [], editable: false };
+  const configUri = pathToFileURL(file).href;
+  const name = path.basename(file);
+  let source: string;
   try {
-    const file = getEditableConfigYamlPath();
-    if (!file) return { connections: [], editable: false };
-    const parsed = YAML.parse(fs.readFileSync(file, "utf8"));
-    const config = parsed && typeof parsed === "object" ? parsed : {};
+    source = fs.readFileSync(file, "utf8");
+  } catch (e) {
     return {
-      connections: [
-        ...describeProviderConnections(config),
-        ...(paths
-          ? describeAccountConnections(
-              config,
-              readYamlList(paths.providers, "providers"),
-              readYamlList(paths.models, "models"),
-            )
-          : []),
-      ],
+      connections: [],
       editable: true,
+      configUri,
+      problem: `Could not read ${name}: ${e instanceof Error ? e.message : String(e)}`,
     };
-  } catch {
-    return { connections: [], editable: false };
   }
+  const counter = new YAML.LineCounter();
+  const doc = YAML.parseDocument(source, { lineCounter: counter });
+  if (doc.errors.length > 0) {
+    const first = doc.errors[0];
+    const line = first.linePos?.[0]?.line;
+    // The parser's message repeats the source; the first line says it all
+    const what = first.message.split("\n")[0];
+    return {
+      connections: [],
+      editable: true,
+      configUri,
+      problem: `${name} cannot be read${line ? ` at line ${line}` : ""}: ${what}. Fix the file, then its providers are listed here again.`,
+      ...(line ? { problemLine: line } : {}),
+    };
+  }
+  const parsed = doc.toJS();
+  const config = (
+    parsed && typeof parsed === "object" ? parsed : {}
+  ) as ConfigYaml;
+  const lines = modelEntryLines(doc, counter);
+  const accounts = paths ? readYamlList(paths.providers, "providers") : [];
+  const catalog = paths ? readYamlList(paths.models, "models") : [];
+  const unlisted = describeUnlistedEntries(config, accounts, catalog, lines);
+  return {
+    connections: [
+      ...describeProviderConnections(config, lines),
+      ...(paths
+        ? describeAccountConnections(config, accounts, catalog, lines)
+        : []),
+    ],
+    editable: true,
+    configUri,
+    ...(unlisted.length > 0 ? { unlisted } : {}),
+  };
 }
 
 /** Take one provider connection's models out of the selected config. */
@@ -678,7 +857,7 @@ export function removeProviderConnection(
 ): RemoveProviderConnectionResult | undefined {
   const catalog = paths ? readYamlList(paths.models, "models") : [];
   let result: RemoveProviderConnectionResult | undefined;
-  editConfigFile(
+  const edit = editConfigFile(
     (config) => config, // config.json is not edited
     (config) => {
       const applied = applyRemoveConnection(config, req, catalog);
@@ -686,5 +865,6 @@ export function removeProviderConnection(
       return applied.config;
     },
   );
+  if (edit && !edit.ok) return { removed: [], error: edit.error };
   return result;
 }

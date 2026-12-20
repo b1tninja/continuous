@@ -182,3 +182,32 @@ describe("model picker: Manage models", () => {
     );
   });
 });
+
+describe("model picker: Edit connection", () => {
+  const connection = {
+    provider: "bedrock-mantle",
+    connection: { region: "us-east-2" },
+    models: [{ name: "Daybreak", model: "openai.gpt-daybreak" }],
+  };
+
+  it("opens the current model's connection at its key and endpoint", async () => {
+    const m = model("Daybreak");
+    const { user, store } = await setup([m], m, [connection]);
+    await user.click(screen.getByText("Edit connection..."));
+    await waitFor(() =>
+      expect(store.getState().ui.dialogMessage?.props).toMatchObject({
+        initialProvider: "bedrock-mantle",
+        initialConnection: { region: "us-east-2" },
+        initialStep: "credentials",
+      }),
+    );
+  });
+
+  it("goes to Connections, not to a blank add flow, when no connection lists the model", async () => {
+    const m = model("Unlisted");
+    const { user, store } = await setup([m], m, [connection]);
+    await user.click(screen.getByText("Edit connection..."));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(store.getState().ui.showDialog).toBe(false);
+  });
+});

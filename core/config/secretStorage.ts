@@ -62,6 +62,23 @@ export interface StoreSecretResult {
   error?: string;
 }
 
+/** True when the IDE's secure storage has a value under `name`. Never throws. */
+async function inSecureStorage(
+  ide: Pick<IDE, "readSecrets">,
+  name: string,
+): Promise<boolean> {
+  try {
+    const read = await withTimeout(
+      ide.readSecrets([name]),
+      SECURE_STORAGE_TIMEOUT_MS,
+      "Secure storage",
+    );
+    return !!read?.[name];
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Store a secret value. Returns an error string instead of throwing, and
  * neither the value nor any part of it appears in the result or in a log.
@@ -103,6 +120,14 @@ export async function storeSecret(args: {
       };
     }
 
+    // Secure storage is read first: a copy there would keep being used and
+    // the new key in .env never would. Say so rather than "saved".
+    if (await inSecureStorage(ide, name)) {
+      return {
+        stored: false,
+        error: `${name} is also in the editor's secure storage, which is read before ~/.continuous/.env, so a key saved to .env would not be used. Choose secure storage under "Keep the key in" to replace it.`,
+      };
+    }
     setSecretInEnvFile(continueDir, name, value);
     return { stored: true, location: "env" };
   } catch (e) {
@@ -233,6 +258,10 @@ export async function annotateKeyStorage(
   }
   return connections.map((c) => {
     const name = c.key.secretName;
+    if (c.key.state === "none") {
+      const envVar = fallbackKeyVariable(c);
+      return envVar ? { ...c, key: { ...c.key, envVar } } : c;
+    }
     if (c.key.state !== "secret" || !name) return c;
     return {
       ...c,
@@ -241,8 +270,27 @@ export async function annotateKeyStorage(
         storedIn: {
           secure: !!inSecure[name],
           env: envFileHasValue(args.continueDir, name),
+          // Last in the lookup order (LocalPlatformClient.resolveFQSNs)
+          ...(process.env[name] ? { process: true } : {}),
         },
       },
     };
   });
+}
+
+/**
+ * The environment variable a connection with no key in the config signs in
+ * with, when it is set in this process: Bedrock's bearer token, which
+ * Bedrock and BedrockMantle read unless a profile is named.
+ */
+function fallbackKeyVariable(c: ProviderSetupConnection): string | undefined {
+  if (c.provider !== "bedrock" && c.provider !== "bedrock-mantle") {
+    return undefined;
+  }
+  if (c.provider === "bedrock" && (c.connection.profile || c.accessKeys)) {
+    return undefined;
+  }
+  return process.env.AWS_BEARER_TOKEN_BEDROCK
+    ? "AWS_BEARER_TOKEN_BEDROCK"
+    : undefined;
 }
