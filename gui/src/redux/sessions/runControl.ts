@@ -117,6 +117,14 @@ const clearDanglingCase = slice("clearDanglingMessages");
 const newSessionCase = slice("newSession");
 const requestQueueSendCase = slice("requestQueuedMessagesSend");
 
+/** The slice's action types this module spells out, for the test that checks them */
+export const SPELLED_SESSION_ACTION_TYPES = [
+  setInactiveCase.type,
+  clearDanglingCase.type,
+  newSessionCase.type,
+  requestQueueSendCase.type,
+];
+
 registerRuntimeCase(requestPause, (state, { payload }) => {
   if (isPaused(state)) return;
   state.run = { ...state.run, pauseRequested: true };
