@@ -88,6 +88,7 @@ import {
   processChunkContent,
   recoveryHoldOf,
   processToolCallDelta,
+  withoutPhantomToolCalls,
   recordStreamTelemetry,
   trackFirstTokenTime,
 } from "./streamChatResponse.helpers.js";
@@ -711,21 +712,12 @@ export async function processStreamingResponse(
     progressSink?.clear();
   }
 
-  const toolCalls = Array.from(toolCallsMap.values());
-
-  // Validate tool calls have complete arguments
-  const validToolCalls = toolCalls.filter((tc) => {
-    if (!tc.name) {
-      logger.error("Incomplete tool call", {
-        id: tc.id,
-        name: tc.name,
-        hasArguments: !!tc.arguments,
-        argumentsStr: tc.argumentsStr,
-      });
-      return false;
-    }
-    return true;
-  });
+  // A call with no name and no arguments is a stray delta and goes. One with
+  // arguments but no name stays, so it is answered (it used to vanish, and
+  // the model never learnt its call did nothing)
+  const validToolCalls = withoutPhantomToolCalls(
+    Array.from(toolCallsMap.values()),
+  );
   markUnparsedArguments(validToolCalls, finishReason, requestBody.max_tokens);
 
   // Always preserve the content - it should be displayed regardless of tool calls

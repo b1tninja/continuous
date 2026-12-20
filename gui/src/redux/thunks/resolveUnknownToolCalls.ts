@@ -63,9 +63,15 @@ export function resolveUnknownToolCalls(
         contextItems: [
           {
             icon: "problems",
-            name: "Unknown tool",
-            description: `There is no tool named ${name}`,
-            content: unknownToolResult(name, offeredNames),
+            name: name ? "Unknown tool" : "Tool call without a name",
+            description: name
+              ? `There is no tool named ${name}`
+              : "The call arrived without a tool name",
+            content: unknownToolResult(
+              name,
+              offeredNames,
+              call.parsedArgs ?? call.toolCall.function.arguments,
+            ),
             hidden: false,
           },
         ],

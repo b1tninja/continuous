@@ -7,7 +7,9 @@ import type { Tool } from "..";
 import { BuiltInToolNames } from "./builtIn";
 import * as definitions from "./definitions";
 import {
+  closestToolNames,
   MAX_LISTED_TOOLS,
+  namelessToolCallResult,
   resolveToolAlias,
   TOOL_NAME_PAIRS,
   unknownToolResult,
@@ -46,6 +48,65 @@ describe("unknownToolResult", () => {
     const text = unknownToolResult("Read", ["read_file"]);
     expect(text).not.toMatch(/argument|invalid|please|!/i);
     expect(isBlocked({ tool: "Read", result: text, error: true })).toBe(false);
+  });
+
+  it("never names an empty tool: a call with no name gets its own result", () => {
+    const names = Array.from({ length: 266 }, (_, i) => `ghidra_t${i}`);
+    const text = unknownToolResult("", names, '{"filepath":"a.ts","line":3}');
+    expect(text).toBe(
+      "This tool call arrived without a tool name, so nothing ran. It carried arguments with the keys filepath, line, which do not say which tool they are for. Send them again in a call that also sets the tool's name.",
+    );
+    expect(text).not.toContain("There is no tool named");
+    expect(text).not.toContain("ghidra_t0");
+    // Keys only, never values
+    expect(text).not.toContain("a.ts");
+    expect(isBlocked({ tool: "", result: text, error: true })).toBe(false);
+  });
+
+  it("says so when a call with no name has arguments it could not read", () => {
+    expect(unknownToolResult("  ", ["read_file"], '{"filepath":')).toBe(
+      namelessToolCallResult([]),
+    );
+    expect(namelessToolCallResult([])).toBe(
+      "This tool call arrived without a tool name, and its arguments could not be read as an object, so nothing ran. Make a new call that sets the name of the tool you meant and gives that tool's arguments.",
+    );
+  });
+
+  it("puts the closest names first when the list is long", () => {
+    const names = [
+      ...Array.from({ length: 60 }, (_, i) => `ghidra_tool_${i}`),
+      "ls",
+      "ghidra_decompile_function",
+      "read_file",
+      "read_currently_open_file",
+      "ghidra_decompile_function_by_address",
+    ];
+    expect(unknownToolResult("Read", names)).toMatch(
+      /^There is no tool named Read\. The closest names are: read_file, read_currently_open_file\. Other tools available: ghidra_tool_0, .*, and 25 more\.$/,
+    );
+    expect(unknownToolResult("ghidra_decompile", names)).toContain(
+      "The closest names are: ghidra_decompile_function, ghidra_decompile_function_by_address.",
+    );
+    // Listed once, and no more than MAX_LISTED_TOOLS in all
+    const text = unknownToolResult("Read", names);
+    expect(text.match(/read_file/g)).toHaveLength(1);
+    const listed = text
+      .replace(/^.*?are: /, "")
+      .replace(/, and \d+ more\.$/, "")
+      .split(/, |\. Other tools available: /);
+    expect(listed).toHaveLength(MAX_LISTED_TOOLS);
+  });
+
+  it("ranks by how close a name is: same but for case, then prefix, then contained, then spelling", () => {
+    expect(
+      closestToolNames("readFile", [
+        "grep_search",
+        "file_glob_search",
+        "read_files_batch",
+        "raed_file",
+        "read_file",
+      ]),
+    ).toEqual(["read_file", "read_files_batch", "raed_file"]);
   });
 });
 

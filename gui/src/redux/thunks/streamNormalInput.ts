@@ -9,6 +9,7 @@ import { getRuleId } from "core/llm/rules/getSystemMessageWithRules";
 import { totalInputTokens } from "core/llm/utils/cacheStats";
 import { ToCoreProtocol } from "core/protocol";
 import { builtinIsOn } from "core/tools/permissions/policy";
+import { isPhantomToolCall } from "core/tools/streamedToolCalls";
 import { renderChatMessage } from "core/util/messageContent";
 import { failuresInARow } from "core/edit/editRepeat";
 import {
@@ -81,6 +82,7 @@ import {
   setRetryNotice,
   setSentToolList,
   setToolGenerated,
+  dropPhantomToolCalls,
   streamUpdate,
 } from "../slices/sessionSlice";
 import { ThunkApiType } from "../store";
@@ -802,7 +804,22 @@ export const streamNormalInput = createAsyncThunk<
       );
       return;
     }
-    const originalToolCalls = selectCurrentToolCalls(state1);
+    // A call with no name and no arguments is a stray delta: it goes before
+    // anything answers or counts it, and a reply left with no call is a
+    // reply with no tool call
+    if (
+      selectCurrentToolCalls(state1).some(
+        (tc) =>
+          tc.status === "generating" &&
+          isPhantomToolCall(
+            tc.toolCall.function.name,
+            tc.toolCall.function.arguments,
+          ),
+      )
+    ) {
+      dispatch(dropPhantomToolCalls());
+    }
+    const originalToolCalls = selectCurrentToolCalls(getState());
     const generatingCalls = originalToolCalls.filter(
       (tc) => tc.status === "generating",
     );
