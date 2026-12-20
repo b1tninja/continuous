@@ -87,6 +87,7 @@ class MessageTypes {
             "history/archive",
             "history/open",
             "history/close",
+            "history/closeOthers",
             "history/pin",
             "history/rename",
             "environment/session",

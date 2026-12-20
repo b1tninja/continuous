@@ -23,6 +23,16 @@ export function sessionOpenMiddleware(ideMessenger: IIdeMessenger): Middleware {
     const closing = new Set<string>();
     let shownId: string | undefined = api.getState()?.session?.id;
 
+    // A webview that reloads inside a core process that already ran one: what
+    // the old webview opened stays open in core, and this one's `opened` set
+    // starts empty. Ask core to drop them; the shown session is opened again
+    // by the first action that finds it with messages.
+    void Promise.resolve(
+      ideMessenger.request("history/closeOthers", { keep: [] }),
+    ).catch(() => {
+      // they age out with the process
+    });
+
     const closeWhenSaved = async (id: string) => {
       if (closing.has(id)) return;
       closing.add(id);

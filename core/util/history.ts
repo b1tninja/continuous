@@ -37,6 +37,7 @@ import {
   markSessionOpen,
   openSession as openSessionLease,
   openSessions,
+  ownOpenSessions,
 } from "./sessionLeases.js";
 import {
   blobReader,
@@ -775,6 +776,16 @@ export class HistoryManager {
       // closed all the same: the queued write reports its own failure
     }
     closeSessionLease(sessionId);
+  }
+
+  /**
+   * A window started (or reloaded) in this process: it holds only the sessions
+   * in `keep` open, and what an earlier webview of this process left open is
+   * closed, the queued writes of each first.
+   */
+  async closeOtherSessions(keep: string[]): Promise<void> {
+    const others = ownOpenSessions().filter((id) => !keep.includes(id));
+    for (const id of others) await this.closeSession(id);
   }
 
   /**

@@ -749,6 +749,9 @@ export class Core {
       historyManager.openSession(msg.data.id);
     });
     on("history/close", (msg) => historyManager.closeSession(msg.data.id));
+    on("history/closeOthers", (msg) =>
+      historyManager.closeOtherSessions(msg.data.keep),
+    );
     on("history/pin", (msg) =>
       historyManager.setPinned(msg.data.id, msg.data.pinned),
     );

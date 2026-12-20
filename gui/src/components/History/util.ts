@@ -9,6 +9,19 @@ export const parseDate = (date: string): Date => {
 };
 
 /**
+ * Why a request failed, as text. A thunk's unwrap() throws RTK's serialized
+ * error, a plain object with a message, while a direct request throws an
+ * Error: both give their message, never "[object Object]".
+ */
+export function failureReason(error: unknown): string {
+  const message = (error as { message?: unknown } | undefined)?.message;
+  if (typeof message === "string" && message) return message;
+  return typeof error === "string" && error ? error : "core gave no reason";
+}
+
+const sessionName = (title: string) => `“${title || "Untitled session"}”`;
+
+/**
  * What the person is told when core refuses to archive or restore a session,
  * or the request fails: why, what stayed as it was, and what to do next.
  */
@@ -18,16 +31,46 @@ export function archiveFailureNotice(
   error: unknown,
   where: "history" | "tab",
 ): string {
-  // unwrap() throws RTK's serialized error, a plain object with a message
-  const message = (error as { message?: unknown } | undefined)?.message;
-  const reason = typeof message === "string" ? message : String(error);
-  const name = `“${title || "Untitled session"}”`;
+  const reason = failureReason(error);
+  const name = sessionName(title);
   if (!archived) {
     return `${name} could not be restored: ${reason}. It is still in the Archived group; try Restore again, or check that the session still exists in the Trash.`;
   }
   return where === "tab"
     ? `${name} could not be archived: ${reason}. The tab is still open and the chat is not archived; try again, or open History to check that the chat still exists.`
     : `${name} could not be archived: ${reason}. It is still in the list; try Archive again, or reopen History if the list is out of date.`;
+}
+
+/** Delete (to the trash) failed: the session is still in the list. */
+export function trashFailureNotice(title: string, error: unknown): string {
+  return `${sessionName(title)} could not be moved to the trash: ${failureReason(error)}. It is still in the list; try Delete again, or reopen History if the list is out of date.`;
+}
+
+/** Restore from the trash (or Undo) failed: the session is still in the trash. */
+export function restoreTrashFailureNotice(
+  title: string | undefined,
+  error: unknown,
+): string {
+  const name = title === undefined ? "The session" : sessionName(title);
+  return `${name} could not be restored from the trash: ${failureReason(error)}. It stays in the Trash group; try Restore again before it is removed after 7 days.`;
+}
+
+/** Delete permanently failed: the session is still in the trash. */
+export function deleteFromTrashFailureNotice(
+  title: string,
+  error: unknown,
+): string {
+  return `${sessionName(title)} could not be deleted permanently: ${failureReason(error)}. It is still in the Trash group; try Delete permanently again.`;
+}
+
+/** Empty trash failed: some sessions may be gone, the Trash group shows the rest. */
+export function emptyTrashFailureNotice(error: unknown): string {
+  return `The trash could not be emptied: ${failureReason(error)}. The Trash group lists what is left; try Empty trash again.`;
+}
+
+/** Clear chats failed: some chats may be gone, the list shows the rest. */
+export function clearFailureNotice(error: unknown): string {
+  return `The chats could not be cleared: ${failureReason(error)}. The list shows what is left; try Clear chats again.`;
 }
 
 export interface SessionGroup {
