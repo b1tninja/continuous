@@ -23,6 +23,7 @@ import {
 import type { RootState } from "../redux/store";
 import { handleApplyStateUpdate } from "../redux/thunks/handleApplyStateUpdate";
 import { saveCurrentSession } from "../redux/thunks/session";
+import { updateToolCallOutput } from "../redux/slices/sessionSlice";
 import { findToolCallById } from "../redux/util";
 import { useWebviewListener } from "./useWebviewListener";
 
@@ -83,6 +84,35 @@ export function useApplyStateRouting() {
       // even when the person has switched away meanwhile
       const scope = scopeFor(store, owner, { ideMessenger });
       void scope.dispatch(handleApplyStateUpdate(applyState) as never);
+    },
+    [store, dispatch, ideMessenger],
+  );
+}
+
+/**
+ * `toolCallPartialOutput`: a running tool's output so far, written into the
+ * call in the session that owns it. Mounted where it is always mounted, so
+ * the output of a parked session's call arrives while no chat is on screen.
+ * A call no live session holds goes to the session on screen, as before,
+ * where the reducer finds nothing to update.
+ */
+export function useToolCallPartialOutputRouting() {
+  const dispatch = useAppDispatch();
+  const store = useStore<RootState>() as unknown as ScopableStore;
+  const ideMessenger = useContext(IdeMessengerContext);
+  useWebviewListener(
+    "toolCallPartialOutput",
+    async (data) => {
+      const output = updateToolCallOutput({
+        toolCallId: data.toolCallId,
+        contextItems: data.contextItems,
+      });
+      const owner = selectToolCallOwner(store.getState(), data.toolCallId);
+      if (!owner) {
+        dispatch(output);
+        return;
+      }
+      scopeFor(store, owner, { ideMessenger }).dispatch(output);
     },
     [store, dispatch, ideMessenger],
   );

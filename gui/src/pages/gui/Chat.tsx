@@ -67,14 +67,7 @@ import {
   moveQueuedMessage,
   removeQueuedMessage,
   steerQueuedMessages,
-  updateToolCallOutput,
 } from "../../redux/slices/sessionSlice";
-import {
-  selectLiveRuntimeIds,
-  selectRuntime,
-  withSession,
-} from "../../redux/sessions/scope";
-import { findToolCallById } from "../../redux/util";
 import { loadLastSession } from "../../redux/thunks/session";
 import {
   pinToShown,
@@ -337,34 +330,6 @@ export function Chat() {
       mainTextInputRef.current?.focus?.();
     },
     [mainTextInputRef],
-  );
-
-  // Handle partial tool call output for streaming updates
-  useWebviewListener(
-    "toolCallPartialOutput",
-    async (data) => {
-      // Update tool call output in Redux store, in the session that owns the
-      // call: it may be one that is not on screen
-      const state = reduxStore.getState();
-      const owner =
-        selectLiveRuntimeIds(state).find((id) =>
-          findToolCallById(
-            selectRuntime(state, id)?.history ?? [],
-            data.toolCallId,
-          ),
-        ) ?? state.session.id;
-      dispatch(
-        withSession(owner, (scopedDispatch) => {
-          scopedDispatch(
-            updateToolCallOutput({
-              toolCallId: data.toolCallId,
-              contextItems: data.contextItems,
-            }),
-          );
-        }),
-      );
-    },
-    [dispatch, reduxStore],
   );
 
   const isLastUserInput = useCallback(

@@ -113,6 +113,41 @@ describe("host messages and saves with a parked session", () => {
     ).toEqual(["stream-A"]);
   });
 
+  it("a parked session's partial tool output lands in its call, with no chat mounted", async () => {
+    const { store } = await setup();
+    const shownBefore = store.getState().session.history;
+    const items = [
+      { name: "out", description: "out", content: "partial-for-A" },
+    ];
+    hostSends("toolCallPartialOutput", {
+      toolCallId: "call-A",
+      contextItems: items,
+    });
+    await waitFor(() =>
+      expect(
+        selectRuntime(store.getState(), "A")?.history[0].toolCallStates?.[0]
+          .output,
+      ).toEqual(items),
+    );
+    expect(store.getState().session.history).toBe(shownBefore);
+
+    // The shown session's own call still gets its own output
+    hostSends("toolCallPartialOutput", {
+      toolCallId: "call-B",
+      contextItems: [{ ...items[0], content: "partial-for-B" }],
+    });
+    await waitFor(() =>
+      expect(
+        store.getState().session.history[0].toolCallStates?.[0].output?.[0]
+          .content,
+      ).toBe("partial-for-B"),
+    );
+    expect(
+      selectRuntime(store.getState(), "A")?.history[0].toolCallStates?.[0]
+        .output,
+    ).toEqual(items);
+  });
+
   it("web/closeSession is not posted for a parked id, and is when it closes", async () => {
     const { store, post } = await setup();
     const closes = () =>

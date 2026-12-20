@@ -55,6 +55,7 @@ import {
   useApplyStateRouting,
   useLiveSessionIds,
   useRuntimeQueueSave,
+  useToolCallPartialOutputRouting,
   useWebStoreClose,
 } from "./useRuntimeRouting";
 import { useWebviewListener } from "./useWebviewListener";
@@ -338,6 +339,9 @@ function ParallelListeners() {
 
   // Handled in the session that owns the tool call, shown or parked
   useApplyStateRouting();
+  // A running tool's output so far, likewise: here, so it arrives while the
+  // chat is not mounted
+  useToolCallPartialOutputRouting();
 
   useEffect(() => {
     if (!isInEdit) {
