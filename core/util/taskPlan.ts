@@ -206,7 +206,8 @@ export function buildTaskPlan(
 
   const items: TaskItem[] = [];
   const seenIds = new Set<string>();
-  let inProgress = 0;
+  /** How the list named each item it marked in progress */
+  const inProgress: string[] = [];
   /** Each item's `after` positions, resolved to ids once every id is known */
   const afterPositions: number[][] = [];
   /** Ids of items whose `after` the list did not send (see keepUnsentFields) */
@@ -229,7 +230,14 @@ export function buildTaskPlan(
         error: `Item ${position} is longer than ${TASK_PLAN_LIMITS.maxTextLength} characters. Keep items short.`,
       };
     }
-    const status = raw.status === undefined ? "pending" : raw.status;
+    const statusUnsent = raw.status === undefined || raw.status === null;
+    const earlierItem =
+      options.keepOpen && statusUnsent
+        ? previousItems.find((item) => item.id === String(raw.id ?? "").trim())
+        : undefined;
+    const status = statusUnsent
+      ? (earlierItem?.status ?? "pending")
+      : raw.status;
     if (!isStatus(status)) {
       return {
         ok: false,
@@ -237,7 +245,11 @@ export function buildTaskPlan(
       };
     }
     if (status === "in_progress") {
-      inProgress++;
+      inProgress.push(
+        raw.id !== undefined && raw.id !== null && raw.id !== ""
+          ? `item ${String(raw.id).trim()}`
+          : `item ${position}`,
+      );
     }
 
     let id: string | undefined;
@@ -314,10 +326,11 @@ export function buildTaskPlan(
     return { ok: false, error: circle };
   }
 
-  if (inProgress > 1) {
+  if (inProgress.length > 1) {
+    const last = inProgress[inProgress.length - 1];
     return {
       ok: false,
-      error: `${inProgress} items are in_progress; at most one may be. Mark the others pending or completed.`,
+      error: `${inProgress.length} items are in_progress (${inProgress.join(", ")}); at most one may be. Keep one in_progress and set ${last} (or any other) to pending or completed.`,
     };
   }
 

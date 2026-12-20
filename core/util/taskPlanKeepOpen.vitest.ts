@@ -82,4 +82,59 @@ describe("a partial update while building from a plan", () => {
     if (!built.ok) throw new Error(built.error);
     expect(built.plan.items).toHaveLength(1);
   });
+
+  test("an item named without a status keeps the status it has", () => {
+    const first = buildTaskPlan([
+      { text: "A", status: "completed" },
+      { text: "B", status: "in_progress" },
+      { text: "C" },
+    ]);
+    if (!first.ok) throw new Error(first.error);
+    const items = update(
+      [
+        { id: "1", note: "shipped" },
+        { id: "2", note: "halfway" },
+      ],
+      first.plan,
+    );
+    expect(items.map((i) => i.status)).toEqual([
+      "completed",
+      "in_progress",
+      "pending",
+    ]);
+    expect(items[1].note).toBe("halfway");
+  });
+
+  test("a new item without a status is still pending", () => {
+    const items = update([{ text: "Brand new" }], eight());
+    expect(items[8].status).toBe("pending");
+  });
+
+  test("two items in progress are named, with the change that fixes it", () => {
+    const built = buildTaskPlan(
+      [
+        { id: "1", text: "To-do 1", status: "in_progress" },
+        { id: "3", text: "To-do 3", status: "in_progress" },
+      ],
+      { previous: eight(), keepOpen: true },
+    );
+    expect(built.ok).toBe(false);
+    if (built.ok) return;
+    expect(built.error).toContain("1");
+    expect(built.error).toContain("3");
+    expect(built.error).toMatch(/Keep one in_progress/);
+    expect(built.error).toMatch(/pending or completed/);
+  });
+
+  test("two items without ids are named by their number in the list", () => {
+    const built = buildTaskPlan([
+      { text: "A", status: "in_progress" },
+      { text: "B" },
+      { text: "C", status: "in_progress" },
+    ]);
+    expect(built.ok).toBe(false);
+    if (built.ok) return;
+    expect(built.error).toContain("item 1");
+    expect(built.error).toContain("item 3");
+  });
 });
