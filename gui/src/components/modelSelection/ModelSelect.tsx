@@ -393,7 +393,11 @@ function ModelSelect() {
   function onClickAddModel(e: MouseEvent) {
     e.stopPropagation();
     e.preventDefault();
+    manageCurrentModels();
+  }
 
+  /** "Manage models": a click and Enter on the row both come here. */
+  function manageCurrentModels() {
     closeDropDown(buttonRef.current);
 
     // Open where the current model is configured: its provider connection, at
@@ -472,9 +476,11 @@ function ModelSelect() {
           ? navigate(CONFIG_ROUTES.PROVIDERS)
           : val === "addNewModel"
             ? openSetup()
-            : val === "editConnection"
-              ? editCurrentConnection()
-              : chooseModel(val)
+            : val === "addModel"
+              ? manageCurrentModels()
+              : val === "editConnection"
+                ? editCurrentConnection()
+                : chooseModel(val)
       }
     >
       <div className="relative flex min-w-0">
