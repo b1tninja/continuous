@@ -128,6 +128,7 @@ import {
 } from "./preprocessToolCallArgs";
 import { refuseRoleCalls } from "./refuseRoleCalls";
 import { refuseWithheldCalls } from "./refuseWithheldCalls";
+import { refuseUnreadableTextToolCalls } from "./refuseUnreadableTextToolCalls";
 import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
 import {
   recordToolCallEvidence,
@@ -468,6 +469,7 @@ export const streamNormalInput = createAsyncThunk<
           gen,
           streamAborter,
           systemToolsFramework,
+          activeTools,
         );
       }
 
@@ -875,6 +877,10 @@ export const streamNormalInput = createAsyncThunk<
         }),
       );
     }
+
+    // A call written in the text tool format that could not be read is
+    // answered with what to write instead, and not run
+    refuseUnreadableTextToolCalls(dispatch, selectPendingToolCalls(getState()));
 
     // A call cut off at the output limit must not run with partial arguments;
     // the stop reason tells a real cut from arguments that arrived incomplete
