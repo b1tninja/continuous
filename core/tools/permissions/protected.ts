@@ -189,7 +189,9 @@ export function protectedPathHit(
   if (kinds.includes("secret") && isSecretPath(path)) {
     return { kind: "secret", path };
   }
-  if (kinds.includes("config") && isConfigPath(path)) {
+  // Folders above the working directory are not part of the workspace.
+  const root = cwd ? normalizeProtectedPath(cwd, home) : undefined;
+  if (kinds.includes("config") && isConfigPath(path, root)) {
     return { kind: "config", path };
   }
   // An 8.3 name can be another spelling of a protected file. Judge the path as

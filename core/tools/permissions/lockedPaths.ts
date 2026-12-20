@@ -100,8 +100,15 @@ function literalHit(segs: string[], opts: LockOptions): boolean {
   }
   const i = segs.findIndex((s) => CONFIG_DIRS.has(s));
   if (i >= 0 && insideConfigDir(segs.slice(i + 1), true, true)) return true;
-  const f = segs.indexOf(FOREIGN_CONFIG_DIR);
-  if (f >= 0 && foreignHit(segs.slice(f + 1))) return true;
+  // A `.claude` folder above the working directory is not the workspace's own
+  // (`~/.claude/worktrees/x` is a project), and one inside it counts wherever
+  // it sits: the first `.claude` on the path must not hide a nested one.
+  const own = cwd && startsWith(segs, cwd) ? Math.max(0, cwd.length - 1) : 0;
+  for (let f = own; f < segs.length; f++) {
+    if (segs[f] === FOREIGN_CONFIG_DIR && foreignHit(segs.slice(f + 1))) {
+      return true;
+    }
+  }
   const base = segs[segs.length - 1] ?? "";
   return RC_FILE.test(base) || ROOT_FILES.has(base);
 }

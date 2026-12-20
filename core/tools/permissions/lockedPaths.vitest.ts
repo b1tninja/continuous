@@ -7,6 +7,7 @@ import {
   PRODUCT_LOADED_PATHS,
   PRODUCT_STATE_PATHS,
 } from "../../util/productPaths";
+import { isLockedProductPath } from "./lockedPaths";
 import { policyFileHit } from "./selfProtect";
 
 const home = "C:/Users/jane";
@@ -149,6 +150,51 @@ describe("what is and is not locked", () => {
   it("locks the config folder itself, so deleting it is caught", () => {
     expect(hit("C:/work/proj/.continue")).toBe(true);
     expect(hit("C:/Users/jane/.claude")).toBe(true);
+  });
+});
+
+describe("a workspace that sits under a .claude folder", () => {
+  const under = "C:/Users/jane/.claude/worktrees/app";
+  const at = (filepath: string) =>
+    !!policyFileHit({
+      toolName: "create_new_file",
+      parsedArgs: { filepath },
+      home,
+      cwd: under,
+    });
+
+  it.each(["a.txt", "src/a.ts", ".claude/commands/x.md", "CLAUDE.md"])(
+    "leaves the workspace file %s alone",
+    (f) => {
+      expect(at(f)).toBe(false);
+    },
+  );
+
+  it.each([
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".claude/agents/a.md",
+    ".claude/skills/s/SKILL.md",
+    "sub/.claude/settings.json",
+    ".continue/config.yaml",
+    ".claude",
+  ])("still locks the workspace's own %s", (f) => {
+    expect(at(f)).toBe(true);
+  });
+
+  it.each([
+    "C:/Users/jane/.claude/settings.json",
+    "../../settings.json",
+    "C:/Users/jane/.claude/worktrees/other/.claude/settings.json",
+    "C:/Users/jane/.continuous/config.yaml",
+  ])("still locks %s, outside the workspace", (f) => {
+    expect(at(f)).toBe(true);
+  });
+
+  it("locks a nested .claude folder behind an outer one, with no working directory", () => {
+    expect(
+      isLockedProductPath("c:/u/.claude/worktrees/x/.claude/settings.json"),
+    ).toBe(true);
   });
 });
 

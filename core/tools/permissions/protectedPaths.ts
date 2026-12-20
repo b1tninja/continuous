@@ -350,10 +350,34 @@ export function isPowerShellProfilePath(p: string): boolean {
   return rest !== undefined && rest.length === 1;
 }
 
-export function isConfigPath(p: string): boolean {
-  const segs = p.split("/").filter((s) => s !== "" && s !== ".");
-  const low = segs.map((s) => s.toLowerCase());
+/**
+ * How many leading segments of `segs` are folders the workspace sits in, and
+ * not part of it. A folder named `.claude` or `.vscode` above the workspace
+ * says nothing about the files inside it: the workspace's own folder (the last
+ * segment of `cwd`) and everything under it still count. `cwd` is normalised
+ * like `p`; a path outside it has no such prefix.
+ */
+function ancestorCount(low: string[], cwd: string | undefined): number {
+  if (!cwd) return 0;
+  const base = cwd
+    .split("/")
+    .filter((s) => s !== "" && s !== ".")
+    .map((s) => s.toLowerCase());
+  if (base.length < 2 || base.length > low.length) return 0;
+  return base.every((s, i) => low[i] === s) ? base.length - 1 : 0;
+}
+
+export function isConfigPath(p: string, cwd?: string): boolean {
+  const all = p.split("/").filter((s) => s !== "" && s !== ".");
   if (isPowerShellProfilePath(p)) return true;
+  const low = all
+    .map((s) => s.toLowerCase())
+    .slice(
+      ancestorCount(
+        all.map((s) => s.toLowerCase()),
+        cwd,
+      ),
+    );
   if (low.some((s) => CONFIG_DIRS.has(s))) return true;
   for (let i = 0; i + 1 < low.length; i++) {
     for (const [a, b] of CONFIG_DIR_PAIRS) {

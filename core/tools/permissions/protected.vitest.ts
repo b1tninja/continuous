@@ -192,6 +192,53 @@ describe("config paths", () => {
   });
 });
 
+describe("a workspace that sits under a config folder", () => {
+  const cwd = "C:/Users/me/.claude/worktrees/app";
+  const at = (p: string) =>
+    protectedPathHit(p, ["secret", "config"], HOME, cwd);
+
+  it.each([
+    "a.txt",
+    "src/index.ts",
+    "C:/Users/me/.claude/worktrees/app/docs/readme.md",
+  ])("does not protect %s for being below the .claude folder above it", (p) => {
+    expect(at(p)).toBeUndefined();
+  });
+
+  it.each([
+    ".git/hooks/pre-commit",
+    ".claude/settings.json",
+    ".claude/commands/x.md",
+    ".vscode/tasks.json",
+    ".github/workflows/ci.yml",
+    "C:/Users/me/.claude/worktrees/app/.husky/pre-commit",
+  ])("still protects the workspace's own %s", (p) => {
+    expect(at(p)?.kind).toBe("config");
+  });
+
+  it.each([
+    "C:/Users/me/.claude/settings.json",
+    "../../settings.json",
+    "C:/Users/me/.claude/worktrees/other/a.txt",
+    "../other/a.txt",
+  ])("protects %s, which is outside the workspace", (p) => {
+    expect(at(p)?.kind).toBe("config");
+  });
+
+  it("still protects every path when no working directory is known", () => {
+    expect(
+      protectedPathHit("C:/Users/me/.claude/a.txt", ["config"], HOME),
+    ).toEqual({ kind: "config", path: "~/.claude/a.txt" });
+  });
+
+  it("still protects the workspace folder itself when it is a config folder", () => {
+    expect(
+      protectedPathHit("a.txt", ["config"], HOME, "C:/Users/me/proj/.vscode")
+        ?.kind,
+    ).toBe("config");
+  });
+});
+
 describe("protectedReason", () => {
   it("names the path and why", () => {
     expect(
