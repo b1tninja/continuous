@@ -1,6 +1,9 @@
 import type { ToolCallState } from "core";
 import { describe, expect, it } from "vitest";
-import type { ChatHistoryItemWithMessageId } from "../redux/slices/sessionSlice";
+import type {
+  ChatHistoryItemWithMessageId,
+  RetryNoticeState,
+} from "../redux/slices/sessionSlice";
 import {
   activityKey,
   activityPhase,
@@ -308,6 +311,82 @@ describe("describeActivity", () => {
     expect(describeActivity(i, T0 + 12_000, T0).text).toBe(
       "Checking the reply for a tool request (12 s)",
     );
+  });
+
+  describe("a retry wait", () => {
+    // A 429 at T0 + 1 s: core waits 8 s before attempt 2 of 5
+    const notice: RetryNoticeState = {
+      attempt: 2,
+      of: 5,
+      waitMs: 8_000,
+      reason: "rate limited",
+      deadline: T0 + 9_000,
+    };
+
+    it("counts down to the next try from the deadline, with core's numbers", () => {
+      const i = input({ retryNotice: notice });
+      expect(activityPhase(i, T0 + 1_000)).toBe("retrying");
+      expect(describeActivity(i, T0 + 1_000).text).toBe(
+        "Rate limited: retrying in 8 s (attempt 2 of 5)",
+      );
+      expect(describeActivity(i, T0 + 4_500).text).toBe(
+        "Rate limited: retrying in 5 s (attempt 2 of 5)",
+      );
+      expect(describeActivity(i, T0 + 8_900).text).toBe(
+        "Rate limited: retrying in 1 s (attempt 2 of 5)",
+      );
+    });
+
+    it("returns to the phase line when the wait is over, without core's word", () => {
+      const i = input({ retryNotice: notice });
+      const after = describeActivity(i, T0 + 9_000);
+      expect(after.phase).toBe("waiting");
+      expect(after.text).toBe("Waiting for the first token, 9 s");
+      expect(activityKey(i, T0 + 9_000)).toBe("waiting");
+    });
+
+    it("gives way to what arrives once core clears it", () => {
+      const i = input({
+        stream: { sentAt: T0, lastDataAt: T0 + 10_000 },
+        last: assistant("hello"),
+      });
+      expect(activityPhase(i, T0 + 5_000)).toBe("writing");
+    });
+
+    it("says each reason in fixed words, and is announced without the countdown", () => {
+      const at = (reason: RetryNoticeState["reason"]) =>
+        describeActivity(
+          input({ retryNotice: { ...notice, reason } }),
+          T0 + 2_000,
+        );
+      expect(at("server overloaded").text).toBe(
+        "Server overloaded: retrying in 7 s (attempt 2 of 5)",
+      );
+      expect(at("connection lost").text).toMatch(/^Connection lost: /);
+      expect(at("server error").text).toMatch(/^Server error: /);
+      const a = at("rate limited");
+      expect(a.announcement).toBe("Rate limited, retrying (attempt 2 of 5)");
+      expect(
+        describeActivity(input({ retryNotice: notice }), T0 + 6_000)
+          .announcement,
+      ).toBe(a.announcement);
+      expect(a.hint).toBeUndefined();
+    });
+
+    it("changes its key with the attempt, not with the countdown", () => {
+      const i = input({ retryNotice: notice });
+      expect(activityKey(i, T0 + 1_000)).toBe(activityKey(i, T0 + 5_000));
+      expect(
+        activityKey(input({ retryNotice: { ...notice, attempt: 3 } }), T0),
+      ).not.toBe(activityKey(i, T0));
+    });
+
+    it("a wait of nothing shows no countdown", () => {
+      const i = input({
+        retryNotice: { ...notice, waitMs: 0, deadline: T0 + 1_000 },
+      });
+      expect(activityPhase(i, T0 + 1_000)).toBe("waiting");
+    });
   });
 
   it("changes its key when the phase or the call being written changes, not as it grows", () => {

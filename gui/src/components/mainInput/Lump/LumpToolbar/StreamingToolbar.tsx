@@ -11,6 +11,7 @@ interface StreamingToolbarProps {
 const TEST_IDS: Partial<Record<string, string>> = {
   reading: "prompt-progress",
   held: "recovery-hold",
+  retrying: "retry-notice",
 };
 
 export function StreamingToolbar({

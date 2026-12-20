@@ -68,6 +68,17 @@ describe("stream error for a failure that should pass", () => {
     window.removeEventListener("continuous:openModelSelect", opened);
   });
 
+  it("after core's retries, says how many tries were made and what could differ", async () => {
+    await render(
+      new Error(
+        "Gave up after 5 attempts with 7 s of waits between them (last answer HTTP 429): HTTP 429 Too Many Requests from https://api.example.com/v1/messages",
+      ),
+    );
+    expect(screen.getByTestId("transient-retries").textContent).toBe(
+      "Continuous tried 5 times, waiting 7 s in all between tries; the last answer was HTTP 429. Waiting, another model, or more quota on the account may get a different answer.",
+    );
+  });
+
   it("does not wait on its own for an hour; it says how long the server asked for", async () => {
     await render(
       new Error(

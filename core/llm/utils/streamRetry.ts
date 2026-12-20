@@ -122,6 +122,16 @@ export async function* retryStreamOnDroppedConnection<T>(
   start: () => AsyncIterable<T>,
   signal?: AbortSignal,
   delaysMs: number[] = RETRY_DELAYS_MS,
+  /**
+   * Called before each wait: `attempt` is the try that comes next, counted
+   * from 1, of at most `of`; `waitMs` is the wait itself.
+   */
+  onRetry?: (info: {
+    attempt: number;
+    of: number;
+    waitMs: number;
+    error: unknown;
+  }) => void,
 ): AsyncGenerator<T> {
   for (let attempt = 0; ; attempt++) {
     let yielded = false;
@@ -142,18 +152,31 @@ export async function* retryStreamOnDroppedConnection<T>(
           `${dropped ? "Connection dropped" : "Server asked to retry"} before the response started; retrying (${attempt + 1}/${delaysMs.length}).`,
           error,
         );
+        onRetry?.({
+          attempt: attempt + 2,
+          of: delaysMs.length + 1,
+          waitMs: delaysMs[attempt],
+          error,
+        });
         await sleep(delaysMs[attempt], signal);
         if (signal?.aborted) return;
         continue;
       }
 
-      if (transient) throw error;
+      if (transient) {
+        // Retried and still refused: say how often, before the server's words
+        if (yielded || attempt === 0) throw error;
+        throw new Error(
+          `Gave up after ${attempt + 1} attempts: ${(error as Error).message}`,
+          { cause: error },
+        );
+      }
 
       const host = hostOf(error);
       const where = host ? ` to ${host}` : "";
       const message = yielded
         ? `The connection${where} closed in the middle of the response, so the reply is incomplete. Resubmit to try again.`
-        : `The connection${where} closed before the response arrived (tried ${attempt + 1} times). Check your network or proxy and resubmit.`;
+        : `The connection${where} closed before the response arrived (tried ${attempt + 1} times). The network, a proxy or the server dropped it each time.`;
       throw new Error(`${message} (${(error as Error).message})`, {
         cause: error,
       });

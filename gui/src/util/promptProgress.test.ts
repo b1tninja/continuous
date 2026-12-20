@@ -38,6 +38,26 @@ describe("splitPromptProgress", () => {
     ).toEqual({ progress: undefined, hold: "start", reply: [] });
   });
 
+  it("takes a retry notice and its end out of the reply", () => {
+    const notice = {
+      attempt: 2,
+      of: 5,
+      waitMs: 1_200,
+      reason: "rate limited" as const,
+    };
+    const waiting = splitPromptProgress([
+      { role: "assistant", content: "", retryNotice: notice },
+    ]);
+    expect(waiting.retry).toEqual(notice);
+    expect(waiting.reply).toEqual([]);
+    const started = splitPromptProgress([
+      { role: "assistant", content: "", retryNotice: "end" },
+      { role: "assistant", content: "Hello" },
+    ]);
+    expect(started.retry).toBe("end");
+    expect(started.reply).toEqual([{ role: "assistant", content: "Hello" }]);
+  });
+
   it("passes a batch without updates through", () => {
     const batch: ChatMessage[] = [{ role: "assistant", content: "Hi" }];
     expect(splitPromptProgress(batch)).toEqual({

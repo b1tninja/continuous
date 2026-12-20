@@ -75,7 +75,7 @@ function deltaOf(m: ChatMessage): Delta | undefined {
     };
   }
   if (m.role !== "assistant") return undefined;
-  if (m.promptProgress || m.recoveryHold) return undefined;
+  if (m.promptProgress || m.recoveryHold || m.retryNotice) return undefined;
   const text = textOf(m.content);
   let toolArgBytes = 0;
   let toolChars = 0;

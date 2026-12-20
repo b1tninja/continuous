@@ -21,6 +21,16 @@ const withExponentialBackoff = async <T>(
   maxTries = 5,
   initialDelaySeconds = 1,
   signal?: AbortSignal,
+  /**
+   * Called before each wait: `attempt` is the try that comes next, counted
+   * from 1, of at most `of`; `waitMs` is the wait itself.
+   */
+  onRetry?: (info: {
+    attempt: number;
+    of: number;
+    waitMs: number;
+    error: unknown;
+  }) => void,
 ) =>
   withRetryPolicy(apiCall, {
     policy: {
@@ -29,10 +39,12 @@ const withExponentialBackoff = async <T>(
       baseDelayMs: initialDelaySeconds * 1000,
     },
     signal,
-    onRetry: ({ attempt, waitMs }) =>
+    onRetry: ({ attempt, waitMs, error }) => {
       console.log(
-        `Hit rate limit or overload. Retrying in ${(waitMs / 1000).toFixed(1)} seconds (attempt ${attempt + 1})`,
-      ),
+        `Hit rate limit or overload. Retrying in ${(waitMs / 1000).toFixed(1)} seconds (attempt ${attempt + 2} of ${maxTries})`,
+      );
+      onRetry?.({ attempt: attempt + 2, of: maxTries, waitMs, error });
+    },
   });
 
 export { withExponentialBackoff };

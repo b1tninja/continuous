@@ -58,6 +58,12 @@ import {
 } from "../util/unresolvedSecrets.js";
 import { withExponentialBackoff } from "../util/withExponentialBackoff.js";
 import {
+  isRetryNoticeMessage,
+  reportRetryOf,
+  retryNoticeMessage,
+  withRetryNotices,
+} from "./retryNotice.js";
+import {
   learnedFactsFor,
   learnedKey,
   rememberLearned,
@@ -908,6 +914,14 @@ export abstract class BaseLLM implements ILLM {
           }
 
           const error = await this.parseError(resp);
+          // The retry policy reads the status and the server's Retry-After
+          // from the error (retryPolicy.ts retryableFailure); the rewritten
+          // message alone loses both. Only that one header is kept.
+          const retryAfter = resp.headers?.get?.("retry-after");
+          Object.assign(error, {
+            status: resp.status,
+            ...(retryAfter ? { headers: { "retry-after": retryAfter } } : {}),
+          });
           throw error;
         }
 
@@ -946,6 +960,8 @@ export abstract class BaseLLM implements ILLM {
       this.failsOverQuickly ? 1 : 5,
       0.5,
       init?.signal ?? undefined,
+      // The activity line says so while it waits (retryNotice.ts)
+      reportRetryOf,
     );
   }
 
@@ -1707,8 +1723,9 @@ export abstract class BaseLLM implements ILLM {
       try {
         let next = await gen.next();
         while (!next.done) {
-          started = true;
           const chunk = next.value;
+          // A retry notice is not the reply starting
+          if (!isRetryNoticeMessage(chunk)) started = true;
           // The usage is the answering account's: its provider and its own
           // id for the model, so the cost is priced for that route
           yield chunk.role === "assistant" && chunk.usage
@@ -1955,14 +1972,24 @@ export abstract class BaseLLM implements ILLM {
                 })
               : this.openAIAdapterNonStream(body, signal);
           };
-          const iterable = retryStreamOnDroppedConnection(
-            startIterable,
-            signal,
-            this.connectionRetryDelaysMs,
+          const iterable = withRetryNotices(
+            () =>
+              retryStreamOnDroppedConnection(
+                startIterable,
+                signal,
+                this.connectionRetryDelaysMs,
+                reportRetryOf,
+              ),
+            retryNoticeMessage,
           );
 
           timer = new RequestTimer();
           for await (const chunk of iterable) {
+            // Not part of the reply: passed on, not logged or timed
+            if (isRetryNoticeMessage(chunk)) {
+              yield chunk;
+              continue;
+            }
             const result = this.processChatChunk(
               withTiming(chunk, timer),
               interaction,
@@ -1988,11 +2015,21 @@ export abstract class BaseLLM implements ILLM {
           }
 
           timer = new RequestTimer();
-          for await (const chunk of retryStreamOnDroppedConnection(
-            () => this._streamChat(messages, signal, completionOptions),
-            signal,
-            this.connectionRetryDelaysMs,
+          for await (const chunk of withRetryNotices(
+            () =>
+              retryStreamOnDroppedConnection(
+                () => this._streamChat(messages, signal, completionOptions),
+                signal,
+                this.connectionRetryDelaysMs,
+                reportRetryOf,
+              ),
+            retryNoticeMessage,
           )) {
+            // Not part of the reply: passed on, not logged or timed
+            if (isRetryNoticeMessage(chunk)) {
+              yield chunk;
+              continue;
+            }
             const result = this.processChatChunk(
               withTiming(chunk, timer),
               interaction,

@@ -138,12 +138,51 @@ export class RetryWaitTooLongError extends Error {
   constructor(
     readonly waitMs: number,
     cause: unknown,
+    /** Tries made before the server asked for the wait. */
+    readonly attempts = 1,
   ) {
     super(
-      `The server asked to wait ${Math.ceil(waitMs / 1000)} s before trying again (rate limit or overload), longer than Continuous waits on its own. Try again later, or pick another model. (${(cause as Error)?.message ?? cause})`,
+      `The server asked to wait ${Math.ceil(waitMs / 1000)} s before trying again (rate limit or overload), longer than Continuous waits on its own; ${attemptsText(attempts)} made. After that wait, or with another model, the answer may differ. (${(cause as Error)?.message ?? cause})`,
       { cause },
     );
     this.name = "RetryWaitTooLongError";
+  }
+}
+
+function attemptsText(n: number): string {
+  return `${n} ${n === 1 ? "attempt" : "attempts"}`;
+}
+
+/** The HTTP status of a failure, where the error carries one. */
+function statusOf(error: unknown): number | undefined {
+  const e = error as {
+    status?: number;
+    response?: ResponseLike;
+    $metadata?: { httpStatusCode?: number };
+  } | null;
+  if (!e || typeof e !== "object") return undefined;
+  const status = e.response?.status ?? e.status ?? e.$metadata?.httpStatusCode;
+  return typeof status === "number" ? status : undefined;
+}
+
+/**
+ * The failure that ends the retries: how many tries were made, over how long,
+ * and the last answer's status, before the provider's own message. It states
+ * what happened; the person decides what to do differently.
+ */
+export class RetriesExhaustedError extends Error {
+  constructor(
+    readonly attempts: number,
+    readonly waitedMs: number,
+    cause: unknown,
+  ) {
+    const status = statusOf(cause);
+    const message = (cause as Error)?.message ?? String(cause);
+    super(
+      `Gave up after ${attemptsText(attempts)} with ${Math.round(waitedMs / 1000)} s of waits between them${status ? ` (last answer HTTP ${status})` : ""}: ${message}`,
+      { cause },
+    );
+    this.name = "RetriesExhaustedError";
   }
 }
 
@@ -182,7 +221,9 @@ export async function withRetryPolicy<T>(
   const policy = options.policy ?? DEFAULT_RETRY_POLICY;
   let waited = 0;
   let lastError: unknown;
+  let attempts = 0;
   for (let attempt = 0; attempt < policy.maxAttempts; attempt++) {
+    attempts = attempt + 1;
     try {
       return await fn();
     } catch (error) {
@@ -197,7 +238,7 @@ export async function withRetryPolicy<T>(
         (retryAfterMs > policy.maxDelayMs ||
           waited + retryAfterMs > policy.maxTotalWaitMs)
       ) {
-        throw new RetryWaitTooLongError(retryAfterMs, error);
+        throw new RetryWaitTooLongError(retryAfterMs, error, attempts);
       }
       if (waited + waitMs > policy.maxTotalWaitMs) break;
       options.onRetry?.({ attempt, waitMs, error });
@@ -206,9 +247,5 @@ export async function withRetryPolicy<T>(
       if (options.signal?.aborted) throw error;
     }
   }
-  const message = (lastError as Error)?.message ?? String(lastError);
-  throw new Error(
-    `Failed to make API call after ${policy.maxAttempts} retries: ${message}`,
-    { cause: lastError },
-  );
+  throw new RetriesExhaustedError(attempts, waited, lastError);
 }

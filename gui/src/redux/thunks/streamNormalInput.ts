@@ -78,6 +78,7 @@ import {
   setPromptProgress,
   setPromptReadSpeed,
   setRecoveryHold,
+  setRetryNotice,
   setSentToolList,
   setToolGenerated,
   streamUpdate,
@@ -588,7 +589,9 @@ export const streamNormalInput = createAsyncThunk<
 
         // A local server's prompt-reading updates go to the toolbar, not the
         // conversation; the first part of the reply clears them
-        const { progress, hold, reply } = splitPromptProgress(next.value);
+        const { progress, hold, retry, reply } = splitPromptProgress(
+          next.value,
+        );
         if (progress) {
           dispatch(setPromptProgress(progress));
         } else if (getState().session.promptProgress) {
@@ -602,6 +605,16 @@ export const streamNormalInput = createAsyncThunk<
           getState().session.recoveryHold
         ) {
           dispatch(setRecoveryHold(false));
+        }
+        // Core waits before trying a failed request again: the line counts
+        // down to the next try. The try starting to stream ("end"), or
+        // anything of it arriving, returns the line to its phase.
+        if (retry && retry !== "end") dispatch(setRetryNotice(retry));
+        else if (
+          (retry === "end" || progress || hold || reply.length > 0) &&
+          getState().session.retryNotice
+        ) {
+          dispatch(setRetryNotice(undefined));
         }
         if (reply.length > 0) {
           dispatch(streamUpdate(reply));
@@ -679,6 +692,7 @@ export const streamNormalInput = createAsyncThunk<
         dispatch(setPromptProgress(undefined));
       }
       if (getState().session.recoveryHold) dispatch(setRecoveryHold(false));
+      if (getState().session.retryNotice) dispatch(setRetryNotice(undefined));
 
       if (next.done) {
         void checkToolDialectLeak(getState(), dispatch, extra.ideMessenger);

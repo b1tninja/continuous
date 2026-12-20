@@ -83,6 +83,25 @@ describe("retryStreamOnDroppedConnection", () => {
     expect(calls).toBe(3);
   });
 
+  it("reports each wait before it, with the try that comes next", async () => {
+    const reported: unknown[] = [];
+    const run = collect(
+      retryStreamOnDroppedConnection(
+        async function* () {
+          throw dropped();
+        },
+        undefined,
+        [0, 0],
+        ({ attempt, of, waitMs }) => reported.push({ attempt, of, waitMs }),
+      ),
+    );
+    await expect(run).rejects.toThrow(/tried 3 times/);
+    expect(reported).toEqual([
+      { attempt: 2, of: 3, waitMs: 0 },
+      { attempt: 3, of: 3, waitMs: 0 },
+    ]);
+  });
+
   it("does not replay a response that already started", async () => {
     let calls = 0;
     const seen: string[] = [];

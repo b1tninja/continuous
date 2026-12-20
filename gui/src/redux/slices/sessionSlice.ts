@@ -25,6 +25,7 @@ import {
   PromptLog,
   PromptProgress,
   RemovedByUser,
+  RetryNotice,
   RuleMetadata,
   Session,
   SessionEnvironment,
@@ -432,6 +433,12 @@ type SessionState = {
   /** The reply is held while recovery looks for a tool call written as text */
   recoveryHold?: boolean;
   /**
+   * The current request failed in a way worth retrying and core waits before
+   * the next try (core/llm/retryNotice.ts): which try, of how many, why, and
+   * when the wait ends on this client's clock. Not saved.
+   */
+  retryNotice?: RetryNoticeState;
+  /**
    * The current model request's clock, for the activity line above the input
    * (util/streamActivity.ts): when it was sent, when the last batch of the
    * stream arrived and when the stream ended. Not saved.
@@ -561,6 +568,12 @@ export interface QueuedMessage {
    * (LoopAnswer.id). It is only ever steered in; the turn-end send skips it.
    */
   loopAnswerId?: string;
+}
+
+/** See SessionState.retryNotice */
+export interface RetryNoticeState extends RetryNotice {
+  /** When the wait ends (client clock): the notice's arrival plus `waitMs` */
+  deadline: number;
 }
 
 /** See SessionState.streamActivity */
@@ -1156,6 +1169,7 @@ export const sessionSlice = createSlice({
       // Stopped or failed while the prompt was still being read
       state.promptProgress = undefined;
       state.recoveryHold = undefined;
+      state.retryNotice = undefined;
       state.streamActivity = undefined;
     },
     /** A model request was sent: the activity line starts its clock */
@@ -2019,6 +2033,16 @@ export const sessionSlice = createSlice({
       state.recoveryHold = action.payload || undefined;
       if (action.payload) noteStreamData(state);
     },
+    /**
+     * A retry notice arrived, or (undefined) the next try started. The wait
+     * is not stream data: the silence hint keeps measuring from the last
+     * real batch.
+     */
+    setRetryNotice: (state, action: PayloadAction<RetryNotice | undefined>) => {
+      state.retryNotice = action.payload
+        ? { ...action.payload, deadline: Date.now() + action.payload.waitMs }
+        : undefined;
+    },
     setAnsweredRoute: (
       state,
       action: PayloadAction<{ model: string; route: string } | undefined>,
@@ -2318,6 +2342,7 @@ export const {
   setPromptReadSpeed,
   setPromptProgress,
   setRecoveryHold,
+  setRetryNotice,
   setAnsweredRoute,
   addRequestUsageToSession,
   setPromptCacheKey,

@@ -28,6 +28,7 @@ import {
 } from "../../redux/thunks/retryFailedRequest";
 import { analyzeError } from "../../util/errorAnalysis";
 import {
+  describeRetries,
   describeTransientFailure,
   formatWait,
   MAX_AUTO_RETRY_SECONDS,
@@ -371,6 +372,11 @@ const StreamErrorDialog = ({ error, detail }: StreamErrorProps) => {
               selectedModel?.title ?? "The model",
             )}
         </span>
+        {describeRetries(transient) && (
+          <span data-testid="transient-retries">
+            {describeRetries(transient)}
+          </span>
+        )}
         <span className="text-description-muted">
           {transient.waitFromServer
             ? `The server asked to wait ${formatWait(transient.waitSeconds)}. `

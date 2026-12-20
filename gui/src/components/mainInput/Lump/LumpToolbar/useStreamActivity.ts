@@ -69,11 +69,12 @@ function useAnnouncePhase(announcement: string) {
 /** What the agent is doing now, for the toolbar above the input. */
 export function useStreamActivity(): StreamActivity {
   const store = useStore<RootState>();
-  // Re-renders on a phase change; the numbers follow the tick
-  const key = useAppSelector((state) =>
-    activityKey(selectActivityInput(state)),
-  );
   const now = useNow(ACTIVITY_TICK_MS);
+  // Re-renders on a phase change; the numbers follow the tick, which also
+  // ends a retry wait on time
+  const key = useAppSelector((state) =>
+    activityKey(selectActivityInput(state), now),
+  );
 
   const since = useRef({ key, at: Date.now() });
   if (since.current.key !== key) since.current = { key, at: Date.now() };
