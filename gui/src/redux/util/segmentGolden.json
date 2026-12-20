@@ -17,7 +17,7 @@
   "ide-agent-qwen-prompted": {
     "turn.agent@tailored": "318c4dd200eb",
     "env.system": "446a2a30254a",
-    "format.agent": "c5d37fa1ca50"
+    "format.agent": "3e3e22c613c6"
   },
   "ide-agent-nova": {
     "tools.builtin@agent": "b003914f1d49",
