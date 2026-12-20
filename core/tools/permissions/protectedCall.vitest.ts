@@ -182,3 +182,35 @@ describe("file tools", () => {
     expect(call("run_terminal_command", {})).toBeUndefined();
   });
 });
+
+describe("a workspace under a .claude folder, a command that moves its cwd", () => {
+  const root = "C:/Users/me/.claude/worktrees/app";
+  const roots = [root];
+
+  it("lets a command in the workspace write its files", () => {
+    expect(
+      findProtected({
+        toolName: "create_new_file",
+        parsedArgs: { filepath: "src/a.ts" },
+        home: HOME,
+        cwd: root,
+        roots,
+      }),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ["run_terminal_command", { command: "echo x > pre-commit" }],
+    ["create_new_file", { filepath: "pre-commit" }],
+  ])("still asks for %s run from inside .git/hooks", (toolName, parsedArgs) => {
+    expect(
+      findProtected({
+        toolName,
+        parsedArgs,
+        home: HOME,
+        cwd: `${root}/.git/hooks`,
+        roots,
+      })?.kind,
+    ).toBe("config");
+  });
+});

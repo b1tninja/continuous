@@ -399,11 +399,13 @@ function namesPolicyFile(
   path: string,
   shell: ShellKind | undefined,
   cwd: string | undefined,
+  roots: readonly string[] | undefined,
 ): boolean {
   const hit = policyFileHit({
     toolName: "run_terminal_command",
     parsedArgs: { command: `Remove-Item ${JSON.stringify(path)}` },
     cwd,
+    roots,
     shell,
   });
   return hit !== undefined;
@@ -466,7 +468,7 @@ export function runtimeWriteTarget(
       if (!inTemp && !insideWorkspace(path, cwd, where.roots)) {
         return `a write to ${short(typed)}, which is outside the workspace and the temp folder once its variable is read`;
       }
-      if (namesPolicyFile(path, shell, cwd)) {
+      if (namesPolicyFile(path, shell, cwd, where.roots)) {
         return `a write to ${short(typed)}, which is a policy file once its variable is read`;
       }
     }

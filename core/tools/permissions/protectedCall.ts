@@ -50,6 +50,8 @@ export function protectedCommandHit(
   cwd?: string,
   /** The shell that runs it; unknown reads the command under every grammar */
   shell?: ShellKind,
+  /** The workspace folders the session was opened on, never the command's cwd */
+  roots?: readonly string[],
 ): ProtectedHit | undefined {
   // First, so Automatic can refuse it whatever else the command touches
   if (!skip.includes("fetch-and-run") && fetchAndRunHit(command)) {
@@ -69,7 +71,7 @@ export function protectedCommandHit(
   );
   for (const word of pathWords(list)) {
     const hit = pathKinds.length
-      ? protectedPathHit(word, pathKinds, home, cwd)
+      ? protectedPathHit(word, pathKinds, home, cwd, roots)
       : undefined;
     if (hit) return hit;
   }
@@ -138,6 +140,8 @@ export function findProtected(args: {
   skip?: readonly ProtectedKind[];
   /** The shell that runs a terminal command */
   shell?: ShellKind;
+  /** The workspace folders the session was opened on (never a model-chosen cwd) */
+  roots?: readonly string[];
 }): ProtectedHit | undefined {
   const { toolName, parsedArgs, resolvedPath } = args;
   const home = args.home ?? os.homedir();
@@ -146,7 +150,14 @@ export function findProtected(args: {
   if (toolName === "run_terminal_command") {
     const command = str(parsedArgs.command);
     return command
-      ? protectedCommandHit(command, home, args.skip, args.cwd, args.shell)
+      ? protectedCommandHit(
+          command,
+          home,
+          args.skip,
+          args.cwd,
+          args.shell,
+          args.roots,
+        )
       : undefined;
   }
 
@@ -167,7 +178,7 @@ export function findProtected(args: {
   kinds = kinds.filter((k) => !args.skip?.includes(k));
   if (kinds.length === 0) return undefined;
   return (
-    protectedPathHit(written, kinds, home, args.cwd) ??
-    protectedPathHit(resolvedPath, kinds, home, args.cwd)
+    protectedPathHit(written, kinds, home, args.cwd, args.roots) ??
+    protectedPathHit(resolvedPath, kinds, home, args.cwd, args.roots)
   );
 }

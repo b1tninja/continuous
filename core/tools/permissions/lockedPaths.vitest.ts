@@ -7,6 +7,7 @@ import {
   PRODUCT_LOADED_PATHS,
   PRODUCT_STATE_PATHS,
 } from "../../util/productPaths";
+import { isLockedProductPath } from "./lockedPaths";
 import { policyFileHit } from "./selfProtect";
 
 const home = "C:/Users/jane";
@@ -149,6 +150,81 @@ describe("what is and is not locked", () => {
   it("locks the config folder itself, so deleting it is caught", () => {
     expect(hit("C:/work/proj/.continue")).toBe(true);
     expect(hit("C:/Users/jane/.claude")).toBe(true);
+  });
+});
+
+describe("a workspace that sits under a .claude folder", () => {
+  const under = "C:/Users/jane/.claude/worktrees/app";
+  const at = (
+    filepath: string,
+    opts: { cwd?: string; roots?: string[] | undefined } = {},
+  ) =>
+    !!policyFileHit({
+      toolName: "create_new_file",
+      parsedArgs: { filepath },
+      home,
+      cwd: opts.cwd ?? under,
+      roots: "roots" in opts ? opts.roots : [under],
+    });
+
+  it.each(["a.txt", "src/a.ts", ".claude/commands/x.md", "CLAUDE.md"])(
+    "leaves the workspace file %s alone",
+    (f) => {
+      expect(at(f)).toBe(false);
+    },
+  );
+
+  it.each([
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".claude/agents/a.md",
+    ".claude/skills/s/SKILL.md",
+    "sub/.claude/settings.json",
+    ".continue/config.yaml",
+    ".claude",
+  ])("still locks the workspace's own %s", (f) => {
+    expect(at(f)).toBe(true);
+  });
+
+  it.each([
+    "C:/Users/jane/.claude/settings.json",
+    "../../settings.json",
+    "C:/Users/jane/.claude/worktrees/other/.claude/settings.json",
+    "C:/Users/jane/.continuous/config.yaml",
+  ])("still locks %s, outside the workspace", (f) => {
+    expect(at(f)).toBe(true);
+  });
+
+  it("locks the workspace's .claude from a cwd the model moved inside it", () => {
+    for (const cwd of [
+      `${under}/.claude`,
+      `${under}/.claude/skills/x`,
+      `${under}/sub`,
+    ]) {
+      expect(at("settings.json", { cwd })).toBe(cwd !== `${under}/sub`);
+    }
+    expect(at("SKILL.md", { cwd: `${under}/.claude/skills/x` })).toBe(true);
+    expect(at("x/SKILL.md", { cwd: `${under}/.claude/skills` })).toBe(true);
+  });
+
+  it("judges every .claude on the path when no workspace root is known", () => {
+    expect(at(".claude/settings.json", { roots: undefined })).toBe(true);
+    expect(at("a.txt", { roots: undefined })).toBe(false);
+  });
+
+  it("locks a nested .claude folder behind an outer one, with no roots", () => {
+    expect(
+      isLockedProductPath("c:/u/.claude/worktrees/x/.claude/settings.json"),
+    ).toBe(true);
+  });
+
+  it("locks a root that is itself the .claude folder", () => {
+    expect(
+      at("settings.json", {
+        cwd: `${under}/.claude`,
+        roots: [`${under}/.claude`],
+      }),
+    ).toBe(true);
   });
 });
 
