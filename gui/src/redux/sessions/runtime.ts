@@ -21,6 +21,12 @@ export interface RunControl {
   pauseRequested?: boolean;
   /** The boundary was reached: nothing runs until Resume */
   pausedAt?: number;
+  /**
+   * What Resume sends on: "after-tools" runs the step that follows the
+   * recorded tool results, "request" sends the next model request. Absent: the
+   * turn was complete, so Resume only lifts the hold
+   */
+  resumeAs?: "after-tools" | "request";
   /** Waiting for a request slot */
   waitingForSlotSince?: number;
   /** Last time anything in this runtime changed, for eviction and the row */
