@@ -379,7 +379,7 @@ describe("runSubagentTool", () => {
       [
         {
           role: "assistant",
-          content: "```tool\nTOOL_NAME: read_file\nfilepath: README.md\n```",
+          content: "```tool\nTOOL_NAME: read_file\npath: README.md\n```",
         },
       ],
       [{ role: "assistant", content: "ok" }],
@@ -399,7 +399,7 @@ describe("runSubagentTool", () => {
     // The model is told what to write; the parser's note is not sent back
     const next = JSON.stringify(requests[1].messages);
     expect(next).toContain(
-      'The read_file call was not run: no arguments were read from it, because the line \\"filepath: README.md\\" is not an argument.',
+      'The read_file call was not run: no arguments were read from it, because the line \\"path: README.md\\" is not an argument.',
     );
     expect(next).not.toContain("__continue_unreadable_tool_call");
   });

@@ -120,3 +120,13 @@ export function noArgumentsResult(
 export function noToolNameResult(line: string): string {
   return `This tool call was not run: the line after \`\`\`tool must be "TOOL_NAME: <tool name>", and it was "${quoted(line)}". Write the call like this:\n${exampleCall("<tool name>", undefined)}`;
 }
+
+/**
+ * A call start (`[TOOL_CALLS]`, a ```tool fence) came while an argument was
+ * open, in a call with no fence: the argument has no end line, so what was
+ * read of it is not a value and the call is not run.
+ */
+export function unclosedArgResult(toolName: string, argName: string): string {
+  const arg = argName ? ` "${argName}"` : "";
+  return `The ${toolName || "tool"} call was not run: its argument${arg} was not closed, because another call started before a line END_ARG. Write END_ARG on a line of its own after each argument's value, and a new line before the next call.`;
+}
