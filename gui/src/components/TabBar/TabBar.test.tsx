@@ -5,6 +5,8 @@ import { setTabs } from "../../redux/slices/tabsSlice";
 import { renderWithProviders } from "../../util/test/render";
 import { TabBar } from "./TabBar";
 
+let archived: { id: string; archived: boolean; at?: number }[] = [];
+
 async function renderTabs() {
   const messenger = new MockIdeMessenger();
   messenger.responseHandlers["history/rename"] = async ({ id, title }) => ({
@@ -13,6 +15,18 @@ async function renderTabs() {
     dateCreated: "0",
     workspaceDirectory: "",
   });
+  // What the tab bar asked core to archive
+  archived = [];
+  messenger.responseHandlers["history/archive"] = async (data) => {
+    archived.push(data);
+    return {
+      sessionId: data.id,
+      title: "",
+      dateCreated: "0",
+      workspaceDirectory: "",
+      archived: 1,
+    };
+  };
   const rendered = await renderWithProviders(<TabBar />, {
     mockIdeMessenger: messenger,
   });
@@ -36,9 +50,7 @@ describe("TabBar session actions", () => {
       within(tab).getByRole("button", { name: "Archive Earlier" }),
     );
     await act(async () => {});
-    expect(store.getState().ui.archivedSessions).toEqual({
-      "s-old": expect.any(Number),
-    });
+    expect(archived).toEqual([{ id: "s-old", archived: true }]);
     expect(store.getState().tabs.tabs.map((t) => t.id)).toEqual(["t1"]);
   });
 
@@ -47,7 +59,7 @@ describe("TabBar session actions", () => {
     const tab = screen.getByText("Now").parentElement!;
     fireEvent.click(within(tab).getByRole("button", { name: "Archive Now" }));
     await act(async () => {});
-    expect(store.getState().ui.archivedSessions).toEqual({});
+    expect(archived).toEqual([]);
   });
 
   it("renames a tab's session on double-click", async () => {

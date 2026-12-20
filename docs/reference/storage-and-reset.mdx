@@ -96,6 +96,14 @@ Two VS Code windows, a JetBrains window and the terminal agent can have one chat
 - When both windows added turns, the chat keeps the turns of the window that saved first. The other window's version is saved as a new chat titled `<title> (copy)`, and that window says so: "This session was changed in another window; your latest turns were saved as a copy". Its later turns go to the copy, which is in the History list.
 - Deleting a chat permanently, or **Clear sessions**, leaves alone the chats another running window or terminal agent has open (see `sessions-open/`).
 
+### Which chats count as open
+
+Each running window and terminal agent keeps one file in `sessions-open/` naming the chats it has open. A chat it loaded or saved counts as open for 2 hours after that, and the one it used last counts as open for as long as it runs.
+
+A window stops counting a chat as open when it switches to another chat or to a new one, when the chat is archived or moved to the trash, and when the window closes. So a chat you left in one window can be deleted from another at once, without the "open in another window" question. The file of a window or agent that is no longer running is removed by the next cleanup, trash or prune.
+
+Archiving a chat (on the History page or a tab) is kept with the session list in `sessions/sessions.json`, so other windows and the terminal agent's picker hide it too. Chats archived by an older version, which kept the list in the window only, are moved there once when a window starts.
+
 `index/globalContext.json` is shared the same way: each change holds `globalContext.json.lock` for its write. A file that cannot be read is moved to `globalContext.json.corrupt-<time>` and a new one is started.
 
 ### Prune old sessions

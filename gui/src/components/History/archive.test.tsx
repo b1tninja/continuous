@@ -57,6 +57,13 @@ describe("archivedSessions (uiSlice)", () => {
 });
 
 describe("splitArchivedSessions", () => {
+  it("moves sessions core marks archived apart", () => {
+    const all = [session("a"), { ...session("b"), archived: 7 }, session("c")];
+    const { active, archived } = splitArchivedSessions(all);
+    expect(active.map((s) => s.sessionId)).toEqual(["a", "c"]);
+    expect(archived.map((s) => s.sessionId)).toEqual(["b"]);
+  });
+
   it("keeps the order and moves archived sessions apart", () => {
     const all = ["a", "b", "c"].map((id) => session(id));
     const { active, archived } = splitArchivedSessions(all, { b: 1 });
@@ -65,6 +72,17 @@ describe("splitArchivedSessions", () => {
     expect(splitArchivedSessions(all, undefined).archived).toEqual([]);
   });
 });
+
+function archivedAt(
+  store: {
+    getState: () => { session: { allSessionMetadata: BaseSessionMetadata[] } };
+  },
+  id: string,
+): number | undefined {
+  return store
+    .getState()
+    .session.allSessionMetadata.find((s) => s.sessionId === id)?.archived;
+}
 
 describe("History with archived sessions", () => {
   async function renderHistory() {
@@ -92,9 +110,10 @@ describe("History with archived sessions", () => {
     const row = screen.getByText("Second chat").closest("tr")!;
     fireEvent.mouseEnter(row);
     fireEvent.click(within(row).getByTestId("history-row-archive-1"));
-    expect(store.getState().ui.archivedSessions).toEqual({
-      two: expect.any(Number),
-    });
+    await act(async () => {});
+    // Core keeps the flag (history/archive); the webview's own list is unused
+    expect(archivedAt(store, "two")).toEqual(expect.any(Number));
+    expect(store.getState().ui.archivedSessions).toEqual({});
 
     // Out of the date groups, into a group that starts closed
     const toggle = screen.getByTestId("history-archived-toggle");
@@ -107,7 +126,8 @@ describe("History with archived sessions", () => {
     const archivedRow = screen.getByText("Second chat").closest("tr")!;
     fireEvent.mouseEnter(archivedRow);
     fireEvent.click(within(archivedRow).getByTestId("history-row-restore-1"));
-    expect(store.getState().ui.archivedSessions).toEqual({});
+    await act(async () => {});
+    expect(archivedAt(store, "two")).toBeUndefined();
     expect(screen.queryByTestId("history-archived")).toBe(null);
     expect(screen.getByText("Second chat")).toBeTruthy();
   });
