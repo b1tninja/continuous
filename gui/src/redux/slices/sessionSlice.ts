@@ -1465,7 +1465,7 @@ export const sessionSlice = createSlice({
       // A loop's wave belongs to the session that started it: its workers
       // end with it (their worktrees go as each one settles), and a loop
       // loaded mid-wave comes back stopped (restoreLoop)
-      abortLoopWorkers("The session changed");
+      abortLoopWorkers("The session changed", state.id);
 
       state.isStreaming = false;
       state.streamActivity = undefined;

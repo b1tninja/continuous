@@ -23,6 +23,9 @@ import sessionReducer, {
 } from "../../redux/slices/sessionSlice";
 import tabsReducer, { INITIAL_TABS_STATE } from "../../redux/slices/tabsSlice";
 import uiReducer, { DEFAULT_UI_SLICE } from "../../redux/slices/uiSlice";
+import runtimesReducer, {
+  INITIAL_RUNTIMES_STATE,
+} from "../../redux/sessions/runtimesSlice";
 import { RootState } from "../../redux/store";
 
 // TODO remove non-serializable streamAborter, causes headaches
@@ -35,6 +38,7 @@ export const getEmptyRootState: () => RootState = () => {
     profiles: INITIAL_PROFILES_STATE,
     tabs: INITIAL_TABS_STATE,
     blockedCalls: initialBlockedCalls,
+    runtimes: INITIAL_RUNTIMES_STATE,
   };
   const { streamAborter, ...serializableSession } = INITIAL_SESSION_STATE;
   const sessionCopy = copyOf(serializableSession) as Omit<
@@ -74,6 +78,7 @@ export const createMockStore = (
       tabs: tabsReducer,
       profiles: profilesReducer,
       blockedCalls: blockedCallsReducer,
+      runtimes: runtimesReducer,
     },
     preloadedState: {
       ...getEmptyRootState(),

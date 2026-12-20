@@ -32,6 +32,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { getEmptyRootState } from "../../util/test/mockStore";
+import runtimesReducer from "../sessions/runtimesSlice";
 import blockedCallsReducer from "../slices/blockedCallsSlice";
 import configReducer from "../slices/configSlice";
 import editModeStateReducer from "../slices/editState";
@@ -160,6 +161,7 @@ function longSessionStore(messenger: MockIdeMessenger) {
       tabs: tabsReducer,
       profiles: profilesReducer,
       blockedCalls: blockedCallsReducer,
+      runtimes: runtimesReducer,
     },
     preloadedState: state,
     middleware: (getDefaultMiddleware) =>
