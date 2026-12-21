@@ -6,6 +6,7 @@ import {
 } from "../../util/clipboard.js";
 import { logger } from "../../util/logger.js";
 import { toggleTaskListExpanded } from "../taskListExpand.js";
+import { toggleToolArgumentsExpanded } from "../toolArgumentsExpand.js";
 import type { TextBuffer } from "../TextBuffer.js";
 
 // Helper function to handle control keys
@@ -118,6 +119,12 @@ export function handleControlKeys(options: ControlKeysOptions): boolean {
   // Ctrl+T opens or closes the task list under the progress strip
   if (key.ctrl && input === "t") {
     toggleTaskListExpanded();
+    return true;
+  }
+
+  // Ctrl+O opens or closes the last tool call's arguments above the prompt
+  if (key.ctrl && input === "o") {
+    toggleToolArgumentsExpanded();
     return true;
   }
 
