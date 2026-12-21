@@ -2,9 +2,25 @@ import { JSONContent } from "@tiptap/react";
 import { InputModifiers } from "core";
 
 /**
- * Several messages queued while the agent worked are sent as one message, so
- * quick follow-ups make one turn instead of several. Paragraphs, mentions and
- * images keep their order; the last message's modifiers win.
+ * Which queued messages a turn end sends. One: the first that is not a loop
+ * answer, so the agent finishes its turn on each message before the next one
+ * goes, and the person can still edit, reorder or remove what waits. With
+ * `ids` (the person chose those to send now) exactly those, in queue order.
+ * Loop answers are never sent as a turn of their own.
+ */
+export function queuedMessagesToSend<
+  T extends { id: string; loopAnswerId?: string },
+>(queue: readonly T[], ids?: readonly string[]): T[] {
+  const sendable = queue.filter((m) => !m.loopAnswerId);
+  return ids
+    ? sendable.filter((m) => ids.includes(m.id))
+    : sendable.slice(0, 1);
+}
+
+/**
+ * Several messages chosen to be sent together are sent as one message.
+ * Paragraphs, mentions and images keep their order; the last message's
+ * modifiers win.
  */
 export function mergeQueuedMessages(
   messages: { editorState: JSONContent; modifiers: InputModifiers }[],
