@@ -15,6 +15,19 @@ const CHECK_EVERY_MS = 60_000;
  * window. Never reloads by itself: a reload ends a running turn.
  */
 export function watchForNewerInstall(context: vscode.ExtensionContext): void {
+  // A notice about updates must never be the reason the extension fails to
+  // start (a host that lacks one of these, or a folder that cannot be read)
+  try {
+    watch(context);
+  } catch (error) {
+    console.debug("Could not watch for a newer installed version", error);
+  }
+}
+
+function watch(context: vscode.ExtensionContext): void {
+  // Not an installed extension (a test host, a development host): nothing to
+  // compare with
+  if (!context.extension || !context.extensionPath) return;
   const running = String(context.extension.packageJSON?.version ?? "");
   const folder = dirname(context.extensionPath);
   let lastLook = 0;
