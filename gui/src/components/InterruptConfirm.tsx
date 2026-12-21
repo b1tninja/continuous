@@ -34,6 +34,12 @@ const COPY: Record<InterruptAction, Copy> = {
     keep: "Keep going",
     verb: "stop",
   },
+  stopRunning: {
+    title: "Stop the response?",
+    confirm: "Stop and end it",
+    keep: "Keep going",
+    verb: "stop and end it",
+  },
   newSession: {
     title: "Stop the agent and start a new chat?",
     confirm: "Stop and start new",
@@ -68,7 +74,17 @@ export function describeRunningWork(work: RunningWork | undefined): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
+/** The running-tool sentence of the "stopRunning" question. */
+export function runningToolDetail(running: number | undefined): string {
+  const what =
+    !running || running === 1
+      ? "A tool is running"
+      : `${running} tools are running`;
+  return `${what}. Stopping ends it too. Or stop the reply and let it finish: its result is kept and goes with your next message.`;
+}
+
 function detailFor(action: InterruptAction, work: RunningWork | undefined) {
+  if (action === "stopRunning") return runningToolDetail(work?.running);
   if (action === "stop") {
     return "What it wrote so far is kept, and so is your unsent message. Resume carries on from there.";
   }
@@ -116,8 +132,14 @@ function InterruptConfirmPrompt({
   const detailId = useId();
 
   const answer = useCallback(
-    (confirmed: boolean) => {
-      void dispatch(answerInterruptConfirm({ id, confirmed }));
+    (confirmed: boolean, leaveRunning?: boolean) => {
+      void dispatch(
+        answerInterruptConfirm({
+          id,
+          confirmed,
+          ...(leaveRunning && { leaveRunning }),
+        }),
+      );
     },
     [dispatch, id],
   );
@@ -204,6 +226,16 @@ function InterruptConfirmPrompt({
         >
           {copy.confirm}
         </button>
+        {action === "stopRunning" && (
+          <button
+            type="button"
+            data-testid="interrupt-confirm-leave"
+            onClick={() => answer(true, true)}
+            className="min-h-6 cursor-pointer rounded border border-solid border-border bg-transparent px-2 text-xs text-foreground hover:brightness-125"
+          >
+            Stop reply, let it finish
+          </button>
+        )}
         <button
           ref={keepRef}
           type="button"

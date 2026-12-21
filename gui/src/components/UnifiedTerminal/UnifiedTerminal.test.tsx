@@ -360,4 +360,26 @@ describe("UnifiedTerminalCommand", () => {
     // Should show collapse option after expansion
     expect(screen.getByText(/Collapse/)).toBeInTheDocument();
   });
+
+  test("a non-zero exit is a warning and a timeout is an error", async () => {
+    const { rerender, container } = await renderWithProviders(
+      <UnifiedTerminalCommand
+        command={MOCK_COMMAND}
+        status="completed"
+        statusMessage="Command failed with exit code 1"
+      />,
+    );
+    expect(container.querySelector(".bg-warning")).not.toBeNull();
+    expect(container.querySelector(".bg-error")).toBeNull();
+
+    rerender(
+      <UnifiedTerminalCommand
+        command={MOCK_COMMAND}
+        status="completed"
+        statusMessage="Command timed out"
+      />,
+    );
+    expect(container.querySelector(".bg-error")).not.toBeNull();
+    expect(container.querySelector(".bg-warning")).toBeNull();
+  });
 });

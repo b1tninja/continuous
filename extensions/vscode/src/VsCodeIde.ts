@@ -21,6 +21,7 @@ import {
   IGNORE_FILE_NAMES,
   ignoreFileArgs,
   ripgrepOutcome,
+  searchableDirs,
 } from "./util/ripgrepArgs";
 import { getExtensionVersion, isExtensionPrerelease } from "./util/util";
 import { getExtensionUri, openEditorAndRevealRange } from "./util/vscode";
@@ -464,6 +465,13 @@ class VsCodeIde implements IDE {
       .map((t) => (t.input as vscode.TabInputText).uri.toString());
   }
 
+  /** The workspace folders that exist (see searchableDirs). */
+  private async existingWorkspaceDirs(): Promise<string[]> {
+    return searchableDirs(await this.getWorkspaceDirs(), (dir) =>
+      existsSync(vscode.Uri.parse(dir).fsPath),
+    );
+  }
+
   runRipgrepQuery(dirUri: string, args: string[]) {
     const relativeDir = vscode.Uri.parse(dirUri).fsPath;
     const ripGrepUri = vscode.Uri.joinPath(
@@ -484,7 +492,15 @@ class VsCodeIde implements IDE {
     });
 
     return new Promise<string>((resolve, reject) => {
-      p.on("error", reject);
+      p.on("error", (error: NodeJS.ErrnoException) => {
+        // ENOENT names the program, but a missing folder to run it in gives
+        // the same error
+        reject(
+          error.code === "ENOENT" && !existsSync(relativeDir)
+            ? new Error(`The folder ${relativeDir} does not exist`)
+            : error,
+        );
+      });
       p.on("close", (code) => {
         const outcome = ripgrepOutcome(code, output, errors);
         if (outcome.kind === "output") {
@@ -590,7 +606,7 @@ class VsCodeIde implements IDE {
     } else {
       const results: string[] = [];
       // Create a single combined ignore pattern using glob brace expansion
-      for (const dir of await this.getWorkspaceDirs()) {
+      for (const dir of await this.existingWorkspaceDirs()) {
         const dirResults = await this.runRipgrepQuery(dir, [
           "--files",
           "--iglob",
@@ -621,7 +637,7 @@ class VsCodeIde implements IDE {
     }
     const results: string[] = [];
 
-    for (const dir of await this.getWorkspaceDirs()) {
+    for (const dir of await this.existingWorkspaceDirs()) {
       const dirResults = await this.runRipgrepQuery(dir, [
         "-i", // Case-insensitive search
         ...this.ignoreArgs(dir),
