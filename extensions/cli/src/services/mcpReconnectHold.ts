@@ -1,5 +1,6 @@
 import { McpHealthRecorder } from "core/context/mcp/mcpHealth.js";
 import { MCP_RECONNECT_GRACE_MS } from "core/context/mcp/mcpReconnect.js";
+import { mcpShownStateForWebview } from "core/context/mcp/mcpStatusForWebview.js";
 
 import { logger } from "../util/logger.js";
 
@@ -23,6 +24,7 @@ export interface HeldLists {
 
 /** What of a connection the hold reads and writes */
 export interface HoldableConnection {
+  config?: unknown;
   status: string;
   tools: any[];
   prompts: any[];
@@ -104,14 +106,34 @@ export function publishedInfo<C extends WatchedConnection>(
   connection: C,
   now: number = Date.now(),
 ) {
-  const { client: _, held, recorder: _r, closing: _c, ...rest } = connection;
+  const {
+    client: _,
+    held: _h,
+    recorder: _r,
+    closing: _c,
+    ...rest
+  } = connection;
+  const held = activeHold(connection, now);
+  const health = recorderOf(connection).snapshot(
+    rest.status === "connected" ? undefined : held?.until,
+  );
   return {
     ...rest,
-    health: recorderOf(connection).snapshot(
-      rest.status !== "connected" && held && held.until > now
-        ? held.until
-        : undefined,
-    ),
+    // While held, the lists the request is offered: what reads the published
+    // connections (an agent file's exclusions) must name those same tools
+    ...(held && {
+      tools: held.tools,
+      prompts: held.prompts,
+      pendingTools: held.pendingTools,
+      pinChanges: held.pinChanges,
+    }),
+    // The server's own secrets are hidden in its error, as in the editor
+    health: mcpShownStateForWebview(
+      { errors: [], infos: [], health },
+      (connection.config ?? {}) as Parameters<
+        typeof mcpShownStateForWebview
+      >[1],
+    ).health,
   };
 }
 
@@ -139,13 +161,14 @@ export function reconnectReadiness(
   serverName: string,
   current: () => WatchedConnection | undefined,
 ) {
-  const connecting = (status?: string) =>
-    status === "connecting" || status === "reconnecting";
+  // Connected with its lists and approval marks read: until then the held
+  // marks answer, and a call must not run against the server yet
+  const ready = (c?: WatchedConnection) =>
+    c?.status === "connected" && Boolean(c.client) && !activeHold(c);
   return {
     get status() {
       const c = current();
-      // Connected, but its client is not there yet: still connecting
-      return c?.status === "connected" && !c.client
+      return c?.status === "connected" && !ready(c)
         ? "reconnecting"
         : (c?.status ?? "idle");
     },
@@ -162,8 +185,8 @@ export function reconnectReadiness(
       const end = Date.now() + ms;
       for (;;) {
         const c = current();
-        if (c?.status === "connected" && c.client) return true;
-        if (!connecting(c?.status) && c?.status !== "connected") return false;
+        if (ready(c)) return true;
+        if (!isConnecting(c?.status) && c?.status !== "connected") return false;
         if (Date.now() >= end) return false;
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
@@ -226,14 +249,21 @@ export function whenHoldEnds(
 
 /**
  * What a new connection starts with: empty lists, and from the connection it
- * replaces (a restart, a config reload) the counts and the hold.
+ * replaces (a restart, a config reload) the counts, and the hold when the
+ * server's entry is the same. A changed entry is not held, as in the editor:
+ * its tools may be another program's.
  */
-export function startAfter(previous?: HoldableConnection) {
+export function startAfter(
+  previous: HoldableConnection | undefined,
+  config: unknown,
+) {
+  const same =
+    previous && JSON.stringify(previous.config) === JSON.stringify(config);
   return {
     tools: [] as any[],
     prompts: [] as any[],
     recorder: previous?.recorder ?? new McpHealthRecorder(),
-    held: previous && activeHold(previous),
+    held: same ? activeHold(previous) : undefined,
   };
 }
 

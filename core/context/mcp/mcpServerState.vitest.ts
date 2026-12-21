@@ -410,7 +410,7 @@ describe("the counts", () => {
     });
   });
 
-  it("keep no argument and no result: the snapshot is numbers and the last connection error only", async () => {
+  it("keep no argument and no result: the snapshot is numbers, tool names and the last connection error only", async () => {
     const health = new McpHealthRecorder();
     const secretArgument = "argument-value-7f3a";
     const secretResult = "result-text-91bc";
@@ -573,5 +573,77 @@ describe("the sentence of a state", () => {
 
   it("a connected server needs no sentence", () => {
     expect(mcpStateSentence("connected", base, 1)).toBeUndefined();
+  });
+});
+
+describe("what a long error, a reconnect and a busy server show", () => {
+  const SECRET = "sk-live-0123456789abcdef0123";
+
+  it("a secret across the cut of a long error is not shown in part", () => {
+    const health = new McpHealthRecorder();
+    health.error(`${"x ".repeat(295)}${SECRET} and more`);
+    const out = mcpStatusForWebview({
+      errors: [],
+      infos: [],
+      prompts: [],
+      tools: [],
+      resources: [],
+      resourceTemplates: [],
+      isProtectedResource: false,
+      ...options("remote", { apiKey: SECRET }),
+      status: "error",
+      health: health.snapshot(),
+    } as MCPServerStatus);
+    expect(out.health?.lastError).not.toContain(SECRET.slice(0, 8));
+    expect(out.health!.lastError!.length).toBeLessThanOrEqual(601);
+  });
+
+  it("reconnecting says the last error, its first line, and when it was", () => {
+    expect(
+      mcpStateSentence(
+        "reconnecting",
+        {
+          ...new McpHealthRecorder().snapshot(),
+          lastDisconnectedAt: 92_000,
+          toolsHeldUntil: 122_000,
+          lastError: "The server stopped.\nstderr tail",
+          lastErrorAt: 92_000,
+        },
+        100_000,
+      ),
+    ).toBe(
+      "Disconnected 8 s ago. Connecting again; its tools stay offered for 22 s more. Last error 8 s ago: The server stopped.",
+    );
+  });
+
+  it("response time from five calls on, the longest wait, and the three tools called most", () => {
+    const health = new McpHealthRecorder();
+    for (const [tool, ms] of [
+      ["list", 10],
+      ["list", 900],
+      ["list", 20],
+      ["decompile", 30],
+    ] as const) {
+      health.call("ok", ms, tool);
+    }
+    expect(health.snapshot()).not.toHaveProperty("medianCallMs");
+    expect(health.snapshot()).not.toHaveProperty("slowestCallMs");
+    expect(health.snapshot()).not.toHaveProperty("longestWaitMs");
+    health.call("ok", 40, "decompile");
+    health.call("ok", 50, "rename");
+    health.call("ok", 60, "xrefs");
+    health.callWaited(2_000);
+    health.callWaited(500);
+    expect(health.snapshot()).toMatchObject({
+      medianCallMs: 40,
+      slowestCallMs: 900,
+      callsWaited: 2,
+      longestWaitMs: 2_000,
+      topTools: [
+        { name: "list", calls: 3 },
+        { name: "decompile", calls: 2 },
+        { name: "rename", calls: 1 },
+      ],
+    });
   });
 });

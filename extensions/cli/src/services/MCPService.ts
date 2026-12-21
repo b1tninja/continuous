@@ -455,7 +455,7 @@ export class MCPService
       client: null,
       status: "idle",
       warnings: [],
-      ...startAfter(previous),
+      ...startAfter(previous, serverConfig),
     };
     setConnectionStatus(connection, firstStatus(connection));
     const serverName = serverConfig.name;

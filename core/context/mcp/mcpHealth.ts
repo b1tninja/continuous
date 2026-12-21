@@ -1,23 +1,40 @@
-import type { MCPConnectionStatus, MCPServerHealth } from "../..";
+import type { MCPServerHealth } from "../..";
 
-/** The most of an error's text that is kept */
+/** The most of an error's text that is shown */
 export const MCP_HEALTH_ERROR_MAX = 600;
+
+/**
+ * The most that is kept. Far above what is shown: a text is scrubbed first and
+ * cut to MCP_HEALTH_ERROR_MAX after (mcpStatusForWebview.ts), so a secret the
+ * shown cut runs through is found whole.
+ */
+const ERROR_KEPT_MAX = 16_000;
+
+/** The durations the median is taken of: the latest sent calls */
+const RECENT_CALLS = 50;
+
+/** A median or a slowest of fewer calls than this says nothing */
+export const MCP_RESPONSE_TIME_MIN_CALLS = 5;
+
+/** The most tool names counted, and how many of them are shown */
+const TOOLS_COUNTED = 500;
+const TOP_TOOLS = 3;
 
 /** How a call to a server's tool ended */
 export type McpCallOutcome = "ok" | "failed" | "timed-out";
 
 /**
  * What one MCP server did since the editor (or `cn`) started: how often it
- * connected and went away, and how its calls went. Numbers, times and the
- * text of the last connection error, and nothing else: no method here takes
- * a tool's arguments or its result, so neither can be kept. Held in memory
+ * connected and went away, and how its calls went. Numbers, times, the names
+ * of the tools called and the text of the last connection error, and nothing
+ * else: no method here takes a tool's arguments or its result, so neither
+ * can be kept. Held in memory
  * only; nothing writes it to disk, and it starts again with the process.
  *
  * The editor's connection (MCPConnection) and the CLI's MCP service both
  * count with this class, so the two report the same things.
  */
 export class McpHealthRecorder {
-  private status: MCPConnectionStatus | "idle" = "not-connected";
   private since: number | undefined;
   private attemptStartedAt: number | undefined;
   private lastError: string | undefined;
@@ -27,6 +44,10 @@ export class McpHealthRecorder {
   private lastConnectMs: number | undefined;
   private lastCallMs: number | undefined;
   private lastToolListChangeAt: number | undefined;
+  private recentMs: number[] = [];
+  private slowestMs = 0;
+  private longestWaitMs: number | undefined;
+  private byTool = new Map<string, number>();
   private n = {
     connects: 0,
     disconnects: 0,
@@ -44,7 +65,6 @@ export class McpHealthRecorder {
   /** The connection's state changed from `was` to `next`. */
   state(was: string, next: string, now: number = Date.now()): void {
     if (was === next) return;
-    this.status = next as MCPConnectionStatus;
     this.since = now;
     if (next === "connecting" || next === "reconnecting") {
       this.attemptStartedAt = now;
@@ -70,16 +90,14 @@ export class McpHealthRecorder {
 
   /** A connection error: a failed connect, or a server that stopped. */
   error(text: string, now: number = Date.now()): void {
-    this.lastError =
-      text.length > MCP_HEALTH_ERROR_MAX
-        ? `${text.slice(0, MCP_HEALTH_ERROR_MAX)}…`
-        : text;
+    this.lastError = text.slice(0, ERROR_KEPT_MAX);
     this.lastErrorAt = now;
   }
 
-  /** A call waited for the server to finish connecting. */
-  callWaited(): void {
+  /** A call waited `ms` for the server to finish connecting. */
+  callWaited(ms: number): void {
     this.n.callsWaited++;
+    this.longestWaitMs = Math.max(this.longestWaitMs ?? 0, Math.round(ms));
   }
 
   /** A call was answered without reaching the server: it was not connected. */
@@ -88,13 +106,22 @@ export class McpHealthRecorder {
   }
 
   /** A call was sent to the server and ended after `ms`. */
-  call(outcome: McpCallOutcome, ms: number): void {
+  call(outcome: McpCallOutcome, ms: number, tool?: string): void {
     const took = Math.max(0, Math.round(ms));
     this.n.calls++;
     if (outcome !== "ok") this.n.callsFailed++;
     if (outcome === "timed-out") this.n.callsTimedOut++;
     this.n.totalCallMs += took;
     this.lastCallMs = took;
+    this.slowestMs = Math.max(this.slowestMs, took);
+    this.recentMs.push(took);
+    if (this.recentMs.length > RECENT_CALLS) this.recentMs.shift();
+    if (
+      tool !== undefined &&
+      (this.byTool.has(tool) || this.byTool.size < TOOLS_COUNTED)
+    ) {
+      this.byTool.set(tool, (this.byTool.get(tool) ?? 0) + 1);
+    }
   }
 
   /** The server said its tool list changed; `reloaded`: the config was reloaded for it. */
@@ -109,6 +136,7 @@ export class McpHealthRecorder {
    * a server that was never called has no `lastCallMs`.
    */
   snapshot(toolsHeldUntil?: number): MCPServerHealth {
+    const timed = this.n.calls >= MCP_RESPONSE_TIME_MIN_CALLS;
     return {
       ...this.n,
       ...defined({
@@ -121,9 +149,28 @@ export class McpHealthRecorder {
         lastConnectMs: this.lastConnectMs,
         lastCallMs: this.lastCallMs,
         lastToolListChangeAt: this.lastToolListChangeAt,
+        longestWaitMs: this.longestWaitMs,
+        medianCallMs: timed ? median(this.recentMs) : undefined,
+        slowestCallMs: timed ? this.slowestMs : undefined,
+        topTools: this.byTool.size ? this.topTools() : undefined,
       }),
     };
   }
+
+  private topTools() {
+    return [...this.byTool]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, TOP_TOOLS)
+      .map(([name, calls]) => ({ name, calls }));
+  }
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2
+    ? sorted[mid]
+    : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
 }
 
 function defined<T extends Record<string, unknown>>(values: T): Partial<T> {
@@ -150,14 +197,20 @@ export async function countMcpCall<T>(
   run: () => Promise<T>,
   failed: (result: T) => boolean = () => false,
   now: () => number = Date.now,
+  /** The tool's name, for "most called" */
+  tool?: string,
 ): Promise<T> {
   const started = now();
   try {
     const result = await run();
-    health.call(failed(result) ? "failed" : "ok", now() - started);
+    health.call(failed(result) ? "failed" : "ok", now() - started, tool);
     return result;
   } catch (e) {
-    health.call(isMcpTimeout(e) ? "timed-out" : "failed", now() - started);
+    health.call(
+      isMcpTimeout(e) ? "timed-out" : "failed",
+      now() - started,
+      tool,
+    );
     throw e;
   }
 }

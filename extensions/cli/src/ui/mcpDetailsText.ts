@@ -42,6 +42,13 @@ function known<T>(
   return value === undefined ? otherwise : text(value);
 }
 
+function responseTime(h: NonNullable<MCPConnectionInfo["health"]>): string {
+  if (h.medianCallMs !== undefined && h.slowestCallMs !== undefined) {
+    return `median ${mcpElapsed(h.medianCallMs)}, slowest ${mcpElapsed(h.slowestCallMs)}`;
+  }
+  return h.calls > 0 ? "unspecified under five calls" : NONE_YET;
+}
+
 export function mcpDetailLines(
   conn: Pick<MCPConnectionInfo, "status" | "health">,
   now: number = Date.now(),
@@ -60,6 +67,9 @@ export function mcpDetailLines(
     `Tool-list changes: ${h.toolListChanges} received, ${h.toolListReloads} changed the list`,
     `Calls: ${h.calls}, failed: ${h.callsFailed}, timed out: ${h.callsTimedOut}, waited for the server: ${h.callsWaited}, not sent: ${h.callsNotSent}`,
     `Call time: ${total}${known(h.lastCallMs, (ms) => `, last ${mcpElapsed(ms)}`)}`,
+    `Longest wait: ${known(h.longestWaitMs, mcpElapsed, NONE_YET)}`,
+    `Response time: ${responseTime(h)}`,
+    `Most called: ${known(h.topTools, (tools) => tools.map((t) => `${t.name} (${t.calls})`).join(", "), NONE_YET)}`,
   ];
 }
 

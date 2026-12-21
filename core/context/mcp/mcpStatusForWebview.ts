@@ -13,6 +13,7 @@ import { maskCommandForDisplay } from "../../tools/permissions/displayMask";
 import { scrubForDisk } from "../../util/secretScan";
 import type { MCPManagerSingleton, McpShownState } from "./MCPManagerSingleton";
 import { knownValueMatcher } from "../../util/secretScan/knownValues";
+import { MCP_HEALTH_ERROR_MAX } from "./mcpHealth";
 
 /**
  * A server's status as the settings page gets it. The status carries the
@@ -94,19 +95,30 @@ function scrubHealth(
   health: MCPServerHealth,
   scrub: (text: string) => string,
 ): MCPServerHealth {
-  return health.lastError === undefined
-    ? health
-    : { ...health, lastError: scrub(health.lastError) };
+  if (health.lastError === undefined) return health;
+  // Scrubbed first and cut after: a cut secret would no longer be recognised
+  const text = scrub(health.lastError);
+  return {
+    ...health,
+    lastError:
+      text.length > MCP_HEALTH_ERROR_MAX
+        ? `${text.slice(0, MCP_HEALTH_ERROR_MAX)}…`
+        : text,
+  };
 }
 
 /** Every server's state of now, scrubbed: what `mcp/states` carries. */
 export function mcpShownStatesForWebview(
   manager: Pick<MCPManagerSingleton, "shownStates" | "getConnection">,
 ): McpShownState[] {
-  return manager.shownStates().map((shown) => {
-    const options = manager.getConnection(shown.id)?.options;
-    return options ? mcpShownStateForWebview(shown, options) : shown;
-  });
+  return manager
+    .shownStates()
+    .map((shown) =>
+      mcpShownStateForWebview(
+        shown,
+        manager.getConnection(shown.id)?.options ?? ({} as InternalMcpOptions),
+      ),
+    );
 }
 
 /**

@@ -150,6 +150,8 @@ async function callToolFromUri(
             extras.abortSignal,
           ),
         (answer) => answer.isError === true,
+        Date.now,
+        toolName,
       );
 
       // It ran, so it was approved: pin its definition (mcpToolPins.ts)

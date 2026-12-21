@@ -3091,7 +3091,7 @@ export type MCPConnectionStatus =
 /**
  * What one MCP server did since the editor started (core/context/mcp/
  * mcpHealth.ts). Counts, times in milliseconds since the epoch, lengths in
- * milliseconds, and the text of the last connection error. Never a tool's
+ * milliseconds, tool names, and the text of the last connection error. Never a tool's
  * arguments or its result. Held in memory only. A time or a length that does
  * not exist yet is absent, not zero.
  */
@@ -3127,6 +3127,14 @@ export interface MCPServerHealth {
   totalCallMs: number;
   /** The time the last sent call took */
   lastCallMs?: number;
+  /** The longest a call waited for the server to connect */
+  longestWaitMs?: number;
+  /** Of the latest calls; absent under five calls */
+  medianCallMs?: number;
+  /** Of all calls; absent under five calls */
+  slowestCallMs?: number;
+  /** The three tools called most */
+  topTools?: { name: string; calls: number }[];
   /** Times the server said its tool list changed */
   toolListChanges: number;
   /** Of those, the times the config was reloaded for it */

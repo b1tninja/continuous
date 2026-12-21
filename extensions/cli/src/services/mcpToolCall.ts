@@ -46,6 +46,9 @@ export function callToolCounted(
     health,
     () => callToolPausingForForms(...call),
     (answer) => (answer as { isError?: unknown })?.isError === true,
+    Date.now,
+    // The tool's name: callToolPausingForForms(client, server, name, ...)
+    call[2],
   );
 }
 

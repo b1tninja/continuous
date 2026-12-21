@@ -331,3 +331,68 @@ describe("the counts", () => {
     }
   });
 });
+
+describe("what a reconnect publishes and runs", () => {
+  it("the published connection keeps its tools, so an agent file's exclusions still name them", async () => {
+    await started();
+    made.gates.push(new Promise<void>(() => {}));
+    void service.restartServer("ghidra");
+    await vi.waitFor(() => expect(made.clients).toHaveLength(2));
+    expect(info(service).status).toBe("reconnecting");
+    expect(info(service).tools.map((t) => t.name)).toEqual([
+      "decompile",
+      "list",
+    ]);
+  });
+
+  it("a server whose entry changed in the config is not held, as in the editor", async () => {
+    await started();
+    made.gates.push(new Promise<void>(() => {}));
+    void service.initialize(
+      {
+        ...assistant,
+        mcpServers: [{ name: "ghidra", command: "other-mcp" }],
+      } as unknown as AssistantConfig,
+      true,
+      false,
+    );
+    await vi.waitFor(() => expect(made.clients).toHaveLength(2));
+    expect(service.getState().tools).toEqual([]);
+  });
+
+  it("a waiting call runs only once the new tool list has been read", async () => {
+    await started();
+    const pins = deferred();
+    (service as any).refreshPins = () => pins.promise;
+    const restart = service.restartServer("ghidra");
+    await vi.waitFor(() => expect(made.clients).toHaveLength(2));
+    const call = service.runTool("list", {}, "ghidra");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(made.clients[1].callTool).not.toHaveBeenCalled();
+    pins.resolve();
+    await restart;
+    await call;
+    expect(made.clients[1].callTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("the last error is published with the server's own secrets hidden", async () => {
+    const secret = "sk-live-0123456789abcdef0123";
+    made.gates.push(Promise.reject(new Error(`401 for token ${secret}`)));
+    service = new MCPService();
+    (service as any).refreshPins = async () => {};
+    (service as any).recordPins = async () => {};
+    await service.initialize(
+      {
+        ...assistant,
+        mcpServers: [
+          { name: "ghidra", command: "ghidra-mcp", env: { TOKEN: secret } },
+        ],
+      } as unknown as AssistantConfig,
+      true,
+      false,
+    );
+    expect(info(service).health?.lastError).toContain("401 for token");
+    expect(mcpStatusText(service.getState().connections)).not.toContain(secret);
+    expect(JSON.stringify(info(service).health)).not.toContain(secret);
+  });
+});

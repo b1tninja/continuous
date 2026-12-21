@@ -32,6 +32,17 @@ function heldPart(
     : undefined;
 }
 
+/** " Last error 8 s ago: <its first line>", or nothing when there was none */
+function lastErrorPart(
+  health: MCPServerHealth | undefined,
+  now: number,
+): string {
+  if (health?.lastError === undefined) return "";
+  const at = health.lastErrorAt;
+  const when = at !== undefined ? ` ${mcpDuration(now - at)} ago` : "";
+  return ` Last error${when}: ${health.lastError.split("\n", 1)[0]}`;
+}
+
 /**
  * The sentence for a state that needs one. Nothing for a server that is
  * connected, off, or that was never started: the label says it all.
@@ -50,7 +61,7 @@ export function mcpStateSentence(
       ? `Disconnected ${mcpDuration(now - lostAt)} ago.`
       : undefined;
   if (status === "reconnecting") {
-    return `${lost ?? "Disconnected."} Connecting again; ${held ?? "its tools are not offered until it is back"}.`;
+    return `${lost ?? "Disconnected."} Connecting again; ${held ?? "its tools are not offered until it is back"}.${lastErrorPart(health, now)}`;
   }
   if (status === "error") {
     if (!lost) {

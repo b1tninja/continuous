@@ -75,6 +75,14 @@ describe("the rows of a server's Details", () => {
     }
   });
 
+  it("response time is unspecified under five calls, and no tool is most called yet", () => {
+    const none = mcpCallRows(NEVER_USED);
+    expect(value(none, "response-time")).toBe(NONE_YET);
+    expect(value(none, "most-called")).toBe(NONE_YET);
+    const few = mcpCallRows({ ...NEVER_USED, calls: 4 });
+    expect(value(few, "response-time")).toBe("unspecified under five calls");
+  });
+
   it("a status without counts (an older core) says unspecified, not a number", () => {
     const connection = mcpConnectionRows(server(), 50_000);
     for (const key of [
@@ -131,15 +139,26 @@ describe("the rows of a server's Details", () => {
     );
     expect(value(connection, "transport")).toBe("stdio: ghidra-mcp --port 9");
 
-    const calls = mcpCallRows(health);
+    const calls = mcpCallRows({
+      ...health,
+      medianCallMs: 210,
+      slowestCallMs: 9_000,
+      longestWaitMs: 2_500,
+      topTools: [
+        { name: "decompile", calls: 9 },
+        { name: "list", calls: 3 },
+      ],
+    });
     expect(calls.map((r) => r.value)).toEqual([
       "12",
       "2",
       "1",
-      "1",
+      "1, longest 2.5 s",
       "0",
       "15 s",
       "180 ms",
+      "median 210 ms, slowest 9.0 s",
+      "decompile (9), list (3)",
     ]);
   });
 });

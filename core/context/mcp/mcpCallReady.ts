@@ -26,8 +26,10 @@ export async function mcpCallReady(
   if (connection.status === "connected") return;
   const waited =
     connection.status === "connecting" || connection.status === "reconnecting";
-  if (waited) connection.health?.callWaited();
-  if (await connection.waitUntilConnected(waitMs)) return;
+  const started = Date.now();
+  const ready = await connection.waitUntilConnected(waitMs);
+  if (waited) connection.health?.callWaited(Date.now() - started);
+  if (ready) return;
   connection.health?.callNotSent();
   throw new Error(mcpUnavailableText(connection, toolName, waited, waitMs));
 }
