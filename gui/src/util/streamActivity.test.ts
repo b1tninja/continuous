@@ -1,4 +1,5 @@
 import type { ToolCallState } from "core";
+import { newOutputMeter, noteOutput } from "core/llm/outputRate";
 import { describe, expect, it } from "vitest";
 import type {
   ChatHistoryItemWithMessageId,
@@ -241,7 +242,7 @@ describe("describeActivity", () => {
     ).toBeUndefined();
     const a = describeActivity(i, T0 + 21_000);
     expect(a.text).toBe("Writing a reply, 5 characters");
-    expect(a.hint).toBe("nothing for 20 s, the server may be stalled");
+    expect(a.hint).toBe("no data for 20 s, the server may be stalled");
     expect(a.hintDetail).toContain("ends on its own after 2 minutes");
     // Never asks for the same thing again
     expect(`${a.hint} ${a.hintDetail}`).not.toMatch(/retry|try again/i);
@@ -263,7 +264,7 @@ describe("describeActivity", () => {
       T0 + 31_000,
     );
     expect(a.phase).toBe("writing");
-    expect(a.hint).toBe("nothing for 30 s, tool calls arrive whole");
+    expect(a.hint).toBe("no data for 30 s, tool calls arrive whole");
     // No size or rate is made up for the call that has not arrived
     expect(a.text).toBe("Writing a reply, 22 characters");
   });
@@ -446,6 +447,142 @@ describe("describeActivity", () => {
     expect(activityPhase(input({ ...base, last: assistant("hi") }))).toBe(
       "writing",
     );
+  });
+});
+
+describe("the live output rate on the line", () => {
+  /** `perSecond` characters a second from T0 + `from` to T0 + `to` */
+  function meter(from: number, to: number, perSecond = 400) {
+    const m = newOutputMeter();
+    for (let t = from; t <= to; t += 100) noteOutput(m, T0 + t, perSecond / 10);
+    return m;
+  }
+  const writing = (to: number, over: object = {}) =>
+    input({
+      stream: {
+        sentAt: T0,
+        lastDataAt: T0 + to,
+        silenceLimitMs: 120_000,
+        output: meter(1_000, to),
+        ...over,
+      },
+      last: assistant("hello"),
+    });
+
+  it("adds the rate to a reply being written, as an estimate said with about", () => {
+    const a = describeActivity(writing(6_000), T0 + 6_000);
+    expect(a.text).toMatch(
+      /^Writing a reply, 5 characters, about 1\d\d tok\/s$/,
+    );
+  });
+
+  it("gives no rate in the first second of output", () => {
+    const a = describeActivity(writing(1_800), T0 + 1_800);
+    expect(a.text).toBe("Writing a reply, 5 characters");
+  });
+
+  it("says a measured rate without about when the provider counts as it streams", () => {
+    const output = newOutputMeter();
+    for (let i = 0; i <= 40; i++) {
+      noteOutput(output, T0 + 1_000 + i * 100, 40, 1 + i * 5);
+    }
+    const a = describeActivity(
+      input({
+        stream: { sentAt: T0, lastDataAt: T0 + 5_000, output },
+        last: assistant("hello"),
+      }),
+      T0 + 5_000,
+    );
+    expect(a.text).toBe("Writing a reply, 5 characters, 50 tok/s");
+  });
+
+  it("adds it to thinking and to a tool call being written", () => {
+    const thinking = describeActivity(
+      input({
+        stream: {
+          sentAt: T0,
+          lastDataAt: T0 + 6_000,
+          output: meter(1_000, 6_000),
+        },
+        last: {
+          message: { id: "t", role: "thinking", content: "hm" },
+          contextItems: [],
+          createdAt: T0 + 1_000,
+        },
+      }),
+      T0 + 6_000,
+    );
+    expect(thinking.text).toMatch(/^Thinking, 5 s, about 1\d\d tok\/s$/);
+
+    const tool = describeActivity(
+      input({
+        stream: {
+          sentAt: T0,
+          lastDataAt: T0 + 6_000,
+          output: meter(1_000, 6_000),
+        },
+        last: assistant("", {
+          toolCallStates: [
+            call("create_new_file", '{"filepath": "a.ts", "contents": "x', {
+              filepath: "a.ts",
+              contents: "x",
+            }),
+          ],
+        }),
+      }),
+      T0 + 6_000,
+    );
+    expect(tool.text).toMatch(
+      /^Writing create_new_file a\.ts: 1 character so far, about 1\d\d tok\/s$/,
+    );
+  });
+
+  it("gives a call that has arrived whole no rate: nothing is being written", () => {
+    const a = describeActivity(
+      input({
+        stream: {
+          sentAt: T0,
+          lastDataAt: T0 + 6_000,
+          output: meter(1_000, 6_000),
+        },
+        last: assistant("", {
+          toolCallStates: [
+            call("create_new_file", '{"filepath": "a.ts", "contents": "x"}', {
+              filepath: "a.ts",
+              contents: "x",
+            }),
+          ],
+        }),
+      }),
+      T0 + 6_000,
+    );
+    expect(a.text).not.toContain("tok/s");
+  });
+
+  it("lets the rate fall and go when the stream is quiet, then says no data instead", () => {
+    const i = writing(6_000);
+    const rateAt = (ms: number) =>
+      Number(/about ([\d.]+) tok/.exec(describeActivity(i, T0 + ms).text)?.[1]);
+    expect(rateAt(7_500)).toBeLessThan(rateAt(6_000));
+    // The window is empty: no rate, and not yet a stall
+    const quiet = describeActivity(i, T0 + 12_000);
+    expect(quiet.text).toBe("Writing a reply, 5 characters");
+    expect(quiet.hint).toBeUndefined();
+    // A stall: the silence, and never a rate beside it
+    const stalled = describeActivity(i, T0 + 6_000 + SILENCE_HINT_MS);
+    expect(stalled.hint).toBe("no data for 15 s, the server may be stalled");
+    expect(stalled.text).toBe("Writing a reply, 5 characters");
+    const later = describeActivity(i, T0 + 18_000 + SILENCE_HINT_MS);
+    expect(later.hint).toBe("no data for 27 s, the server may be stalled");
+    expect(`${later.text} ${later.hint}`).not.toContain("tok/s");
+  });
+
+  it("shows no rate once the stream has ended or a tool runs", () => {
+    const ended = describeActivity(
+      writing(6_000, { endedAt: T0 + 6_100 }),
+      T0 + 6_200,
+    );
+    expect(ended.text).not.toContain("tok/s");
   });
 });
 

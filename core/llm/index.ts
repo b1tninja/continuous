@@ -92,6 +92,7 @@ import {
   type LimitInputs,
   type MaxTokensSource,
 } from "./providerModelLimits.js";
+import { ioMonitor } from "./ioRecord.js";
 import { RequestTimer, withTiming } from "./requestTiming.js";
 import { withServerTimings } from "./serverTimings.js";
 import { withResponseInfo } from "./utils/cacheStats.js";
@@ -1895,6 +1896,25 @@ export abstract class BaseLLM implements ILLM {
     // J15: what the request does and how fast, from its own stream. Started
     // again when the request goes out (after any /props probe below).
     let timer = new RequestTimer();
+    // Tries after a failed one, for the I/O record (ioRecord.ts)
+    let retries = 0;
+    const recordIo = (
+      outcome: InteractionStatus,
+      timing: RequestTiming,
+      requestUsage: Usage | undefined,
+    ) => {
+      if (outcome === "in_progress") return;
+      // Counts and durations only; memory only
+      ioMonitor.recordModelRequest({
+        provider: this.providerName,
+        model: completionOptions.model,
+        title: this.title,
+        outcome,
+        usage: requestUsage,
+        timing,
+        retries,
+      });
+    };
 
     try {
       if (this.templateMessages) {
@@ -1987,6 +2007,9 @@ export abstract class BaseLLM implements ILLM {
           for await (const chunk of iterable) {
             // Not part of the reply: passed on, not logged or timed
             if (isRetryNoticeMessage(chunk)) {
+              if (chunk.role === "assistant" && chunk.retryNotice !== "end") {
+                retries++;
+              }
               yield chunk;
               continue;
             }
@@ -2027,6 +2050,9 @@ export abstract class BaseLLM implements ILLM {
           )) {
             // Not part of the reply: passed on, not logged or timed
             if (isRetryNoticeMessage(chunk)) {
+              if (chunk.role === "assistant" && chunk.retryNotice !== "end") {
+                retries++;
+              }
               yield chunk;
               continue;
             }
@@ -2055,6 +2081,7 @@ export abstract class BaseLLM implements ILLM {
         });
       }
 
+      const timing = timer.finish(usage);
       status = this._logEnd(
         completionOptions.model,
         prompt,
@@ -2063,8 +2090,9 @@ export abstract class BaseLLM implements ILLM {
         interaction,
         usage,
         undefined,
-        timer.finish(usage),
+        timing,
       );
+      recordIo(status, timing, usage);
     } catch (e) {
       this._learnFromContextOverflow(e, completionOptions.model, messages);
       Logger.error(e as Error, {
@@ -2076,6 +2104,7 @@ export abstract class BaseLLM implements ILLM {
         templateMessages: !!this.templateMessages,
       });
 
+      const timing = timer.finish(usage, { stopped: true });
       status = this._logEnd(
         completionOptions.model,
         prompt,
@@ -2084,20 +2113,26 @@ export abstract class BaseLLM implements ILLM {
         interaction,
         usage,
         e,
-        timer.finish(usage, { stopped: true }),
+        timing,
       );
+      recordIo(status, timing, usage);
       throw await this.asLocalServerError(e);
     } finally {
       if (status === "in_progress") {
-        this._logEnd(
-          completionOptions.model,
-          prompt,
-          completion.join(""),
-          undefined,
-          interaction,
+        const timing = timer.finish(usage, { stopped: true });
+        recordIo(
+          this._logEnd(
+            completionOptions.model,
+            prompt,
+            completion.join(""),
+            undefined,
+            interaction,
+            usage,
+            "cancel",
+            timing,
+          ),
+          timing,
           usage,
-          "cancel",
-          timer.finish(usage, { stopped: true }),
         );
       }
     }

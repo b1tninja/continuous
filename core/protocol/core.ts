@@ -56,6 +56,7 @@ import type {
   SaveProviderInstanceRequest,
   SaveProviderInstanceResult,
 } from "../config/providers/types";
+import type { IoSnapshot } from "../llm/ioRecord.js";
 import type { TrashSessionResult } from "../util/history.js";
 import type { SessionSearchResult } from "../util/sessionSearch.js";
 import type { TrashedSession } from "../util/sessionTrash.js";
@@ -310,6 +311,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     SessionSearchResult,
   ];
   "devdata/log": [DevDataLogEvent, void];
+  /**
+   * The I/O record since the app started (llm/ioRecord.ts): counts and
+   * durations per model, from memory. A view asks while it is open.
+   */
+  "ioMonitor/record": [undefined, IoSnapshot];
   "config/addOpenAiKey": [string, void];
   "config/addModel": [
     {

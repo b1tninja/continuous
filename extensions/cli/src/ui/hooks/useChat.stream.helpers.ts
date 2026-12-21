@@ -4,6 +4,7 @@ import type {
   ToolCallState,
   ToolStatus,
 } from "core/index.js";
+import type { OutputReading } from "core/llm/outputRate.js";
 
 import { ALL_BUILT_IN_TOOLS } from "src/tools/allBuiltIns.js";
 import { logger } from "src/util/logger.js";
@@ -27,6 +28,8 @@ interface CreateStreamCallbacksOptions {
   onRecoveryHold?: (holding: boolean) => void;
   /** The spinner row's prompt-reading line; undefined once the reading is over */
   onPromptProgress?: (progress: PromptProgress | undefined) => void;
+  /** The status row's output reading; undefined once the reply has ended */
+  onOutputReading?: (reading: OutputReading | undefined) => void;
   /** The reply's reasoning as it streams, for the live thinking view */
   onReasoning?: (text: string) => void;
   /** The reply's reasoning has ended (it is kept on the reply's item) */
@@ -47,6 +50,7 @@ export function createStreamCallbacks(
     onShowStatusMessage,
     onRecoveryHold,
     onPromptProgress,
+    onOutputReading,
     onReasoning,
     onReasoningDone,
   } = options;
@@ -69,6 +73,9 @@ export function createStreamCallbacks(
     onPromptProgress: (progress: PromptProgress | undefined) => {
       onPromptProgress?.(progress);
     },
+
+    // Only when a row shows it: the stream counts for nobody otherwise
+    ...(onOutputReading && { onOutputReading }),
 
     // A notice about the request (a reply cut off at the output limit, say)
     onStatusMessage: (message: string) => {

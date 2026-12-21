@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../../../context/MockIdeMessenger";
 import {
@@ -13,6 +14,7 @@ import {
   setRecoveryHold,
   streamUpdate,
 } from "../../../../redux/slices/sessionSlice";
+import { useAppSelector } from "../../../../redux/hooks";
 import { setupStore } from "../../../../redux/store";
 import { renderWithProviders } from "../../../../util/test/render";
 import { getAnnouncement, resetAnnouncer } from "../../../a11y/announcer";
@@ -216,7 +218,7 @@ describe("StreamingToolbar activity line", () => {
     const stop = screen.getByRole("button", { name: /stop/i });
     await tick(16_000);
     expect(screen.getByTestId("activity-hint").textContent).toContain(
-      "Nothing for 16 s, the server may be stalled",
+      "No data for 16 s, the server may be stalled",
     );
     // The same button, still there, and a pointer click stops at once
     expect(screen.getByRole("button", { name: /stop/i })).toBe(stop);
@@ -233,8 +235,119 @@ describe("StreamingToolbar activity line", () => {
     await tick(20_000);
     expect(line().textContent).toContain("Writing a reply, 3 characters");
     expect(line().textContent).toContain(
-      "Nothing for 20 s, tool calls arrive whole",
+      "No data for 20 s, tool calls arrive whole",
     );
+  });
+
+  /** A reply streaming at 400 characters a second for `ms`, a batch every 50 ms */
+  async function write(
+    store: Awaited<ReturnType<typeof streaming>>,
+    ms: number,
+  ) {
+    for (let t = 0; t < ms; t += 50) {
+      await act(async () => {
+        store.dispatch(
+          streamUpdate([{ role: "assistant", content: "x".repeat(20) }]),
+        );
+        vi.advanceTimersByTime(50);
+      });
+    }
+  }
+
+  it("shows the output rate while a reply streams, labelled as an estimate", async () => {
+    const store = await streaming();
+    await write(store, 500);
+    // Under a second of output: no rate yet
+    expect(line().textContent).not.toContain("tok/s");
+    await write(store, 3_500);
+    // 400 characters a second, at four characters a token
+    expect(line().textContent).toMatch(
+      /Writing a reply, 1\.6k characters, about 1\d\d tok\/s/,
+    );
+    expect(line().getAttribute("title")).toMatch(/about 1\d\d tok\/s/);
+  });
+
+  it("lets the rate fall and clear when the stream goes quiet, then says no data, and resumes", async () => {
+    const store = await streaming();
+    await write(store, 4_000);
+    const rate = () =>
+      Number(/about ([\d.]+) tok\/s/.exec(line().textContent ?? "")?.[1]);
+    const live = rate();
+    expect(live).toBeGreaterThan(90);
+    await tick(1_500);
+    expect(rate()).toBeLessThan(live);
+    await tick(2_000);
+    // Nothing in the last three seconds: no rate is shown, not the last one
+    expect(line().textContent).not.toContain("tok/s");
+    expect(screen.queryByTestId("activity-hint")).toBeNull();
+    await tick(11_500);
+    expect(screen.getByTestId("activity-hint").textContent).toContain(
+      "No data for 15 s",
+    );
+    expect(line().textContent).not.toContain("tok/s");
+    await tick(5_000);
+    expect(screen.getByTestId("activity-hint").textContent).toContain(
+      "No data for 20 s",
+    );
+    // Data again: the silence goes and a rate returns
+    await write(store, 2_000);
+    expect(screen.queryByTestId("activity-hint")).toBeNull();
+    expect(line().textContent).toMatch(/about \d+ tok\/s/);
+  });
+
+  it("updates the rate on its tick, not on every batch, and never renders the message list", async () => {
+    let toolbarRenders = 0;
+    let listRenders = 0;
+    // What the chat's message list reads: the history's length and each item
+    function MessageList() {
+      listRenders++;
+      const count = useAppSelector((state) => state.session.history.length);
+      return <div data-testid="message-list">{count}</div>;
+    }
+    const ideMessenger = new MockIdeMessenger();
+    const store = setupStore({ ideMessenger });
+    await renderWithProviders(
+      <>
+        <MessageList />
+        <Profiler id="toolbar" onRender={() => toolbarRenders++}>
+          <StreamingToolbar onStop={vi.fn()} />
+        </Profiler>
+      </>,
+      { store, mockIdeMessenger: ideMessenger },
+    );
+    await act(async () => {
+      store.dispatch(
+        newSession({
+          sessionId: "s",
+          title: "t",
+          workspaceDirectory: "",
+          history: [
+            { message: { role: "user", content: "hi" }, contextItems: [] },
+            { message: { role: "assistant", content: "" }, contextItems: [] },
+          ],
+        } as any),
+      );
+      store.dispatch(setActive());
+      store.dispatch(noteStreamSent({ sentAt: Date.now() }));
+    });
+    await write(store, 2_000);
+    toolbarRenders = 0;
+    listRenders = 0;
+
+    // Two seconds of a fast stream: 40 batches, each changing the rate
+    await write(store, 2_000);
+    expect(line().textContent).toMatch(/about 1\d\d tok\/s/);
+    // A few times a second at most (the 500 ms tick), not once per batch
+    expect(toolbarRenders).toBeGreaterThan(0);
+    expect(toolbarRenders).toBeLessThanOrEqual(6);
+    expect(listRenders).toBe(0);
+
+    // The rate falling and the silence showing render the line only
+    await tick(20_000);
+    expect(screen.getByTestId("activity-hint").textContent).toContain(
+      "No data for 20 s",
+    );
+    expect(listRenders).toBe(0);
   });
 
   it("checks the written calls once the stream has ended", async () => {

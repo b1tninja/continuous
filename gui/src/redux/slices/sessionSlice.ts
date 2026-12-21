@@ -46,6 +46,11 @@ import {
   isPhantomToolCall,
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls";
+import {
+  newOutputMeter,
+  noteOutputMessages,
+  type OutputMeter,
+} from "core/llm/outputRate";
 import { addRequestUsage } from "core/llm/utils/sessionUsage";
 import { addFileSnapshot } from "core/util/checkpoints";
 import { NEW_SESSION_TITLE } from "core/util/constants";
@@ -216,11 +221,20 @@ function openCallsOfReply(
   return undefined;
 }
 
-/** A batch of the current request's stream arrived (SessionState.streamActivity) */
-function noteStreamData(state: SessionState): void {
+/**
+ * A batch of the current request's stream arrived
+ * (SessionState.streamActivity). `messages` are the batch's chunks of the
+ * reply: what they add is counted for the live output rate
+ * (core/llm/outputRate.ts), sizes and times only.
+ */
+function noteStreamData(state: SessionState, messages?: ChatMessage[]): void {
   const activity = state.streamActivity;
   if (activity && activity.endedAt === undefined) {
-    activity.lastDataAt = Date.now();
+    const now = Date.now();
+    activity.lastDataAt = now;
+    if (messages?.length) {
+      noteOutputMessages((activity.output ??= newOutputMeter()), now, messages);
+    }
   }
 }
 
@@ -626,6 +640,12 @@ export interface StreamActivityState {
   lastDataAt?: number;
   /** The stream ended; tool calls may still be checked or run */
   endedAt?: number;
+  /**
+   * What the reply has delivered, for the live output rate on the activity
+   * line (core/llm/outputRate.ts): counts and arrival times of the last few
+   * seconds, never text
+   */
+  output?: OutputMeter;
   /**
    * The provider sends a tool call only once it is complete (Ollama, Gemini),
    * so a long call shows nothing until it arrives
@@ -1224,7 +1244,9 @@ export const sessionSlice = createSlice({
       state,
       {
         payload,
-      }: PayloadAction<Omit<StreamActivityState, "lastDataAt" | "endedAt">>,
+      }: PayloadAction<
+        Omit<StreamActivityState, "lastDataAt" | "endedAt" | "output">
+      >,
     ) => {
       state.streamActivity = { ...payload };
     },
@@ -1302,7 +1324,7 @@ export const sessionSlice = createSlice({
       state.streamAborter = new AbortController();
     },
     streamUpdate: (state, action: PayloadAction<ChatMessage[]>) => {
-      noteStreamData(state);
+      noteStreamData(state, action.payload);
       if (state.history.length) {
         for (const message of action.payload) {
           let lastItem = state.history[state.history.length - 1];

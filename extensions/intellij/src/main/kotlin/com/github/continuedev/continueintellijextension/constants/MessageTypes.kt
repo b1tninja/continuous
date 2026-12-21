@@ -101,6 +101,7 @@ class MessageTypes {
             "history/emptyTrash",
             "history/search",
             "devdata/log",
+            "ioMonitor/record",
             "config/addModel",
             "config/newPromptFile",
             "config/newAssistantFile",

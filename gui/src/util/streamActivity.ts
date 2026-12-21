@@ -1,4 +1,5 @@
 import type { ModelDescription, PromptProgress, ToolCallState } from "core";
+import { formatNoData, outputStatus } from "core/llm/outputRate";
 import { STALL_MS } from "core/llm/requestTiming";
 import { describeSilence } from "core/llm/streamDeadline";
 import {
@@ -19,7 +20,12 @@ import { formatPromptProgress, RECOVERY_HOLD_TEXT } from "./promptProgress";
  * The activity line above the input while the agent works: which phase the
  * turn is in, derived from what the stream has delivered to redux and a
  * clock. Every number on it is measured (a count of what arrived, or this
- * client's clock); a phase with nothing measured says only its name.
+ * client's clock); a phase with nothing measured says only its name. The one
+ * number that can be an estimate is the output rate, and then it says
+ * "about" (core/llm/outputRate.ts): tokens per second over the last three
+ * seconds, from the provider's running count when it streams one, else from
+ * the characters that arrived. It falls and goes when the stream is quiet,
+ * and a silence past the threshold below is said in its place.
  *
  * The thresholds:
  *
@@ -345,7 +351,7 @@ function silenceHint(
   }
   const silent = now - stream.lastDataAt;
   if (silent < SILENCE_HINT_MS) return {};
-  const quiet = `nothing for ${formatElapsed(silent)}`;
+  const quiet = formatNoData(silent);
   if (stream.toolCallsArriveWhole && phase !== "tool-call") {
     return {
       hint: `${quiet}, tool calls arrive whole`,
@@ -412,6 +418,8 @@ export function describeActivity(
   const inPhase = now - phaseSince;
   let text: string;
   let announcement = "";
+  // The phase is one in which output streams, so a rate can be stated
+  let rated = false;
 
   switch (phase) {
     case "compacting":
@@ -464,6 +472,7 @@ export function describeActivity(
           : (last?.reasoning?.startAt ?? phaseSince);
       text = `Thinking${seconds(now - since)}`;
       announcement = "Thinking";
+      rated = true;
       break;
     }
     case "writing": {
@@ -476,6 +485,7 @@ export function describeActivity(
               0,
             );
       text = `Writing a reply, ${plural(chars, "character", "characters")}`;
+      rated = true;
       break;
     }
     case "tool-call": {
@@ -487,12 +497,18 @@ export function describeActivity(
         ? `Received ${what}${also}: ${formatToolCallSize(p)}`
         : `Writing ${what}${also}: ${formatToolCallSize(p)} so far${seconds(inPhase)}`;
       announcement = p.complete ? "" : `Writing a ${p.name || "tool"} call`;
+      rated = !p.complete;
       break;
     }
   }
 
   // Said once per silence: no number in it, so it does not change each tick
   const { said, ...hint } = silenceHint(input, phase, now);
+  // The output rate while the model writes; a silence takes its place
+  if (!hint.hint && rated) {
+    const { rate } = outputStatus(stream?.output, now, stream?.lastDataAt);
+    if (rate) text += `, ${rate}`;
+  }
   return { phase, text, announcement: said ?? announcement, ...hint };
 }
 
