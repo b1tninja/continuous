@@ -31,11 +31,12 @@ describe("terminalStatusType", () => {
     ).toBe("exited");
   });
   it("a command that did not finish normally is failed", () => {
-    expect(terminalStatusType("Command timed out", "completed")).toBe(
-      "failed",
-    );
+    expect(terminalStatusType("Command timed out", "completed")).toBe("failed");
     expect(
-      terminalStatusType("Command stopped: its output looked like a runaway", "failed"),
+      terminalStatusType(
+        "Command stopped: its output looked like a runaway",
+        "failed",
+      ),
     ).toBe("failed");
     expect(terminalStatusType("Command failed to start", "completed")).toBe(
       "failed",

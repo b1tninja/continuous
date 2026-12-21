@@ -13,7 +13,9 @@ export type TerminalStatusType =
 const EXIT_CODE_STATUS = /^Command failed with exit code (-?\d+)\b/;
 
 /** The non-zero exit code a status line reports, or undefined when it has none. */
-export function exitCodeOf(statusMessage: string | undefined): number | undefined {
+export function exitCodeOf(
+  statusMessage: string | undefined,
+): number | undefined {
   const m = EXIT_CODE_STATUS.exec(statusMessage ?? "");
   if (!m) return undefined;
   const code = Number(m[1]);
