@@ -5,7 +5,6 @@ import {
   maskArgsForDisplay,
   maskCommandForDisplay,
 } from "core/tools/permissions/displayMask";
-import { isTruncatedJson } from "core/util/truncatedJson";
 import type {
   ChatHistoryItemWithMessageId,
   RetryNoticeState,
@@ -14,6 +13,7 @@ import type {
 import type { RootState } from "../redux/store";
 import type { ToolCheckStep } from "../redux/thunks/toolCheck";
 import { formatPromptProgress, RECOVERY_HOLD_TEXT } from "./promptProgress";
+import { readArgumentArrival } from "./toolCallArguments";
 
 /**
  * The activity line above the input while the agent works: which phase the
@@ -198,7 +198,8 @@ export function toolCallProgress(
     state.parsedArgs && typeof state.parsedArgs === "object"
       ? state.parsedArgs
       : {};
-  const complete = raw.trim() !== "" && !isTruncatedJson(raw);
+  // One reading of the raw text, shared with the card's Arguments view
+  const { complete, arrivingKey } = readArgumentArrival(raw);
 
   let target: string | undefined;
   for (const key of TARGET_KEYS) {
@@ -206,7 +207,7 @@ export function toolCallProgress(
     if (typeof value !== "string" || !value.trim()) continue;
     // Partial JSON gives a string cut anywhere; the value is whole once its
     // closing quote has arrived
-    if (!complete && !raw.includes(JSON.stringify(value))) break;
+    if (key === arrivingKey) break;
     const firstLine = value.trim().split("\n")[0];
     const masked =
       key === "command"

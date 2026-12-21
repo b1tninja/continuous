@@ -16,6 +16,7 @@ import { McpAppRenderer } from "./MCPAppRenderer";
 import { PlanCard } from "./PlanCard";
 import { SimpleToolCallUI } from "./SimpleToolCallUI";
 import { SubagentCard } from "./SubagentCard";
+import { ToolCallArguments } from "./ToolCallArguments";
 import { ToolCallDisplay } from "./ToolCallDisplay";
 import {
   ToolCallRunningTime,
@@ -148,6 +149,8 @@ export function ToolCallDiv({
   const timed = (toolCallState: ToolCallState) => (
     <>
       {timedCard(toolCallState)}
+      {/* Under every card, in every state: what the call was sent with */}
+      <ToolCallArguments toolCallState={toolCallState} />
       {toolCallState.evidence && (
         <CopyEvidenceButton evidence={toolCallState.evidence} />
       )}

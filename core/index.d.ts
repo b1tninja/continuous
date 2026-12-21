@@ -1867,6 +1867,13 @@ interface ToolCallState {
   argRepairs?: ToolArgRepair[];
   processedArgs?: Record<string, any>; // Added in preprocesing step
   /**
+   * The argument text as the model sent it, kept when the history's copy was
+   * replaced: a call that was cut off has its arguments emptied there, and a
+   * call bound to another tool has them rewritten. For the card's Arguments
+   * view only. Never sent to the model.
+   */
+  sentArguments?: string;
+  /**
    * The shape of the reply this call came in, when the reply was malformed (a
    * call with no name, an unknown tool, arguments that are not an object, a
    * parse failure): text the card offers as "Copy details"
