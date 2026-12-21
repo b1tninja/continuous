@@ -1,4 +1,5 @@
-import { MCP_CALL_RECONNECT_WAIT_MS } from "./MCPConnection";
+import type { McpHealthRecorder } from "./mcpHealth";
+import { MCP_CALL_RECONNECT_WAIT_MS } from "./mcpReconnect";
 
 /** What mcpCallReady reads of a connection */
 export interface ReadyConnection {
@@ -6,6 +7,8 @@ export interface ReadyConnection {
   options: { name: string };
   errors: string[];
   waitUntilConnected(ms: number): Promise<boolean>;
+  /** Counts the calls that waited and the calls that were not sent */
+  health?: Pick<McpHealthRecorder, "callWaited" | "callNotSent">;
 }
 
 /**
@@ -21,8 +24,11 @@ export async function mcpCallReady(
   waitMs: number = MCP_CALL_RECONNECT_WAIT_MS,
 ): Promise<void> {
   if (connection.status === "connected") return;
-  const waited = connection.status === "connecting";
+  const waited =
+    connection.status === "connecting" || connection.status === "reconnecting";
+  if (waited) connection.health?.callWaited();
   if (await connection.waitUntilConnected(waitMs)) return;
+  connection.health?.callNotSent();
   throw new Error(mcpUnavailableText(connection, toolName, waited, waitMs));
 }
 
@@ -36,13 +42,15 @@ export function mcpUnavailableText(
   const state =
     connection.status === "connecting"
       ? `is still connecting after ${Math.round(waitMs / 1000)} s`
-      : connection.status === "disabled"
-        ? "is turned off"
-        : connection.status === "error"
-          ? "stopped with an error"
-          : waited
-            ? "did not finish connecting"
-            : "is not connected";
+      : connection.status === "reconnecting"
+        ? `is still reconnecting after ${Math.round(waitMs / 1000)} s`
+        : connection.status === "disabled"
+          ? "is turned off"
+          : connection.status === "error"
+            ? "stopped with an error"
+            : waited
+              ? "did not finish connecting"
+              : "is not connected";
   const lastError = connection.errors.at(-1)?.split("\n", 1)[0];
   return [
     `${toolName} did not run: the MCP server "${name}" ${state}.${lastError ? ` Its last error: ${lastError}` : ""}`,

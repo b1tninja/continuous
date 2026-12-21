@@ -3,10 +3,25 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import {
   InternalMcpOptions,
   InternalStdioMcpOptions,
+  MCPServerHealth,
   MCPServerStatus,
 } from "../..";
 import MCPConnection, { MCPExtras } from "./MCPConnection";
+import type { McpHealthRecorder } from "./mcpHealth";
 import type { PromptTextCache } from "./promptContents";
+
+/**
+ * One server as the server list shows it now: its state, its messages and
+ * its counts (MCPConnection.shownState). Sent beside the config, because a
+ * drop inside the grace reloads nothing.
+ */
+export interface McpShownState {
+  id: string;
+  status: MCPServerStatus["status"];
+  errors: string[];
+  infos: string[];
+  health: MCPServerHealth;
+}
 
 /**
  * How long shutdown waits for one server to close. The SDK gives a local
@@ -20,6 +35,11 @@ export class MCPManagerSingleton {
   private static instance: MCPManagerSingleton;
 
   public onConnectionsRefreshed?: () => void;
+  /**
+   * A server's state changed (connected, reconnecting, stopped). For showing
+   * it; never a reload: only `onConnectionsRefreshed` reloads the config.
+   */
+  public onStatesChanged?: () => void;
   public connections: Map<string, MCPConnection> = new Map();
 
   private abortController: AbortController = new AbortController();
@@ -39,6 +59,7 @@ export class MCPManagerSingleton {
    */
   private watchTools(connection: MCPConnection) {
     connection.onToolsChanged = () => this.notifyIfChanged();
+    connection.onStateChanged = () => this.onStatesChanged?.();
     // The end of a held server's grace changes what is offered: notice it
     connection.onLost = () => this.scheduleGraceEnd(connection);
   }
@@ -72,11 +93,23 @@ export class MCPManagerSingleton {
    * or that re-sends an identical tool list, reloads nothing, so no check
    * waits behind a reload and the model's tool list does not churn.
    */
-  notifyIfChanged() {
+  notifyIfChanged(): boolean {
     const signature = this.offeredSignature();
-    if (signature === this.lastNotified) return;
+    if (signature === this.lastNotified) return false;
     this.lastNotified = signature;
     this.onConnectionsRefreshed?.();
+    return true;
+  }
+
+  /**
+   * Every server as it is now (MCPConnection.shownState), for the server
+   * list. Reading it changes nothing and reloads nothing.
+   */
+  shownStates(now: number = Date.now()): McpShownState[] {
+    return Array.from(this.connections.entries()).map(([id, connection]) => ({
+      id,
+      ...connection.shownState(now),
+    }));
   }
 
   private scheduleGraceEnd(connection: MCPConnection) {
@@ -161,6 +194,9 @@ export class MCPManagerSingleton {
     extras?: MCPExtras,
   ) {
     let refresh = false;
+    // A connection replaced below (its command or address changed) keeps
+    // counting where the one before it stopped
+    const counted = new Map<string, McpHealthRecorder>();
 
     // Remove any connections that are no longer in config
     Array.from(this.connections.entries()).forEach(([id, connection]) => {
@@ -175,6 +211,7 @@ export class MCPManagerSingleton {
         )
       ) {
         refresh = true;
+        counted.set(id, connection.health);
         void connection.dispose().catch(() => {});
         this.connections.delete(id);
       }
@@ -199,6 +236,7 @@ export class MCPManagerSingleton {
       } else {
         refresh = true;
         const created = new MCPConnection(server, extras);
+        created.health = counted.get(server.id) ?? created.health;
         this.watchTools(created);
         this.connections.set(server.id, created);
       }

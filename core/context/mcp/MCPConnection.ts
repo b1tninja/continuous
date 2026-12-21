@@ -63,6 +63,7 @@ import {
 } from "./mcpClientLists";
 import { enableElicitation } from "./mcpElicitationClient";
 import { listChangeNotice, suspiciousPromptNotice } from "./mcpListNotices";
+import { McpHealthRecorder } from "./mcpHealth";
 import { connectModernIfSupported } from "./mcpModernConnect";
 import {
   DEFAULT_OAUTH_CALLBACK_PORT,
@@ -72,6 +73,10 @@ import {
 } from "./MCPOauth";
 import { oauthOptionsFromSettings } from "./mcpOauthSettings";
 import { announcePins, announceTrustedApproval } from "./mcpPinNotices";
+import {
+  MCP_CALL_RECONNECT_WAIT_MS,
+  MCP_RECONNECT_GRACE_MS,
+} from "./mcpReconnect";
 import {
   adoptFromHistory,
   adoptLegacyPin,
@@ -93,21 +98,8 @@ import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
 /** How long a connection may take when the entry has no `connectionTimeout`. */
 export const DEFAULT_MCP_TIMEOUT = 20_000; // 20 seconds
 
-/**
- * How long a server that left "connected" keeps offering the tools, prompts
- * and resources it had (MCPConnection.offeredView). A reconnect inside it
- * with the same lists changes nothing the model sees: no reload, no new tool
- * list, no prompt-cache break. Past it the server's tools leave the list,
- * through the warm-cache hold (C88, toolListHold.ts), and its state shows in
- * the server list.
- */
-export const MCP_RECONNECT_GRACE_MS = 30_000;
-
-/**
- * How long a call to a server's tool waits for that server to finish
- * connecting before it is answered with the server's state.
- */
-export const MCP_CALL_RECONNECT_WAIT_MS = 15_000;
+// The grace and the call's wait live in mcpReconnect.ts, which the CLI reads too
+export { MCP_CALL_RECONNECT_WAIT_MS, MCP_RECONNECT_GRACE_MS };
 
 /** What a local server gets from the editor's environment besides PATH and its own `env`. */
 export const COMMONS_ENV_VARS = [
@@ -203,12 +195,31 @@ class MCPConnection {
     | undefined;
   /** Told when the server leaves "connected", so the end of the grace can be noticed */
   public onLost?: () => void;
+  /**
+   * Told when the state changes, so the server list can show it at once.
+   * Not a reason to reload the config: what is offered did not change.
+   */
+  public onStateChanged?: () => void;
+  /**
+   * Counts and times since the editor started (mcpHealth.ts). The manager
+   * hands it on when the config replaces this connection.
+   */
+  public health = new McpHealthRecorder();
 
   get status(): MCPConnectionStatus {
     return this._status;
   }
 
   set status(next: MCPConnectionStatus) {
+    const was = this._status;
+    this.setStatus(next);
+    if (was !== this._status) {
+      this.health.state(was, this._status);
+      this.onStateChanged?.();
+    }
+  }
+
+  private setStatus(next: MCPConnectionStatus) {
     const was = this._status;
     if (was === "connected" && next !== "connected" && next !== "disabled") {
       // Read before the reconnect clears the lists (connectClient); copies,
@@ -278,6 +289,31 @@ class MCPConnection {
   }
 
   /**
+   * The state as it is, for the server list: unlike `offeredView`, which
+   * reads "connected" for the whole grace so the tool list stays as it was,
+   * this says reconnecting or stopped from the moment it happens, with the
+   * messages of now and the counts.
+   */
+  shownState(now: number = Date.now()): {
+    status: MCPConnectionStatus;
+    errors: string[];
+    infos: string[];
+    health: ReturnType<McpHealthRecorder["snapshot"]>;
+  } {
+    const until = this.heldUntil();
+    return {
+      status: this._status,
+      errors: this.errors,
+      infos: this.infos,
+      health: this.health.snapshot(
+        this._status !== "connected" && until !== undefined && until > now
+          ? until
+          : undefined,
+      ),
+    };
+  }
+
+  /**
    * For a call to one of this server's tools: resolves true once the server
    * is connected, false when it is not by `ms` or cannot become so without
    * the person (disabled, stopped with an error, not connecting).
@@ -289,7 +325,13 @@ class MCPConnection {
       if (this._status === "error" || this._status === "disabled") {
         return false;
       }
-      if (this._status !== "connecting" && !this.lastConnected) return false;
+      if (
+        this._status !== "connecting" &&
+        this._status !== "reconnecting" &&
+        !this.lastConnected
+      ) {
+        return false;
+      }
       if (Date.now() >= end) return false;
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
@@ -319,9 +361,10 @@ class MCPConnection {
   public pendingTools: Map<string, McpPendingApproval> = new Map();
   /**
    * Told when the tool list or its pin state, or the prompt or resource list,
-   * changed after connect, and when a connected server stopped.
+   * changed after connect, and when a connected server stopped. Answers
+   * whether the config was reloaded for it.
    */
-  public onToolsChanged?: () => void;
+  public onToolsChanged?: () => boolean | void;
   /** Per kind of list: how many refetches started, to drop a stale answer. */
   private listFetches = { prompts: 0, resources: 0 };
   /** The change notices now in `infos`, replaced by the next change. */
@@ -395,7 +438,7 @@ class MCPConnection {
           if (warning) this.infos.push(warning);
           await this.refreshPins();
           if (over()) return;
-          this.onToolsChanged?.();
+          this.health.toolListChanged(this.onToolsChanged?.() === true);
         } catch (e) {
           if (over()) return;
           this.errors.push(
@@ -836,7 +879,11 @@ class MCPConnection {
       }
     }
 
-    this.status = "connecting";
+    // Connected before, in this run of the editor: this is a reconnect
+    this.status =
+      this._status === "connected" || this.lastConnected
+        ? "reconnecting"
+        : "connecting";
     this.tools = [];
     this.changedTools = new Map();
     this.pendingTools = new Map();
@@ -1029,6 +1076,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       errorMessage += `\n\nProcess output:\nSTDERR:\n${this.stdioStderr.render(this.stdioEnv)}`;
     }
 
+    this.health.error(errorMessage);
     this.status = "error";
     this.errors.push(errorMessage);
   }
@@ -1296,6 +1344,8 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
   /** A connected server went away. No reconnect: Refresh starts it again. */
   private reportServerStopped(): void {
+    this.health.dropped();
+    this.health.error(`MCP server ${this.options.name}: ${SERVER_STOPPED}`);
     this.status = "error";
     let message = `MCP server ${this.options.name}: ${SERVER_STOPPED}`;
     const output = this.getCapturedStderr().trimEnd();

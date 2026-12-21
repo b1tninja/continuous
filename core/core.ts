@@ -335,6 +335,7 @@ import {
   createNewWorkspaceBlockFile,
 } from "./config/workspace/workspaceBlocks";
 import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
+import { mcpShownStatesForWebview } from "./context/mcp/mcpStatusForWebview";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
@@ -471,6 +472,14 @@ export class Core {
           },
         ),
       );
+      // A server's state of now, beside the config: a drop inside the grace
+      // reloads nothing, and the server list still has to say it
+      MCPManagerSingleton.getInstance().onStatesChanged = () => {
+        void this.messenger.send(
+          "mcp/states",
+          mcpShownStatesForWebview(MCPManagerSingleton.getInstance()),
+        );
+      };
       MCPManagerSingleton.getInstance().onConnectionsRefreshed = () => {
         reloadForMcp();
 
@@ -2319,6 +2328,9 @@ export class Core {
       const connection = MCPManagerSingleton.getInstance().getConnection(id);
       return connection ? await connection.approveTools(tools) : [];
     });
+    on("mcp/getStates", async () =>
+      mcpShownStatesForWebview(MCPManagerSingleton.getInstance()),
+    );
     on("mcp/getLog", async (msg) => {
       return stdioLogFor(
         MCPManagerSingleton.getInstance().getConnection(msg.data.id),
