@@ -1,6 +1,0 @@
-## Fixes
-
-- With tools described in the system message (models without native tool calling), a call written with `TOOL_ARG:` in place of `BEGIN_ARG:` (Qwen3 Coder, Nova Lite) is now read with its arguments. Before, the call ran with no arguments and the rest of it showed in the chat as text.
-- With tools described in the system message, an argument line that gives a value but no parameter name (`TOOL_ARG: README.md`) is matched to the tool's parameter when the tool has only one required parameter or only one parameter. Otherwise, and for any call that cannot be read (lines that are not arguments, no `TOOL_NAME` line), the call is not run: it is answered with what was wrong and the call written correctly for that tool, and its text no longer shows in the chat. A missing tool name used to end the reply with an "Invalid tool name" error.
-- With tools described in the system message, calls Ministral writes as `[TOOL_CALLS]read_file` followed by `BEGIN_ARG` blocks are read as calls, each with its own arguments.
-- With tools described in the system message, a reply that ends while an argument is still being written no longer runs the call without that argument; it is refused as cut off. A reply that ends on a partial code fence or a partial call marker keeps that text.
