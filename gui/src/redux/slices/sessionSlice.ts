@@ -1182,6 +1182,10 @@ export const sessionSlice = createSlice({
     setQueuePaused: (state, { payload }: PayloadAction<boolean>) => {
       state.isQueuePaused = payload;
     },
+    /** The asked-for send was done; the next turn end asks again. */
+    clearQueuedMessagesSendRequest: (state) => {
+      state.isQueueSendRequested = false;
+    },
     requestQueuedMessagesSend: (state) => {
       // Loop answers are only steered in, never sent as a turn of their own
       state.isQueueSendRequested = state.queuedMessages.some(
@@ -2391,6 +2395,7 @@ export const {
   clearQueuedMessages,
   setQueuePaused,
   requestQueuedMessagesSend,
+  clearQueuedMessagesSendRequest,
   steerQueuedMessages,
   setSteeredMessages,
   takeQueuedMessages,
