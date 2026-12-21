@@ -177,10 +177,10 @@ describe("the status writer", () => {
     expect(writes).toEqual([]);
   });
 
-  it("writes queued as working and leaves the rest of the sessions alone", () => {
+  it("writes queued as queued (core holds it) and leaves the rest of the sessions alone", () => {
     const { store, writes } = setup(["A", "B"]);
     store.patch("B", { run: { waitingForSlotSince: 1 } });
-    expect(writes).toEqual([["B", "working", 10_000]]);
+    expect(writes).toEqual([["B", "queued", 10_000]]);
     expect(durableStatus("new")).toBeUndefined();
   });
 

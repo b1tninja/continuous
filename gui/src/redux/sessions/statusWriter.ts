@@ -16,13 +16,17 @@
  * The first look at the store, when the writer starts, only records what
  * each session already is: it is not a transition.
  *
- * Core stores `working | needs-you | done | failed | stopped | paused`
- * (MS0 `SessionStatus`). `queued` is written as `working` and `new` is not
- * written; the live status keeps both.
+ * Core stores every status but `new` (core `SessionStatus`), which is never
+ * written: a session with no messages has no file.
  *
- * Nothing starts this yet: no user path parks a session before pull
- * request 7, and the message that carries the write is not in core.
+ * Nothing starts this yet, on purpose. With one session it would not be
+ * invisible: each transition writes the session file (a meta line in its
+ * log, or the whole `.json`) and its `sessions.json` entry, and a second
+ * window showing the same session sees those writes. It starts with the
+ * switch of pull request 7, when there is something to show it for.
  */
+import type { SessionStatus as CoreSessionStatus } from "core";
+import type { IIdeMessenger } from "../../context/IdeMessenger";
 import type { RootState } from "../store";
 import { selectLiveRuntimeIds, selectRuntime } from "./scope";
 import {
@@ -33,12 +37,16 @@ import {
 } from "./status";
 import type { SessionRuntime } from "./runtime";
 
-export type DurableStatus = Exclude<SessionStatus, "new" | "queued">;
+export type DurableStatus = Exclude<SessionStatus, "new">;
+
+// Fails to compile unless core holds exactly the statuses the writer writes
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const _sameStatuses: Same<DurableStatus, CoreSessionStatus> = true;
+void _sameStatuses;
 
 /** What core can hold for a status, or undefined when nothing is written */
 export function durableStatus(s: SessionStatus): DurableStatus | undefined {
-  if (s === "new") return undefined;
-  return s === "queued" ? "working" : s;
+  return s === "new" ? undefined : s;
 }
 
 /** Where a status goes: the one place that talks to core */
@@ -51,22 +59,26 @@ export interface StatusSink {
 }
 
 /**
- * THE BINDING TO CORE. Not wired: there is no message for it on this base.
- *
- * The follow-up needs, in core, a protocol entry such as
- *   "history/setRunFields": [{ id: string; fields: SessionRunFields }, BaseSessionMetadata]
- * in `core/protocol/core.ts` (and the webview-to-core passthrough list),
- * and a handler in `core/core.ts` that calls
- * `HistoryManager.setRunFields(id, fields)` (MS0 branch
- * `feat/ms0-session-groundwork`). Then this function becomes
- *   writeStatus: (id, status, at) =>
- *     ideMessenger.request("history/setRunFields", { id, fields: { status, statusAt: at } })
- * `setRunFields` throws for an id that is not listed yet (a session is
- * listed once its first save lands); the sink keeps the status as unwritten
- * on a rejection, so the next change tries again.
+ * The binding to core: `history/setRunFields` with the status and when it
+ * changed. Core writes it through the path a save takes, and answers
+ * `undefined` for a session it does not list (not saved yet, deleted, in the
+ * trash) without writing anything, so a late status cannot bring a session
+ * back. Such an answer, or an error, rejects: the writer then keeps the
+ * status as unwritten, and the next change tries again.
  */
-export function coreStatusSink(): StatusSink {
-  return { writeStatus: () => undefined };
+export function coreStatusSink(ideMessenger: IIdeMessenger): StatusSink {
+  return {
+    async writeStatus(sessionId, status, at) {
+      const reply = await ideMessenger.request("history/setRunFields", {
+        id: sessionId,
+        fields: { status, statusAt: at },
+      });
+      if (reply.status !== "success") throw new Error(reply.error);
+      if (!reply.content) {
+        throw new Error(`Session ${sessionId} is not saved yet`);
+      }
+    },
+  };
 }
 
 export interface StatusWriterStore {
