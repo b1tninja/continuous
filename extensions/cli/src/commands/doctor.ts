@@ -28,7 +28,6 @@ import {
   getTlsErrorHint,
   shouldBypassProxy,
 } from "@continuedev/fetch";
-
 import { MODELS_DEV_URL } from "core/llm/communityCatalog.js";
 import {
   modelInfoUpdatesOf,
