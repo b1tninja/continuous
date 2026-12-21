@@ -1,5 +1,5 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
-import { ChatMessage } from "core";
+import { ChatMessage, ToolCallState } from "core";
 import { renderContextItems } from "core/util/messageContent";
 import { mergeQueuedMessages } from "../../components/mainInput/util/queuedMessages";
 import { noteAgentCut } from "../../util/chatDebugLog";
@@ -21,8 +21,8 @@ import {
   toolRoundCompactionNeed,
 } from "./compactAtToolRound";
 import { addItemBudgetNote } from "./loopHolds";
-import { streamNormalInput } from "./streamNormalInput";
 import { checkpointSession } from "./session";
+import { streamNormalInput } from "./streamNormalInput";
 import { streamThunkWrapper } from "./streamThunkWrapper";
 
 /**
@@ -46,6 +46,21 @@ function areAllToolsDoneStreaming(
   );
 
   return completedToolCalls.length === assistantMessage.toolCallStates.length;
+}
+
+function isFinished(status: ToolCallState["status"]): boolean {
+  return status === "done" || status === "errored" || status === "canceled";
+}
+
+/** The call already has its result in the history. */
+function hasResult(
+  history: ChatHistoryItemWithMessageId[],
+  toolCallId: string,
+): boolean {
+  return history.some(
+    (item) =>
+      item.message.role === "tool" && item.message.toolCallId === toolCallId,
+  );
 }
 
 /** Calls whose result is being written and sent on at this moment */
@@ -79,6 +94,8 @@ export const streamResponseAfterToolCall = createAsyncThunk<
         if (!toolCallState) {
           return; // in cases where edit tool is cancelled mid apply, this will be triggered
         }
+        // Another call's answer wrote this result while this one waited
+        if (hasResult(state.session.history, toolCallId)) return;
 
         const toolOutput = toolCallState.output ?? [];
 
@@ -116,6 +133,27 @@ export const streamResponseAfterToolCall = createAsyncThunk<
             state.config.config.ui?.continueAfterToolRejection,
           )
         ) {
+          // Every call of the reply is answered before the request goes, by
+          // this answer: a call's result can be written long after the call
+          // ended (an edit waits for the editor), and the answer of a call
+          // that ended first would send the request without it, then this
+          // one would send a second request beside it.
+          for (const tc of assistantMessage.toolCallStates ?? []) {
+            if (
+              !hasResult(getState().session.history, tc.toolCallId) &&
+              isFinished(tc.status)
+            ) {
+              dispatch(
+                streamUpdate([
+                  {
+                    role: "tool",
+                    content: renderContextItems(tc.output ?? []),
+                    toolCallId: tc.toolCallId,
+                  },
+                ]),
+              );
+            }
+          }
           // Steering: messages sent with "Send now" while the tools ran go in
           // here, after the tool results and before the next request, so the
           // model reads them in this turn. The providers merge the tool
