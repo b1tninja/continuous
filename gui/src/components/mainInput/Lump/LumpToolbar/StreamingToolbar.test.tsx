@@ -182,7 +182,7 @@ describe("StreamingToolbar activity line", () => {
     expect(line().textContent).toContain("Waiting for the first token, 12 s");
   });
 
-  it("follows a tool call as its arguments stream: name, path, lines so far", async () => {
+  it("says an action is arriving while a tool call's arguments stream, and for how long", async () => {
     const store = await streaming();
     await act(async () => {
       store.dispatch(
@@ -190,7 +190,7 @@ describe("StreamingToolbar activity line", () => {
       );
     });
     expect(line().dataset.phase).toBe("tool-call");
-    expect(line().textContent).toContain("Writing create_new_file src/foo.ts");
+    expect(line().textContent).toContain("Receiving an action");
 
     // Many deltas between two ticks: the numbers follow the tick, not each one
     await act(async () => {
@@ -199,10 +199,8 @@ describe("StreamingToolbar activity line", () => {
         store.dispatch(streamUpdate([toolDelta("\\nline")]));
       }
     });
-    await tick(500);
-    expect(line().textContent).toContain(
-      "Writing create_new_file src/foo.ts: 10 lines so far",
-    );
+    await tick(3_000);
+    expect(line().textContent).toContain("Receiving an action, 3 s");
   });
 
   it("hints at a silence without moving or disabling Stop, and Stop still stops", async () => {
@@ -272,9 +270,7 @@ describe("StreamingToolbar activity line", () => {
     await tick(1_000);
     expect(getAnnouncement("polite").seq).toBe(seq);
     await tick(4_500);
-    expect(getAnnouncement("polite").text).toBe(
-      "Writing a create_new_file call",
-    );
+    expect(getAnnouncement("polite").text).toBe("New file, writing a file");
 
     // Growing arguments are not announced
     const after = getAnnouncement("polite").seq;
@@ -285,7 +281,7 @@ describe("StreamingToolbar activity line", () => {
     expect(getAnnouncement("polite").seq).toBe(after);
   });
 
-  it("names a running tool and its time from when it started, ticking each second, oldest first", async () => {
+  it("counts the running actions and their time from when the first started, ticking each second", async () => {
     const store = await streaming();
     const running = (id: string, name: string, args: object) =>
       ({
@@ -317,11 +313,9 @@ describe("StreamingToolbar activity line", () => {
     await act(async () => {
       store.dispatch(setToolCallCalling({ toolCallId: "b" }));
     });
-    expect(line().textContent).toContain("Running code_navigation and 1 more");
+    expect(line().textContent).toContain("Running 2 actions");
     await tick(40_000);
-    expect(line().textContent).toContain(
-      "Running code_navigation and 1 more, 42 s",
-    );
+    expect(line().textContent).toContain("Running 2 actions, 42 s");
     await tick(1_000);
     expect(line().textContent).toContain(", 43 s");
     // A running tool is not a silent stream

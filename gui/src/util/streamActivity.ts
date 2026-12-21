@@ -14,6 +14,7 @@ import type { RootState } from "../redux/store";
 import type { ToolCheckStep } from "../redux/thunks/toolCheck";
 import { formatPromptProgress, RECOVERY_HOLD_TEXT } from "./promptProgress";
 import { readArgumentArrival } from "./toolCallArguments";
+import { ACTION_TEXT, actionKind, actionLabel } from "./actionText";
 
 /**
  * The activity line above the input while the agent works: which phase the
@@ -287,10 +288,11 @@ export function activityPhase(
 }
 
 /**
- * What runs: the call that started first, how many others run beside it, and
- * for how long (from its `startedAt`, set when it began to run). A wait for a
- * command says how long it may wait, from its own argument, since the tool
- * sends nothing until the command ends or the time is up.
+ * How many actions run, and for how long: from the `startedAt` of the one
+ * that started first, set when it began to run. Which actions they are is on
+ * the actions line (currentActions.ts). A wait for a command says how long it
+ * may wait, from its own argument, since the tool sends nothing until the
+ * command ends or the time is up.
  */
 export function runningText(
   running: ToolCallState[],
@@ -299,14 +301,15 @@ export function runningText(
 ): string {
   const since = (c: ToolCallState) => c.startedAt ?? phaseSince;
   const oldest = running.reduce((a, b) => (since(b) < since(a) ? b : a));
-  const name = oldest.toolCall.function?.name || "a tool";
+  const name = oldest.toolCall.function?.name;
   const more = running.length > 1 ? ` and ${running.length - 1} more` : "";
   const elapsed = seconds(now - since(oldest));
   const wait = Number(oldest.parsedArgs?.waitSeconds);
   if (name === "read_command_output" && Number.isFinite(wait) && wait > 0) {
     return `Waiting up to ${formatWait(wait)} for the command to finish${more}${elapsed}`;
   }
-  return `Running ${name}${more}${elapsed}`;
+  // Which actions, and what they act on, are on the actions line below
+  return `${ACTION_TEXT.activity.running(running.length)}${elapsed}`;
 }
 
 /**
@@ -480,14 +483,22 @@ export function describeActivity(
       break;
     }
     case "tool-call": {
+      // Which action, its target and its size are on the actions line below
+      // (currentActions.ts); this line says the phase and for how long
       const { call, others } = lastGenerating(last)!;
-      const p = toolCallProgress(call);
-      const what = p.target ? `${p.name} ${p.target}` : p.name || "a tool call";
-      const also = others > 0 ? ` (and ${others} more)` : "";
-      text = p.complete
-        ? `Received ${what}${also}: ${formatToolCallSize(p)}`
-        : `Writing ${what}${also}: ${formatToolCallSize(p)} so far${seconds(inPhase)}`;
-      announcement = p.complete ? "" : `Writing a ${p.name || "tool"} call`;
+      const { complete } = readArgumentArrival(
+        call.toolCall.function?.arguments ?? "",
+      );
+      text = complete
+        ? ACTION_TEXT.activity.received(others + 1)
+        : `${ACTION_TEXT.activity.receiving(others + 1)}${seconds(inPhase)}`;
+      const kind = actionKind(call);
+      announcement = complete
+        ? ""
+        : ACTION_TEXT.activity.announceWriting(
+            actionLabel(call, kind),
+            ACTION_TEXT.kind[kind].composing,
+          );
       break;
     }
   }
@@ -498,7 +509,7 @@ export function describeActivity(
 }
 
 /** The current turn's items: after the person's last message. */
-function currentTurn(
+export function currentTurn(
   history: ChatHistoryItemWithMessageId[],
 ): ChatHistoryItemWithMessageId[] {
   let i = history.length - 1;

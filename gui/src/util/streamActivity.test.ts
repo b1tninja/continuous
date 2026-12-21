@@ -175,10 +175,9 @@ describe("describeActivity", () => {
       T0 + 6_000,
     );
     expect(a.phase).toBe("tool-call");
-    expect(a.text).toBe(
-      "Writing create_new_file src/foo.ts: 340 lines so far, 14 s",
-    );
-    expect(a.announcement).toBe("Writing a create_new_file call");
+    // The action itself (its kind, path and lines) is on the actions line
+    expect(a.text).toBe("Receiving an action, 14 s");
+    expect(a.announcement).toBe("New file, writing a file");
   });
 
   it("does not show a path that is still being written", () => {
@@ -227,8 +226,7 @@ describe("describeActivity", () => {
       }),
       T0 + 30_000,
     );
-    expect(a.text).toBe("Received create_new_file a.ts: 2 lines");
-    expect(a.text).not.toContain("so far");
+    expect(a.text).toBe("Received an action");
   });
 
   it("hints at a silence after the stall threshold, as a hint, with the turn's limit", () => {
@@ -280,7 +278,7 @@ describe("describeActivity", () => {
     );
     const a = describeActivity(input({ running: [running] }), T0 + 5_000);
     expect(a.phase).toBe("running");
-    expect(a.text).toBe("Running read_file, 4 s");
+    expect(a.text).toBe("Running an action, 4 s");
     expect(a.hint).toBeUndefined();
   });
 
@@ -479,7 +477,7 @@ describe("runningText", () => {
       startedAt,
     });
 
-  it("names the tool that started first and counts the rest", () => {
+  it("counts the actions and times the one that started first", () => {
     const text = runningText(
       [
         running("b", "grep_search", T0 + 5_000),
@@ -488,16 +486,16 @@ describe("runningText", () => {
       ],
       T0 + 42_000,
     );
-    expect(text).toBe("Running code_navigation and 2 more, 42 s");
+    expect(text).toBe("Running 3 actions, 42 s");
   });
 
   it("gives no seconds before 3 s, and uses the line's own start when a call has no startedAt", () => {
     expect(runningText([running("a", "read_file", T0)], T0 + 2_000)).toBe(
-      "Running read_file",
+      "Running an action",
     );
     expect(
       runningText([running("a", "read_file", undefined)], T0 + 9_000, T0),
-    ).toBe("Running read_file, 9 s");
+    ).toBe("Running an action, 9 s");
   });
 
   it("says how long read_command_output may wait, and only when it says so", () => {
@@ -515,6 +513,6 @@ describe("runningText", () => {
     ).toBe("Waiting up to 5 min for the command to finish");
     expect(
       runningText([running("r", "read_command_output", T0)], T0 + 1_000),
-    ).toBe("Running read_command_output");
+    ).toBe("Running an action");
   });
 });

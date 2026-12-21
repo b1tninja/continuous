@@ -119,6 +119,14 @@ describe("describeArguments", () => {
     ]);
   });
 
+  it("names an argument whose value has not started, as arriving", () => {
+    const view = describeArguments(call('{"filepath": "a.ts", "contents":'));
+    expect(view.sent).toEqual([
+      { name: "filepath", text: "a.ts", isText: true, arriving: false },
+      { name: "contents", text: "", isText: true, arriving: true },
+    ]);
+  });
+
   it("reads a string cut after an escape", () => {
     const view = describeArguments(call('{"command": "echo \\"hi\\" \\'));
     expect(view.sent[0]).toMatchObject({ name: "command", arriving: true });

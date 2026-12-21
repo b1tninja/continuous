@@ -183,6 +183,18 @@ export function describeArguments(call: CallForArguments): ArgumentsView {
     : // Arguments that are not an object: one value without a name
       [entry("", sentValue, streaming && arrival.truncated)];
 
+  // The name has arrived and nothing of its value yet: the parser of a call
+  // written as text (tools in the system message) hands over a value only
+  // when it is whole
+  if (
+    streaming &&
+    isRecord(sentValue) &&
+    arrival.arrivingKey !== undefined &&
+    !(arrival.arrivingKey in sentValue)
+  ) {
+    sent.push(entry(arrival.arrivingKey, "", true));
+  }
+
   let state: ArgumentsState;
   if (rawText.trim() === "") state = streaming ? "waiting" : "none";
   else if (arrival.malformed) state = "malformed";

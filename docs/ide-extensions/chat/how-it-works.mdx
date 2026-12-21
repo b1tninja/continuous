@@ -39,8 +39,8 @@ While the agent works, the line beside **Stop** above the input says what it is 
 - **Waiting for the first token**, with the seconds since the request was sent (from 3 s on). A local server that reports it shows how far it is in reading the prompt instead.
 - **Thinking**, with how long the thinking has gone on.
 - **Writing a reply**, with how many characters have arrived.
-- **Writing** a tool call: its name, the file or command once that part has arrived, and how many lines (or characters) so far. A call that arrived in one piece says **Received** instead.
-- **Running** a tool, with how long it has run; when several run at once, the one that started first and how many more. `read_command_output` says how long it may wait for the command.
+- **Receiving an action** while the model writes a tool call, with how long. A call that arrived in one piece says **Received** instead.
+- **Running an action**, with how long it has run; when several run at once, how many, timed from the one that started first. `read_command_output` says how long it may wait for the command.
 - **Checking the tool calls** before they run, and **Sending the tool results to the model** after.
 - **Compacting the conversation** when the conversation is being summarised mid-turn.
 
@@ -48,7 +48,29 @@ When a request is refused with a rate limit (HTTP 429), an overloaded server (50
 
 Every number is counted or timed by Continuous; nothing is estimated. When nothing has arrived for 15 seconds, a short note says so: the server may be busy or stalled, and the reply ends on its own after the stream's silence limit. Ollama and Gemini send a tool call only when it is complete, so for them the note says the model may be writing one: there is no size to show until it arrives.
 
-While a tool call's arguments arrive, its card shows the same: the target and the size so far, and it redraws the contents a few times a second, not on every token. **Stop** stays in place and works in every phase. The line is not read out on every change: a screen reader hears a phase change (thinking, writing a tool call, a silence) politely, at most once every 5 seconds.
+Under that line, the actions line names each action of the turn, in the same place for the whole turn. An entry is a glyph for the kind of action and three parts: the kind, what it acts on, and its state.
+
+| State | Example |
+| ----- | ------- |
+| The model is writing it | `Terminal · writing a command`, then `New file · src/foo.ts · 340 lines so far` |
+| It is being checked | `Terminal · npm test · checking your rules` |
+| It waits for your answer | `Terminal · npm test · waiting for you` |
+| It runs | `Terminal · npm test · running 12 s` |
+| It ended | `Read · src/foo.ts · done`, `failed`, `not run` or `cancelled`, for a moment |
+
+The kinds are Terminal, Edit, New file, Read, Search, List, Web, Subagent and Plan. An MCP tool shows its server's name and the tool, and any other tool its title. Two actions fit on the line; more show as a count, with the rest in its tooltip. Press an entry to open that call's arguments above the line; the conversation keeps its scroll position.
+
+While a tool call's arguments arrive, its card shows the target and the size so far, and it redraws the contents a few times a second, not on every token. **Stop** stays in place and works in every phase. The line is not read out on every change: a screen reader hears a phase change (thinking, writing a tool call, a silence) politely, at most once every 5 seconds.
+
+## See a tool call's arguments
+
+Every tool call card has **Arguments** under it, in every state of the call. Open, it lists each argument with its value. Text keeps its line breaks in a box that scrolls; a long value shows its first 40 lines and **Show all**. While the call streams, the argument being written is marked "still arriving".
+
+- **Raw** shows the argument text exactly as the model sent it. Read it when the arguments are malformed or cut off.
+- When the tool ran with something other than what the model sent (a value read as the tool's schema declares it, or a resolved path), the view has **Sent by the model** and **Used**.
+- **Copy** copies what is shown.
+
+Credentials are hidden in the view and in the copy. A call that waits for approval has the same **Arguments** beside Accept and Reject.
 
 ## Copy a reply
 
