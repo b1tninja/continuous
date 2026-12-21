@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { VsCodeExtension } from "../extension/VsCodeExtension";
 import { removeStaleYamlSchemaEntries } from "../lang-server/yamlSchemas";
 import { registerSessionCleanup } from "../sessionCleanup";
+import { watchForNewerInstall } from "../util/newerInstallNotice";
 import { offerSideBySideNotice } from "../util/sideBySideNotice";
 import { isUnsupportedPlatform } from "../util/util";
 import { warnOptionalStartup } from "../util/warnOptionalStartup";
@@ -48,6 +49,9 @@ export async function activateExtension(context: vscode.ExtensionContext) {
   registerSessionCleanup(context);
   // Not awaited: the notice waits for an answer, and start-up must not
   void offerSideBySideNotice(context);
+  // An update installed while this window is open does not reach it until a
+  // reload; say so
+  watchForNewerInstall(context);
 
   // Load Continuous configuration
   if (!context.globalState.get("hasBeenInstalled")) {
