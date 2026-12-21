@@ -2153,6 +2153,12 @@ export interface ModelContextManagement {
    */
   plannedCompaction?: boolean;
   /**
+   * Compact once the prompt reaches this many tokens (the context pressure
+   * slider). The IDE moves its force and prepare marks down to it
+   * (core/llm/compactionTarget.ts); it never raises them.
+   */
+  autoCompactTokens?: number;
+  /**
    * Pre-warm the compacted prompt once its summary is ready (C106):
    * experimental, "off" by default until the Strata live check; "local" on
    * Strata and llama.cpp servers. "always"

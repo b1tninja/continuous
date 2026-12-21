@@ -15,6 +15,7 @@ import { CopyButton } from "../StyledMarkdownPreview/StepContainerPreToolbar/Cop
 import { RunInTerminalButton } from "../StyledMarkdownPreview/StepContainerPreToolbar/RunInTerminalButton";
 import { ButtonContent, SpoilerButton } from "../ui/SpoilerButton";
 import { commandMeterText, type CommandOutputStats } from "./commandMeter";
+import { terminalStatusType, type TerminalStatusType } from "./terminalStatus";
 
 const blinkCursor = keyframes`
   0%, 50% { opacity: 1; }
@@ -245,7 +246,7 @@ function AnsiRenderer({
 }
 
 interface StatusIconProps {
-  status: "running" | "completed" | "failed" | "background";
+  status: TerminalStatusType;
 }
 
 function StatusIcon({ status }: StatusIconProps) {
@@ -257,6 +258,8 @@ function StatusIcon({ status }: StatusIconProps) {
         return "bg-success";
       case "background":
         return "bg-accent";
+      case "exited":
+        return "bg-warning";
       case "failed":
         return "bg-error";
       default:
@@ -339,7 +342,7 @@ interface UnifiedTerminalCommandProps {
    * `output` is the same text without them, and is what is copied.
    */
   displayOutput?: string;
-  status?: "running" | "completed" | "failed" | "background";
+  status?: TerminalStatusType;
   statusMessage?: string;
   toolCallState?: ToolCallState;
   toolCallId?: string;
@@ -427,14 +430,7 @@ export function UnifiedTerminalCommand({
   }, [shown, displayLines]);
 
   // Determine status type
-  let statusType: "running" | "completed" | "failed" | "background" = status;
-  if (isRunning) {
-    statusType = "running";
-  } else if (statusMessage?.includes("failed")) {
-    statusType = "failed";
-  } else if (statusMessage?.includes("background")) {
-    statusType = "background";
-  }
+  const statusType = terminalStatusType(statusMessage, status, isRunning);
 
   const handleMoveToBackground = () => {
     if (toolCallId) {

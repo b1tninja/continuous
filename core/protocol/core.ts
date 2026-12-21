@@ -1181,6 +1181,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "process/markAsBackgrounded": [{ toolCallId: string }, void];
   "process/isBackgrounded": [{ toolCallId: string }, boolean];
   "process/killTerminalProcess": [{ toolCallId: string }, void];
+  /**
+   * Ends a running `tools/call` by the call's id: the tool's abort signal
+   * fires. A tool that does not take the signal runs to its end.
+   */
+  "tools/cancel": [{ toolCallId: string }, void];
   "mdm/setLicenseKey": [{ licenseKey: string }, boolean];
   /**
    * The dated local copy of OpenRouter's public model list. `status` and

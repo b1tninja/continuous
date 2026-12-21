@@ -1,9 +1,8 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
-import { ChatMessage } from "core";
+import { ChatMessage, ToolCallState } from "core";
 import { renderContextItems } from "core/util/messageContent";
 import { mergeQueuedMessages } from "../../components/mainInput/util/queuedMessages";
 import { noteAgentCut } from "../../util/chatDebugLog";
-import { selectCurrentToolCalls } from "../selectors/selectToolCalls";
 import {
   ChatHistoryItemWithMessageId,
   removeQueuedMessage,
@@ -20,6 +19,7 @@ import {
   ThunkApiType,
   ThunkExtrasType,
 } from "../store";
+import { findToolCallById } from "../util";
 import { addUserInputToHistory } from "./addUserInputToHistory";
 import {
   compactAtToolRound,
@@ -27,31 +27,63 @@ import {
   toolRoundCompactionNeed,
 } from "./compactAtToolRound";
 import { addItemBudgetNote } from "./loopHolds";
-import { streamNormalInput } from "./streamNormalInput";
 import { checkpointSession } from "./session";
+import { streamNormalInput } from "./streamNormalInput";
 import { streamThunkWrapper } from "./streamThunkWrapper";
 
 /**
  * Determines if we should continue streaming based on tool call completion status.
  */
 function areAllToolsDoneStreaming(
-  assistantMessage: ChatHistoryItemWithMessageId,
+  calls: readonly ToolCallState[],
   continueAfterToolRejection: boolean | undefined,
 ): boolean {
-  // This might occur because of race conditions, if so, the tools are completed
-  if (!assistantMessage.toolCallStates) {
-    return true;
-  }
-
   // Only continue if all tool calls are complete
-  const completedToolCalls = assistantMessage.toolCallStates.filter(
+  return calls.every(
     (tc) =>
       tc.status === "done" ||
       tc.status === "errored" ||
       (continueAfterToolRejection && tc.status === "canceled"),
   );
+}
 
-  return completedToolCalls.length === assistantMessage.toolCallStates.length;
+/**
+ * The calls of the reply `toolCallId` belongs to: those of its message and of
+ * every message after it up to the next person's message (a reply can be
+ * split by a reasoning chunk, and a tool result can sit between its parts).
+ * A call listed twice is taken as its later copy. Empty when no message has
+ * the call.
+ */
+export function replyToolCalls(
+  history: readonly ChatHistoryItemWithMessageId[],
+  toolCallId: string,
+): ToolCallState[] {
+  const from = history.findLastIndex((item) =>
+    item.toolCallStates?.some((tc) => tc.toolCallId === toolCallId),
+  );
+  if (from === -1) return [];
+  const calls = new Map<string, ToolCallState>();
+  for (let i = from; i < history.length; i++) {
+    const item = history[i];
+    if (item.message.role === "user") break;
+    for (const tc of item.toolCallStates ?? []) calls.set(tc.toolCallId, tc);
+  }
+  return [...calls.values()];
+}
+
+function isFinished(status: ToolCallState["status"]): boolean {
+  return status === "done" || status === "errored" || status === "canceled";
+}
+
+/** The call already has its result in the history. */
+function hasResult(
+  history: ChatHistoryItemWithMessageId[],
+  toolCallId: string,
+): boolean {
+  return history.some(
+    (item) =>
+      item.message.role === "tool" && item.message.toolCallId === toolCallId,
+  );
 }
 
 /**
@@ -64,13 +96,14 @@ export async function continueAfterTools({
   dispatch,
   getState,
   extra,
-  assistantMessage,
+  lastCallId,
   depth,
 }: {
   dispatch: AppThunkDispatch;
   getState: () => RootState;
   extra: ThunkExtrasType;
-  assistantMessage: ChatHistoryItemWithMessageId;
+  /** The last call of the round, for the Loop item's budget note */
+  lastCallId: string | undefined;
   depth: number;
 }): Promise<void> {
   // Pause: the tools are done and recorded; no request, not even the
@@ -99,9 +132,8 @@ export async function continueAfterTools({
   }
   // Loop mode: an item at 80% of a limit of its own is told, in the
   // last tool result, so it can wrap up
-  const lastCall = assistantMessage.toolCallStates?.at(-1);
-  if (lastCall) {
-    addItemBudgetNote(dispatch, getState, lastCall.toolCallId);
+  if (lastCallId) {
+    addItemBudgetNote(dispatch, getState, lastCallId);
   }
   // Past the force threshold the next request would drop the oldest
   // block: a summary is saved instead, with nobody asked (C117)
@@ -161,14 +193,19 @@ export const streamResponseAfterToolCall = createAsyncThunk<
     const continuation = dispatch(
       streamThunkWrapper(async () => {
         const state = getState();
-        const currentToolCalls = selectCurrentToolCalls(state);
-        const toolCallState = currentToolCalls.find(
-          (tc) => tc.toolCallId === toolCallId,
+        // Anywhere in the history, not only the latest reply's last message: a
+        // reply can be split into several messages, and a call that ends
+        // late (a command that runs for a minute) is then in an earlier one
+        const toolCallState = findToolCallById(
+          state.session.history,
+          toolCallId,
         );
 
         if (!toolCallState) {
           return; // in cases where edit tool is cancelled mid apply, this will be triggered
         }
+        // Another call's answer wrote this result while this one waited
+        if (hasResult(state.session.history, toolCallId)) return;
 
         const toolOutput = toolCallState.output ?? [];
 
@@ -192,29 +229,46 @@ export const streamResponseAfterToolCall = createAsyncThunk<
 
         // Check if we should continue streaming based on tool call completion
         const history = getState().session.history;
-        const assistantMessage = history.findLast(
-          (item) =>
-            item.message.role === "assistant" &&
-            item.toolCallStates?.some((tc) => tc.toolCallId === toolCallId),
-        );
+        const replyCalls = replyToolCalls(history, toolCallId);
 
-        if (!assistantMessage) return;
+        if (replyCalls.length === 0) return;
 
         if (
           areAllToolsDoneStreaming(
-            assistantMessage,
+            replyCalls,
             state.config.config.ui?.continueAfterToolRejection,
           )
         ) {
+          // Every call of the reply is answered before the request goes, by
+          // this answer: a call's result can be written long after the call
+          // ended (an edit waits for the editor), and the answer of a call
+          // that ended first would send the request without it, then this
+          // one would send a second request beside it.
+          for (const tc of replyCalls) {
+            if (
+              !hasResult(getState().session.history, tc.toolCallId) &&
+              isFinished(tc.status)
+            ) {
+              dispatch(
+                streamUpdate([
+                  {
+                    role: "tool",
+                    content: renderContextItems(tc.output ?? []),
+                    toolCallId: tc.toolCallId,
+                  },
+                ]),
+              );
+            }
+          }
           await continueAfterTools({
             dispatch,
             getState,
             extra,
-            assistantMessage,
+            lastCallId: replyCalls.at(-1)?.toolCallId,
             depth,
           });
         } else if (
-          !assistantMessage.toolCallStates?.some(
+          !replyCalls.some(
             (tc) =>
               tc.status === "generating" ||
               tc.status === "generated" ||

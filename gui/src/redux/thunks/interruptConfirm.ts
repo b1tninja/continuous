@@ -1,5 +1,4 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
-import { BuiltInToolNames } from "core/tools/builtIn";
 import { selectCurrentToolCalls } from "../selectors/selectToolCalls";
 import { setInterruptConfirm, type InterruptAction } from "../slices/uiSlice";
 import type { RootState, ThunkApiType } from "../store";
@@ -40,16 +39,15 @@ export function selectRunningWork(state: RootState): RunningWork | undefined {
     : undefined;
 }
 
-/** Whether Stop has something to act on: a reply or a terminal command. */
+/** Tool calls running now. */
+export function selectRunningToolCount(state: RootState): number {
+  return selectCurrentToolCalls(state).filter((c) => c.status === "calling")
+    .length;
+}
+
+/** Whether Stop has something to act on: a reply or a running tool. */
 export function selectCanStop(state: RootState): boolean {
-  return (
-    state.session.isStreaming ||
-    selectCurrentToolCalls(state).some(
-      (c) =>
-        c.status === "calling" &&
-        c.toolCall?.function?.name === BuiltInToolNames.RunTerminalCommand,
-    )
-  );
+  return state.session.isStreaming || selectRunningToolCount(state) > 0;
 }
 
 /** Whether the question for `action` still has a reason to be open. */
@@ -57,12 +55,19 @@ export function isInterruptStillNeeded(
   state: RootState,
   action: InterruptAction,
 ): boolean {
-  return action === "stop" ? selectCanStop(state) : !!selectRunningWork(state);
+  return action === "stop" || action === "stopRunning"
+    ? selectCanStop(state)
+    : !!selectRunningWork(state);
 }
 
 /** The open question's answer, by its id; settled once. */
 const waiting = new Map<number, (confirmed: boolean) => void>();
 let lastId = 0;
+/**
+ * The last answer was "stop the reply, let the running tool finish". Read
+ * right after the question resolves; only one question is open at a time.
+ */
+let lastLeaveRunning = false;
 
 /**
  * Asks before `action` stops running work, and resolves to the answer; true
@@ -87,32 +92,44 @@ export const confirmInterrupt = createAsyncThunk<
 /** The person answered question `id` (or it closed: false). */
 export const answerInterruptConfirm = createAsyncThunk<
   void,
-  { id: number; confirmed: boolean },
+  { id: number; confirmed: boolean; leaveRunning?: boolean },
   ThunkApiType
->("interrupt/answer", async ({ id, confirmed }, { dispatch, getState }) => {
-  if (getState().ui.interruptConfirm?.id === id) {
-    dispatch(setInterruptConfirm(undefined));
-  }
-  const resolve = waiting.get(id);
-  waiting.delete(id);
-  resolve?.(confirmed);
-});
+>(
+  "interrupt/answer",
+  async ({ id, confirmed, leaveRunning }, { dispatch, getState }) => {
+    if (getState().ui.interruptConfirm?.id === id) {
+      dispatch(setInterruptConfirm(undefined));
+    }
+    lastLeaveRunning = confirmed && leaveRunning === true;
+    const resolve = waiting.get(id);
+    waiting.delete(id);
+    resolve?.(confirmed);
+  },
+);
 
 /**
  * Stop from a key (Esc on an empty input, the Stop button reached with the
- * keyboard, the palette's Stop Response): asks, then stops as the button
- * does. The reply keeps what it wrote and is marked stopped for Resume; the
- * input keeps its text. Resolves whether it stopped.
+ * keyboard, the palette's Stop Response, or the Stop button while a tool
+ * runs): asks, then stops as the button does. The reply keeps what it wrote
+ * and is marked stopped for Resume; the input keeps its text. While a tool
+ * runs the question has a third answer: stop the reply and let the tool
+ * finish (its result is kept and goes with the next request). Resolves
+ * whether it stopped.
  */
 export const askToStopResponse = createAsyncThunk<
   boolean,
   undefined,
   ThunkApiType
 >("interrupt/askToStop", async (_, { dispatch, getState }) => {
-  if (!selectCanStop(getState())) return false;
-  const confirmed = await dispatch(confirmInterrupt("stop")).unwrap();
+  const state = getState();
+  if (!selectCanStop(state)) return false;
+  const action = selectRunningToolCount(state) > 0 ? "stopRunning" : "stop";
+  lastLeaveRunning = false;
+  const confirmed = await dispatch(confirmInterrupt(action)).unwrap();
   if (!confirmed) return false;
-  return dispatch(stopResponseThunk()).unwrap();
+  const leaveRunning = lastLeaveRunning;
+  lastLeaveRunning = false;
+  return dispatch(stopResponseThunk({ leaveRunning })).unwrap();
 });
 
 /**

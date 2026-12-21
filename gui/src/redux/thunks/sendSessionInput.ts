@@ -1,6 +1,9 @@
 import type { JSONContent } from "@tiptap/react";
 import type { InputModifiers } from "core";
-import { mergeQueuedMessages } from "../../components/mainInput/util/queuedMessages";
+import {
+  mergeQueuedMessages,
+  queuedMessagesToSend,
+} from "../../components/mainInput/util/queuedMessages";
 import { scopeFor, withSession } from "../sessions/scope";
 import type { AppThunk } from "../sessions/thunkType";
 import type { RootState } from "../store";
@@ -12,6 +15,7 @@ import {
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
   cancelToolCall,
+  clearQueuedMessagesSendRequest,
   enqueueMessage,
   newSession,
   removeQueuedMessage,
@@ -173,8 +177,8 @@ export function sendSessionInput(
 }
 
 /**
- * Sends the messages that were queued in session `sessionId` as one turn (or
- * only `ids`, for "Send now"). Loop answers are steered into the item's run, or
+ * Sends what is queued in session `sessionId`: without `ids` one message goes
+ * and the rest wait for the end of its turn; `ids` is "Send now". Loop answers are steered into the item's run, or
  * kept for its next one by the loop, never sent as a turn of their own.
  * Returns what the send did, or undefined when there was nothing to send.
  */
@@ -190,10 +194,7 @@ export function sendQueuedSessionMessages(
     );
     if (!scope.isLive()) return undefined;
     const all = scope.getState().session.queuedMessages;
-    const queuedMessages = all.filter((m) => !m.loopAnswerId);
-    const chosen = ids
-      ? queuedMessages.filter((m) => ids.includes(m.id))
-      : queuedMessages;
+    const chosen = queuedMessagesToSend(all, ids);
     const merged = mergeQueuedMessages(chosen);
     if (!merged) return undefined;
     // No model, and nobody looking: the messages stay queued rather than
@@ -210,6 +211,8 @@ export function sendQueuedSessionMessages(
       scope.dispatch(takeQueuedMessages());
     } else {
       chosen.forEach((m) => scope.dispatch(removeQueuedMessage(m.id)));
+      // This request is answered; the end of the turn it starts asks again
+      scope.dispatch(clearQueuedMessagesSendRequest());
     }
     return sendSessionInput(sessionId, merged)(
       rootDispatch,

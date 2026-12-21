@@ -2,8 +2,13 @@ import type { Middleware } from "@reduxjs/toolkit";
 import { noteStreamStop, noteToolFailure } from "../util/chatDebugLog";
 import { stampedSessionId } from "./sessions/middleware";
 import { selectRuntime } from "./sessions/scope";
-import { errorToolCall, setInactive } from "./slices/sessionSlice";
+import {
+  errorToolCall,
+  noteStreamSent,
+  setInactive,
+} from "./slices/sessionSlice";
 import type { RootState } from "./store";
+import { reportOverlap } from "./util/concurrentStreams";
 
 function toolName(
   history: readonly {
@@ -32,6 +37,14 @@ function toolName(
  * gone was dropped, so there is nothing to record.
  */
 export const chatDebugMiddleware: Middleware = (api) => (next) => (action) => {
+  // A request sent while the last one still streams: reported, not stopped
+  if (noteStreamSent.match(action)) {
+    const sender = stampedSessionId(action);
+    const before = api.getState() as RootState;
+    reportOverlap(
+      (sender ? selectRuntime(before, sender) : before.session)?.streamActivity,
+    );
+  }
   const result = next(action);
   if (!setInactive.match(action) && !errorToolCall.match(action)) {
     return result;

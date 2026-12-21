@@ -226,7 +226,7 @@ export const resumeSession = createAsyncThunk<void, void, ThunkApiType>(
             dispatch,
             getState,
             extra,
-            assistantMessage,
+            lastCallId: assistantMessage.toolCallStates?.at(-1)?.toolCallId,
             depth: 0,
           });
         }),
