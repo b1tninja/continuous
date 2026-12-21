@@ -249,6 +249,7 @@ class MessageTypes {
             "process/markAsBackgrounded",
             "process/isBackgrounded",
             "process/killTerminalProcess",
+            "tools/cancel",
             "models/fetch",
             "loop/worktreeCreate",
             "loop/worktreePatch",

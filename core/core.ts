@@ -406,6 +406,8 @@ export class Core {
   /** Prices and quotas for the selected Bedrock model (not started in tests). */
   private bedrockMetadata?: BedrockMetadataTracker;
   private messageAbortControllers = new MessageAbortControllers();
+  /** The running `tools/call`s, by tool call id, for `tools/cancel`. */
+  private toolCallAborts = new MessageAbortControllers();
   private addMessageAbortController(id: string): AbortController {
     return this.messageAbortControllers.add(id);
   }
@@ -3008,6 +3010,11 @@ export class Core {
       }) => {
         // The chat's stop button aborts this message id
         const abortController = this.addMessageAbortController(messageId);
+        // And "end it" on a running call aborts it by the call's id
+        const callAbort = this.toolCallAborts.add(toolCall.id);
+        callAbort.signal.addEventListener("abort", () =>
+          abortController.abort(),
+        );
         try {
           return await this.handleToolCall(
             toolCall,
@@ -3020,9 +3027,16 @@ export class Core {
           );
         } finally {
           this.messageAbortControllers.release(messageId, abortController);
+          this.toolCallAborts.release(toolCall.id, callAbort);
         }
       },
     );
+
+    // The person ended a running call (Stop, "end it"): tools that take an
+    // abort signal (MCP calls) stop; the others finish on their own
+    on("tools/cancel", ({ data: { toolCallId } }) => {
+      this.toolCallAborts.abort(toolCallId);
+    });
 
     this.registerPolicyHandlers();
 

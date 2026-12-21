@@ -144,6 +144,14 @@ export const callToolById = createAsyncThunk<
       // The session whose fetched pages the web tools read
       sessionId: getState().session.id,
     });
+    // Ended by the person while it ran (Stop): the call is cancelled, and
+    // what comes back, an abort or a late result, is not used
+    if (
+      findToolCallById(getState().session.history, toolCallId)?.status ===
+      "canceled"
+    ) {
+      return;
+    }
     if (result.status === "error") {
       throw new Error(result.error);
     } else {
