@@ -6,8 +6,8 @@ import {
 } from "../../util/clipboard.js";
 import { logger } from "../../util/logger.js";
 import { toggleTaskListExpanded } from "../taskListExpand.js";
-import { toggleToolArgumentsExpanded } from "../toolArgumentsExpand.js";
 import type { TextBuffer } from "../TextBuffer.js";
+import { toggleToolArgumentsExpanded } from "../toolArgumentsExpand.js";
 
 // Helper function to handle control keys
 interface ControlKeysOptions {
