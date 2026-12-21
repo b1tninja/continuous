@@ -4,6 +4,7 @@ import {
   NO_MATCHES,
   ignoreFileArgs,
   ripgrepOutcome,
+  searchableDirs,
 } from "./ripgrepArgs";
 
 describe("ignoreFileArgs", () => {
@@ -78,5 +79,34 @@ describe("ripgrepOutcome", () => {
     expect(out.kind === "error" ? out.message.length : 0).toBeLessThanOrEqual(
       400,
     );
+  });
+});
+
+describe("searchableDirs", () => {
+  it("keeps the folders that exist, in order", () => {
+    const have = new Set(["/a", "/c"]);
+    expect(searchableDirs(["/a", "/b", "/c"], (d) => have.has(d))).toEqual([
+      "/a",
+      "/c",
+    ]);
+  });
+
+  it("returns nothing when no folder is open", () => {
+    expect(searchableDirs([], () => false)).toEqual([]);
+  });
+
+  it("says so when folders are open and none exists", () => {
+    expect(() => searchableDirs(["/a", "/b"], () => false)).toThrow(
+      "None of the workspace folders exists",
+    );
+  });
+
+  it("does not ask about a folder twice", () => {
+    const asked: string[] = [];
+    searchableDirs(["/a", "/b"], (d) => {
+      asked.push(d);
+      return true;
+    });
+    expect(asked).toEqual(["/a", "/b"]);
   });
 });

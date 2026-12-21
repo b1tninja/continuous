@@ -61,3 +61,23 @@ export function ripgrepOutcome(
     message: `Process exited with code ${code}${reason ? `: ${reason}` : ""}`,
   };
 }
+
+/**
+ * The workspace folders a search can run in: those that exist. A folder that
+ * was deleted (a removed worktree, a disconnected drive) made `spawn` fail
+ * with "spawn <ripgrep> ENOENT", which names the binary though the folder is
+ * what is missing, and ended a search that had other folders to look in.
+ * Throws when folders were given and none exists.
+ */
+export function searchableDirs<T>(
+  dirs: readonly T[],
+  exists: (dir: T) => boolean,
+): T[] {
+  const present = dirs.filter(exists);
+  if (dirs.length > 0 && present.length === 0) {
+    throw new Error(
+      "None of the workspace folders exists, so nothing was searched",
+    );
+  }
+  return present;
+}
