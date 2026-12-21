@@ -392,10 +392,11 @@ export const startLoopIfRequested = createAsyncThunk<
 export const pauseLoopThunk = createAsyncThunk<void, undefined, ThunkApiType>(
   "loop/pause",
   async (_, { dispatch, getState }) => {
-    const { loop } = getState().session;
+    const { loop, id } = getState().session;
     if (!loop || loop.status === "stopped") return;
     if (loop.parallel?.length) {
-      abortLoopWorkers();
+      // This session's wave only: another session's Loop goes on
+      abortLoopWorkers(undefined, id);
       commitLoop(
         dispatch,
         getState,
@@ -410,12 +411,13 @@ export const pauseLoopThunk = createAsyncThunk<void, undefined, ThunkApiType>(
 export const stopLoopThunk = createAsyncThunk<void, undefined, ThunkApiType>(
   "loop/stop",
   async (_, { dispatch, getState }) => {
-    const { loop } = getState().session;
+    const { loop, id } = getState().session;
     if (!loop || loop.status === "stopped") return;
     // A wave's workers are ended now: their items go back to pending
-    // (stopLoop), and their worktrees go when each worker settles
+    // (stopLoop), and their worktrees go when each worker settles. This
+    // session's wave only: another session's Loop goes on
     if (loop.parallel?.length) {
-      abortLoopWorkers();
+      abortLoopWorkers(undefined, id);
       commitLoop(dispatch, getState, interruptLoop(loop));
       return;
     }
