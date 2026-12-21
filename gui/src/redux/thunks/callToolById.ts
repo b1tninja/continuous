@@ -5,20 +5,20 @@ import {
   editFailureResult,
   isIdeEditTool,
 } from "core/edit/editFailure";
-import { BuiltInToolNames, CLIENT_TOOLS_IMPLS } from "core/tools/builtIn";
+import { contextClassFor } from "core/llm/contextThresholds";
+import { CLIENT_TOOLS_IMPLS } from "core/tools/builtIn";
 import {
   flagToolOutput,
   stripsHiddenCharacters,
 } from "core/tools/permissions/injection";
+import { nearContextLimit } from "core/tools/readDedup";
+import { dedupIdeReadOutput } from "core/tools/readDedupIde";
+import { afterNewestSummary } from "core/tools/readDedupWindow";
 import {
   CHECKPOINT_TOOL_NAMES,
   resolveCheckpointTargets,
   snapshotFile,
 } from "core/util/checkpoints";
-import { contextClassFor } from "core/llm/contextThresholds";
-import { nearContextLimit } from "core/tools/readDedup";
-import { afterNewestSummary } from "core/tools/readDedupWindow";
-import { dedupIdeReadOutput } from "core/tools/readDedupIde";
 import { DEDUP_FILE_READS_DEFAULT } from "core/util/constants";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 
@@ -84,6 +84,15 @@ export const callToolById = createAsyncThunk<
   // Stop (or a new session) aborts this signal while the tool runs. The tool
   // itself is not interrupted, but its result must not restart the agent loop.
   const streamAbortSignal = state.session.streamAborter.signal;
+  // The request that produced this call. An edit's result is written when the
+  // editor reports the apply, which can be after the next request has begun
+  // (the other calls of the reply finished first): the turn must not then be
+  // ended under that request, or its reply is cut ("streaming was already off").
+  const requestAtStart = state.session.streamActivity?.sentAt;
+  const newerRequestStarted = () => {
+    const now = getState().session.streamActivity?.sentAt;
+    return now !== undefined && now !== requestAtStart;
+  };
 
   dispatch(
     setToolCallCalling({
@@ -250,10 +259,10 @@ export const callToolById = createAsyncThunk<
       }),
     );
     unwrapResult(wrapped);
-    if (endTurn) {
+    if (endTurn && !newerRequestStarted()) {
       dispatch(setInactive());
     }
-  } else {
+  } else if (!newerRequestStarted()) {
     dispatch(setInactive());
   }
 });
