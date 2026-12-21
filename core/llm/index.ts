@@ -1036,6 +1036,13 @@ export abstract class BaseLLM implements ILLM {
       ? this.logger?.createInteractionLog()
       : undefined;
     let status: InteractionStatus = "in_progress";
+    // Counted into the I/O record like a chat request (ioRecord.ts)
+    const io = new RequestIoTally(
+      this.providerName,
+      completionOptions.model,
+      this.title,
+    );
+    const timer = new RequestTimer();
 
     const fimLog = `Prefix: ${prefix}\nSuffix: ${suffix}`;
     if (logEnabled) {
@@ -1063,6 +1070,7 @@ export abstract class BaseLLM implements ILLM {
             this.lastRequestId = (chunk as any).id;
           }
           for (const result of messagesFromChatCompletionChunk(chunk)) {
+            timer.chunk(result);
             const content = renderChatMessage(result);
             const formattedContent = this._formatChatMessage(result);
             interaction?.logItem({
@@ -1086,6 +1094,7 @@ export abstract class BaseLLM implements ILLM {
             chunk,
           });
 
+          timer.chunk({ role: "assistant", content: chunk });
           completion += chunk;
           yield chunk;
         }
@@ -1099,6 +1108,7 @@ export abstract class BaseLLM implements ILLM {
         interaction,
         undefined,
       );
+      io.end(status, timer.finish(), undefined);
     } catch (e) {
       Logger.error(e as Error, {
         context: "llm_stream_fim",
@@ -1116,17 +1126,22 @@ export abstract class BaseLLM implements ILLM {
         undefined,
         e,
       );
+      io.end(status, timer.finish(undefined, { stopped: true }), undefined);
       throw await this.asLocalServerError(e);
     } finally {
       if (status === "in_progress") {
-        this._logEnd(
-          completionOptions.model,
-          fimLog,
-          completion,
+        io.end(
+          this._logEnd(
+            completionOptions.model,
+            fimLog,
+            completion,
+            undefined,
+            interaction,
+            undefined,
+            "cancel",
+          ),
+          timer.finish(undefined, { stopped: true }),
           undefined,
-          interaction,
-          undefined,
-          "cancel",
         );
       }
     }
@@ -1151,6 +1166,13 @@ export abstract class BaseLLM implements ILLM {
       ? this.logger?.createInteractionLog()
       : undefined;
     let status: InteractionStatus = "in_progress";
+    // Counted into the I/O record like a chat request (ioRecord.ts)
+    const io = new RequestIoTally(
+      this.providerName,
+      completionOptions.model,
+      this.title,
+    );
+    const timer = new RequestTimer();
 
     let prompt = pruneRawPromptFromTop(
       completionOptions.model,
@@ -1200,6 +1222,7 @@ export abstract class BaseLLM implements ILLM {
               this.lastRequestId = (chunk as any).id;
             }
             const content = chunk.choices[0]?.text ?? "";
+            timer.chunk({ role: "assistant", content });
             completion += content;
             interaction?.logItem({
               kind: "chunk",
@@ -1214,6 +1237,7 @@ export abstract class BaseLLM implements ILLM {
           signal,
           completionOptions,
         )) {
+          timer.chunk({ role: "assistant", content: chunk });
           completion += chunk;
           interaction?.logItem({
             kind: "chunk",
@@ -1230,6 +1254,7 @@ export abstract class BaseLLM implements ILLM {
         interaction,
         undefined,
       );
+      io.end(status, timer.finish(), undefined);
     } catch (e) {
       Logger.error(e as Error, {
         context: "llm_stream_complete",
@@ -1248,17 +1273,22 @@ export abstract class BaseLLM implements ILLM {
         undefined,
         e,
       );
+      io.end(status, timer.finish(undefined, { stopped: true }), undefined);
       throw await this.asLocalServerError(e);
     } finally {
       if (status === "in_progress") {
-        this._logEnd(
-          completionOptions.model,
-          prompt,
-          completion,
+        io.end(
+          this._logEnd(
+            completionOptions.model,
+            prompt,
+            completion,
+            undefined,
+            interaction,
+            undefined,
+            "cancel",
+          ),
+          timer.finish(undefined, { stopped: true }),
           undefined,
-          interaction,
-          undefined,
-          "cancel",
         );
       }
     }
@@ -1285,6 +1315,13 @@ export abstract class BaseLLM implements ILLM {
       ? this.logger?.createInteractionLog()
       : undefined;
     let status: InteractionStatus = "in_progress";
+    // Counted into the I/O record like a chat request (ioRecord.ts)
+    const io = new RequestIoTally(
+      this.providerName,
+      completionOptions.model,
+      this.title,
+    );
+    const timer = new RequestTimer();
 
     let prompt = pruneRawPromptFromTop(
       completionOptions.model,
@@ -1339,6 +1376,7 @@ export abstract class BaseLLM implements ILLM {
         interaction,
         undefined,
       );
+      io.end(status, timer.finish(), undefined);
     } catch (e) {
       Logger.error(e as Error, {
         context: "llm_complete",
@@ -1356,17 +1394,22 @@ export abstract class BaseLLM implements ILLM {
         undefined,
         e,
       );
+      io.end(status, timer.finish(undefined, { stopped: true }), undefined);
       throw await this.asLocalServerError(e);
     } finally {
       if (status === "in_progress") {
-        this._logEnd(
-          completionOptions.model,
-          prompt,
-          completion,
+        io.end(
+          this._logEnd(
+            completionOptions.model,
+            prompt,
+            completion,
+            undefined,
+            interaction,
+            undefined,
+            "cancel",
+          ),
+          timer.finish(undefined, { stopped: true }),
           undefined,
-          interaction,
-          undefined,
-          "cancel",
         );
       }
     }

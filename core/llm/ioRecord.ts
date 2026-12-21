@@ -105,6 +105,17 @@ export interface IoSnapshot {
   models: ModelIoRecord[];
 }
 
+/** The record of one provider and model in a snapshot, if it was used. */
+export function selectModelRecord(
+  snapshot: IoSnapshot | undefined,
+  provider: string,
+  model: string,
+): ModelIoRecord | undefined {
+  return snapshot?.models.find(
+    (r) => r.provider === provider && r.model === model,
+  );
+}
+
 /** What the end of one model request hands over. */
 export interface ModelRequestEnd {
   provider: string;

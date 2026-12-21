@@ -164,3 +164,73 @@ describe("a model request counts into the I/O record", () => {
     expect(models[0].outputRate?.count).toBe(3);
   });
 });
+
+describe("autocomplete, edit and one-shot calls count into the record too", () => {
+  /** `llm` answering the text-completion and FIM calls with `texts` */
+  function completions(texts: { at: number; text: string }[]) {
+    const llm = server([]);
+    (llm as any).openaiAdapter = {
+      fimStream: async function* () {
+        for (const t of texts) {
+          vi.setSystemTime(T0 + t.at);
+          yield { choices: [{ index: 0, delta: { content: t.text } }] };
+        }
+      },
+      completionStream: async function* () {
+        for (const t of texts) {
+          vi.setSystemTime(T0 + t.at);
+          yield { choices: [{ index: 0, text: t.text }] };
+        }
+      },
+      completionNonStream: async () => {
+        vi.setSystemTime(T0 + 2_000);
+        return { choices: [{ index: 0, text: "done" }] };
+      },
+    };
+    (llm as any).shouldUseOpenAIAdapter = () => true;
+    return llm;
+  }
+  const signal = () => new AbortController().signal;
+  const pieces = [
+    { at: 400, text: "x".repeat(200) },
+    { at: 1_400, text: "x".repeat(200) },
+  ];
+
+  for (const method of ["streamFim", "streamComplete"] as const) {
+    const run = (llm: OpenAI) =>
+      method === "streamFim"
+        ? llm.streamFim("a", "b", signal())
+        : llm.streamComplete("a", signal());
+
+    it(`records ${method}: the time to the first token and an estimated output`, async () => {
+      for await (const _ of run(completions(pieces)));
+      const [m] = ioMonitor.snapshot().models;
+      expect(m).toMatchObject({
+        requests: 1,
+        failures: 0,
+        cancelled: 0,
+        outputTokens: 100,
+        outputTokensEstimated: true,
+      });
+      expect(m.firstToken?.lastMs).toBe(400);
+      expect(JSON.stringify(m)).not.toContain("xxx");
+    });
+
+    it(`records a dropped ${method} as cancelled`, async () => {
+      for await (const _ of run(completions(pieces))) break;
+      expect(ioMonitor.snapshot().models[0]).toMatchObject({
+        requests: 1,
+        failures: 0,
+        cancelled: 1,
+      });
+    });
+  }
+
+  it("records a one-shot completion, with no first token to report", async () => {
+    await completions([]).complete("a", signal());
+    const [m] = ioMonitor.snapshot().models;
+    expect(m).toMatchObject({ requests: 1, failures: 0 });
+    // The whole reply arrives at once: its time is not a time to first token
+    expect(m.firstToken).toBeUndefined();
+  });
+});

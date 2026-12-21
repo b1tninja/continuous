@@ -8,6 +8,7 @@ import {
   formatTokensIn,
   IoMonitor,
   requestFigures,
+  selectModelRecord,
   UNSPECIFIED,
 } from "./ioRecord";
 
@@ -268,5 +269,18 @@ describe("the input side of one request", () => {
     expect(formatDuration(1_840)).toBe("1.8 s");
     expect(formatDuration(86_400)).toBe("1 min 26 s");
     expect(formatDuration(14_200)).toBe("14 s");
+  });
+});
+
+describe("selectModelRecord", () => {
+  it("gives the record of one provider and model, or none", () => {
+    const io = new IoMonitor(() => T0);
+    io.recordModelRequest({ provider: "a", model: "m", outcome: "success" });
+    io.recordModelRequest({ provider: "b", model: "m", outcome: "error" });
+    const snapshot = io.snapshot();
+    expect(selectModelRecord(snapshot, "a", "m")?.failures).toBe(0);
+    expect(selectModelRecord(snapshot, "b", "m")?.failures).toBe(1);
+    expect(selectModelRecord(snapshot, "a", "other")).toBeUndefined();
+    expect(selectModelRecord(undefined, "a", "m")).toBeUndefined();
   });
 });
