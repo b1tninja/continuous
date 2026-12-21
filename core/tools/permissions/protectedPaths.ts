@@ -195,9 +195,14 @@ export function stripWindowsPathAliases(p: string): string {
 const WINDOWS_SHORT_NAME =
   /^[A-Za-z0-9_$!#%&'()@^`{}-]{1,6}~[0-9]{1,6}(?:\.[A-Za-z0-9_$!#%&'()@^`{}-]{1,3})?$/;
 
+/** One path segment that has the shape of an 8.3 short name. */
+export function isWindowsShortName(segment: string): boolean {
+  return WINDOWS_SHORT_NAME.test(segment);
+}
+
 export function hasWindowsShortName(p: string): boolean {
   if (!p.includes("/")) return false;
-  return p.split("/").some((seg) => WINDOWS_SHORT_NAME.test(seg));
+  return p.split("/").some(isWindowsShortName);
 }
 
 /**
