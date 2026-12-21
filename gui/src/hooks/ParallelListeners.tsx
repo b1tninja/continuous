@@ -11,7 +11,11 @@ import { useOpenRouterPrices } from "./useOpenRouterPrices";
 
 import { FromCoreProtocol } from "core/protocol";
 import { useAppDispatch, useAppSelector } from "../redux/hooks";
-import { setConfigLoading, setConfigResult } from "../redux/slices/configSlice";
+import {
+  setConfigLoading,
+  setConfigResult,
+  setMcpShownStates,
+} from "../redux/slices/configSlice";
 import { setLastNonEditSessionEmpty } from "../redux/slices/editState";
 import { updateIndexingStatus } from "../redux/slices/indexingSlice";
 import {
@@ -327,6 +331,14 @@ function ParallelListeners() {
       ideMessenger.post("mcp/elicit/ack", { requestId: request.requestId });
     },
     [ideMessenger],
+  );
+  // A server reconnecting or stopped: said at once, without a config reload
+  useWebviewListener(
+    "mcp/states",
+    async (states) => {
+      dispatch(setMcpShownStates(states));
+    },
+    [dispatch],
   );
   // A server's question that was declined without asking the person
   useWebviewListener(
