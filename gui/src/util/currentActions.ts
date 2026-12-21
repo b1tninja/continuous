@@ -11,6 +11,10 @@ import {
   SHOW_SECONDS_AFTER_MS,
   toolCallProgress,
 } from "./streamActivity";
+import {
+  exitCodeOf,
+  terminalStatusType,
+} from "../components/UnifiedTerminal/terminalStatus";
 import { readArgumentArrival } from "./toolCallArguments";
 import {
   ACTION_TEXT,
@@ -140,6 +144,13 @@ function elapsedText(ms: number): string {
   return ms >= SHOW_SECONDS_AFTER_MS ? formatElapsed(ms) : "";
 }
 
+/** The status line a command's result carries, which its card draws. */
+function commandStatus(call: ToolCallState): string | undefined {
+  return actionKind(call) === "terminal"
+    ? call.output?.find((item) => item.status)?.status
+    : undefined;
+}
+
 /** The state of a call on the line, or none when it has left the line. */
 export function actionState(
   call: ToolCallState,
@@ -157,9 +168,12 @@ export function actionState(
       if (endedAt === undefined || ctx.now - endedAt >= ACTION_LINGER_MS) {
         return undefined;
       }
-      if (call.status === "done") return "done";
       if (call.decision?.outcome === "blocked") return "refused";
-      return call.status === "canceled" ? "cancelled" : "failed";
+      if (call.status === "canceled") return "cancelled";
+      const status = commandStatus(call);
+      if (exitCodeOf(status) !== undefined) return "exited";
+      if (terminalStatusType(status, "completed") === "failed") return "failed";
+      return call.status === "done" ? "done" : "failed";
     }
   }
 }
@@ -214,6 +228,9 @@ export function actionEntry(
           : ACTION_TEXT.running(elapsed);
       break;
     }
+    case "exited":
+      last = ACTION_TEXT.exited(exitCodeOf(commandStatus(call))!);
+      break;
     default:
       last = ACTION_TEXT[state];
   }
@@ -235,7 +252,13 @@ export function actionEntry(
   };
 }
 
-const ENDED: ActionState[] = ["done", "failed", "refused", "cancelled"];
+const ENDED: ActionState[] = [
+  "done",
+  "exited",
+  "failed",
+  "refused",
+  "cancelled",
+];
 
 export interface CurrentActions {
   /** A turn is under way: the row keeps its place even with no entry */

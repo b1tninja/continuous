@@ -388,3 +388,33 @@ describe("selectCurrentActions", () => {
     ]);
   });
 });
+
+describe("a command that ended, as its card draws it", () => {
+  const ended = (statusMessage: string, status: "done" | "errored" = "done") =>
+    call("run_terminal_command", { command: "npm test" }, status, {
+      endedAt: T0 - 500,
+      output: [
+        {
+          name: "Terminal",
+          description: "",
+          content: "",
+          status: statusMessage,
+        },
+      ],
+    });
+
+  it("says the exit code of a program that said no, not done or failed", () => {
+    for (const status of ["done", "errored"] as const) {
+      const c = ended("Command failed with exit code 2", status);
+      expect(text(c)).toBe("Terminal · npm test · exit code 2");
+      expect(actionEntry(c, ctx())?.state).toBe("exited");
+    }
+  });
+
+  it("says failed for a command cut short", () => {
+    expect(text(ended("Command timed out"))).toBe(
+      "Terminal · npm test · failed",
+    );
+    expect(text(ended("Command completed"))).toBe("Terminal · npm test · done");
+  });
+});

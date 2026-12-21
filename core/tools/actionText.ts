@@ -39,6 +39,7 @@ export type ActionState =
   | "waiting"
   | "running"
   | "done"
+  | "exited"
   | "failed"
   | "refused"
   | "cancelled";
@@ -147,6 +148,8 @@ export const ACTION_TEXT = {
     elapsed ? `waiting up to ${wait}, ${elapsed}` : `waiting up to ${wait}`,
   done: "done",
   failed: "failed",
+  /** A program that ran and ended with this code, as its card warns */
+  exited: (code: number) => `exit code ${code}`,
   refused: "not run",
   cancelled: "cancelled",
   /** After the entries that fit: how many more there are */

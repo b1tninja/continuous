@@ -36,6 +36,7 @@ export function useCurrentActions(): CurrentActionsState {
 }
 
 const STATE_CLASS: Partial<Record<ActionEntry["state"], string>> = {
+  exited: "text-warning",
   failed: "text-error",
   refused: "text-error",
   waiting: "text-foreground",
