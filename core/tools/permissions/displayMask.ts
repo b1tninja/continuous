@@ -1,5 +1,6 @@
 import { maskText } from "./audit/mask";
 import { maskAssignmentValues } from "./envMask";
+import { looksSecret } from "./secretCommands";
 
 /**
  * What a person is shown of a command or of a tool call's arguments, in an
@@ -45,6 +46,33 @@ export function maskArgsForDisplay<T>(value: T): T {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       out[k] = maskArgsForDisplay(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/** What stands for the value of an argument whose name says it is a secret. */
+export const MASKED_FIELD = "«masked:secret-field»";
+
+/**
+ * `maskArgsForDisplay`, also hiding a string under a name that says it is a
+ * secret (`password`, `api_key`). The JSON text of the same arguments already
+ * hides it, but a value shown on its own, without its name, does not.
+ */
+export function maskNamedForDisplay<T>(value: T, name = ""): T {
+  if (typeof value === "string") {
+    return (value && name && looksSecret(name)
+      ? MASKED_FIELD
+      : maskArgsForDisplay(value)) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => maskNamedForDisplay(v, name)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = maskNamedForDisplay(v, k);
     }
     return out as T;
   }

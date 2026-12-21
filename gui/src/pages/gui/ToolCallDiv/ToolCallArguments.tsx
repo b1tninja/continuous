@@ -1,6 +1,6 @@
 import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { ToolCallState } from "core";
-import { memo, useId, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState } from "react";
 import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
 import {
   ArgumentEntry,
@@ -111,6 +111,8 @@ export function ToolCallArgumentsPanel({
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
   const view = useMemo(() => describeArguments(toolCallState), [toolCallState]);
+  // "Copied" is said of what is on the clipboard, not of what came after
+  useEffect(() => setCopied(false), [view, raw]);
   const note = ARGUMENTS_TEXT.state[view.state];
   const hasValues = view.state !== "waiting" && view.state !== "none";
 

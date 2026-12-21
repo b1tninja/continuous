@@ -1,8 +1,10 @@
 import type { ToolCallState } from "core";
 import {
-  maskArgsForDisplay,
+  MASKED_FIELD,
   maskCommandForDisplay,
+  maskNamedForDisplay,
 } from "core/tools/permissions/displayMask";
+import { looksSecret } from "core/tools/permissions/secretCommands";
 import { incrementalParseJson } from "core/util/incrementalParseJson";
 
 /**
@@ -139,14 +141,15 @@ function entry(name: string, value: unknown, arriving = false): ArgumentEntry {
   if (typeof value === "string") {
     return {
       name,
-      text: maskArgsForDisplay(value),
+      text: maskNamedForDisplay(value, name),
       isText: true,
       arriving,
     };
   }
   let text: string;
   try {
-    text = JSON.stringify(maskArgsForDisplay(value), null, 2) ?? "undefined";
+    text =
+      JSON.stringify(maskNamedForDisplay(value, name), null, 2) ?? "undefined";
   } catch {
     text = String(value);
   }
@@ -164,6 +167,22 @@ function same(a: unknown, b: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The raw text, masked. A secret whose closing quote has not arrived is in no
+ * shape the masker reads, so it is cut at the quote that opens it.
+ */
+function maskRaw(text: string, arrivingKey: string | undefined): string {
+  if (arrivingKey !== undefined && looksSecret(arrivingKey)) {
+    const key = JSON.stringify(arrivingKey);
+    const colon = text.indexOf(":", text.lastIndexOf(key) + key.length);
+    const quote = text.indexOf('"', colon);
+    if (colon >= 0 && quote >= 0) {
+      return `${maskCommandForDisplay(text.slice(0, quote))}"${MASKED_FIELD}`;
+    }
+  }
+  return maskCommandForDisplay(text);
 }
 
 /** The whole view. Not cheap for a long call: build it only when it is open. */
@@ -207,19 +226,17 @@ export function describeArguments(call: CallForArguments): ArgumentsView {
       ...(isRecord(call.parsedArgs) ? call.parsedArgs : {}),
       ...(isRecord(call.processedArgs) ? call.processedArgs : {}),
     };
-    // Emptied arguments (a call that was not run) are not "what it ran with"
-    const ran = call.sentArguments === undefined;
-    const differing = ran
-      ? Object.entries(usedArgs).filter(
-          ([name, value]) => !same(sentValue[name], value),
-        )
-      : [];
+    // A call that was not run has no arguments left here; one bound to
+    // another tool has the ones that tool was given
+    const differing = Object.entries(usedArgs).filter(
+      ([name, value]) => !same(sentValue[name], value),
+    );
     if (differing.length > 0) {
       used = differing.map(([name, value]) => entry(name, value));
     }
   }
 
-  return { state, raw: maskCommandForDisplay(rawText), sent, used };
+  return { state, raw: maskRaw(rawText, arrival.arrivingKey), sent, used };
 }
 
 function entriesText(entries: ArgumentEntry[]): string {

@@ -272,3 +272,40 @@ describe("capText", () => {
     expect(capped.hiddenChars).toBe(6000);
   });
 });
+
+describe("a value under a name that says it is a secret", () => {
+  const PLAIN = "hunter2-horse";
+
+  it("is hidden in the values and in the copy, nested ones too", () => {
+    const view = describeArguments(
+      call(
+        JSON.stringify({ password: PLAIN, options: { api_key: PLAIN } }),
+        "done",
+      ),
+    );
+    expect(view.sent.map((e) => e.text).join("\n")).not.toContain(PLAIN);
+    expect(argumentsCopyText(view, false)).not.toContain(PLAIN);
+    expect(argumentsCopyText(view, true)).not.toContain(PLAIN);
+  });
+
+  it("is hidden while it is still arriving, under Raw too", () => {
+    const view = describeArguments(
+      call('{"user": "ann", "password": "hunter2-ho'),
+    );
+    expect(view.raw).not.toContain("hunter2");
+    expect(view.raw).toContain('"user": "ann"');
+    expect(view.sent.map((e) => e.text).join("\n")).not.toContain("hunter2");
+  });
+});
+
+describe("a call bound to another tool with other arguments", () => {
+  it("shows what the model sent and what the tool was given", () => {
+    const view = describeArguments(
+      call('{"filepath":"a.ts"}', "done", {
+        sentArguments: '{"file_path":"a.ts"}',
+      }),
+    );
+    expect(view.sent.map((e) => e.name)).toEqual(["file_path"]);
+    expect(view.used?.map((e) => e.name)).toEqual(["filepath"]);
+  });
+});

@@ -232,6 +232,19 @@ describe("the Arguments disclosure of a tool call card", () => {
     expect(writeText.mock.calls[1][0]).not.toContain(SECRET);
   });
 
+  it("stops saying Copied once what is shown is something else", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
+    await show([call("read_file", { filepath: "src/foo.ts" }, "done")]);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Raw" }));
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+  });
+
   it("shows the exact text of arguments that are not JSON under Raw", async () => {
     const text = "{filepath: 'src/foo.ts'}";
     await show([call("read_file", text, "errored", { toolCallId: "bad" })]);

@@ -1,5 +1,5 @@
 import type { ChatHistoryItem, ToolCallState } from "core/index.js";
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask.js";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
 
 /** Rows the arguments take above the prompt before the rest is counted. */
 export const EXPANDED_ARGUMENT_ROWS = 16;
@@ -57,7 +57,7 @@ export function toolArgumentLines(
 ): string[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   const lines: string[] = [];
-  for (const [name, value] of Object.entries(maskArgsForDisplay(args))) {
+  for (const [name, value] of Object.entries(maskNamedForDisplay(args))) {
     const text =
       typeof value === "string"
         ? value
