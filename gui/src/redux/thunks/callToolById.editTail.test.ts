@@ -55,9 +55,8 @@ describe("callToolById for an edit, whose result comes with the apply", () => {
   // and the fourth call stayed "generating" with 2 characters of arguments.
   it("leaves streaming on when the next request began while the edit ran", async () => {
     const store = storeWithEditCall({ sentAt: 100 });
-    const { callClientTool } = await import(
-      "../../util/clientTools/callClientTool"
-    );
+    const { callClientTool } =
+      await import("../../util/clientTools/callClientTool");
     vi.mocked(callClientTool).mockImplementationOnce(async () => {
       // The next request starts while the edit is being applied
       store.dispatch({

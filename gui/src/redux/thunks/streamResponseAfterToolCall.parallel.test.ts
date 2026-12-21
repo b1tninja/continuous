@@ -13,9 +13,8 @@ vi.mock("./streamNormalInput", () => ({
   streamNormalInput: createAsyncThunk(
     "chat/streamNormalInput",
     async (_arg: unknown, { getState }) => {
-      const history = (
-        getState() as { session: { history: any[] } }
-      ).session.history;
+      const history = (getState() as { session: { history: any[] } }).session
+        .history;
       requests.push(
         history
           .filter((item) => item.message.role === "tool")
@@ -77,24 +76,57 @@ describe("a reply split into messages", () => {
     state.session.history = [
       { message: { id: "u0", role: "user", content: "go" }, contextItems: [] },
       {
-        message: { id: "a0", role: "assistant", content: "", toolCalls: [slow, bad] },
+        message: {
+          id: "a0",
+          role: "assistant",
+          content: "",
+          toolCalls: [slow, bad],
+        },
         contextItems: [],
         toolCallStates: [
-          { toolCallId: "slow", toolCall: slow, status: "done", parsedArgs: {}, output: [{ name: "T", description: "", content: "ok" }] },
-          { toolCallId: "bad", toolCall: bad, status: "errored", parsedArgs: {}, output: [{ name: "E", description: "", content: "no name" }] },
+          {
+            toolCallId: "slow",
+            toolCall: slow,
+            status: "done",
+            parsedArgs: {},
+            output: [{ name: "T", description: "", content: "ok" }],
+          },
+          {
+            toolCallId: "bad",
+            toolCall: bad,
+            status: "errored",
+            parsedArgs: {},
+            output: [{ name: "E", description: "", content: "no name" }],
+          },
         ],
       },
-      { message: { id: "t0", role: "tool", content: "no name", toolCallId: "bad" }, contextItems: [] },
+      {
+        message: {
+          id: "t0",
+          role: "tool",
+          content: "no name",
+          toolCallId: "bad",
+        },
+        contextItems: [],
+      },
       {
         message: { id: "a1", role: "assistant", content: "", toolCalls: [bad] },
         contextItems: [],
         toolCallStates: [
-          { toolCallId: "bad", toolCall: bad, status: "errored", parsedArgs: {}, output: [{ name: "E", description: "", content: "no name" }] },
+          {
+            toolCallId: "bad",
+            toolCall: bad,
+            status: "errored",
+            parsedArgs: {},
+            output: [{ name: "E", description: "", content: "no name" }],
+          },
         ],
       },
     ] as any;
     const store = createMockStore(state);
-    await store.dispatch(streamResponseAfterToolCall({ toolCallId: "slow" }) as any);
+    await store.dispatch(
+      streamResponseAfterToolCall({ toolCallId: "slow" }) as any,
+    );
     expect(results(store).sort()).toEqual(["bad", "slow"]);
     expect(requests).toHaveLength(1);
   });
@@ -108,16 +140,34 @@ describe("a reply split into messages", () => {
       {
         message: { id: "a0", role: "assistant", content: "", toolCalls: [a] },
         contextItems: [],
-        toolCallStates: [{ toolCallId: "a", toolCall: a, status: "done", parsedArgs: {}, output: [] }],
+        toolCallStates: [
+          {
+            toolCallId: "a",
+            toolCall: a,
+            status: "done",
+            parsedArgs: {},
+            output: [],
+          },
+        ],
       },
       {
         message: { id: "a1", role: "assistant", content: "", toolCalls: [b] },
         contextItems: [],
-        toolCallStates: [{ toolCallId: "b", toolCall: b, status: "calling", parsedArgs: {}, output: [] }],
+        toolCallStates: [
+          {
+            toolCallId: "b",
+            toolCall: b,
+            status: "calling",
+            parsedArgs: {},
+            output: [],
+          },
+        ],
       },
     ] as any;
     const store = createMockStore(state);
-    await store.dispatch(streamResponseAfterToolCall({ toolCallId: "a" }) as any);
+    await store.dispatch(
+      streamResponseAfterToolCall({ toolCallId: "a" }) as any,
+    );
     expect(requests).toHaveLength(0);
   });
 });
@@ -131,8 +181,12 @@ describe("a reply with parallel tool calls", () => {
   // arrived in two items, the second with no name.
   it("sends one request, after every result is written", async () => {
     const store = storeWithFinishedCalls(["a", "b"]);
-    await store.dispatch(streamResponseAfterToolCall({ toolCallId: "a" }) as any);
-    await store.dispatch(streamResponseAfterToolCall({ toolCallId: "b" }) as any);
+    await store.dispatch(
+      streamResponseAfterToolCall({ toolCallId: "a" }) as any,
+    );
+    await store.dispatch(
+      streamResponseAfterToolCall({ toolCallId: "b" }) as any,
+    );
     expect(requests).toHaveLength(1);
     expect(requests[0].sort()).toEqual(["a", "b"]);
     expect(results(store).sort()).toEqual(["a", "b"]);
