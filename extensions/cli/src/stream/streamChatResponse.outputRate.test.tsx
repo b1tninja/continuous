@@ -5,6 +5,7 @@ import { resetPromptProgressSupport } from "core/llm/localServers.js";
 import {
   newOutputMeter,
   noteOutput,
+  readingStatus,
   type OutputReading,
 } from "core/llm/outputRate.js";
 import { render } from "ink-testing-library";
@@ -198,6 +199,21 @@ describe("the stream's output readings", () => {
     // Nobody shows it (headless, `cn serve`): nothing is counted
     expect(outputMeterSinkFor({})).toBeUndefined();
     expect(outputMeterSinkFor(undefined)).toBeUndefined();
+  });
+
+  it("counts a chunk without output as data, so no silence is said over it", () => {
+    let now = 1_000;
+    const onOutputReading = vi.fn();
+    const sink = outputMeterSinkFor({ onOutputReading }, () => now)!;
+    sink.chunk(chunk({ content: "x".repeat(400) }) as any);
+    for (now = 2_000; now <= 20_000; now += 1_000) {
+      sink.chunk(chunk({}) as any);
+    }
+    const latest = onOutputReading.mock.calls.at(-1)![0] as OutputReading;
+    expect(latest.at).toBe(20_000);
+    expect(latest.meter.chars).toBe(400);
+    expect(readingStatus(latest, 20_500).noData).toBeUndefined();
+    expect(readingStatus(latest, 36_000).noData).toBe("no data for 16 s");
   });
 
   it("clears the reading once, at the end", () => {

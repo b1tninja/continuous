@@ -221,5 +221,6 @@ export function readingStatus(
 ): OutputStatus {
   if (!reading) return {};
   const fresh = now - reading.at <= READING_FRESH_MS;
-  return outputStatus(reading.meter, fresh ? reading.at : now);
+  // Something of the stream arrived at `at`, output or not
+  return outputStatus(reading.meter, fresh ? reading.at : now, reading.at);
 }

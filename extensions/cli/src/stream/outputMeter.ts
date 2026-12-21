@@ -56,7 +56,9 @@ export function outputMeterSinkFor(
     chunk(chunk) {
       const chars = outputCharsOf(chunk);
       const counted = chunk.usage?.completion_tokens;
-      if (!chars && !counted) return;
+      // Once output has started, a chunk without any is still data: the
+      // reading's time moves on, so no silence is said over it
+      if (!chars && !counted && meter.firstAt === undefined) return;
       const t = now();
       noteOutput(meter, t, chars, counted ?? undefined);
       if (meter.firstAt === undefined) return;
