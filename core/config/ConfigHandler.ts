@@ -357,7 +357,12 @@ export class ConfigHandler {
   // IMPORTANT - must always refresh when switching profiles
   // Because of e.g. MCP singleton and docs service using things from config
   // Could improve this
-  async reloadConfig(reason: string, injectErrors?: ConfigValidationError[]) {
+  async reloadConfig(
+    reason: string,
+    injectErrors?: ConfigValidationError[],
+    /** toolCheckGraceMs: see ProfileLifecycleManager.reloadConfig */
+    options?: { toolCheckGraceMs?: number },
+  ) {
     const startTime = performance.now();
     this.totalConfigReloads += 1;
     // console.log(`Reloading config (#${this.totalConfigLoads}): ${reason}`); // Uncomment to see config loading logs
@@ -384,7 +389,10 @@ export class ConfigHandler {
       config,
       errors = [],
       configLoadInterrupted,
-    } = await this.currentProfile.reloadConfig(this.additionalContextProviders);
+    } = await this.currentProfile.reloadConfig(
+      this.additionalContextProviders,
+      options,
+    );
 
     if (injectErrors) {
       errors.unshift(...injectErrors);
@@ -450,6 +458,50 @@ export class ConfigHandler {
       this.additionalContextProviders,
     );
     return config;
+  }
+
+  /**
+   * For a tool call's checks (tools/evaluatePolicy, tools/preprocessArgs,
+   * tools/autoReview): the current config, or while a reload is in flight
+   * the one loaded before it, after a short grace
+   * (ProfileLifecycleManager.configForToolCheck). A reload started by one MCP
+   * server's change is not a reason to hold every call.
+   */
+  async loadConfigForToolCheck(): Promise<ConfigResult<ContinueConfig>> {
+    await this.isInitialized;
+    if (!this.currentProfile) {
+      return {
+        config: undefined,
+        errors: undefined,
+        configLoadInterrupted: true,
+      };
+    }
+    const { result } = await this.currentProfile.configForToolCheck(
+      this.additionalContextProviders,
+    );
+    return result;
+  }
+
+  /**
+   * For a model request (llm/streamChat, llm/compileChat): the current config,
+   * waiting for a reload as before, except one an MCP server's change started:
+   * the next request is not held because a server is reconnecting or listing
+   * its tools. Its tools come from the config loaded before.
+   */
+  async loadConfigForRequest(): Promise<ConfigResult<ContinueConfig>> {
+    await this.isInitialized;
+    if (!this.currentProfile) {
+      return {
+        config: undefined,
+        errors: undefined,
+        configLoadInterrupted: true,
+      };
+    }
+    const { result } = await this.currentProfile.configForToolCheck(
+      this.additionalContextProviders,
+      { onlySkipMcpReloads: true },
+    );
+    return result;
   }
 
   async openConfigProfile(

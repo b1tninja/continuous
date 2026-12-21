@@ -34,6 +34,10 @@ import { builtinSwitchOff } from "core/tools/permissions/secretSwitch.js";
 import { hostAllowRules } from "core/tools/permissions/webHostRules.js";
 import { effectiveWebLevel } from "core/tools/permissions/webPolicy.js";
 import { refusalText } from "core/tools/refusalText.js";
+import {
+  isPhantomToolCall,
+  matchStreamedToolCall,
+} from "core/tools/streamedToolCalls.js";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { getWebConfig } from "core/util/webConfig.js";
@@ -1140,59 +1144,93 @@ export function processChunkContent(
   return updatedResponse;
 }
 
+/**
+ * The calls of a finished stream without the stray ones: no name and no
+ * arguments is a delta that started nothing, and is neither answered nor
+ * kept in history. A call with no name but with arguments stays, and is
+ * answered by preprocessStreamedToolCalls with what came.
+ */
+export function withoutPhantomToolCalls(calls: ToolCall[]): ToolCall[] {
+  return calls.filter((call) => {
+    if (!isPhantomToolCall(call.name, call.argumentsStr)) return true;
+    logger.debug("Dropped a tool call with no name and no arguments", {
+      id: call.id,
+    });
+    return false;
+  });
+}
+
+/** Ids made here for calls the provider sent without one (random, never reused). */
+const generatedToolCallIds = new Set<string>();
+
 // Helper function to handle tool call delta
 export function processToolCallDelta(
   toolCallDelta: any,
   toolCallsMap: Map<string, ToolCall>,
   indexToIdMap: Map<number, string>,
 ): void {
-  let toolCallId: string | undefined;
+  // Which call the delta continues, by the rules the IDE uses
+  // (core/tools/streamedToolCalls.ts): a fragment with no name that matched
+  // no id or index used to become a second call, with no name, while the
+  // real call ran without its arguments
+  const calls = [...toolCallsMap.values()];
+  const indexOf = new Map<string, number>();
+  for (const [index, id] of indexToIdMap) indexOf.set(id, index);
+  const { at } = matchStreamedToolCall(
+    toolCallDelta,
+    calls.map((call) => ({
+      id: generatedToolCallIds.has(call.id) ? "" : call.id,
+      index: indexOf.get(call.id),
+      name: call.name,
+    })),
+  );
+  const providerId: string | undefined = toolCallDelta.id || undefined;
+  const index: number | undefined =
+    typeof toolCallDelta.index === "number" ? toolCallDelta.index : undefined;
 
-  // If we have an ID, use it and map the index
-  if (toolCallDelta.id) {
-    toolCallId = toolCallDelta.id;
-    if (toolCallDelta.index !== undefined && toolCallId) {
-      indexToIdMap.set(toolCallDelta.index, toolCallId);
+  let toolCall: ToolCall;
+  if (at >= 0) {
+    toolCall = calls[at];
+    // A call made before the provider sent its id takes that id
+    if (providerId && generatedToolCallIds.has(toolCall.id)) {
+      const madeId = toolCall.id;
+      toolCall.id = providerId;
+      generatedToolCallIds.delete(madeId);
+      const entries = [...toolCallsMap.entries()].map(
+        ([id, call]) => [id === madeId ? providerId : id, call] as const,
+      );
+      toolCallsMap.clear();
+      for (const [id, call] of entries) toolCallsMap.set(id, call);
+      for (const [i, id] of indexToIdMap) {
+        if (id === madeId) indexToIdMap.set(i, providerId);
+      }
     }
-  } else if (toolCallDelta.index !== undefined) {
-    // No ID, but we have an index - look up the ID from our map
-    toolCallId = indexToIdMap.get(toolCallDelta.index);
-    if (!toolCallId) {
-      // Some servers stream a call with an index and never an id. Dropping
-      // its deltas lost the call; an id made here lets it run and pairs it
-      // with its result. Random, so ids never repeat within a session.
-      toolCallId = `call_${randomUUID().replace(/-/g, "")}`;
-      indexToIdMap.set(toolCallDelta.index, toolCallId);
+    if (index !== undefined && !indexOf.has(toolCall.id)) {
+      indexToIdMap.set(index, toolCall.id);
     }
-  }
-
-  if (!toolCallId) {
-    logger.warn("Tool call delta without ID or valid index mapping", {
-      toolCallDelta,
-    });
-    return;
-  }
-
-  // Create tool call entry if it doesn't exist
-  if (!toolCallsMap.has(toolCallId)) {
-    toolCallsMap.set(toolCallId, {
-      id: toolCallId,
+  } else {
+    // Some servers stream a call with an index and never an id. Dropping
+    // its deltas lost the call; an id made here lets it run and pairs it
+    // with its result. Random, so ids never repeat within a session.
+    const id = providerId ?? `call_${randomUUID().replace(/-/g, "")}`;
+    if (!providerId) generatedToolCallIds.add(id);
+    toolCall = {
+      id,
       name: "",
       arguments: {},
       argumentsStr: "",
       startNotified: false,
-    });
+    };
+    toolCallsMap.set(id, toolCall);
+    if (index !== undefined) indexToIdMap.set(index, id);
   }
 
-  const toolCall = toolCallsMap.get(toolCallId);
-  if (!toolCall) {
-    logger.warn("Tool call not found in map", { toolCallId });
-    return;
-  }
-
-  // Update name
-  if (toolCallDelta.function?.name) {
-    toolCall.name = toolCallDelta.function.name;
+  // Update name: in parts or in full each time
+  const nameDelta: string = toolCallDelta.function?.name ?? "";
+  if (nameDelta && !toolCall.name.startsWith(nameDelta)) {
+    toolCall.name = nameDelta.startsWith(toolCall.name)
+      ? nameDelta
+      : toolCall.name + nameDelta;
   }
 
   // Accumulate arguments
@@ -1441,6 +1479,16 @@ export async function preprocessStreamedToolCalls(
     const startTime = Date.now();
     let toolCall = sentCall;
     try {
+      // No name: nothing to run it as. Answered with what came, keys only
+      if (!toolCall.name.trim()) {
+        throw new Error(
+          unknownToolResult(
+            "",
+            [],
+            toolCall.argumentsStr || toolCall.arguments,
+          ),
+        );
+      }
       // Arguments that did not parse: the call is answered, never run
       if (toolCall.unparsedArguments) {
         throw new Error(toolCall.unparsedArguments);

@@ -73,6 +73,7 @@ import {
   isStreamingToolUseUnsupportedError,
   leaksDsmlMarker,
   normalizeToolUseIds,
+  textBeforeToolResults,
   repairConverseTurns,
   repairStreamedToolInput,
   ThinkingSplit,
@@ -762,14 +763,19 @@ export class BedrockApi implements BaseLlmApi {
     }
 
     // Convert messages
-    const convertedMessages = normalizeToolUseIds(
-      fillMissingToolResults(
-        this._convertMessages(oaiBody.messages, availableTools, {
-          conversation: parts.conversation,
-          ttl: cacheTtl,
-          afterTextOnly: bedrockCachePointAfterTextOnly(oaiBody.model),
-        }),
-        "The user cancelled this tool call.",
+    // The person's text goes ahead of the tool results for the models that
+    // end their turn with nothing otherwise (textBeforeToolResults)
+    const convertedMessages = textBeforeToolResults(
+      normalizeToolUseIds(
+        fillMissingToolResults(
+          this._convertMessages(oaiBody.messages, availableTools, {
+            conversation: parts.conversation,
+            ttl: cacheTtl,
+            afterTextOnly: bedrockCachePointAfterTextOnly(oaiBody.model),
+          }),
+          "The user cancelled this tool call.",
+        ),
+        oaiBody.model,
       ),
       oaiBody.model,
     );

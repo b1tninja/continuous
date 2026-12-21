@@ -1,11 +1,17 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { BaseSessionMetadata, Session, SessionStorage } from "../index.js";
+import {
+  BaseSessionMetadata,
+  Session,
+  SessionRunFields,
+  SessionStorage,
+} from "../index.js";
 import { ListHistoryOptions } from "../protocol/core.js";
 
 import { writeFileAtomicSync } from "./atomicWrite.js";
 import { NEW_SESSION_TITLE } from "./constants.js";
+import { withFileLockSync } from "./fileLock.js";
 import {
   getGlobalDirPath,
   getSessionBlobFolderPath,
@@ -26,18 +32,23 @@ import {
   SLOW_SESSION_SAVE_MS,
 } from "./sessionFile.js";
 import {
+  closeSession as closeSessionLease,
   forgetSessionOpen,
   markSessionOpen,
+  openSession as openSessionLease,
   openSessions,
+  ownOpenSessions,
 } from "./sessionLeases.js";
 import {
   blobReader,
   replaySessionLog,
   SESSION_LOG_VERSION,
+  SESSION_RUN_FIELDS,
   sessionFromReplay,
   SessionLogWriter,
   type ReplayResult,
   type SessionDelta,
+  type SessionDivergedEvent,
   type SessionSaveResult,
 } from "./sessionLog.js";
 import { normalizeSessionTitle } from "./sessionTitle.js";
@@ -144,6 +155,16 @@ export function newerSessionNotice(newer: {
   return `This session was saved by a newer version of Continuous (session format ${newer.version}; this version reads up to format ${SESSION_LOG_VERSION}). It cannot be shown here, it is left as it is at ${newer.file}, and nothing you do in this chat is saved to it. Update Continuous to open it.`;
 }
 
+/**
+ * One sentence for the person when another window changed a session while
+ * this one had turns of its own to save (SessionLogWriter).
+ */
+export function divergedSessionNotice(event: { copyTitle: string }): string {
+  return `This session was changed in another window; your latest turns were saved as a copy: ${event.copyTitle}`;
+}
+
+export type { SessionDivergedEvent } from "./sessionLog.js";
+
 /** One sentence for the person about a damaged session file. */
 export function damagedSessionNotice(damaged: {
   keptAt: string;
@@ -192,6 +213,8 @@ export interface SessionLogRead {
   replay: ReplayResult;
   /** Blobs referred to that are not stored. */
   missingBlobs: number;
+  /** The inode of the file read, for the writer to tell it was replaced. */
+  ino?: number;
 }
 
 /** Text of a session log plus what this process has queued for it. */
@@ -203,18 +226,10 @@ function replayWithOverlay(
 ): ReturnType<typeof replaySessionLog> {
   if (!overlay) return replaySessionLog(raw);
   let base = overlay.replaceText ?? raw;
-  if (
-    overlay.replaceText === undefined &&
-    overlay.inflightStart !== undefined &&
-    overlay.inflightText !== undefined &&
-    Buffer.byteLength(raw, "utf8") <
-      overlay.inflightStart + Buffer.byteLength(overlay.inflightText, "utf8")
-  ) {
-    base =
-      Buffer.from(raw, "utf8")
-        .subarray(0, overlay.inflightStart)
-        .toString("utf8") + overlay.inflightText;
-  }
+  // A last line another process is still writing is not read; this
+  // process's queued lines start on a line of their own
+  const end = base.lastIndexOf("\n") + 1;
+  if (end < base.length) base = base.slice(0, end);
   return replaySessionLog(base + overlay.pendingText);
 }
 
@@ -239,7 +254,8 @@ function parseSessionLog(
  * be used is moved aside (see quarantineSessionFile) and reported in
  * `damaged`; a file that is not there answers `undefined`; one that cannot
  * be read at all throws and is left alone. A `.jsonl` whose last line was
- * cut short is read without it.
+ * cut short is read without it, and is not changed: that line may be another
+ * process's write in progress.
  */
 export function readSessionFile(
   file: string,
@@ -250,14 +266,25 @@ export function readSessionFile(
   | { newerFormat: { version: number; file: string } }
   | undefined {
   let raw: string;
+  let ino: number | undefined;
   try {
     // Prompts are dropped from the bytes before parsing: a file saved while
     // every request kept its prompt can be hundreds of MB (promptLogsFile.ts)
-    // A .jsonl is read as written: its writer keeps no prompts, and the
-    // appender continues at the byte offset the replay ends at
-    raw = file.endsWith(".jsonl")
-      ? fs.readFileSync(file, "utf8")
-      : stripPromptsFromSessionBytes(fs.readFileSync(file)).toString("utf8");
+    // A .jsonl is read as written: its writer keeps no prompts. Its inode is
+    // that of the bytes read, so a writer can tell a file replaced since
+    if (file.endsWith(".jsonl")) {
+      const fd = fs.openSync(file, "r");
+      try {
+        ino = fs.fstatSync(fd).ino;
+        raw = fs.readFileSync(fd, "utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
+    } else {
+      raw = stripPromptsFromSessionBytes(fs.readFileSync(file)).toString(
+        "utf8",
+      );
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     // Not readable right now (permissions, a lock, too many open files) is
@@ -271,7 +298,11 @@ export function readSessionFile(
   const parsed = file.endsWith(".jsonl")
     ? parseSessionLog(raw, file, overlay)
     : parseSessionText(raw);
-  if ("session" in parsed) return parsed;
+  if ("session" in parsed) {
+    const log = (parsed as { log?: SessionLogRead }).log;
+    if (log) log.ino = ino;
+    return parsed;
+  }
   const newerVersion = (parsed as { newerFormat?: number }).newerFormat;
   if (newerVersion !== undefined) {
     // Not damaged: a later build wrote it. Moving it aside would hide it
@@ -295,50 +326,11 @@ function quarantineOrThrow(file: string): string {
   }
 }
 
-const SESSIONS_LOCK_WAIT_MS = 5_000;
-const STALE_SESSIONS_LOCK_MS = 10_000;
-
-function sleepSync(ms: number): void {
-  const buffer = new Int32Array(new SharedArrayBuffer(4));
-  Atomics.wait(buffer, 0, 0, ms);
-}
-
-/** One process at a time updates sessions.json. A lock older than 10s is stale. */
+/** One process at a time updates sessions.json (core/util/fileLock.ts). */
 function withSessionsLock<T>(fn: () => T): T {
-  const lockPath = `${getSessionsListPath()}.lock`;
-  const deadline = Date.now() + SESSIONS_LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      const fd = fs.openSync(lockPath, "wx");
-      try {
-        return fn();
-      } finally {
-        fs.closeSync(fd);
-        try {
-          fs.unlinkSync(lockPath);
-        } catch {
-          // a waiter may have cleared a stale lock already
-        }
-      }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "EEXIST") throw error;
-      try {
-        if (
-          Date.now() - fs.statSync(lockPath).mtimeMs >
-          STALE_SESSIONS_LOCK_MS
-        ) {
-          fs.unlinkSync(lockPath);
-        }
-      } catch {
-        // the holder released the lock between the stat and the unlink
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`Could not lock the session list at ${lockPath}`);
-      }
-      sleepSync(25);
-    }
-  }
+  return withFileLockSync(`${getSessionsListPath()}.lock`, fn, {
+    what: "the session list",
+  });
 }
 
 function metadataFromSessionFile(
@@ -369,10 +361,39 @@ function metadataFromSessionFile(
       dateCreated: String(fs.statSync(file).mtimeMs),
       workspaceDirectory: session.workspaceDirectory ?? "",
       messageCount,
+      ...runFieldsOf(session),
     };
   } catch {
     return undefined;
   }
+}
+
+/** The run fields (SessionRunFields) `source` holds, unset ones absent. */
+export function runFieldsOf(source: object): SessionRunFields {
+  const fields: Record<string, unknown> = {};
+  for (const k of SESSION_RUN_FIELDS) {
+    const v = (source as Record<string, unknown>)[k];
+    if (v !== undefined) fields[k] = v;
+  }
+  return fields as SessionRunFields;
+}
+
+/** `entry` with exactly the run fields of `fields`; true when that changed it. */
+function setListRunFields(
+  entry: BaseSessionMetadata,
+  fields: SessionRunFields,
+): boolean {
+  let changed = false;
+  const target = entry as unknown as Record<string, unknown>;
+  const from = fields as Record<string, unknown>;
+  for (const k of SESSION_RUN_FIELDS) {
+    const v = from[k];
+    if (JSON.stringify(target[k]) === JSON.stringify(v)) continue;
+    changed = true;
+    if (v === undefined) delete target[k];
+    else target[k] = v;
+  }
+  return changed;
 }
 
 /** Rebuild the list from the session files when sessions.json cannot be read. */
@@ -457,11 +478,67 @@ export class HistoryManager {
   private readonly warnedOverBudget = new Set<string>();
   /** Sessions whose file is from a newer build: never saved to by this process. */
   private readonly readOnlySessions = new Set<string>();
+  private readonly divergedListeners = new Set<
+    (event: SessionDivergedEvent) => void
+  >();
+  /**
+   * The run fields (SessionRunFields) of each session as this process last
+   * loaded, saved or set them. A client's whole save leaves them out; they
+   * are put back from here, so a `.json` save does not drop them.
+   */
+  private readonly runFields = new Map<string, SessionRunFields>();
 
   /** `budgetBytes`: when a save logs that the file is too large. */
   constructor(
     private readonly budgetBytes: number = SESSION_FILE_BUDGET_BYTES,
-  ) {}
+  ) {
+    this.log.onDiverged = (event) => this.diverged(event);
+  }
+
+  /**
+   * Called when another window changed a session while this process had
+   * turns of its own for it: those were saved as a new session (named in the
+   * event), and this process's later saves of the session go there. Answers
+   * a function that removes the listener.
+   */
+  onSessionDiverged(
+    listener: (event: SessionDivergedEvent) => void,
+  ): () => void {
+    this.divergedListeners.add(listener);
+    return () => this.divergedListeners.delete(listener);
+  }
+
+  private diverged(event: SessionDivergedEvent): void {
+    try {
+      // The copy is a session of its own: listed, and open in this process
+      markSessionOpen(event.copyId);
+      writeSessionsListEntry(event.copyId, {
+        title: event.copyTitle,
+        workspaceDirectory: event.workspaceDirectory,
+        messageCount: event.messageCount,
+        storage: "log",
+      });
+      this.log.setListed(event.copyId, {
+        title: event.copyTitle,
+        workspaceDirectory: event.workspaceDirectory,
+        messageCount: event.messageCount,
+      });
+    } catch (error) {
+      console.warn(
+        `The copy ${event.copyId} of session ${event.sessionId} could not be listed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    console.warn(
+      `${divergedSessionNotice(event)} (session ${event.sessionId}, copy ${event.copyId})`,
+    );
+    for (const listener of this.divergedListeners) {
+      try {
+        listener(event);
+      } catch {
+        // one listener's failure does not stop the others
+      }
+    }
+  }
 
   list(options: ListHistoryOptions): BaseSessionMetadata[] {
     this.purgeTrashNowAndThen();
@@ -492,6 +569,10 @@ export class HistoryManager {
 
     if (options.excludeArchived) {
       sessions = sessions.filter((session) => session.archived === undefined);
+    }
+
+    if (options.excludeChildren) {
+      sessions = sessions.filter((session) => session.parent === undefined);
     }
 
     // Apply limit and offset
@@ -528,11 +609,24 @@ export class HistoryManager {
     return this.log.flush(sessionId);
   }
 
-  delete(sessionId: string) {
+  /**
+   * Deletes a session for good. When another running process (another
+   * window, a terminal agent) has it open, nothing is deleted unless
+   * `force`: that process would write it again, or lose what it has.
+   */
+  delete(sessionId: string, options: { force?: boolean } = {}) {
     const jsonFile = getSessionFilePath(sessionId);
     const logFile = getSessionLogFilePath(sessionId);
     if (!fs.existsSync(jsonFile) && !fs.existsSync(logFile)) {
       throw new Error(`Session file ${jsonFile} does not exist`);
+    }
+    if (!options.force) {
+      const open = openSessions({ exceptPid: process.pid }).get(sessionId);
+      if (open) {
+        throw new Error(
+          `Session ${sessionId} is open in another window or terminal (process ${open.pid}), so it was not deleted. Close it there first.`,
+        );
+      }
     }
     this.log.drop(sessionId);
     fs.rmSync(jsonFile, { force: true });
@@ -654,6 +748,103 @@ export class HistoryManager {
       return list;
     });
     if (!result) throw new Error(`Session ${sessionId} is not in the list`);
+    // An archived session is put away: this process no longer holds it open
+    if (archived) closeSessionLease(sessionId);
+    return result;
+  }
+
+  /**
+   * This process has the session open (a window shows it, an agent runs it)
+   * for as long as it runs, until `closeSession`: a cleanup or a trash in
+   * another process leaves it alone, however long ago it was saved.
+   */
+  openSession(sessionId: string): void {
+    if (!isSafeSessionId(sessionId)) return;
+    openSessionLease(sessionId);
+  }
+
+  /**
+   * This process no longer has the session open (the window left it). What
+   * this process still has queued for it is written first, so another
+   * process that trashes it next moves the whole session.
+   */
+  async closeSession(sessionId: string): Promise<void> {
+    if (!isSafeSessionId(sessionId)) return;
+    try {
+      await this.log.flush(sessionId);
+    } catch {
+      // closed all the same: the queued write reports its own failure
+    }
+    closeSessionLease(sessionId);
+  }
+
+  /**
+   * A window started (or reloaded) in this process: it holds only the sessions
+   * in `keep` open, and what an earlier webview of this process left open is
+   * closed, the queued writes of each first.
+   */
+  async closeOtherSessions(keep: string[]): Promise<void> {
+    const others = ownOpenSessions().filter((id) => !keep.includes(id));
+    for (const id of others) await this.closeSession(id);
+  }
+
+  /**
+   * Sets the run fields of a session (SessionRunFields): `undefined` for a
+   * key removes it, a key left out is kept. Written to the session file and
+   * its entry in sessions.json. Throws when no session has that id, or when
+   * its file is damaged or from a newer build (it is left as is). Nothing
+   * calls it yet (multi-session MS0b).
+   */
+  setRunFields(
+    sessionId: string,
+    fields: { [K in keyof SessionRunFields]?: SessionRunFields[K] | undefined },
+  ): BaseSessionMetadata {
+    const notListed = () =>
+      new Error(`Session ${sessionId} is not in the list`);
+    if (!isSafeSessionId(sessionId)) throw notListed();
+    if (
+      !readSessionsList(getSessionsListPath()).some(
+        (s) => s.sessionId === sessionId,
+      )
+    ) {
+      throw notListed();
+    }
+    let current: SessionRunFields;
+    let loaded: Session | undefined;
+    if (this.log.has(sessionId)) {
+      current = this.log.runFields(sessionId) ?? {};
+    } else {
+      const read = this.loadWithStatus(sessionId, { markOpen: false });
+      if (read.damaged || read.newerFormat) {
+        throw new Error(
+          `Session ${sessionId} could not be changed: its file cannot be changed safely`,
+        );
+      }
+      loaded = read.session;
+      current = runFieldsOf(read.session);
+    }
+    const next = runFieldsOf({ ...current, ...fields });
+    this.runFields.set(sessionId, next);
+    if (this.log.has(sessionId)) {
+      for (const k of SESSION_RUN_FIELDS) {
+        if (!(k in fields)) continue;
+        this.log.setMeta(sessionId, k, (fields as Record<string, unknown>)[k]);
+      }
+    } else if (loaded) {
+      const base: Record<string, unknown> = { ...loaded };
+      for (const k of SESSION_RUN_FIELDS) delete base[k];
+      // A `.json` (or one migrated to a log by this save): written whole
+      this.save({ ...(base as unknown as Session), ...next });
+    }
+    let result: BaseSessionMetadata | undefined;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (!entry) return list;
+      setListRunFields(entry, next);
+      result = { ...entry };
+      return list;
+    });
+    if (!result) throw notListed();
     return result;
   }
 
@@ -705,7 +896,11 @@ export class HistoryManager {
       );
     }
     if (loaded.session.title !== normalized) {
-      this.save({ ...loaded.session, title: normalized });
+      // In a log, only the title is written: a window that has the session
+      // open and still shows the old title does not write it back
+      if (!this.log.setMeta(sessionId, "title", normalized)) {
+        this.save({ ...loaded.session, title: normalized });
+      }
     }
     // The list entry is set whatever the save wrote (a log save skips the
     // list when nothing it shows changed, and a new-format save may lag)
@@ -750,11 +945,47 @@ export class HistoryManager {
     }
   }
 
-  /** Every session and everything in the trash, for good ("Clear chats"). */
-  clearAll() {
+  /**
+   * Every session and everything in the trash, for good ("Clear chats").
+   * Sessions open in another running process (another window, a terminal
+   * agent) are kept unless `force`: that process is still writing them.
+   * Answers how many were kept.
+   */
+  clearAll(options: { force?: boolean } = {}): { kept: number } {
+    const open = options.force
+      ? new Map()
+      : openSessions({ exceptPid: process.pid });
+    const folder = getSessionsFolderPath();
+    const kept = new Set(
+      [...open.keys()].filter(
+        (id) =>
+          isSafeSessionId(id) &&
+          (fs.existsSync(getSessionLogFilePath(id)) ||
+            fs.existsSync(getSessionFilePath(id))),
+      ),
+    );
     this.log.dropAll();
-    fs.rmSync(getSessionsFolderPath(), { recursive: true, force: true });
+    if (kept.size === 0) {
+      fs.rmSync(folder, { recursive: true, force: true });
+    } else {
+      for (const name of fs.readdirSync(folder)) {
+        const id = name.replace(/\.(jsonl?|jsonl\.lock)$/, "");
+        if (
+          kept.has(id) ||
+          name === "sessions.json" ||
+          name.endsWith(".lock")
+        ) {
+          continue;
+        }
+        fs.rmSync(path.join(folder, name), { recursive: true, force: true });
+      }
+      updateSessionsList((list) => list.filter((s) => kept.has(s.sessionId)));
+      console.warn(
+        `${kept.size} session(s) open in another window or terminal were kept.`,
+      );
+    }
     emptyTrash({ root: getGlobalDirPath() });
+    return { kept: kept.size };
   }
 
   /**
@@ -769,7 +1000,14 @@ export class HistoryManager {
     return result.session;
   }
 
-  loadWithStatus(sessionId: string): SessionLoadResult {
+  /**
+   * `markOpen: false` reads the session without recording it as open in
+   * this process (core changing a field, not a window showing it).
+   */
+  loadWithStatus(
+    sessionId: string,
+    options: { markOpen?: boolean } = {},
+  ): SessionLoadResult {
     const logFile = getSessionLogFilePath(sessionId);
     const overlay = this.log.overlay(sessionId);
     const useLogFile = !!overlay || fs.existsSync(logFile);
@@ -801,39 +1039,52 @@ export class HistoryManager {
     }
     read.session.sessionId = sessionId;
     // A cleanup run in another process leaves an open session alone
-    markSessionOpen(sessionId);
+    if (options.markOpen !== false) markSessionOpen(sessionId);
+    this.runFields.set(sessionId, runFieldsOf(read.session));
     if (read.log && !overlay) this.continueLog(sessionId, logFile, read.log);
     return { session: read.session };
   }
 
-  /** After reading a `.jsonl`: drop a cut-off last line and let saves append. */
+  /**
+   * After reading a `.jsonl`: let saves append to it. That holds with the
+   * log turned off too (the CLI): a session read from a log stays a log, so
+   * the IDE window that has it open keeps its turns and blobs. A last line
+   * cut short is left in the file: it may be another process's write in
+   * progress, and the next append starts on a line of its own.
+   */
   private continueLog(
     sessionId: string,
     file: string,
     log: SessionLogRead,
   ): void {
     const { replay } = log;
-    if (replay.torn) {
-      try {
-        // The cut-off line is not a change anyone saw saved; the next append
-        // starts on a line of its own
-        fs.truncateSync(file, replay.validBytes);
-      } catch {
-        return; // left as it is; the next save writes it whole
-      }
-    }
     if (log.missingBlobs) {
       console.warn(
         `Session ${sessionId}: ${log.missingBlobs} stored output(s) are missing and were replaced by a marker.`,
       );
     }
-    if (this.useLog) {
-      const decoded = sessionFromReplay(
-        replay,
-        blobReader(blobDirOfLog(file)),
-      ).history;
-      this.log.adopt(sessionId, replay, decoded);
+    const decoded = sessionFromReplay(
+      replay,
+      blobReader(blobDirOfLog(file)),
+    ).history;
+    if (this.log.adopt(sessionId, replay, decoded, log.ino) !== undefined) {
+      flushOnExit(this.log);
     }
+  }
+
+  /**
+   * Whether saves of this session go to its `.jsonl` log: the log is on, or
+   * this process read the session from a log, or there is a log of it (this
+   * process did not read it; its save is compared with the file, never
+   * written over it).
+   */
+  private savesToLog(sessionId: string): boolean {
+    if (this.log.isJsonFallback(sessionId)) return false;
+    return (
+      this.useLog ||
+      this.log.has(this.log.resolve(sessionId)) ||
+      fs.existsSync(getSessionLogFilePath(sessionId))
+    );
   }
 
   /**
@@ -845,27 +1096,57 @@ export class HistoryManager {
    */
   save(full: Session): SessionSaveResult & { fileBytes?: number } {
     if (this.readOnlySessions.has(full.sessionId)) return { rev: null };
+    // The run fields the client sent; those it left out are kept as they
+    // were (SessionRunFields), not removed
+    const sent = runFieldsOf(full);
+    const kept = { ...this.runFields.get(full.sessionId), ...sent };
     // No prompt is written: each repeats the conversation before it, so
     // keeping them made the file grow with the square of its length
-    const session = { ...full, history: withoutPrompts(full.history) };
-    if (this.useLog && !this.log.isJsonFallback(session.sessionId)) {
+    const session = {
+      ...full,
+      ...kept,
+      history: withoutPrompts(full.history),
+    };
+    if (this.savesToLog(session.sessionId)) {
+      flushOnExit(this.log);
       const started = Date.now();
       const result = this.log.saveFull(session);
-      if (result.rev !== null) {
-        const fileBytes = this.afterLogSave(session.sessionId, started);
-        this.updateListEntry(session.sessionId, {
-          title: session.title,
+      // A client behind a file another window wrote (rev null) is saved too
+      const savedAs = this.log.resolve(session.sessionId);
+      if (result.rev !== null || this.log.has(savedAs)) {
+        const fileBytes = this.afterLogSave(savedAs, started);
+        this.updateListEntry(savedAs, {
+          title: this.log.title(savedAs) ?? session.title,
           workspaceDirectory: session.workspaceDirectory,
-          messageCount: session.history.filter(
-            (item) => item.message.role === "assistant",
-          ).length,
+          messageCount: this.log.messageCount(savedAs),
           fileBytes,
         });
+        // What the log holds: another window's value wins over a stale one
+        const held = this.log.runFields(savedAs) ?? kept;
+        this.runFields.set(savedAs, held);
+        if (Object.keys(sent).length > 0) this.listRunFields(savedAs, held);
         return { ...result, fileBytes };
       }
     }
+    this.runFields.set(session.sessionId, kept);
     const fileBytes = this.saveJson(session);
+    if (Object.keys(sent).length > 0) {
+      this.listRunFields(session.sessionId, kept);
+    }
     return { rev: null, fileBytes };
+  }
+
+  /** The run fields of the session's entry in sessions.json, when they differ. */
+  private listRunFields(sessionId: string, fields: SessionRunFields): void {
+    const listed = readSessionsList(getSessionsListPath()).find(
+      (s) => s.sessionId === sessionId,
+    );
+    if (!listed || !setListRunFields({ ...listed }, fields)) return;
+    updateSessionsList((list) => {
+      const entry = list.find((s) => s.sessionId === sessionId);
+      if (entry) setListRunFields(entry, fields);
+      return list;
+    });
   }
 
   /**
@@ -876,9 +1157,10 @@ export class HistoryManager {
    */
   saveDelta(delta: SessionDelta): SessionSaveResult & { fileBytes?: number } {
     if (this.readOnlySessions.has(delta.sessionId)) return { rev: null };
-    if (!this.useLog) return { rev: null, needFull: true };
+    if (!this.useLog && !this.log.has(this.log.resolve(delta.sessionId))) {
+      return { rev: null, needFull: true };
+    }
     const started = Date.now();
-    const before = this.log.listEntry(delta.sessionId);
     const result = this.log.saveDelta({
       ...delta,
       items: delta.items.map(({ index, item }) => ({
@@ -887,14 +1169,26 @@ export class HistoryManager {
       })),
     });
     if (result.needFull) return result;
-    const fileBytes = this.afterLogSave(delta.sessionId, started);
-    this.updateListEntry(delta.sessionId, {
-      title: delta.meta.title ?? before?.title ?? "",
+    const savedAs = this.log.resolve(delta.sessionId);
+    const before = this.log.listEntry(savedAs);
+    const fileBytes = this.afterLogSave(savedAs, started);
+    this.updateListEntry(savedAs, {
+      title: this.log.title(savedAs) ?? before?.title ?? "",
       workspaceDirectory:
         delta.meta.workspaceDirectory ?? before?.workspaceDirectory ?? "",
-      messageCount: this.log.messageCount(delta.sessionId),
+      messageCount: this.log.messageCount(savedAs),
       fileBytes,
     });
+    const sentRun =
+      Object.keys(runFieldsOf(delta.meta)).length > 0 ||
+      (delta.unset ?? []).some((k) =>
+        (SESSION_RUN_FIELDS as readonly string[]).includes(k),
+      );
+    const held = this.log.runFields(savedAs);
+    if (held) {
+      this.runFields.set(savedAs, held);
+      if (sentRun) this.listRunFields(savedAs, held);
+    }
     return { ...result, fileBytes };
   }
 
@@ -938,7 +1232,13 @@ export class HistoryManager {
     ) {
       return;
     }
-    writeSessionsListEntry(sessionId, { ...entry, storage: "log" });
+    // The title is written only when this process changed it: one it still
+    // shows from before a rename in another window does not undo that rename
+    writeSessionsListEntry(sessionId, {
+      ...entry,
+      storage: "log",
+      keepTitle: !!last && last.title === entry.title,
+    });
     this.log.setListed(sessionId, entry);
   }
 
@@ -955,20 +1255,8 @@ export class HistoryManager {
     markSessionOpen(session.sessionId);
     this.warnIfLarge(session.sessionId, fileBytes, elapsed);
 
-    // The .json is now the newer copy: a .jsonl of the same session (the
-    // log was turned off) would shadow it. A session whose migration check
-    // failed keeps its state, so it is not tried again in this process.
-    if (!this.log.isJsonFallback(session.sessionId)) {
-      this.log.drop(session.sessionId);
-    }
-    const logFile = getSessionLogFilePath(session.sessionId);
-    if (fs.existsSync(logFile)) {
-      fs.rmSync(logFile, { force: true });
-      fs.rmSync(getSessionBlobFolderPath(session.sessionId), {
-        recursive: true,
-        force: true,
-      });
-    }
+    // A .jsonl of the session is never removed here: a session that has
+    // one is saved to it (savesToLog), and another process may be writing it
 
     const messageCount = session.history.filter(
       (item) => item.message.role === "assistant",
@@ -1040,13 +1328,15 @@ function writeSessionsListEntry(
     messageCount: number;
     fileBytes?: number;
     storage?: SessionStorage;
+    /** Leave the listed title as it is (a new entry still gets `title`). */
+    keepTitle?: boolean;
   },
 ): void {
   updateSessionsList((sessionsList) => {
     let found = false;
     for (const sessionMetadata of sessionsList) {
       if (sessionMetadata.sessionId === sessionId) {
-        sessionMetadata.title = entry.title;
+        if (!entry.keepTitle) sessionMetadata.title = entry.title;
         sessionMetadata.workspaceDirectory = entry.workspaceDirectory;
         sessionMetadata.messageCount = entry.messageCount;
         if (entry.fileBytes !== undefined) {

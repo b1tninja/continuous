@@ -29,8 +29,13 @@ export async function testAutocompleteFiltering(
   const { prefix, suffix } = parseFimExample(test.input);
 
   // Setup necessary objects
+  // These tests are about what the filters do with the model's output. The product shows what it
+  // has once `modelTimeout` (150 ms) has passed, which a machine busy with other work reaches
+  // before the mock has finished streaming, cutting the completion short. The mock answers at
+  // once, so a limit this far off is never reached on a healthy run.
   const llm = new MockLLM({
     model: "mock",
+    autocompleteOptions: { modelTimeout: 60_000 },
   });
   llm.completion = test.llmOutput;
   const ide = testIde;

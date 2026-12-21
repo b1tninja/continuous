@@ -9,6 +9,7 @@ import { useThrottledValue } from "../../../hooks/useThrottledValue";
 import { useAppSelector } from "../../../redux/hooks";
 import { RootState } from "../../../redux/store";
 import { MessageTime } from "../../../components/StepContainer/MessageTime";
+import { CopyEvidenceButton } from "./CopyEvidenceButton";
 import FunctionSpecificToolCallDiv from "./FunctionSpecificToolCallDiv";
 import { GroupedToolCallHeader } from "./GroupedToolCallHeader";
 import { McpAppRenderer } from "./MCPAppRenderer";
@@ -144,7 +145,15 @@ export function ToolCallDiv({
 
   // When the call ran and for how long, beside it (nothing for a call that
   // never ran, or from a session saved before times were kept)
-  const timed = (toolCallState: ToolCallState) => {
+  const timed = (toolCallState: ToolCallState) => (
+    <>
+      {timedCard(toolCallState)}
+      {toolCallState.evidence && (
+        <CopyEvidenceButton evidence={toolCallState.evidence} />
+      )}
+    </>
+  );
+  const timedCard = (toolCallState: ToolCallState) => {
     const { startedAt, endedAt } = toolCallState;
     if (toolCallState.status === "generating") {
       return (

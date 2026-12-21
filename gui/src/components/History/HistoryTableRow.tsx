@@ -14,10 +14,10 @@ import { useNavigate } from "react-router-dom";
 import { Input } from "..";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
-import { archiveSessions, restoreSessions } from "../../redux/slices/uiSlice";
 import { exitEdit } from "../../redux/thunks/edit";
 import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
 import {
+  archiveSession,
   loadSession,
   pinSession,
   renameSession,
@@ -34,6 +34,7 @@ export function HistoryTableRow({
   index,
   archived = false,
   onDelete,
+  onArchive,
   match,
 }: {
   sessionMetadata: BaseSessionMetadata;
@@ -42,6 +43,8 @@ export function HistoryTableRow({
   archived?: boolean;
   /** Delete: the page moves it to the trash and offers Undo */
   onDelete?: (session: BaseSessionMetadata) => void;
+  /** Archive or Restore: the page reports a refusal; without it the row only asks */
+  onArchive?: (session: BaseSessionMetadata, archive: boolean) => void;
   /** Text around a message that matched the search */
   match?: string;
 }) {
@@ -256,11 +259,14 @@ export function HistoryTableRow({
                   testId={`history-row-restore-${index}`}
                   onClick={async (e) => {
                     e.stopPropagation();
-                    dispatch(
-                      restoreSessions({
-                        sessionIds: [sessionMetadata.sessionId],
-                      }),
-                    );
+                    if (onArchive) onArchive(sessionMetadata, false);
+                    else
+                      void dispatch(
+                        archiveSession({
+                          sessionId: sessionMetadata.sessionId,
+                          archived: false,
+                        }),
+                      );
                   }}
                 >
                   <ArrowUturnLeftIcon width="1em" height="1em" />
@@ -271,11 +277,14 @@ export function HistoryTableRow({
                   testId={`history-row-archive-${index}`}
                   onClick={async (e) => {
                     e.stopPropagation();
-                    dispatch(
-                      archiveSessions({
-                        sessionIds: [sessionMetadata.sessionId],
-                      }),
-                    );
+                    if (onArchive) onArchive(sessionMetadata, true);
+                    else
+                      void dispatch(
+                        archiveSession({
+                          sessionId: sessionMetadata.sessionId,
+                          archived: true,
+                        }),
+                      );
                   }}
                 >
                   <ArchiveBoxIcon width="1em" height="1em" />

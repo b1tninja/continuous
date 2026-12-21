@@ -59,4 +59,13 @@ export type ToWebviewFromIdeOrCoreProtocol = {
   "mcp/elicit/notice": [{ server: string; text: string }, void];
   /** The server stopped waiting (or core did): take the form down */
   "mcp/elicit/withdraw": [{ requestId: string }, void];
+  /**
+   * Another window changed a session while this one had turns for it: they
+   * were saved as a new session (`copyId`), where this window's later turns
+   * go too. `text` is the sentence to show.
+   */
+  "history/diverged": [
+    { sessionId: string; copyId: string; copyTitle: string; text: string },
+    void,
+  ];
 };

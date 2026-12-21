@@ -307,6 +307,29 @@ RUN_LIVE_PROVIDER_TESTS=1 RUN_BEDROCK_LIVE=1 AWS_PROFILE=... npx vitest run llm/
 RUN_LIVE_PROVIDER_TESTS=1 ANTHROPIC_API_KEY=... npm run test:smoke-api
 ```
 
+Two live suites document what real providers stream for tool calls. Both use the five cheap Bedrock models
+(qwen3-coder 30B, Nova Lite, GPT OSS 120B, Ministral 8B, Claude Haiku 4.5; `LIVE_MODELS` and `AWS_REGION` change
+them) and need a Bedrock credential:
+
+```bash
+# in core/: native tool calls, 3 parallel calls with 3 and with 266 tools, reasoning on and off
+# (15 requests, up to 26k input tokens each: about 30 seconds and a few cents)
+RUN_LIVE_PROVIDER_TESTS=1 RUN_BEDROCK_LIVE=1 npx vitest run llm/llms/Bedrock.toolCallShapes.live.vitest.ts --silent=false
+# in core/: tool calls written as text, 266 tools in the system message (30 requests, about 70 seconds and a few cents)
+RUN_LIVE_PROVIDER_TESTS=1 RUN_BEDROCK_LIVE=1 npx vitest run tools/systemMessageTools/textTools.live.vitest.ts --silent=false
+```
+
+The first asserts what the shared matcher relies on (every delta has an id or an index, every call a name and
+arguments with the required keys) and prints one shape line per stream; the second asserts that no call lacks a name
+and reports the known text-format failures (lost arguments, unrecognised call markers) as a table and as `it.fails`
+tests. Without `--silent=false` the tables are not printed. A small set of captured streams is committed in
+`core/test/fixtures/capturedStreams/{native,text}.jsonl` and replayed offline in CI by
+`core/tools/streamedToolCalls.capturedStreams.vitest.ts` and
+`gui/src/redux/slices/sessionSlice.capturedStreams.test.ts`. To refresh them, capture a run's chunks (the messages
+`streamChat` yielded, and for the text format the raw reply), keep one stream per distinct shape per model, and before
+committing replace every thinking `signature` with `SIGNATURE-PLACEHOLDER`, rename tool-call ids to `call_1`, `call_2`,
+..., and drop the usage chunks (they carry request ids). Keep the files under about 40 KB in total.
+
 The Bedrock suites also need `RUN_BEDROCK_LIVE=1`, because their credentials come from the AWS default chain rather
 than a key variable. The evaluation wrappers (`npm run eval:turns`, `npm run eval:reviewer`,
 `scripts/reviewerCacheProbe.mjs --run`) set `RUN_LIVE_PROVIDER_TESTS=1` themselves after their own `--yes` check. In CI,

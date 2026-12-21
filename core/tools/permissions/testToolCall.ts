@@ -666,6 +666,8 @@ export function testToolCall(input: TestToolCallInput): ToolCallTestResult {
     envNames: input.envNames,
     largeChangeLines: input.sources.user?.auto?.environment?.largeChangeLines,
     cwd,
+    // The folder the person tests against is the workspace; the call cannot move it
+    workspaceDirs: [cwd],
     shell,
     // Plan mode's hold is the evaluator's own last step
     planMode: input.mode === "plan",

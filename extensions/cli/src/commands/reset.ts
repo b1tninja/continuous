@@ -91,11 +91,23 @@ export interface ResetPlan {
   refused?: string;
 }
 
+/**
+ * The real path of `p`. When `p` does not exist yet, the nearest existing ancestor is resolved and
+ * the rest appended, so a missing folder under a linked home still compares by its real location.
+ */
 function realPath(p: string): string {
-  try {
-    return fs.realpathSync.native(p);
-  } catch {
-    return path.resolve(p);
+  const resolved = path.resolve(p);
+  const rest: string[] = [];
+  let current = resolved;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync.native(current), ...rest.reverse());
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return resolved;
+      rest.push(path.basename(current));
+      current = parent;
+    }
   }
 }
 

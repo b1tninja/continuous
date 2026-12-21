@@ -102,10 +102,14 @@ export function preparePlanBuild(
 ): { ok: true; file: string; prompt: string } | { ok: false; error: string } {
   const found = resolvePlan(name, cwd);
   if (!found.ok) return found;
-  const summary = listPlans(cwd).find((p) => p.file === found.file);
-  const status =
-    summary?.status ??
-    planStatusOf({ title: "", body: "", items: [], decisions: [] });
+  // found.file is a real path; listPlans reports paths under cwd as given, which differ when the
+  // workspace is reached through a link (a macOS temp folder, a junction), so read the file itself.
+  let status: ReturnType<typeof planStatusOf>;
+  try {
+    status = planStatusOf(parsePlanFile(fs.readFileSync(found.file, "utf-8")));
+  } catch {
+    status = planStatusOf({ title: "", body: "", items: [], decisions: [] });
+  }
   if (status === "done") {
     return { ok: false, error: `${name} is done: every to-do is completed.` };
   }

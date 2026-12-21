@@ -11,11 +11,14 @@ export function addToolCallDeltaToState(
 ): ToolCallState {
   const currentCall = currentState?.toolCall;
 
-  // If we have a current state and the delta has a different ID, ignore the delta
+  // If we have a current state and the delta has a different ID, ignore the
+  // delta. A call that has no id yet (its first delta had only an index)
+  // takes the id the later delta brings.
   if (
     currentState &&
     toolCallDelta.id &&
-    currentCall?.id !== toolCallDelta.id
+    currentCall?.id &&
+    currentCall.id !== toolCallDelta.id
   ) {
     return currentState;
   }
@@ -54,7 +57,9 @@ export function addToolCallDeltaToState(
 
   const [_, parsedArgs] = incrementalParseJson(mergedArgs || "{}");
 
-  const index = toolCallDelta.index ?? currentState?.index;
+  // The index the call was first given stays: a fragment attached to it by
+  // the matcher (core/tools/streamedToolCalls.ts) may carry another
+  const index = currentState?.index ?? toolCallDelta.index;
 
   return {
     status: "generating",

@@ -17,15 +17,16 @@ import {
   setTabs,
   updateTab,
 } from "../../redux/slices/tabsSlice";
-import { archiveSessions } from "../../redux/slices/uiSlice";
 import { AppDispatch, RootState } from "../../redux/store";
 import { confirmSessionSwitch } from "../../redux/thunks/interruptConfirm";
 import {
+  archiveSession,
   loadSession,
   renameSession,
   saveCurrentSession,
 } from "../../redux/thunks/session";
 import { varWithFallback } from "../../styles/theme";
+import { archiveFailureNotice } from "../History/util";
 import { TabActionsMenu } from "./TabActionsMenu";
 
 // Haven't set up theme colors for tabs yet
@@ -209,6 +210,8 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     (state: RootState) => state.session.history.length > 0,
   );
   const tabs = useSelector((state: RootState) => state.tabs.tabs);
+  // Why the last Archive did not happen (the tab stays open)
+  const [archiveNotice, setArchiveNotice] = useState<string | undefined>();
 
   // Simple UUID generator for our needs
   const generateId = useCallback(() => {
@@ -329,6 +332,7 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     ) {
       return;
     }
+    setArchiveNotice(undefined);
     const sessionId = tab.isActive ? currentSessionId : tab.sessionId;
     if (tab.isActive && hasHistory) {
       await dispatch(
@@ -336,7 +340,14 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
       );
     }
     if (sessionId && (!tab.isActive || hasHistory)) {
-      dispatch(archiveSessions({ sessionIds: [sessionId] }));
+      try {
+        await dispatch(archiveSession({ sessionId, archived: true })).unwrap();
+      } catch (error) {
+        // Not archived, so the tab stays: closing it would look like success
+        console.error("Could not archive the session", error);
+        setArchiveNotice(archiveFailureNotice(tab.title, true, error, "tab"));
+        return;
+      }
     }
     await handleTabClose(id, true);
   };
@@ -372,7 +383,7 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
     <TabBarContainer
       ref={ref}
       style={{
-        display: tabs.length === 1 ? "none" : "flex",
+        display: tabs.length === 1 && !archiveNotice ? "none" : "flex",
       }}
     >
       {tabs.map((tab) => (
@@ -457,6 +468,23 @@ export const TabBar = React.forwardRef<HTMLDivElement>((_, ref) => {
           </CloseButton>
         </Tab>
       ))}
+      {archiveNotice && (
+        <div
+          role="alert"
+          data-testid="tab-archive-notice"
+          className="flex w-full basis-full items-center gap-2 bg-input px-2 py-1 text-xs"
+        >
+          <span className="min-w-0 flex-1 break-words">{archiveNotice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            className="cursor-pointer border-none bg-transparent p-0 text-description"
+            onClick={() => setArchiveNotice(undefined)}
+          >
+            <XMarkIcon width={12} height={12} />
+          </button>
+        </div>
+      )}
       <TabBarSpace>
         <NewSessionButton
           type="button"

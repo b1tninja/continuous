@@ -423,6 +423,7 @@ function lockPolicyFiles(
     resolvedPath: resolved ? uriToPath(resolved.uri) : undefined,
     mcp: isMcp ? { readonly: !!tool.readonly } : undefined,
     cwd: input.cwd,
+    roots: input.workspaceDirs,
     shell: input.shell,
   });
   if (!hit) return result;
@@ -518,6 +519,7 @@ function firstProtectedHit(
       resolvedPath,
       skip,
       cwd: input.cwd,
+      roots: input.workspaceDirs,
       shell: input.shell,
     }),
     kept(parts.privateUrl),

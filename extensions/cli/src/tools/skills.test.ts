@@ -42,6 +42,20 @@ describe("skillsTool", () => {
     expect(tool.description).toContain("skill-with-files");
   });
 
+  it("lists skills sorted by name, whatever order they were loaded in", async () => {
+    const tool = await skillsTool();
+    const d = tool.description;
+    expect(d.indexOf("name: skill-with-files")).toBeGreaterThan(-1);
+    expect(d.indexOf("name: skill-with-files")).toBeLessThan(
+      d.indexOf("name: test-skill"),
+    );
+  });
+
+  it("separates entries without a stray comma", async () => {
+    const tool = await skillsTool();
+    expect(tool.description).not.toContain("\n,\n");
+  });
+
   describe("preprocess", () => {
     it("should return preview with skill name", async () => {
       const tool = await skillsTool();

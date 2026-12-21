@@ -23,6 +23,11 @@ describe("an empty reply after a tool result", () => {
     expect(repliedToToolResult([user, called])).toBe(true);
     expect(repliedToToolResult([user])).toBe(false);
     expect(repliedToToolResult([user, called, answered])).toBe(false);
+    // A steer delivered after the results: the request still ends with them
+    expect(repliedToToolResult([user, called, user])).toBe(true);
+    // A new message after a finished turn is not
+    expect(repliedToToolResult([user, called, answered, user])).toBe(false);
+    expect(repliedToToolResult([user, user])).toBe(false);
     expect(repliedToToolResult([])).toBe(false);
   });
 

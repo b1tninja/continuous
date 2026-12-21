@@ -25,7 +25,9 @@ describe("RewindScreen", () => {
   ];
 
   beforeEach(() => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cn-rewind-screen-"));
+    tmp = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cn-rewind-screen-")),
+    );
     file = path.join(tmp, "a.txt");
     fs.writeFileSync(file, "before\n");
     store = new CheckpointStore(path.join(tmp, "checkpoints"), "s1");

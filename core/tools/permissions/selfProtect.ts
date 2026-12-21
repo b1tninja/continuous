@@ -63,21 +63,26 @@ export function isPolicyFilePath(
   p: string,
   globalDirs?: string[],
   cwd?: string,
+  roots?: string[],
 ): boolean {
-  return isLockedProductPath(p, { globalDirs, cwd });
+  return isLockedProductPath(p, { globalDirs, cwd, roots });
 }
 
 function policyPathHit(
   raw: string | undefined,
   home: string,
   cwd?: string,
+  roots?: readonly string[],
 ): PolicyFileHit | undefined {
   if (!raw) return undefined;
   const path = normalizeProtectedPath(raw, home, cwd);
   if (!path) return undefined;
   const globalDirs = globalDirsFor(home);
   const normCwd = cwd ? normalizeProtectedPath(cwd, home) : undefined;
-  return isPolicyFilePath(path, globalDirs, normCwd) ? { path } : undefined;
+  const normRoots = roots?.map((r) => normalizeProtectedPath(r, home));
+  return isPolicyFilePath(path, globalDirs, normCwd, normRoots)
+    ? { path }
+    : undefined;
 }
 
 const NO_READERS: ReadonlySet<string> = new Set();
@@ -104,6 +109,7 @@ type PathMatch = (
   raw: string | undefined,
   home: string,
   cwd?: string,
+  roots?: readonly string[],
 ) => PolicyFileHit | undefined;
 
 /** D-012: a PowerShell profile, as a path or as `$PROFILE`. */
@@ -146,6 +152,7 @@ function terminalHit(
   shell: ShellKind | undefined,
   match: PathMatch,
   readers: ReadonlySet<string> = NO_READERS,
+  roots?: readonly string[],
 ): PolicyFileHit | undefined {
   // A command the parser vouched as only reading cannot write.
   if (classifyReadOnly(command, { cwd, shell }).vouched) return undefined;
@@ -166,7 +173,7 @@ function terminalHit(
     (c) => !readingLow.some((r) => r.includes(c.toLowerCase())),
   );
   for (const word of pathWords(considered)) {
-    const hit = match(word, home, cwd);
+    const hit = match(word, home, cwd, roots);
     if (hit) return hit;
   }
   return undefined;
@@ -209,6 +216,8 @@ export interface WriteTargetArgs {
   mcp?: { readonly?: boolean };
   home?: string;
   cwd?: string;
+  /** The workspace folders the session was opened on (never a model-chosen cwd) */
+  roots?: readonly string[];
   shell?: ShellKind;
 }
 
@@ -244,7 +253,7 @@ function writeTargetHit(
   if (toolName === "run_terminal_command") {
     const command = parsedArgs.command;
     return typeof command === "string"
-      ? terminalHit(command, home, cwd, args.shell, match, readers)
+      ? terminalHit(command, home, cwd, args.shell, match, readers, args.roots)
       : undefined;
   }
   if (args.mcp) {
@@ -253,7 +262,7 @@ function writeTargetHit(
     for (const value of strings) {
       // A string may be a path or a sentence that holds one (`type x > C:/...`).
       for (const word of [value, ...value.split(/[\s"'`=<>|;&,()]+/)]) {
-        const hit = match(word, home, cwd);
+        const hit = match(word, home, cwd, args.roots);
         if (hit) return hit;
       }
     }
@@ -264,5 +273,8 @@ function writeTargetHit(
   if (!WRITE_TOOLS.has(toolName)) return undefined;
   const written =
     typeof parsedArgs.filepath === "string" ? parsedArgs.filepath : undefined;
-  return match(written, home, cwd) ?? match(resolvedPath, home, cwd);
+  return (
+    match(written, home, cwd, args.roots) ??
+    match(resolvedPath, home, cwd, args.roots)
+  );
 }

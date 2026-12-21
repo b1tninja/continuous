@@ -21,6 +21,7 @@ import storage from "redux-persist/es/storage";
 import { IdeMessenger, IIdeMessenger } from "../context/IdeMessenger";
 import { chatDebugMiddleware } from "./chatDebugMiddleware";
 import { keptOpenStateMiddleware } from "./keptOpenStateMiddleware";
+import { sessionOpenMiddleware } from "./sessionOpenMiddleware";
 import blockedCallsReducer from "./slices/blockedCallsSlice";
 import configReducer from "./slices/configSlice";
 import editModeStateReducer from "./slices/editState";
@@ -180,7 +181,11 @@ export function setupStore(options: { ideMessenger?: IIdeMessenger }) {
             ideMessenger,
           },
         },
-      }).concat(chatDebugMiddleware, keptOpenStateMiddleware),
+      }).concat(
+        chatDebugMiddleware,
+        keptOpenStateMiddleware,
+        sessionOpenMiddleware(ideMessenger),
+      ),
     // This can be uncommented to get detailed Redux logs
     // .concat(logger),
   });

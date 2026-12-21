@@ -21,6 +21,7 @@ import {
   MODEL_ID,
   SCENARIO_DIR,
   scenarioSnapshot,
+  SCENARIO_SETUP_TIMEOUT_MS,
 } from "./segmentScenarios.js";
 import { sentHistory } from "./sentHistory.js";
 import { processStreamingResponse } from "./streamChatResponse.js";
@@ -306,7 +307,7 @@ describe("static survival in the CLI request", () => {
         model: MODEL_ID,
       },
     );
-  });
+  }, SCENARIO_SETUP_TIMEOUT_MS);
   afterEach(() => {
     summaries.n = 0;
   });

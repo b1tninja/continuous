@@ -93,6 +93,22 @@ import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
 /** How long a connection may take when the entry has no `connectionTimeout`. */
 export const DEFAULT_MCP_TIMEOUT = 20_000; // 20 seconds
 
+/**
+ * How long a server that left "connected" keeps offering the tools, prompts
+ * and resources it had (MCPConnection.offeredView). A reconnect inside it
+ * with the same lists changes nothing the model sees: no reload, no new tool
+ * list, no prompt-cache break. Past it the server's tools leave the list,
+ * through the warm-cache hold (C88, toolListHold.ts), and its state shows in
+ * the server list.
+ */
+export const MCP_RECONNECT_GRACE_MS = 30_000;
+
+/**
+ * How long a call to a server's tool waits for that server to finish
+ * connecting before it is answered with the server's state.
+ */
+export const MCP_CALL_RECONNECT_WAIT_MS = 15_000;
+
 /** What a local server gets from the editor's environment besides PATH and its own `env`. */
 export const COMMONS_ENV_VARS = [
   "HOME",
@@ -171,7 +187,114 @@ class MCPConnection {
   /** The SDK client; `client` points at it except while a stateless server is connected. */
   private legacyClient: Client;
   public abortController: AbortController;
-  public status: MCPConnectionStatus = "not-connected";
+  private _status: MCPConnectionStatus = "not-connected";
+  /**
+   * What the server offered when it was last connected, kept from the moment
+   * it left "connected" (a drop, a stop, a reconnect) for
+   * MCP_RECONNECT_GRACE_MS. See `offeredView`.
+   */
+  private lastConnected:
+    | {
+        status: MCPServerStatus;
+        changedTools: MCPConnection["changedTools"];
+        pendingTools: MCPConnection["pendingTools"];
+        lostAt: number;
+      }
+    | undefined;
+  /** Told when the server leaves "connected", so the end of the grace can be noticed */
+  public onLost?: () => void;
+
+  get status(): MCPConnectionStatus {
+    return this._status;
+  }
+
+  set status(next: MCPConnectionStatus) {
+    const was = this._status;
+    if (was === "connected" && next !== "connected" && next !== "disabled") {
+      // Read before the reconnect clears the lists (connectClient); copies,
+      // since a stop pushes its message onto the live errors next
+      const live = this.getStatus();
+      this.lastConnected = {
+        status: {
+          ...live,
+          errors: [...live.errors],
+          infos: [...live.infos],
+          tools: [...live.tools],
+          prompts: [...live.prompts],
+          resources: [...live.resources],
+          resourceTemplates: [...live.resourceTemplates],
+        },
+        changedTools: new Map(this.changedTools),
+        pendingTools: new Map(this.pendingTools),
+        lostAt: Date.now(),
+      };
+      this._status = next;
+      this.onLost?.();
+      return;
+    }
+    if (next === "connected" || next === "disabled") {
+      // Connected again: the live lists answer. Turned off: nothing is held.
+      this.lastConnected = undefined;
+    }
+    this._status = next;
+  }
+
+  /**
+   * What this server offers to the config: its live state, or for
+   * MCP_RECONNECT_GRACE_MS after it left "connected", the state it had then
+   * (same tools, same order, same schemas, same approval marks). A server
+   * that drops and comes back with the same list changes nothing the model
+   * or the prompt cache sees. A call to one of its tools in the gap waits
+   * for the reconnect (`waitUntilConnected`), within a bound.
+   */
+  offeredView(now: number = Date.now()):
+    | {
+        status: MCPServerStatus;
+        changedTools: MCPConnection["changedTools"];
+        pendingTools: MCPConnection["pendingTools"];
+        held: boolean;
+      }
+    | undefined {
+    if (this._status === "connected") {
+      return {
+        status: this.getStatus(),
+        changedTools: this.changedTools,
+        pendingTools: this.pendingTools,
+        held: false,
+      };
+    }
+    const last = this.lastConnected;
+    if (last && now - last.lostAt < MCP_RECONNECT_GRACE_MS) {
+      return { ...last, held: true };
+    }
+    return undefined;
+  }
+
+  /** When the hold of the last connected state ends, if one is running. */
+  heldUntil(): number | undefined {
+    return this.lastConnected
+      ? this.lastConnected.lostAt + MCP_RECONNECT_GRACE_MS
+      : undefined;
+  }
+
+  /**
+   * For a call to one of this server's tools: resolves true once the server
+   * is connected, false when it is not by `ms` or cannot become so without
+   * the person (disabled, stopped with an error, not connecting).
+   */
+  async waitUntilConnected(ms: number): Promise<boolean> {
+    const end = Date.now() + ms;
+    while (this._status !== "connected") {
+      // Stopped with an error or turned off: only the person starts it again
+      if (this._status === "error" || this._status === "disabled") {
+        return false;
+      }
+      if (this._status !== "connecting" && !this.lastConnected) return false;
+      if (Date.now() >= end) return false;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return true;
+  }
   public isProtectedResource = false;
   /** A request in the current connection attempt was answered with 401. */
   private sawUnauthorized = false;

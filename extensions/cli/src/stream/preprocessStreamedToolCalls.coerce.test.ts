@@ -31,7 +31,9 @@ describe("preprocessStreamedToolCalls reads strings as the schema's type", () =>
   let markFileAsRead: typeof import("../tools/readFile.js").markFileAsRead;
 
   beforeEach(async () => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "cn-coerce-"));
+    // The Read tool records the real path, and so does the edit check: a temp folder behind a link
+    // (macOS /var -> /private/var) would never match a path that was not resolved
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cn-coerce-")));
     // The test setup has already loaded these with the real tool list
     vi.resetModules();
     ({ preprocessStreamedToolCalls } =

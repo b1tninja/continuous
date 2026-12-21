@@ -72,6 +72,7 @@ class MessageTypes {
             "mcp/elicit",
             "mcp/elicit/withdraw",
             "mcp/elicit/notice",
+            "history/diverged",
         )
 
         // Note: If updating these values, make a corresponding update in
@@ -84,6 +85,9 @@ class MessageTypes {
             "history/save",
             "history/saveDelta",
             "history/archive",
+            "history/open",
+            "history/close",
+            "history/closeOthers",
             "history/pin",
             "history/rename",
             "environment/session",
@@ -237,6 +241,7 @@ class MessageTypes {
             "tools/evaluatePolicy",
             "tools/autoReview",
             "tools/preprocessArgs",
+            "tools/checkTiming",
             "controlPlane/getEnvironment",
             "controlPlane/getCreditStatus",
             "controlPlane/openUrl",

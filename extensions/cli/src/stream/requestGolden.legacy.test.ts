@@ -11,6 +11,7 @@ import {
   buildCliScenario,
   enterScenarioDir,
   normalize,
+  SCENARIO_SETUP_TIMEOUT_MS,
   SCENARIOS,
 } from "./segmentScenarios.js";
 
@@ -70,7 +71,7 @@ describe("with the disclosure off, CLI requests are main's bytes", () => {
       writeFileSync(join(out, "cli-requestGolden.json"), json(requests));
       writeFileSync(join(out, "cli-promptSegmentGolden.json"), json(segments));
     }
-  });
+  }, SCENARIO_SETUP_TIMEOUT_MS);
   afterAll(() => {
     vi.unstubAllEnvs();
   });

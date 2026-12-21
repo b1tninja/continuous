@@ -37,7 +37,7 @@ export const generateToolsSystemMessage = (
 
   if (withDynamicMessage.length > 0) {
     instructions.push(
-      `\nAlso, these additional tool definitions show other tools you can call with the same syntax:`,
+      `\nThese additional tool definitions describe other tools you can call. A definition is not a call; write a call as shown in the example after them:`,
     );
 
     for (const tool of withDynamicMessage) {

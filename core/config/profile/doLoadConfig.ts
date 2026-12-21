@@ -20,6 +20,7 @@ import {
 import { stringifyMcpPrompt } from "../../commands/slash/mcpSlashCommand";
 import { convertRuleBlockToSlashCommand } from "../../commands/slash/ruleBlockSlashCommand";
 import { MCPManagerSingleton } from "../../context/mcp/MCPManagerSingleton";
+import { loadMcpPromptContents } from "../../context/mcp/promptContents";
 import {
   inlineMcpServerNames,
   mcpToolIsReadOnly,
@@ -271,7 +272,7 @@ export default async function doLoadConfig(options: {
   const mcpServerStatuses = mcpManager.getStatuses();
 
   const serializableStatuses = mcpServerStatuses.map((server) => {
-    const { client, ...rest } = server;
+    const { client, held, ...rest } = server;
     return rest;
   });
   newConfig.mcpServerStatuses = serializableStatuses;
@@ -298,6 +299,17 @@ export default async function doLoadConfig(options: {
     ]),
   );
 
+  // The text of the MCP prompts, for the slash commands: every server at
+  // once, each bounded, and a held or slow server keeps its last text
+  const promptText = await loadMcpPromptContents(
+    mcpServerStatuses.filter((server) => server.status === "connected"),
+    async (serverName, promptName) =>
+      stringifyMcpPrompt(
+        await mcpManager.getPrompt(serverName, promptName, {}),
+      ),
+    mcpManager.promptTextCache,
+  );
+
   for (const server of mcpServerStatuses) {
     server.errors.forEach((error) => {
       // MCP errors will also show as config loading errors
@@ -307,7 +319,8 @@ export default async function doLoadConfig(options: {
       });
     });
     if (server.status === "connected") {
-      const connection = mcpManager.getConnection(server.id);
+      // A server reconnecting inside its grace reads as it was (offeredView)
+      const connection = mcpManager.offeredMarks(server.id);
       const fromWorkspace = workspaceDirs.some((dir) =>
         server.sourceFile?.startsWith(dir),
       );
@@ -364,39 +377,18 @@ export default async function doLoadConfig(options: {
       }
       newConfig.tools.push(...serverTools);
 
-      // Fetch MCP prompt content during config load
+      // The prompt text was read for every server at once, bounded
+      // (promptContents.ts), before this loop
       const serverSlashCommands: SlashCommandDescWithSource[] =
-        await Promise.all(
-          server.prompts.map(async (prompt) => {
-            let promptContent: string | undefined;
-
-            try {
-              // Fetch the actual prompt content from the MCP server
-              const mcpPromptResponse = await mcpManager.getPrompt(
-                server.name,
-                prompt.name,
-                {}, // Empty args for now - TODO: handle prompt arguments
-              );
-              promptContent = stringifyMcpPrompt(mcpPromptResponse);
-            } catch (error) {
-              console.warn(
-                `Failed to fetch MCP prompt content for ${prompt.name} from server ${server.name}:`,
-                error,
-              );
-              // Keep promptContent as undefined so the UI can show a fallback
-            }
-
-            return {
-              name: prompt.name,
-              description: prompt.description ?? "MCP Prompt",
-              source: "mcp-prompt",
-              isLegacy: false,
-              prompt: promptContent, // Store the actual prompt content
-              mcpServerName: server.name, // Used in client to retrieve prompt
-              mcpArgs: prompt.arguments,
-            };
-          }),
-        );
+        server.prompts.map((prompt) => ({
+          name: prompt.name,
+          description: prompt.description ?? "MCP Prompt",
+          source: "mcp-prompt",
+          isLegacy: false,
+          prompt: promptText(server.name, prompt.name), // Store the actual prompt content
+          mcpServerName: server.name, // Used in client to retrieve prompt
+          mcpArgs: prompt.arguments,
+        }));
       newConfig.slashCommands.push(...serverSlashCommands);
 
       const submenuItems = server.resources

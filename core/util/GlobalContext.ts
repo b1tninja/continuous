@@ -13,6 +13,8 @@ import {
   SharedConfigSchema,
 } from "../config/sharedConfig";
 
+import { writeFileAtomicSync } from "./atomicWrite";
+import { sleepSync, withFileLockSync } from "./fileLock";
 import { getGlobalContextFilePath } from "./paths";
 
 /**
@@ -70,91 +72,162 @@ export type GlobalContextType = {
   };
 };
 
+/** Parse attempts before a file that does not parse is called damaged. */
+const PARSE_ATTEMPTS = 4;
+const PARSE_RETRY_MS = 15;
 /**
- * A way to persist global state
+ * How long a change waits for another process's lock: longer than a dead
+ * process's lock lasts (STALE_LOCK_MS), so that one is taken over first.
+ */
+const LOCK_WAIT_MS = 15_000;
+/** Read failures Windows answers while another process replaces the file. */
+const TRANSIENT_READ = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+type ReadResult =
+  | { kind: "missing" }
+  | { kind: "ok"; data: Record<string, unknown> }
+  | { kind: "damaged"; raw: string };
+
+/**
+ * Reads and parses the file. A file that does not parse, or cannot be read
+ * for a moment, is tried again a few times: a build older than this one
+ * writes it in place, so another window can be in the middle of a write.
+ */
+function readGlobalContext(filepath: string): ReadResult {
+  let raw = "";
+  for (let attempt = 1; ; attempt++) {
+    try {
+      raw = fs.readFileSync(filepath, "utf-8");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (code === "ENOENT") return { kind: "missing" };
+      if (!TRANSIENT_READ.has(code) || attempt >= PARSE_ATTEMPTS) throw error;
+      sleepSync(PARSE_RETRY_MS * attempt);
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return { kind: "ok", data: parsed };
+      }
+    } catch {
+      // tried again below
+    }
+    if (attempt >= PARSE_ATTEMPTS) return { kind: "damaged", raw };
+    sleepSync(PARSE_RETRY_MS * attempt);
+  }
+}
+
+/**
+ * Moves a damaged file aside as `globalContext.json.corrupt-<time>` and
+ * answers where it is now. It is copied when it cannot be renamed (Windows:
+ * open in another program), and left alone when neither works: it is never
+ * deleted without a copy.
+ */
+function quarantine(filepath: string): string | undefined {
+  let kept = `${filepath}.corrupt-${Date.now()}`;
+  for (let n = 1; fs.existsSync(kept); n++) {
+    kept = `${filepath}.corrupt-${Date.now()}-${n}`;
+  }
+  try {
+    fs.renameSync(filepath, kept);
+    return kept;
+  } catch {
+    try {
+      fs.copyFileSync(filepath, kept, fs.constants.COPYFILE_EXCL);
+      return kept;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** Security-sensitive values that can still be read from a damaged file. */
+function salvage(raw: string): Partial<GlobalContextType> {
+  const salvaged: Partial<GlobalContextType> = {};
+  try {
+    const match = raw.match(/"sharedConfig"\s*:\s*({[^}]*})/);
+    if (match) {
+      const salvagedSharedConfig = salvageSharedConfig(JSON.parse(match[1]));
+      if (Object.keys(salvagedSharedConfig).length > 0) {
+        salvaged.sharedConfig = salvagedSharedConfig;
+      }
+    }
+  } catch {
+    // nothing could be salvaged
+  }
+  return salvaged;
+}
+
+/**
+ * A way to persist global state, in `index/globalContext.json`.
+ *
+ * Every window and the CLI share the file. A change is a read, a change of
+ * one key and a write, done holding a lock file (`.lock` beside it) so that
+ * two processes cannot each write back a copy without the other's key; the
+ * write replaces the file in one step, so a reader never sees half of it.
+ * A file that does not parse is moved aside to `.corrupt-<time>`, never
+ * deleted, and the next change starts a new one.
  */
 export class GlobalContext {
+  private lockPath(filepath: string): string {
+    return `${filepath}.lock`;
+  }
+
   update<T extends keyof GlobalContextType>(
     key: T,
     value: GlobalContextType[T],
   ) {
     const filepath = getGlobalContextFilePath();
-    if (!fs.existsSync(filepath)) {
-      fs.writeFileSync(filepath, JSON.stringify({ [key]: value }, null, 2));
-    } else {
-      const data = fs.readFileSync(filepath, "utf-8");
-
-      let parsed;
-      try {
-        parsed = JSON.parse(data);
-      } catch (e: any) {
-        console.warn(
-          `Error updating global context, attempting to salvage security-sensitive values: ${e}`,
-        );
-
-        // Attempt to salvage security-sensitive values before deleting
-        let salvaged: Partial<GlobalContextType> = {};
-        try {
-          // Try to partially parse the corrupted data to extract sharedConfig
-          const match = data.match(/"sharedConfig"\s*:\s*({[^}]*})/);
-          if (match) {
-            const sharedConfigObj = JSON.parse(match[1]);
-            const salvagedSharedConfig = salvageSharedConfig(sharedConfigObj);
-            if (Object.keys(salvagedSharedConfig).length > 0) {
-              salvaged.sharedConfig = salvagedSharedConfig;
-            }
-          }
-        } catch {
-          // If salvage fails, continue with empty salvaged object
-        }
-
-        // Delete the corrupted file and recreate it fresh
-        try {
-          fs.unlinkSync(filepath);
-        } catch (deleteError) {
+    withFileLockSync(
+      this.lockPath(filepath),
+      () => {
+        const read = readGlobalContext(filepath);
+        let data: Record<string, unknown> = {};
+        if (read.kind === "ok") {
+          data = read.data;
+        } else if (read.kind === "damaged") {
+          const kept = quarantine(filepath);
           console.warn(
-            `Error deleting corrupted global context file: ${deleteError}`,
+            `Error updating global context, attempting to salvage security-sensitive values: the file is not valid JSON; ${kept ? `it was kept at ${kept}` : "it could not be moved aside and is replaced"}.`,
           );
+          data = salvage(read.raw);
         }
-
-        // Recreate the file with salvaged values plus the new value
-        const newData = { ...salvaged, [key]: value };
-
-        fs.writeFileSync(filepath, JSON.stringify(newData, null, 2));
-        return;
-      }
-
-      parsed[key] = value;
-      fs.writeFileSync(filepath, JSON.stringify(parsed, null, 2));
-    }
+        data[key] = value;
+        writeFileAtomicSync(filepath, JSON.stringify(data, null, 2));
+      },
+      { what: "the global context file", waitMs: LOCK_WAIT_MS },
+    );
   }
 
   get<T extends keyof GlobalContextType>(
     key: T,
   ): GlobalContextType[T] | undefined {
     const filepath = getGlobalContextFilePath();
-    if (!fs.existsSync(filepath)) {
-      return undefined;
-    }
-
-    const data = fs.readFileSync(filepath, "utf-8");
+    const read = readGlobalContext(filepath);
+    if (read.kind === "ok") return read.data[key] as GlobalContextType[T];
+    if (read.kind === "missing") return undefined;
+    // Set aside holding the lock, and only if it is still damaged: a change
+    // made meanwhile replaced it with a good file
     try {
-      const parsed = JSON.parse(data);
-      return parsed[key];
-    } catch (e: any) {
-      console.warn(
-        `Error parsing global context, deleting corrupted file: ${e}`,
+      withFileLockSync(
+        this.lockPath(filepath),
+        () => {
+          const again = readGlobalContext(filepath);
+          if (again.kind !== "damaged") return;
+          const kept = quarantine(filepath);
+          console.warn(
+            `Error parsing global context, the file is not valid JSON; ${kept ? `it was moved to ${kept} and a new one is started` : "it could not be moved aside and is left as it is"}.`,
+          );
+        },
+        { what: "the global context file", waitMs: LOCK_WAIT_MS },
       );
-      // Delete the corrupted file so it can be recreated fresh
-      try {
-        fs.unlinkSync(filepath);
-      } catch (deleteError) {
-        console.warn(
-          `Error deleting corrupted global context file: ${deleteError}`,
-        );
-      }
-      return undefined;
+    } catch (error) {
+      console.warn(
+        `Error parsing global context, the file is not valid JSON and was left as it is: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
+    return undefined;
   }
 
   getSharedConfig(): SharedConfigSchema {

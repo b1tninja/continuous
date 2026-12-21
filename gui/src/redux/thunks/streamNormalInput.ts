@@ -9,6 +9,7 @@ import { getRuleId } from "core/llm/rules/getSystemMessageWithRules";
 import { totalInputTokens } from "core/llm/utils/cacheStats";
 import { ToCoreProtocol } from "core/protocol";
 import { builtinIsOn } from "core/tools/permissions/policy";
+import { isPhantomToolCall } from "core/tools/streamedToolCalls";
 import { renderChatMessage } from "core/util/messageContent";
 import { failuresInARow } from "core/edit/editRepeat";
 import {
@@ -30,7 +31,7 @@ import {
   noteRequestSent,
   noteTurnEnded,
 } from "../../util/chatDebugLog";
-import { stopWasOutputLimit } from "core/util/turnEnd";
+import { stopAllowsEmptyRetry, stopWasOutputLimit } from "core/util/turnEnd";
 import { emptyStopDetail, shouldRetryEmptyTurn } from "../../util/emptyStop";
 import { sentHistoryItems } from "../../util/forkCost";
 import { localCacheWarmMs } from "../../util/localWarmWindow";
@@ -61,6 +62,7 @@ import {
   errorToolCall,
   noteStreamEnded,
   noteStreamSent,
+  noteToolCheckStep,
   recordCacheMiss,
   recordCacheRequest,
   requestQueuedMessagesSend,
@@ -81,6 +83,7 @@ import {
   setRetryNotice,
   setSentToolList,
   setToolGenerated,
+  dropPhantomToolCalls,
   streamUpdate,
 } from "../slices/sessionSlice";
 import { holdAtBoundary } from "../sessions/runControl";
@@ -91,6 +94,10 @@ import { toolStepsOf } from "../util/toolSteps";
 
 import { mainAuditAgent } from "core/tools/permissions/audit/identity";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
+import {
+  isTextFormatParseError,
+  ToolCallDeltaRecorder,
+} from "core/tools/toolCallEvidence";
 
 import { countingSafetyBuffer } from "core/llm/contextThresholds";
 import { isLocalApiBase } from "core/llm/localServers";
@@ -123,7 +130,14 @@ import {
 } from "./preprocessToolCallArgs";
 import { refuseRoleCalls } from "./refuseRoleCalls";
 import { refuseWithheldCalls } from "./refuseWithheldCalls";
+import { refuseUnreadableTextToolCalls } from "./refuseUnreadableTextToolCalls";
+import { ToolCheckClock } from "./toolCheck";
 import { resolveUnknownToolCalls } from "./resolveUnknownToolCalls";
+import {
+  recordToolCallEvidence,
+  ReplyEvidenceMeta,
+  snapshotCalls,
+} from "./toolCallEvidence";
 import { checkpointSession } from "./session";
 import {
   ensureSessionEnvironment,
@@ -410,6 +424,20 @@ export const streamNormalInput = createAsyncThunk<
 
     const start = Date.now();
     const streamAborter = state.session.streamAborter;
+    // The shapes of this reply's tool-call deltas, for the evidence record of
+    // a malformed reply (core/tools/toolCallEvidence.ts). Fed from the chunks
+    // here, never from the reducer; nothing is kept when the reply is clean.
+    const evidenceRecorder = new ToolCallDeltaRecorder();
+    const evidenceMeta = (): ReplyEvidenceMeta => ({
+      provider: selectedChatModel.provider,
+      model: selectedChatModel.model,
+      format: systemToolsFramework ? "text" : "native",
+      dialect:
+        selectedChatModel.toolDialect ??
+        (systemToolsFramework ? "codeblocks" : undefined),
+      reasoning: completionOptions.reasoning,
+      offered: activeTools,
+    });
     // The reply's stop reason, from the usage on its last chunk: it tells a
     // tool call cut off at the output limit from one that arrived incomplete
     let lastStopReason: string | undefined;
@@ -444,6 +472,7 @@ export const streamNormalInput = createAsyncThunk<
           gen,
           streamAborter,
           systemToolsFramework,
+          activeTools,
         );
       }
 
@@ -618,6 +647,14 @@ export const streamNormalInput = createAsyncThunk<
           dispatch(setRetryNotice(undefined));
         }
         if (reply.length > 0) {
+          for (const part of reply) {
+            if (part.role === "thinking") evidenceRecorder.noteThinking();
+            else if (part.role === "assistant" && part.toolCalls) {
+              for (const delta of part.toolCalls) {
+                evidenceRecorder.noteDelta(delta);
+              }
+            }
+          }
           dispatch(streamUpdate(reply));
           // The partial answer, saved every few seconds or KB (STOR6)
           checkpointChars += JSON.stringify(reply).length;
@@ -788,6 +825,18 @@ export const streamNormalInput = createAsyncThunk<
           );
         }
       } else {
+        // The text-format parser gave up: the shapes it was given go in the
+        // record before the error reaches the person
+        if (isTextFormatParseError(e)) {
+          const calls = selectCurrentToolCalls(getState());
+          recordToolCallEvidence(dispatch, {
+            before: snapshotCalls(calls),
+            after: calls,
+            recorder: evidenceRecorder,
+            meta: evidenceMeta(),
+            parseError: e,
+          });
+        }
         throw e;
       }
     }
@@ -803,7 +852,23 @@ export const streamNormalInput = createAsyncThunk<
       );
       return;
     }
-    const originalToolCalls = selectCurrentToolCalls(state1);
+    // A call with no name and no arguments is a stray delta: it goes before
+    // anything answers or counts it, and a reply left with no call is a
+    // reply with no tool call
+    const callsAsMerged = snapshotCalls(selectCurrentToolCalls(state1));
+    if (
+      selectCurrentToolCalls(state1).some(
+        (tc) =>
+          tc.status === "generating" &&
+          isPhantomToolCall(
+            tc.toolCall.function.name,
+            tc.toolCall.function.arguments,
+          ),
+      )
+    ) {
+      dispatch(dropPhantomToolCalls());
+    }
+    const originalToolCalls = selectCurrentToolCalls(getState());
     const generatingCalls = originalToolCalls.filter(
       (tc) => tc.status === "generating",
     );
@@ -815,6 +880,10 @@ export const streamNormalInput = createAsyncThunk<
         }),
       );
     }
+
+    // A call written in the text tool format that could not be read is
+    // answered with what to write instead, and not run
+    refuseUnreadableTextToolCalls(dispatch, selectPendingToolCalls(getState()));
 
     // A call cut off at the output limit must not run with partial arguments;
     // the stop reason tells a real cut from arguments that arrived incomplete
@@ -862,6 +931,8 @@ export const streamNormalInput = createAsyncThunk<
         setInlineErrorMessage({
           kind: "out-of-context",
           detail,
+          // Asking again can help unless a limit or a filter stopped it
+          retry: stopAllowsEmptyRetry(lastStopReason),
         }),
       );
     }
@@ -871,6 +942,14 @@ export const streamNormalInput = createAsyncThunk<
     resolveUnknownToolCalls(dispatch, selectPendingToolCalls(getState()), {
       offered: activeTools,
       known: [...state1.config.config.tools, ...toolList.tools],
+    });
+
+    // What arrived, if it was malformed: one record, shapes only
+    recordToolCallEvidence(dispatch, {
+      before: callsAsMerged,
+      after: selectCurrentToolCalls(getState()),
+      recorder: evidenceRecorder,
+      meta: evidenceMeta(),
     });
 
     // A call to a tool the mode's role may not use is refused, offered or not
@@ -886,221 +965,249 @@ export const streamNormalInput = createAsyncThunk<
       ),
     });
 
-    // A tool turned off while the cache was warm is still offered; a call to
-    // it is refused, and says why (C88)
-    await refuseWithheldCalls(
-      dispatch,
+    // From here to the first tool starting, each step is named on the
+    // activity line and timed; a slow check is recorded (toolCheck.ts)
+    const checkClock = new ToolCheckClock(
+      (step) => dispatch(noteToolCheckStep(step)),
       extra.ideMessenger,
-      selectPendingToolCalls(getState()),
-      withheldTools(toolList, state1.config.config.tools),
-      {
-        sessionId: state1.session.id,
-        agent: mainAuditAgent(state1.session.id, state1.session.mode),
-      },
     );
-
-    // 2. Pre-process args to catch invalid args before checking policies
-    const state2 = getState();
-    if (streamAborter.signal.aborted || !state2.session.isStreaming) {
-      noteAgentCut(
-        "The reply was cut off while its tool calls were being checked.",
+    const checkedTools = () =>
+      originalToolCalls.map((tc) => tc.toolCall.function.name);
+    const endCheck = (outcome: string) =>
+      checkClock.finish(outcome, checkedTools());
+    try {
+      // A tool turned off while the cache was warm is still offered; a call to
+      // it is refused, and says why (C88)
+      await refuseWithheldCalls(
+        dispatch,
+        extra.ideMessenger,
+        selectPendingToolCalls(getState()),
+        withheldTools(toolList, state1.config.config.tools),
+        {
+          sessionId: state1.session.id,
+          agent: mainAuditAgent(state1.session.id, state1.session.mode),
+        },
+        (step) => checkClock.step(step),
       );
-      return;
-    }
-    const generatedCalls2 = selectPendingToolCalls(state2);
-    await preprocessToolCalls(
-      dispatch,
-      extra.ideMessenger,
-      generatedCalls2,
-      allowOutsideWorkspaceOf(state2),
-      // The session before this reply: an edit identical to the one that
-      // just failed is answered as a repeat (core/edit/editRepeat.ts)
-      toolStepsOf(
-        state2.session.history,
-        new Set(selectCurrentToolCalls(state2).map((tc) => tc.toolCallId)),
-      ),
-    );
 
-    // 3. Security check: evaluate updated policies based on args
-    const state3 = getState();
-    if (streamAborter.signal.aborted || !state3.session.isStreaming) {
-      noteAgentCut(
-        "The reply was cut off while its tool calls were being checked.",
+      // 2. Pre-process args to catch invalid args before checking policies
+      const state2 = getState();
+      if (streamAborter.signal.aborted || !state2.session.isStreaming) {
+        noteAgentCut(
+          "The reply was cut off while its tool calls were being checked.",
+        );
+        endCheck("cut off");
+        return;
+      }
+      const generatedCalls2 = selectPendingToolCalls(state2);
+      await preprocessToolCalls(
+        dispatch,
+        extra.ideMessenger,
+        generatedCalls2,
+        allowOutsideWorkspaceOf(state2),
+        // The session before this reply: an edit identical to the one that
+        // just failed is answered as a repeat (core/edit/editRepeat.ts)
+        toolStepsOf(
+          state2.session.history,
+          new Set(selectCurrentToolCalls(state2).map((tc) => tc.toolCallId)),
+        ),
+        (step) => checkClock.step(step),
       );
-      return;
-    }
-    const generatedCalls3 = selectPendingToolCalls(state3);
-    const toolPolicies = state3.ui.toolSettings;
-    const evaluated = await evaluateToolPolicies(
-      dispatch,
-      extra.ideMessenger,
-      activeTools,
-      generatedCalls3,
-      toolPolicies,
-      selectAutoApproval(state3).active
-        ? {
-            sessionId: state3.session.id,
-            history: buildReviewHistory(state3.session.history),
-            onceGrants: state3.blockedCalls.grants,
-            agent: mainAuditAgent(state3.session.id, state3.session.mode),
+
+      // 3. Security check: evaluate updated policies based on args
+      const state3 = getState();
+      if (streamAborter.signal.aborted || !state3.session.isStreaming) {
+        noteAgentCut(
+          "The reply was cut off while its tool calls were being checked.",
+        );
+        endCheck("cut off");
+        return;
+      }
+      const generatedCalls3 = selectPendingToolCalls(state3);
+      const toolPolicies = state3.ui.toolSettings;
+      const evaluated = await evaluateToolPolicies(
+        dispatch,
+        extra.ideMessenger,
+        activeTools,
+        generatedCalls3,
+        toolPolicies,
+        selectAutoApproval(state3).active
+          ? {
+              sessionId: state3.session.id,
+              history: buildReviewHistory(state3.session.history),
+              onceGrants: state3.blockedCalls.grants,
+              agent: mainAuditAgent(state3.session.id, state3.session.mode),
+            }
+          : undefined,
+        selectApprovalSettings(state3),
+        state3.session.mode,
+        state3.session.id,
+        mainAuditAgent(state3.session.id, state3.session.mode),
+        buildReviewHistory(state3.session.history),
+        (step) => checkClock.step(step),
+      );
+      // Loop mode: a run past its turn limit that keeps calling tools ends here
+      if (endRunAtTurnLimit(dispatch, getState)) {
+        endCheck("the Loop run reached its turn limit");
+        await dispatch(cancelStream({ loop: "keep" }));
+        return;
+      }
+      // Loop mode holds calls that would ask instead of waiting (loopHolds.ts)
+      const policies = applyLoopHolds(dispatch, getState, evaluated);
+      // A hold can end the run (a call repeated after it was refused, or one
+      // that would ask when no more questions can be held)
+      if (getState().session.loop?.current?.report) {
+        endCheck("a Loop hold ended the run");
+        await dispatch(cancelStream({ loop: "keep" }));
+        return;
+      }
+      // A heads-up window holds an allowed call for a countdown (headsUp.ts): it
+      // waits like an ask, in the same toolbar, and runs when the window ends
+      const heldForHeadsUp = holdForHeadsUp(
+        getState(),
+        dispatch,
+        policies.filter(({ policy }) => policy === "allowedWithoutPermission"),
+      );
+      const autoApprovedPolicies = policies.filter(
+        ({ policy, toolCallState }) =>
+          policy === "allowedWithoutPermission" &&
+          !heldForHeadsUp.has(toolCallState.toolCallId),
+      );
+      const needsApprovalPolicies = policies.filter(
+        ({ policy }) => policy === "allowedWithPermission",
+      );
+      endCheck(
+        needsApprovalPolicies.length > 0 || heldForHeadsUp.size > 0
+          ? `${autoApprovedPolicies.length} run, ${needsApprovalPolicies.length + heldForHeadsUp.size} wait for the person`
+          : `${autoApprovedPolicies.length} run`,
+      );
+
+      // 4. Execute remaining tool calls
+      if (originalToolCalls.length === 0) {
+        // The model answered a tool result with nothing: ask once more, the way
+        // typing "resume" did, before the turn is shown as ended
+        if (
+          shouldRetryEmptyTurn({
+            history: getState().session.history,
+            stopReason: lastStopReason,
+            alreadyRetried: emptyRetry,
+          })
+        ) {
+          console.debug(
+            `The model returned no reply after a tool result (stop reason: ${lastStopReason ?? "not given"}); asking again once`,
+          );
+          dispatch(dropTrailingEmptyAssistant());
+          dispatch(setInlineErrorMessage(undefined));
+          // Pause: the retry is a new request, so it waits for Resume
+          if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+            return;
           }
-        : undefined,
-      selectApprovalSettings(state3),
-      state3.session.mode,
-      state3.session.id,
-      mainAuditAgent(state3.session.id, state3.session.mode),
-      buildReviewHistory(state3.session.history),
-    );
-    // Loop mode: a run past its turn limit that keeps calling tools ends here
-    if (endRunAtTurnLimit(dispatch, getState)) {
-      await dispatch(cancelStream({ loop: "keep" }));
-      return;
-    }
-    // Loop mode holds calls that would ask instead of waiting (loopHolds.ts)
-    const policies = applyLoopHolds(dispatch, getState, evaluated);
-    // A hold can end the run (a call repeated after it was refused, or one
-    // that would ask when no more questions can be held)
-    if (getState().session.loop?.current?.report) {
-      await dispatch(cancelStream({ loop: "keep" }));
-      return;
-    }
-    // A heads-up window holds an allowed call for a countdown (headsUp.ts): it
-    // waits like an ask, in the same toolbar, and runs when the window ends
-    const heldForHeadsUp = holdForHeadsUp(
-      getState(),
-      dispatch,
-      policies.filter(({ policy }) => policy === "allowedWithoutPermission"),
-    );
-    const autoApprovedPolicies = policies.filter(
-      ({ policy, toolCallState }) =>
-        policy === "allowedWithoutPermission" &&
-        !heldForHeadsUp.has(toolCallState.toolCallId),
-    );
-    const needsApprovalPolicies = policies.filter(
-      ({ policy }) => policy === "allowedWithPermission",
-    );
-
-    // 4. Execute remaining tool calls
-    if (originalToolCalls.length === 0) {
-      // The model answered a tool result with nothing: ask once more, the way
-      // typing "resume" did, before the turn is shown as ended
-      if (
-        shouldRetryEmptyTurn({
-          history: getState().session.history,
-          stopReason: lastStopReason,
-          alreadyRetried: emptyRetry,
-        })
-      ) {
-        console.debug(
-          `The model returned no reply after a tool result (stop reason: ${lastStopReason ?? "not given"}); asking again once`,
-        );
-        dispatch(dropTrailingEmptyAssistant());
-        dispatch(setInlineErrorMessage(undefined));
-        // Pause: the retry is a new request, so it waits for Resume
-        if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
-          return;
-        }
-        unwrapResult(
-          await dispatch(
-            streamNormalInput({ depth: depth + 1, emptyRetry: true }),
-          ),
-        );
-        return;
-      }
-      // A tool call written as text did nothing: tell the model once, then
-      // let it answer in the same turn (H13)
-      if (
-        await nudgeLeakedToolCall({
-          state: getState(),
-          toolNames: activeTools.map((t) => t.function.name),
-          dispatch,
-          getState,
-          ideMessenger: extra.ideMessenger,
-        })
-      ) {
-        // Pause: the nudge is in the history; the request that answers it waits
-        if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
-          return;
-        }
-        unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
-        return;
-      }
-      noteTurnEnded({
-        history: getState().session.history,
-        stopReason: lastStopReason,
-        promptTokens: lastUsage.promptTokens,
-        completionTokens: lastUsage.completionTokens,
-        why: "no-tool-call",
-      });
-      dispatch(setInactive());
-      // A reply without tool calls ends the agent's turn: messages queued
-      // while it worked can go now (waiting for approval is not an end)
-      dispatch(requestQueuedMessagesSend());
-    } else if (needsApprovalPolicies.length > 0 || heldForHeadsUp.size > 0) {
-      // What needs no approval runs now; only the rest waits for the person
-      if (autoApprovedPolicies.length > 0) {
-        const state4 = getState();
-        if (streamAborter.signal.aborted || !state4.session.isStreaming) {
-          noteAgentCut("The reply was cut off before an approved tool ran.");
-          return;
-        }
-        await Promise.all(
-          autoApprovedPolicies.map(async ({ toolCallState }) => {
-            unwrapResult(
-              await dispatch(
-                callToolById({
-                  toolCallId: toolCallState.toolCallId,
-                  isAutoApproved: true,
-                  depth: depth + 1,
-                }),
-              ),
-            );
-          }),
-        );
-      }
-
-      noteTurnEnded({
-        history: getState().session.history,
-        stopReason: lastStopReason,
-        promptTokens: lastUsage.promptTokens,
-        completionTokens: lastUsage.completionTokens,
-        why: "approval",
-      });
-      dispatch(setInactive());
-    } else {
-      // auto stream cases increase thunk depth by 1 for debugging
-      const state4 = getState();
-      const generatedCalls4 = selectPendingToolCalls(state4);
-      if (streamAborter.signal.aborted || !state4.session.isStreaming) {
-        noteAgentCut("The reply was cut off before its tool calls ran.");
-        return;
-      }
-      if (generatedCalls4.length > 0) {
-        await Promise.all(
-          generatedCalls4.map(async ({ toolCallId }) => {
-            unwrapResult(
-              await dispatch(
-                callToolById({
-                  toolCallId,
-                  isAutoApproved: true,
-                  depth: depth + 1,
-                }),
-              ),
-            );
-          }),
-        );
-      } else {
-        for (const { toolCallId } of originalToolCalls) {
           unwrapResult(
             await dispatch(
-              streamResponseAfterToolCall({
-                toolCallId,
-                depth: depth + 1,
-              }),
+              streamNormalInput({ depth: depth + 1, emptyRetry: true }),
             ),
           );
+          return;
+        }
+        // A tool call written as text did nothing: tell the model once, then
+        // let it answer in the same turn (H13)
+        if (
+          await nudgeLeakedToolCall({
+            state: getState(),
+            toolNames: activeTools.map((t) => t.function.name),
+            dispatch,
+            getState,
+            ideMessenger: extra.ideMessenger,
+          })
+        ) {
+          // Pause: the nudge is in the history; the request that answers it
+          // waits
+          if (await holdAtBoundary({ dispatch, getState, extra }, "request")) {
+            return;
+          }
+          unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
+          return;
+        }
+        noteTurnEnded({
+          history: getState().session.history,
+          stopReason: lastStopReason,
+          promptTokens: lastUsage.promptTokens,
+          completionTokens: lastUsage.completionTokens,
+          why: "no-tool-call",
+        });
+        dispatch(setInactive());
+        // A reply without tool calls ends the agent's turn: messages queued
+        // while it worked can go now (waiting for approval is not an end)
+        dispatch(requestQueuedMessagesSend());
+      } else if (needsApprovalPolicies.length > 0 || heldForHeadsUp.size > 0) {
+        // What needs no approval runs now; only the rest waits for the person
+        if (autoApprovedPolicies.length > 0) {
+          const state4 = getState();
+          if (streamAborter.signal.aborted || !state4.session.isStreaming) {
+            noteAgentCut("The reply was cut off before an approved tool ran.");
+            return;
+          }
+          await Promise.all(
+            autoApprovedPolicies.map(async ({ toolCallState }) => {
+              unwrapResult(
+                await dispatch(
+                  callToolById({
+                    toolCallId: toolCallState.toolCallId,
+                    isAutoApproved: true,
+                    depth: depth + 1,
+                  }),
+                ),
+              );
+            }),
+          );
+        }
+
+        noteTurnEnded({
+          history: getState().session.history,
+          stopReason: lastStopReason,
+          promptTokens: lastUsage.promptTokens,
+          completionTokens: lastUsage.completionTokens,
+          why: "approval",
+        });
+        dispatch(setInactive());
+      } else {
+        // auto stream cases increase thunk depth by 1 for debugging
+        const state4 = getState();
+        const generatedCalls4 = selectPendingToolCalls(state4);
+        if (streamAborter.signal.aborted || !state4.session.isStreaming) {
+          noteAgentCut("The reply was cut off before its tool calls ran.");
+          return;
+        }
+        if (generatedCalls4.length > 0) {
+          await Promise.all(
+            generatedCalls4.map(async ({ toolCallId }) => {
+              unwrapResult(
+                await dispatch(
+                  callToolById({
+                    toolCallId,
+                    isAutoApproved: true,
+                    depth: depth + 1,
+                  }),
+                ),
+              );
+            }),
+          );
+        } else {
+          for (const { toolCallId } of originalToolCalls) {
+            unwrapResult(
+              await dispatch(
+                streamResponseAfterToolCall({
+                  toolCallId,
+                  depth: depth + 1,
+                }),
+              ),
+            );
+          }
         }
       }
+    } finally {
+      // An exception on the way: the check still ends (and clears its step)
+      endCheck("ended by an error");
     }
   },
 );

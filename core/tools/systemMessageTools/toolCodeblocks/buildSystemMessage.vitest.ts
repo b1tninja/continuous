@@ -131,11 +131,10 @@ describe("generateToolsSystemMessage", () => {
     const result = generateToolsSystemMessage(tools, framework);
 
     // Check for key elements without requiring exact wording
-    expect(result).includes(`TOOL_NAME: ${toolName}`);
-    expect(result).includes("TOOL_DESCRIPTION:");
-    expect(result).includes(toolDesc);
-    expect(result).includes("TOOL_ARG: param1 (string, required)");
-    expect(result).includes(paramDesc);
+    expect(result).includes(
+      `\`\`\`tool_definition\n### ${toolName}\n${toolDesc}`,
+    );
+    expect(result).includes(`- param1 (string, required): ${paramDesc}`);
 
     // Check for dynamic tool section without exact text matching
     const hasDynamicToolsSection = /additional tool definitions/i.test(result);
@@ -183,7 +182,7 @@ describe("generateToolsSystemMessage", () => {
 
     // Check for both types of tools
     expect(result).includes(customMsg);
-    expect(result).includes("TOOL_NAME: tool_without_description");
+    expect(result).includes("tool_definition\n### tool_without_description\n");
 
     // Verify structure without exact text matching
     const hasAvailableToolsSection = /tools are available to you/i.test(result);
@@ -193,9 +192,7 @@ describe("generateToolsSystemMessage", () => {
     expect(hasDynamicToolsSection).toBe(true);
 
     // Dynamic definitions should not duplicate tools that already have predefined messages.
-    expect(result.match(/TOOL_NAME: tool_with_description/g)?.length ?? 0).toBe(
-      1,
-    );
+    expect(result.match(/tool_with_description\b/g)?.length ?? 0).toBe(1);
   });
 
   it("includes example tool definition and call", () => {
@@ -219,6 +216,7 @@ describe("generateToolsSystemMessage", () => {
     // Check for example sections without exact text
     expect(result).includes("```tool_definition");
     expect(result).includes("TOOL_NAME: example_tool");
+    expect(result).includes("example_tool\n");
     expect(result).includes("```tool");
 
     // Check for example format structure
@@ -267,6 +265,6 @@ describe("addSystemMessageToolsToSystemMessage", () => {
 
     expect(result.startsWith(baseMessage)).toBe(true);
     expect(result).includes(TOOL_INSTRUCTIONS_TAG);
-    expect(result).includes(`TOOL_NAME: ${toolName}`);
+    expect(result).includes(`tool_definition\n### ${toolName}\n`);
   });
 });

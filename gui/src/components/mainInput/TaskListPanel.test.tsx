@@ -170,6 +170,70 @@ describe("TaskListPanel", () => {
   });
 });
 
+/** Ids that are not 1..n in order, as after a delete or a reorder. */
+const shuffled: TaskPlan = {
+  items: [
+    { id: "3", text: "A", status: "pending", check: "node a" },
+    { id: "1", text: "B", status: "pending", after: ["3"] },
+    { id: "2", text: "C", status: "pending", after: ["1"], files: ["c.ts"] },
+  ],
+  updatedAt: "2026-11-06T12:00:00.000Z",
+  updatedBy: "model",
+};
+
+describe("applyUserEdit with ids that are not positions", () => {
+  it("keeps each item's after pointing at the item it named", () => {
+    const next = applyUserEdit(
+      shuffled,
+      shuffled.items.map((i) =>
+        i.id === "2" ? { ...i, status: "completed" as const } : i,
+      ),
+    ) as TaskPlan;
+    expect(next.items.map((i) => i.id)).toEqual(["3", "1", "2"]);
+    expect(next.items[1].after).toEqual(["3"]);
+    expect(next.items[2]).toMatchObject({
+      status: "completed",
+      after: ["1"],
+      files: ["c.ts"],
+    });
+    expect(next.items[0].check).toBe("node a");
+  });
+
+  it("drops an after that names an item the person deleted", () => {
+    const next = applyUserEdit(
+      shuffled,
+      shuffled.items.filter((i) => i.id !== "1"),
+    ) as TaskPlan;
+    expect(next.items.map((i) => i.id)).toEqual(["3", "2"]);
+    expect(next.items[1].after).toBeUndefined();
+  });
+});
+
+describe("TaskListPanel with ids that are not positions", () => {
+  it("ticks the item that was clicked and leaves the others' order alone", async () => {
+    const store = await setup(shuffled);
+    fireEvent.click(screen.getByTestId("task-list-toggle"));
+    fireEvent.click(screen.getByTestId("task-status-2"));
+    const saved = store.getState().session.taskPlan!;
+    expect(saved.items.map((i) => [i.id, i.status, i.after])).toEqual([
+      ["3", "pending", undefined],
+      ["1", "pending", ["3"]],
+      ["2", "completed", ["1"]],
+    ]);
+  });
+
+  it("deletes the item that was clicked", async () => {
+    const store = await setup(shuffled);
+    fireEvent.click(screen.getByTestId("task-list-toggle"));
+    fireEvent.click(screen.getByTestId("task-delete-1"));
+    fireEvent.click(screen.getByTestId("task-delete-1"));
+    expect(store.getState().session.taskPlan!.items.map((i) => i.id)).toEqual([
+      "3",
+      "2",
+    ]);
+  });
+});
+
 describe("applyUserEdit", () => {
   it("drops completed items the person removed", () => {
     const next = applyUserEdit(

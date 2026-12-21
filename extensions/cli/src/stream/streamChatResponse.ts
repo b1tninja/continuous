@@ -3,6 +3,7 @@ import { ModelConfig } from "@continuedev/config-yaml";
 import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, ModelUse } from "core/index.js";
 import { expandOrphanedReadNotes } from "core/tools/readDedupWindow.js";
+import { ToolCallDeltaRecorder } from "core/tools/toolCallEvidence.js";
 import { isLeakedToolCall } from "core/util/toolDialectLeak.js";
 import {
   ACT_TURN_NUDGE,
@@ -88,6 +89,7 @@ import {
   processChunkContent,
   recoveryHoldOf,
   processToolCallDelta,
+  withoutPhantomToolCalls,
   recordStreamTelemetry,
   trackFirstTokenTime,
 } from "./streamChatResponse.helpers.js";
@@ -98,6 +100,7 @@ import {
   withStallDeadline,
 } from "./streamStall.js";
 import { taskListBlockForRequest } from "./taskListBlock.js";
+import { recordCliToolCallEvidence } from "./toolCallEvidence.js";
 import { hintToolDialectLeak } from "./toolDialectLeak.js";
 import {
   historyForHeldTools,
@@ -170,6 +173,8 @@ interface ProcessChunkOptions {
   isHeadless?: boolean;
   /** The reply's reasoning so far. */
   reasoning?: ReasoningAccumulator;
+  /** The shapes of the reply's tool-call deltas (core/tools/toolCallEvidence.ts). */
+  evidence?: ToolCallDeltaRecorder;
 }
 
 function processChunk(options: ProcessChunkOptions): {
@@ -184,6 +189,7 @@ function processChunk(options: ProcessChunkOptions): {
     callbacks,
     isHeadless,
     reasoning,
+    evidence,
   } = options;
   const holding = recoveryHoldOf(chunk);
   if (holding !== undefined) callbacks?.onRecoveryHold?.(holding);
@@ -204,6 +210,7 @@ function processChunk(options: ProcessChunkOptions): {
   const now = Date.now();
   const thought = reasoning?.add(choice.delta, now);
   if (thought) callbacks?.onReasoning?.(thought);
+  if (thought) evidence?.noteThinking();
   if (choice.delta.content || choice.delta.tool_calls) {
     reasoning?.markAnswer(now);
   }
@@ -221,6 +228,7 @@ function processChunk(options: ProcessChunkOptions): {
   // Handle tool calls
   if (choice.delta.tool_calls) {
     for (const toolCallDelta of choice.delta.tool_calls) {
+      evidence?.noteDelta(toolCallDelta);
       processToolCallDelta(toolCallDelta, toolCallsMap, indexToIdMap);
     }
   }
@@ -543,6 +551,7 @@ export async function processStreamingResponse(
   const toolCallsMap = new Map<string, ToolCall>();
   const indexToIdMap = new Map<number, string>(); // Track index to ID mapping
   const reasoning = new ReasoningAccumulator();
+  const evidence = new ToolCallDeltaRecorder();
   let firstTokenTime: number | null = null;
   let inputTokens = 0;
   let outputTokens = 0;
@@ -614,6 +623,7 @@ export async function processStreamingResponse(
         callbacks,
         isHeadless,
         reasoning,
+        evidence,
       });
       aiResponse = result.aiResponse;
       if (!result.shouldContinue) break;
@@ -711,20 +721,17 @@ export async function processStreamingResponse(
     progressSink?.clear();
   }
 
-  const toolCalls = Array.from(toolCallsMap.values());
-
-  // Validate tool calls have complete arguments
-  const validToolCalls = toolCalls.filter((tc) => {
-    if (!tc.name) {
-      logger.error("Incomplete tool call", {
-        id: tc.id,
-        name: tc.name,
-        hasArguments: !!tc.arguments,
-        argumentsStr: tc.argumentsStr,
-      });
-      return false;
-    }
-    return true;
+  // A call with no name and no arguments is a stray delta and goes. One with
+  // arguments but no name stays, so it is answered (it used to vanish, and
+  // the model never learnt its call did nothing)
+  const mergedCalls = Array.from(toolCallsMap.values());
+  const validToolCalls = withoutPhantomToolCalls(mergedCalls);
+  recordCliToolCallEvidence({
+    model,
+    tools,
+    recorder: evidence,
+    merged: mergedCalls,
+    kept: validToolCalls,
   });
   markUnparsedArguments(validToolCalls, finishReason, requestBody.max_tokens);
 

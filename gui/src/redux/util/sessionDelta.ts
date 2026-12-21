@@ -50,6 +50,15 @@ const lastSaved = new Map<string, LastSaved>();
 let coreHasLog: boolean | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Resolves once every save asked for so far has settled, whether it worked or not. */
+export async function savesSettled(): Promise<void> {
+  let seen: Promise<unknown>;
+  do {
+    seen = queue;
+    await seen;
+  } while (seen !== queue);
+}
+
 /** For tests: forget what was saved. */
 export function resetSessionDeltaState(): void {
   lastSaved.clear();

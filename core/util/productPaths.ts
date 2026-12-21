@@ -111,6 +111,8 @@ export const PRODUCT_STATE_PATHS = [
   "sessions-trash",
   // CLI /rewind snapshots (extensions/cli/src/checkpoints/sessionCheckpoints.ts)
   "checkpoints",
+  // one writing session per checkout, `locks/writers` (checkoutWriterLock.ts)
+  "locks",
 ] as const;
 
 export type LoadedDirName = keyof typeof PRODUCT_LOADED_DIRS;

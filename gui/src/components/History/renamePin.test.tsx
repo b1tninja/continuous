@@ -1,21 +1,31 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { BaseSessionMetadata } from "core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { setAllSessionMetadata } from "../../redux/slices/sessionSlice";
 import { renderWithProviders } from "../../util/test/render";
 import { History } from "./index";
 
-const session = (id: string, title = id): BaseSessionMetadata => ({
+// The page lists the newest session first, and the tests click rows by position. Each session
+// is created a fixed time before the one after it: stamping both with Date.now() let the second
+// get a later millisecond when the machine was slow between the two calls, and the rows swapped.
+const session = (
+  id: string,
+  title = id,
+  createdSecondsAgo = 0,
+): BaseSessionMetadata => ({
   sessionId: id,
   title,
-  dateCreated: String(Date.now()),
+  dateCreated: String(Date.now() - createdSecondsAgo * 1000),
   workspaceDirectory: "",
 });
 
 async function renderHistory() {
   const messenger = new MockIdeMessenger();
-  const live = [session("one", "First chat"), session("two", "Second chat")];
+  const live = [
+    session("one", "First chat", 10),
+    session("two", "Second chat", 20),
+  ];
   const renames: { id: string; title: string }[] = [];
   const pins: { id: string; pinned: boolean }[] = [];
   messenger.responseHandlers["history/list"] = async () => live;
@@ -44,6 +54,22 @@ async function renderHistory() {
 
 const titleInput = () =>
   document.querySelector<HTMLInputElement>("tr input[type=text]")!;
+
+describe("The order of History", () => {
+  it("lists the newer session first however the clock ticks while the sessions are made", async () => {
+    let now = 1_800_000_000_000;
+    // every read of the clock is 5 ms later than the one before it
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 5));
+    try {
+      await renderHistory();
+      expect(
+        screen.getByTestId("history-row-edit-0").closest("tr")?.textContent,
+      ).toContain("First chat");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
 
 describe("Renaming a session in History", () => {
   it("saves the normalized title on Enter through core", async () => {

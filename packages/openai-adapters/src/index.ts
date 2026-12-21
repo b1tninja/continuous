@@ -282,6 +282,7 @@ export {
   CONVERSE_LEADING_USER_TEXT,
   fillMissingToolResults,
   repairConverseTurns,
+  textBeforeToolResults,
 } from "./apis/bedrockHelpers.js";
 export {
   cleanReplyText,

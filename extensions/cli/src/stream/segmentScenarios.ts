@@ -30,10 +30,26 @@ import { writeFileTool } from "../tools/writeFile.js";
 // The resolved temp folder: on macOS os.tmpdir() is under /var, a link to
 // /private/var, and after chdir the working directory is the /private spelling,
 // which normalize() would not replace. On Windows it expands an 8.3 name.
-export const SCENARIO_DIR = path.join(
-  fs.realpathSync.native(os.tmpdir()),
-  "cli-segment-scenario",
-);
+/**
+ * One folder per test worker. Test files run in parallel workers and
+ * several of them write AGENTS.md in it (promptSegments.test.ts edits it to
+ * show a rules change, staticSurvival.test.ts puts sentinels in it); a folder
+ * every worker shared let one file's edit change another file's hashes.
+ */
+export function scenarioDirFor(workerId: string | number): string {
+  return path.join(
+    fs.realpathSync.native(os.tmpdir()),
+    `cli-segment-scenario-${workerId}`,
+  );
+}
+
+export const SCENARIO_DIR = scenarioDirFor(process.pid);
+/**
+ * Budget of a hook that builds the scenarios. The first build loads the system
+ * message, the tools and core's prompt modules: about 6 s alone on this machine,
+ * and past the 30 s default when ~40 other processes were running.
+ */
+export const SCENARIO_SETUP_TIMEOUT_MS = 120_000;
 export const MODEL_ID = "claude-sonnet-4-6";
 
 export interface CliScenarioSpec {
@@ -184,6 +200,32 @@ export function enterScenarioDir(): void {
     "---\nname: style\n---\nPrefer named exports.\n",
   );
   process.chdir(SCENARIO_DIR);
+  removeStaleScenarioDirs();
+}
+
+/**
+ * A worker is stopped without running exit handlers, so its folder stays;
+ * the next run removes the ones a day old (a live worker's is newer).
+ */
+function removeStaleScenarioDirs(): void {
+  const tmp = path.dirname(SCENARIO_DIR);
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  try {
+    for (const name of fs.readdirSync(tmp)) {
+      if (!name.startsWith("cli-segment-scenario")) continue;
+      const dir = path.join(tmp, name);
+      if (dir === SCENARIO_DIR) continue;
+      try {
+        if (fs.statSync(dir).mtimeMs < cutoff) {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      } catch {
+        // gone, or in use by a worker that is still running
+      }
+    }
+  } catch {
+    // the temp folder cannot be listed: nothing to sweep
+  }
 }
 
 /** Machine-specific facts replaced by fixed words, so a hash is portable. */

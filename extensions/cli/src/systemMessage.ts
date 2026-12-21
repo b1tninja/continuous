@@ -10,6 +10,7 @@ import {
   planTurnTextFor,
   type PromptChoice,
 } from "core/llm/prompts/usePrompts.js";
+import { rulesEnabledForMode } from "core/llm/rules/rulesByMode.js";
 
 import {
   attributionInstructions,
@@ -98,6 +99,37 @@ Today's date and the git status of the working tree are in a <context name="envi
   return cachedBaseSystemMessage;
 }
 
+/**
+ * Whether a rule goes into the system message of every turn. The CLI builds
+ * that message once and has no files in context to match a glob or a regex
+ * against, so a rule scoped by `globs` or `regex`, or one set to
+ * `alwaysApply: false` (pulled in by the agent or by matching files), is not
+ * sent. Only `alwaysApply: true`, or a rule with no scope, applies to every
+ * turn. The same test serves the config.yaml rules and the markdown rules.
+ */
+export function appliesToEveryTurn(rule: {
+  alwaysApply?: boolean;
+  globs?: unknown;
+  regex?: unknown;
+}): boolean {
+  return (
+    rule.alwaysApply === true ||
+    (rule.alwaysApply === undefined && !rule.globs && !rule.regex)
+  );
+}
+
+const warnedScoped = new Set<string>();
+
+/** Says once per process which rule was left out, and how to send it. */
+function warnScopedRule(name: string, file: string): void {
+  const key = `${file}\n${name}`;
+  if (warnedScoped.has(key)) return;
+  warnedScoped.add(key);
+  console.warn(
+    `Warning: The rule "${name}" (${file}) is scoped by globs, regex or alwaysApply: false, so it is not sent: the CLI cannot match files per turn. Set alwaysApply: true on it to send it every turn, or remove its globs and regex.`,
+  );
+}
+
 async function getConfigYamlRules(): Promise<string[]> {
   const configState = await serviceContainer.get<ConfigServiceState>(
     SERVICE_NAMES.CONFIG,
@@ -107,7 +139,11 @@ async function getConfigYamlRules(): Promise<string[]> {
     const rules = configState.config.rules;
     return rules
       .map((rule) => {
-        return typeof rule === "string" ? rule : rule?.rule;
+        if (typeof rule === "string") return rule;
+        if (!rule?.rule) return undefined;
+        if (appliesToEveryTurn(rule)) return rule.rule;
+        warnScopedRule(rule.name ?? "unnamed", "config.yaml");
+        return undefined;
       })
       .filter((rule): rule is string => !!rule);
   }
@@ -159,13 +195,13 @@ export function loadMarkdownRulesWithMetadata(): RuleObject[] {
         if (frontmatter.invokable) continue;
         notices.forEach(warnOnce);
 
-        const isAlwaysApply =
-          frontmatter.alwaysApply === true ||
-          (frontmatter.alwaysApply === undefined &&
-            !frontmatter.globs &&
-            !frontmatter.regex);
-
-        if (isAlwaysApply && markdown.trim()) {
+        if (!appliesToEveryTurn(frontmatter) && markdown.trim()) {
+          warnScopedRule(
+            frontmatter.name || getRuleNameFromPath(String(file)),
+            filePath,
+          );
+        }
+        if (appliesToEveryTurn(frontmatter) && markdown.trim()) {
           const ruleName =
             frontmatter.name || getRuleNameFromPath(String(file));
           rules.push({
@@ -216,9 +252,21 @@ export async function constructSystemMessage(
     typeof turn === "string" ? { model: turn } : (turn ?? {});
   let agentContent = "";
 
+  // The per-mode switch `rulesByMode:` in config.yaml, the one the IDE uses
+  // (core/llm/rules/rulesByMode.ts): off for this mode means the agent file,
+  // the config rules and the rules folders are left out. A rule given with
+  // --rule is the person's own choice for this run and stays.
+  const configState = await serviceContainer.get<ConfigServiceState>(
+    SERVICE_NAMES.CONFIG,
+  );
+  const rulesOn = rulesEnabledForMode(
+    configState.config?.rulesByMode,
+    mode === "plan" ? "plan" : "agent",
+  );
+
   try {
     // --safe: no agent file (AGENTS.md and the like) is read
-    for (const fileName of isSafeMode() ? [] : AGENT_FILES) {
+    for (const fileName of isSafeMode() || !rulesOn ? [] : AGENT_FILES) {
       const filePath = path.join(process.cwd(), fileName);
 
       if (fs.existsSync(filePath)) {
@@ -246,11 +294,11 @@ export async function constructSystemMessage(
     }
   }
 
-  const configYamlRules = await getConfigYamlRules();
+  const configYamlRules = rulesOn ? await getConfigYamlRules() : [];
   processedRules.push(...configYamlRules);
 
   // Load markdown rules from .continue/rules/ directories
-  const markdownRules = loadMarkdownRulesWithMetadata();
+  const markdownRules = rulesOn ? loadMarkdownRulesWithMetadata() : [];
   // Deduplicate against already-loaded rules
   const existingRulesSet = new Set(processedRules);
   for (const rule of markdownRules) {

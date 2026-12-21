@@ -24,8 +24,10 @@ import {
   updateSessionMetadata,
   updateSessionTitle,
 } from "../slices/sessionSlice";
+import { archiveSessions, restoreSessions } from "../slices/uiSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { chooseChatModel } from "../thunks/chooseChatModel";
+import { trackPendingSave } from "../util/pendingSaves";
 import { saveSessionToCore } from "../util/sessionDelta";
 
 const MAX_TITLE_LENGTH = 100;
@@ -206,6 +208,102 @@ export const pinSession = createAsyncThunk<
   dispatch(updateSessionMetadata({ ...result.content, sessionId }));
 });
 
+/**
+ * Archive or restore: core keeps the flag in the session list
+ * (history/archive), so the terminal agent's picker and other windows see
+ * it too. An entry left in the webview's own list from before is cleared.
+ */
+export const archiveSession = createAsyncThunk<
+  void,
+  { sessionId: string; archived: boolean },
+  ThunkApiType
+>(
+  "session/archive",
+  async ({ sessionId, archived }, { dispatch, extra, getState }) => {
+    const before = getState().session.allSessionMetadata.find(
+      (m) => m.sessionId === sessionId,
+    )?.archived;
+    const legacyAt = getState().ui.archivedSessions?.[sessionId];
+    // What was shown before, put back when core does not take the change
+    const revert = () => {
+      dispatch(updateSessionMetadata({ sessionId, archived: before }));
+      if (!archived && legacyAt !== undefined) {
+        dispatch(archiveSessions({ sessionIds: [sessionId], at: legacyAt }));
+      }
+      void dispatch(refreshSessionMetadata({}));
+    };
+    dispatch(
+      updateSessionMetadata({
+        sessionId,
+        archived: archived ? Date.now() : undefined,
+      }),
+    ); // optimistic
+    if (!archived) dispatch(restoreSessions({ sessionIds: [sessionId] }));
+    let result;
+    try {
+      result = await extra.ideMessenger.request("history/archive", {
+        id: sessionId,
+        archived,
+      });
+    } catch (error) {
+      revert();
+      throw error;
+    }
+    if (result.status === "error") {
+      revert();
+      throw new Error(result.error);
+    }
+    // The time core keeps (the first archive's, when it was archived already)
+    dispatch(
+      updateSessionMetadata({ sessionId, archived: result.content.archived }),
+    );
+  },
+);
+
+let archivedSessionsMigrated = false;
+
+/** For tests: let `migrateArchivedSessions` run again. */
+export function resetArchivedSessionsMigration(): void {
+  archivedSessionsMigrated = false;
+}
+
+/**
+ * Sessions archived before core kept the flag were listed only in this
+ * webview's storage (`ui.archivedSessions`). Once per start, each is
+ * archived in core with the time it was archived, then dropped from that
+ * list. One core refuses (a session it no longer lists) stays in the list
+ * and is shown as before; it is tried again at the next start, not now.
+ */
+export const migrateArchivedSessions = createAsyncThunk<
+  { moved: string[]; kept: string[] },
+  void,
+  ThunkApiType
+>("session/migrateArchived", async (_, { dispatch, extra, getState }) => {
+  if (archivedSessionsMigrated) return { moved: [], kept: [] };
+  archivedSessionsMigrated = true;
+  const legacy = getState().ui.archivedSessions ?? {};
+  const moved: string[] = [];
+  const kept: string[] = [];
+  for (const [id, at] of Object.entries(legacy)) {
+    try {
+      const result = await extra.ideMessenger.request("history/archive", {
+        id,
+        archived: true,
+        ...(typeof at === "number" && { at }),
+      });
+      if (result.status === "success") moved.push(id);
+      else kept.push(id);
+    } catch {
+      kept.push(id);
+    }
+  }
+  if (moved.length > 0) {
+    dispatch(restoreSessions({ sessionIds: moved }));
+    await dispatch(refreshSessionMetadata({}));
+  }
+  return { moved, kept };
+});
+
 export const updateSession = createAsyncThunk<void, Session, ThunkApiType>(
   "session/update",
   async (session, { extra, dispatch }) => {
@@ -305,8 +403,10 @@ export const loadSession = createAsyncThunk<
     { sessionId, saveCurrentSession: save },
     { extra, dispatch, getState },
   ) => {
+    // save the session in the background
+    // (the session left is closed in core by sessionOpenMiddleware, which
+    // waits for this save)
     if (save) {
-      // save the session in the background
       void dispatch(
         saveCurrentSession({
           openNewSession: false,
@@ -681,67 +781,74 @@ export const saveCurrentSession = createAsyncThunk<
       return;
     }
 
-    // The model of the session being saved, read before `newSession` replaces
-    // it: a pin belongs to the session that is leaving
-    const selectedChatModel = selectSelectedChatModel(getState());
+    // Marked before the new session is shown: leaving this one is closed in
+    // core only after the save below (sessionOpenMiddleware waits for it)
+    const saveSettled = trackPendingSave(session.id);
+    try {
+      // The model of the session being saved, read before `newSession`
+      // replaces it: a pin belongs to the session that is leaving
+      const selectedChatModel = selectSelectedChatModel(getState());
 
-    if (openNewSession) {
-      dispatch(newSession());
-    }
+      if (openNewSession) {
+        dispatch(newSession());
+      }
 
-    // New session has already been dispatched
-    // Now save previous session and update chat title if relevant
-    let title = session.title;
-    if (title === NEW_SESSION_TITLE) {
-      if (
-        !getState().config.config?.disableSessionTitles &&
-        selectedChatModel
-      ) {
-        let assistantResponse = session.history
-          ?.filter((h) => h.message.role === "assistant")[0]
-          ?.message?.content?.toString();
+      // New session has already been dispatched
+      // Now save previous session and update chat title if relevant
+      let title = session.title;
+      if (title === NEW_SESSION_TITLE) {
+        if (
+          !getState().config.config?.disableSessionTitles &&
+          selectedChatModel
+        ) {
+          let assistantResponse = session.history
+            ?.filter((h) => h.message.role === "assistant")[0]
+            ?.message?.content?.toString();
 
-        if (assistantResponse && generateTitle) {
-          try {
-            const result = await extra.ideMessenger.request(
-              "chatDescriber/describe",
-              {
-                text: assistantResponse,
-              },
-            );
-            if (result.status === "success" && result.content) {
-              title = result.content;
+          if (assistantResponse && generateTitle) {
+            try {
+              const result = await extra.ideMessenger.request(
+                "chatDescriber/describe",
+                {
+                  text: assistantResponse,
+                },
+              );
+              if (result.status === "success" && result.content) {
+                title = result.content;
+              }
+            } catch (e) {
+              console.error("Error generating chat title", e);
             }
-          } catch (e) {
-            console.error("Error generating chat title", e);
           }
         }
+        // Fallbacks if above doesn't work out or session titles disabled
+        if (title === NEW_SESSION_TITLE) {
+          title = getChatTitleFromMessage(session.history[0].message);
+        }
       }
-      // Fallbacks if above doesn't work out or session titles disabled
-      if (title === NEW_SESSION_TITLE) {
-        title = getChatTitleFromMessage(session.history[0].message);
+      // More fallbacks in case of no title
+      if (!title.length) {
+        const metadata = session.allSessionMetadata.find(
+          (m) => m.sessionId === session.id,
+        );
+        if (metadata?.title) {
+          title = metadata.title;
+        }
       }
-    }
-    // More fallbacks in case of no title
-    if (!title.length) {
-      const metadata = session.allSessionMetadata.find(
-        (m) => m.sessionId === session.id,
+      if (!title.length) {
+        title = NEW_SESSION_TITLE;
+      }
+
+      const updatedSession = sessionToSave(
+        session,
+        title,
+        selectedChatModel?.title ?? null,
       );
-      if (metadata?.title) {
-        title = metadata.title;
-      }
-    }
-    if (!title.length) {
-      title = NEW_SESSION_TITLE;
-    }
 
-    const updatedSession = sessionToSave(
-      session,
-      title,
-      selectedChatModel?.title ?? null,
-    );
-
-    const result = await dispatch(updateSession(updatedSession));
-    unwrapResult(result);
+      const result = await dispatch(updateSession(updatedSession));
+      unwrapResult(result);
+    } finally {
+      saveSettled();
+    }
   },
 );

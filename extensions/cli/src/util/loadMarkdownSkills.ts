@@ -98,6 +98,9 @@ export async function loadMarkdownSkills(): Promise<LoadSkillsResult> {
     const skillsDirs = [
       path.join(cwd, ".continuous", SKILLS_DIR),
       path.join(cwd, ".continue", SKILLS_DIR),
+      // Order is precedence (plans/decisions-2026-11-15.md, D-106):
+      // .continuous > .agents > .claude
+      path.join(cwd, ".agents", SKILLS_DIR),
       path.join(cwd, ".claude", SKILLS_DIR),
       path.join(env.continueHome, SKILLS_DIR),
     ];
@@ -108,8 +111,10 @@ export async function loadMarkdownSkills(): Promise<LoadSkillsResult> {
       )
     ).flat();
 
-    await Promise.all(
-      skillFilePaths.map(async (skillFilePath) => {
+    // Parsed in parallel but added in directory order, so the first of two
+    // skills with one name is always the one from the higher-precedence folder
+    const parsed = await Promise.all(
+      skillFilePaths.map(async (skillFilePath): Promise<Skill | null> => {
         try {
           const content = await fsPromises.readFile(skillFilePath, "utf-8");
           const { frontmatter, markdown } = parseMarkdownRule(content) as {
@@ -125,20 +130,24 @@ export async function loadMarkdownSkills(): Promise<LoadSkillsResult> {
             skillFilePath,
           );
 
-          skills.push({
+          return {
             ...validatedFrontmatter,
             content: markdown,
             path: getRelativePath(cwd, skillFilePath),
             files: filesInSkillsDirectory,
-          });
+          };
         } catch (error) {
           errors.push({
             fatal: false,
             message: `Failed to parse markdown skill file: ${error instanceof Error ? error.message : error}`,
           });
+          return null;
         }
       }),
     );
+    for (const skill of parsed) {
+      if (skill) skills.push(skill);
+    }
   } catch (err) {
     errors.push({
       fatal: false,
