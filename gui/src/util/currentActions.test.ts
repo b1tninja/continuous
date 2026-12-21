@@ -1,7 +1,11 @@
 import type { Tool, ToolCallState } from "core";
 import { incrementalParseJson } from "core/util/incrementalParseJson";
 import { describe, expect, it } from "vitest";
-import { ACTION_TEXT, actionKind, type ActionKind } from "./actionText";
+import {
+  ACTION_TEXT,
+  actionKind,
+  type ActionKind,
+} from "core/tools/actionText";
 import {
   ACTION_LINGER_MS,
   actionEntry,

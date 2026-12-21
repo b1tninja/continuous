@@ -231,7 +231,7 @@ describe("StreamingToolbar activity line", () => {
     await tick(20_000);
     expect(line().textContent).toContain("Writing a reply, 3 characters");
     expect(line().textContent).toContain(
-      "Nothing for 20 s, tool calls arrive whole",
+      "Nothing for 20 s, actions arrive whole",
     );
   });
 

@@ -5,7 +5,7 @@ import { getIconByName } from "../../../pages/gui/ToolCallDiv/utils";
 import { ToolCallArgumentsPanel } from "../../../pages/gui/ToolCallDiv/ToolCallArguments";
 import { useAppSelector } from "../../../redux/hooks";
 import type { RootState } from "../../../redux/store";
-import { ACTION_TEXT } from "../../../util/actionText";
+import { ACTION_TEXT } from "core/tools/actionText";
 import {
   type ActionEntry,
   type CurrentActions as CurrentActionsState,

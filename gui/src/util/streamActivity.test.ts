@@ -261,7 +261,7 @@ describe("describeActivity", () => {
       T0 + 31_000,
     );
     expect(a.phase).toBe("writing");
-    expect(a.hint).toBe("nothing for 30 s, tool calls arrive whole");
+    expect(a.hint).toBe("nothing for 30 s, actions arrive whole");
     // No size or rate is made up for the call that has not arrived
     expect(a.text).toBe("Writing a reply, 22 characters");
   });
@@ -286,10 +286,10 @@ describe("describeActivity", () => {
     const ended = { sentAt: T0, lastDataAt: T0 + 1_000, endedAt: T0 + 1_000 };
     expect(
       describeActivity(input({ stream: ended, generated: 2 }), T0 + 2_000).text,
-    ).toBe("Checking the tool calls before they run");
+    ).toBe("Checking the actions before they run");
     expect(
       describeActivity(input({ stream: ended, done: 1 }), T0 + 2_000).text,
-    ).toBe("Sending the tool results to the model");
+    ).toBe("Sending the results to the model");
     // A stream that ended is not silent
     expect(
       describeActivity(input({ stream: ended }), T0 + 60_000).hint,
@@ -311,17 +311,13 @@ describe("describeActivity", () => {
         T0 + 14_000,
         T0 + 1_000,
       );
-    expect(at("arguments").text).toBe(
-      "Checking the tool call's arguments, 12 s",
-    );
+    expect(at("arguments").text).toBe("Checking the action's arguments, 12 s");
     expect(at("edit-file").text).toBe("Reading the file for the edit, 12 s");
-    expect(at("rules", 3).text).toBe(
-      "Checking your rules for 3 tool calls, 12 s",
-    );
+    expect(at("rules", 3).text).toBe("Checking your rules for 3 actions, 12 s");
     expect(at("reviewer").text).toBe(
-      "Asking the reviewer model about the tool call, 12 s",
+      "Asking the reviewer model about the action, 12 s",
     );
-    expect(at("audit").text).toBe("Recording the refused tool call, 12 s");
+    expect(at("audit").text).toBe("Recording the refused action, 12 s");
     // A call left waiting while nothing checks it keeps the general line,
     // with the time since the stream ended
     expect(
@@ -333,7 +329,7 @@ describe("describeActivity", () => {
         T0 + 14_000,
         T0 + 9_000,
       ).text,
-    ).toBe("Checking the tool call before it runs, 13 s");
+    ).toBe("Checking the action before it runs, 13 s");
   });
 
   it("compacts, timed from when the line saw it start", () => {

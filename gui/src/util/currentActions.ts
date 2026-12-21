@@ -18,15 +18,17 @@ import {
   actionLabel,
   type ActionKind,
   type ActionState,
-} from "./actionText";
+  shortenObject,
+  shortPath,
+  urlHost,
+} from "core/tools/actionText";
 
-/** The actions line above the input: see actionText.ts for its wording. */
+/** The actions line above the input: core/tools/actionText.ts has its wording. */
 
 /** An entry stays this long after its action ends, then leaves the line. */
 export const ACTION_LINGER_MS = 2_500;
 /** Entries shown in full; the rest are a count. */
 export const MAX_ACTIONS_SHOWN = 2;
-const OBJECT_MAX = 60;
 
 export interface ActionEntry {
   id: string;
@@ -36,27 +38,6 @@ export interface ActionEntry {
   state: ActionState;
   /** The whole line: kind, object and state */
   text: string;
-}
-
-function shorten(text: string): string {
-  const line = text.trim().split("\n")[0];
-  return line.length > OBJECT_MAX ? `${line.slice(0, OBJECT_MAX - 1)}…` : line;
-}
-
-/** A path's end: its last two parts when the whole is long. */
-function shortPath(path: string): string {
-  if (path.length <= 40) return path;
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : shorten(path);
-}
-
-/** The host of a URL, or the text when it is not one. Never the credentials. */
-function host(url: string): string {
-  try {
-    return new URL(url).host || shorten(url);
-  } catch {
-    return shorten(url);
-  }
 }
 
 /**
@@ -114,7 +95,7 @@ function objectOf(
     }
     case "search": {
       const q = str("query", "pattern", "symbol", "symbolName");
-      return one(q ? shorten(q) : fallback);
+      return one(q ? shortenObject(q) : fallback);
     }
     case "list": {
       const dir = str("dirPath", "dirpath", "path");
@@ -126,9 +107,9 @@ function objectOf(
     }
     case "web": {
       const url = str("url");
-      if (url) return [host(url)];
+      if (url) return [urlHost(url)];
       const q = str("query");
-      return one(q && shorten(q));
+      return one(q && shortenObject(q));
     }
     case "mcp": {
       const tool = call.tool?.originalFunctionName ?? name;
@@ -136,11 +117,11 @@ function objectOf(
     }
     case "subagent": {
       const what = str("description", "agent", "subagent_type");
-      return one(what && shorten(what));
+      return one(what && shortenObject(what));
     }
     case "plan": {
       const title = str("title");
-      return one(title && shorten(title));
+      return one(title && shortenObject(title));
     }
     default:
       return one(fallback);
@@ -197,7 +178,7 @@ export function actionEntry(
   const object = objectOf(
     kind,
     call,
-    progress.target && shorten(progress.target),
+    progress.target && shortenObject(progress.target),
   );
 
   let last: string;

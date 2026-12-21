@@ -104,10 +104,10 @@ describe("ToolArgumentsPanel", () => {
   it("says so when there is no call or no argument", () => {
     toggleToolArgumentsExpanded();
     expect(frameOf(<ToolArgumentsPanel chatHistory={[]} />)).toContain(
-      "No tool call yet",
+      "Nothing to show yet",
     );
     expect(frameOf(<ToolArgumentsPanel chatHistory={history({})} />)).toContain(
-      "This call has no arguments.",
+      "This action has no arguments.",
     );
   });
 });

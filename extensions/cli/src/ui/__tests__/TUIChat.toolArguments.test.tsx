@@ -85,4 +85,27 @@ describe("TUIChat - tool call arguments", () => {
       ui.unmount();
     }
   });
+
+  it("names the action that waits for an answer, on its own line", async () => {
+    const llm = new ScriptedLlm([
+      toolTurn("Bash", { command: "npm test" }),
+      textTurn("skipped"),
+    ]);
+    await registerFlowServices({ llm, mode: "normal" });
+    const ui = renderFlow();
+    try {
+      await type(ui.stdin, "run the tests");
+      await type(ui.stdin, ENTER);
+      await waitUntil(
+        () =>
+          (ui.lastFrame() ?? "").includes(
+            "$ Terminal · npm test · waiting for you",
+          ),
+        "the line that names the waiting command",
+        ui.lastFrame,
+      );
+    } finally {
+      ui.unmount();
+    }
+  });
 });

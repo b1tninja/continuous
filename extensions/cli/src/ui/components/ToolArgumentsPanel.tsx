@@ -1,8 +1,10 @@
 import type { ChatHistoryItem } from "core/index.js";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
 import { Box, Text } from "ink";
 import React, { useEffect, useState } from "react";
 
 import { ToolCallTitle } from "../../tools/ToolCallTitle.js";
+import { primaryAction } from "../currentAction.js";
 import {
   isToolArgumentsExpanded,
   lastToolCall,
@@ -26,20 +28,24 @@ function useToolArgumentsOpen(): boolean {
 }
 
 /**
- * Ctrl+O: the newest tool call's arguments in full above the prompt, while
- * it waits, runs and after it ends. The transcript shows a call as one line
+ * Ctrl+O: the arguments of the action in progress, else of the newest call,
+ * in full above the prompt. The transcript shows a call as one line
  * with its first argument; this is every argument, masked for display.
  */
 export const ToolArgumentsPanel: React.FC<{
   chatHistory: readonly ChatHistoryItem[];
-}> = ({ chatHistory }) => {
+  /** A permission prompt is open */
+  waiting?: boolean;
+}> = ({ chatHistory, waiting = false }) => {
   const open = useToolArgumentsOpen();
   if (!open) return null;
-  const call = lastToolCall(chatHistory);
+  // The action the line names, when one is in progress, else the newest
+  const call =
+    primaryAction(chatHistory, waiting)?.call ?? lastToolCall(chatHistory);
   if (!call) {
     return (
       <Box paddingLeft={1}>
-        <Text color="dim">No tool call yet · ctrl+o hides this line</Text>
+        <Text color="dim">Nothing to show yet · ctrl+o hides this line</Text>
       </Box>
     );
   }
@@ -51,7 +57,7 @@ export const ToolArgumentsPanel: React.FC<{
         <Text wrap="truncate-end">
           <ToolCallTitle
             toolName={call.toolCall.function.name}
-            args={call.parsedArgs}
+            args={maskNamedForDisplay(call.parsedArgs)}
           />
         </Text>
         <Text color="dim">
@@ -61,7 +67,7 @@ export const ToolArgumentsPanel: React.FC<{
       </Box>
       {lines.length === 0 ? (
         <Box paddingLeft={3}>
-          <Text color="dim">This call has no arguments.</Text>
+          <Text color="dim">This action has no arguments.</Text>
         </Box>
       ) : (
         lines.map((line, index) => (

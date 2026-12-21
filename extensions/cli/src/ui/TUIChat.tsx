@@ -25,6 +25,7 @@ import { logger } from "../util/logger.js";
 
 import { ActionStatus, spinnerMessage } from "./components/ActionStatus.js";
 import { BottomStatusBar } from "./components/BottomStatusBar.js";
+import { CurrentActionLine } from "./components/CurrentActionLine.js";
 import { ResourceDebugBar } from "./components/ResourceDebugBar.js";
 import { ScreenContent } from "./components/ScreenContent.js";
 import { StaticChatContent } from "./components/StaticChatContent.js";
@@ -465,7 +466,10 @@ const TUIChat: React.FC<TUIChatProps> = ({
         )}
 
         {/* Ctrl+O: the last tool call's arguments in full */}
-        <ToolArgumentsPanel chatHistory={chatHistory} />
+        <ToolArgumentsPanel
+          chatHistory={chatHistory}
+          waiting={!!activePermissionRequest}
+        />
 
         {/* Status */}
         <ActionStatus
@@ -493,6 +497,13 @@ const TUIChat: React.FC<TUIChatProps> = ({
             <Text color="green">{statusMessage}</Text>
           </Box>
         )}
+
+        {/* What the agent is doing now */}
+        <CurrentActionLine
+          chatHistory={chatHistory}
+          active={isWaitingForResponse}
+          waiting={!!activePermissionRequest}
+        />
 
         {/* All screen-specific content */}
         <ScreenContent

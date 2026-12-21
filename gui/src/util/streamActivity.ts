@@ -11,10 +11,17 @@ import type {
   StreamActivityState,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
-import type { ToolCheckStep } from "../redux/thunks/toolCheck";
 import { formatPromptProgress, RECOVERY_HOLD_TEXT } from "./promptProgress";
 import { readArgumentArrival } from "./toolCallArguments";
-import { ACTION_TEXT, actionKind, actionLabel } from "./actionText";
+import {
+  ACTION_TEXT,
+  actionKind,
+  actionLabel,
+  formatElapsed,
+  SHOW_SECONDS_AFTER_MS,
+} from "core/tools/actionText";
+
+export { formatElapsed, SHOW_SECONDS_AFTER_MS };
 
 /**
  * The activity line above the input while the agent works: which phase the
@@ -34,7 +41,6 @@ import { ACTION_TEXT, actionKind, actionLabel } from "./actionText";
  *   hint, not an error: a provider that sends a tool call only when it is
  *   complete (Ollama, Gemini) is silent for as long as the call takes.
  */
-export const SHOW_SECONDS_AFTER_MS = 3_000;
 export const SILENCE_HINT_MS = STALL_MS;
 /** A held reply looks like any short pause until then (as before). */
 export const HOLD_SECONDS_AFTER_MS = 10_000;
@@ -117,15 +123,6 @@ export function formatCount(n: number): string {
   if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
   if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-}
-
-/** "12 s", "2 min 5 s". */
-export function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s} s`;
-  const m = Math.floor(s / 60);
-  const rest = s % 60;
-  return rest ? `${m} min ${rest} s` : `${m} min`;
 }
 
 /** A wait in seconds as the tool takes it: "60 s", "5 min". */
@@ -352,10 +349,9 @@ function silenceHint(
   const quiet = `nothing for ${formatElapsed(silent)}`;
   if (stream.toolCallsArriveWhole && phase !== "tool-call") {
     return {
-      hint: `${quiet}, tool calls arrive whole`,
-      hintDetail:
-        "This provider sends a tool call only when it is complete, so the model may be writing one: it shows when it arrives.",
-      said: "No new data. This provider sends a tool call only when it is whole.",
+      hint: `${quiet}, ${ACTION_TEXT.activity.arriveWhole}`,
+      hintDetail: ACTION_TEXT.activity.arriveWholeDetail,
+      said: ACTION_TEXT.activity.arriveWholeSaid,
     };
   }
   const limit = stream.silenceLimitMs
@@ -367,17 +363,6 @@ function silenceHint(
     said: "No new data. The server may be busy or stalled.",
   };
 }
-
-const CHECK_STEP_TEXT: Record<ToolCheckStep, (calls: string) => string> = {
-  arguments: (calls) =>
-    calls === "the tool call"
-      ? "Checking the tool call's arguments"
-      : `Checking the arguments of ${calls}`,
-  "edit-file": () => "Reading the file for the edit",
-  rules: (calls) => `Checking your rules for ${calls}`,
-  reviewer: (calls) => `Asking the reviewer model about ${calls}`,
-  audit: () => "Recording the refused tool call",
-};
 
 /**
  * Written calls after the stream ended. While the check runs (toolCheck.ts)
@@ -394,12 +379,12 @@ function checkingText(
   if (step) {
     const calls =
       generated === 1
-        ? "the tool call"
-        : `${formatCount(generated)} tool calls`;
-    return `${CHECK_STEP_TEXT[step.step](calls)}${seconds(now - step.since)}`;
+        ? ACTION_TEXT.activity.theAction
+        : ACTION_TEXT.activity.actions(formatCount(generated));
+    return `${ACTION_TEXT.activity.checkStep[step.step](calls)}${seconds(now - step.since)}`;
   }
   const since = stream.endedAt ?? now;
-  return `Checking the tool ${generated === 1 ? "call" : "calls"} before ${generated === 1 ? "it runs" : "they run"}${seconds(now - since)}`;
+  return `${ACTION_TEXT.activity.checkingBeforeRun(generated)}${seconds(now - since)}`;
 }
 
 /**
@@ -455,7 +440,7 @@ export function describeActivity(
         input.generated > 0
           ? checkingText(input.generated, stream!, now)
           : input.done > 0
-            ? `Sending the tool results to the model${seconds(inPhase)}`
+            ? `Sending the results to the model${seconds(inPhase)}`
             : `Finishing the reply${seconds(inPhase)}`;
       break;
     case "waiting":

@@ -41,7 +41,7 @@ While the agent works, the line beside **Stop** above the input says what it is 
 - **Writing a reply**, with how many characters have arrived.
 - **Receiving an action** while the model writes a tool call, with how long. A call that arrived in one piece says **Received** instead.
 - **Running an action**, with how long it has run; when several run at once, how many, timed from the one that started first. `read_command_output` says how long it may wait for the command.
-- **Checking the tool calls** before they run, and **Sending the tool results to the model** after.
+- **Checking the actions** before they run, and **Sending the results to the model** after.
 - **Compacting the conversation** when the conversation is being summarised mid-turn.
 
 When a request is refused with a rate limit (HTTP 429), an overloaded server (503 or 529) or a dropped connection, Continuous waits and tries again on its own, a few times. While it waits the line says why, counts down the wait and names the attempt that comes next, for example **Rate limited: retrying in 8 s (attempt 2 of 5)**; when that attempt starts, the line goes back to the phases above. The wait is the one Continuous computed, or the one the server asked for with Retry-After. Providers reached through the OpenAI SDK (OpenAI and OpenAI-compatible servers, Azure, Gemini) first retry a refused request inside the SDK, briefly and without this line; a dropped connection shows it for every provider. If every attempt fails, the error says how many were made and the last status, and that waiting, another model or more quota on the account may get a different answer.
