@@ -38,6 +38,12 @@ import {
 import { withLeadingText } from "core/util/environmentMessages";
 import { addSystemMessageToolsToSystemMessage } from "core/tools/systemMessageTools/buildToolsSystemMessage";
 import { interceptSystemToolCalls } from "core/tools/systemMessageTools/interceptSystemToolCalls";
+import { ToolCallDeltaRecorder } from "core/tools/toolCallEvidence";
+import {
+  recordToolCallEvidence,
+  snapshotCalls,
+} from "../../redux/thunks/toolCallEvidence";
+import { textToolCallProblem } from "core/tools/systemMessageTools/textToolCallProblem";
 import { SystemMessageToolCodeblocksFramework } from "core/tools/systemMessageTools/toolCodeblocks";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 import { renderChatMessage } from "core/util/messageContent";
@@ -52,6 +58,7 @@ import {
   acceptToolCall,
   addRequestUsageToSession,
   cancelToolCall,
+  clearToolCallArguments,
   errorToolCall,
   INITIAL_SESSION_STATE,
   renameToolCall,
@@ -59,12 +66,20 @@ import {
   setProcessedToolCallArgs,
   setRepairedToolCallArgs,
   setToolGenerated,
+  dropPhantomToolCalls,
   streamUpdate,
   updateSubagentRun,
   updateToolCallOutput,
 } from "../../redux/slices/sessionSlice";
+import { isPhantomToolCall } from "core/tools/streamedToolCalls";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool";
-import { evaluateToolPolicy } from "../../redux/thunks/evaluateToolPolicies";
+import {
+  evaluateToolPolicy,
+  refusalMessage,
+} from "../../redux/thunks/evaluateToolPolicies";
+import { argumentsCheckTimedOut } from "../../redux/thunks/preprocessToolCallArgs";
+import { unreadableToolCallItem } from "../../redux/thunks/refuseUnreadableTextToolCalls";
+import { isTimedOut, requestWithin } from "../../redux/thunks/toolCheck";
 import { findToolCallById } from "../../redux/util";
 import { constructMessages } from "../../redux/util/constructMessages";
 import { environmentInUse } from "../../redux/util/environmentInUse";
@@ -459,6 +474,8 @@ async function driveSubagentTurns(
   } = input;
   let autoCacheState: PromptCacheSessionState | undefined;
   const signal = controller.signal;
+  // The shapes of each reply's tool-call deltas (core/tools/toolCallEvidence.ts)
+  const evidenceRecorder = new ToolCallDeltaRecorder();
   // Aborted by Stop (with the run) or by an interrupt (this turn only)
   let turnController = new AbortController();
   let turnSignal = turnController.signal;
@@ -566,15 +583,26 @@ async function driveSubagentTurns(
         turnSignal,
       );
       if (framework) {
-        gen = interceptSystemToolCalls(gen, turnController, framework);
+        gen = interceptSystemToolCalls(gen, turnController, framework, tools);
       }
+      evidenceRecorder.reset();
       let next = await gen.next();
       while (!next.done) {
         gate?.opened();
         if (turnSignal.aborted) break;
         // A server's prompt-reading updates are not part of the reply
         const { reply } = splitPromptProgress(next.value);
-        if (reply.length > 0) reduce(streamUpdate(reply));
+        if (reply.length > 0) {
+          for (const part of reply) {
+            if (part.role === "thinking") evidenceRecorder.noteThinking();
+            else if (part.role === "assistant" && part.toolCalls) {
+              for (const delta of part.toolCalls) {
+                evidenceRecorder.noteDelta(delta);
+              }
+            }
+          }
+          reduce(streamUpdate(reply));
+        }
         for (const message of next.value) {
           if (message.role === "assistant" && message.usage) {
             update({ usage: addUsage(usage, message.usage) });
@@ -608,6 +636,18 @@ async function driveSubagentTurns(
       );
     }
 
+    const callsAsMerged = snapshotCalls(lastToolCalls(local));
+    // A stray delta with no name and no arguments is no call
+    if (
+      lastToolCalls(local).some((c) =>
+        isPhantomToolCall(
+          c.toolCall.function.name,
+          c.toolCall.function.arguments,
+        ),
+      )
+    ) {
+      reduce(dropPhantomToolCalls());
+    }
     const calls = lastToolCalls(local);
     if (calls.length === 0) {
       // Would finish: messages still queued keep the run going, one more
@@ -622,6 +662,20 @@ async function driveSubagentTurns(
     for (const call of calls) {
       reduce(setToolGenerated({ toolCallId: call.toolCallId, tools }));
     }
+    // What arrived, if it was malformed: one record, shapes only
+    recordToolCallEvidence(reduce, {
+      before: callsAsMerged,
+      after: lastToolCalls(local),
+      recorder: evidenceRecorder,
+      meta: {
+        provider: model.provider,
+        model: model.model,
+        format: framework ? "text" : "native",
+        dialect: model.toolDialect ?? (framework ? "codeblocks" : undefined),
+        reasoning: completionOptions.reasoning,
+        offered: tools,
+      },
+    });
     let ended = false;
     for (const call of lastToolCalls(local)) {
       if (turnSignal.aborted) {
@@ -664,11 +718,18 @@ async function driveSubagentTurns(
 
   /** Runs one call; true when it ends the run (HandledCall.endRun). */
   async function runChildToolCall(given: ToolCallState): Promise<boolean> {
-    const call = aliasedCall(given);
+    // A call in the text tool format that could not be read: its arguments
+    // are only the parser's note, which is the answer
+    const unreadable = textToolCallProblem(
+      given.parsedArgs ?? given.toolCall.function.arguments,
+    );
+    const call = unreadable ? given : aliasedCall(given);
     const name = call.toolCall.function.name;
     const summary: SubagentToolCallSummary = {
       name,
-      summary: maskCommandForDisplay(summarizeToolArgs(call.parsedArgs)),
+      summary: unreadable
+        ? ""
+        : maskCommandForDisplay(summarizeToolArgs(call.parsedArgs)),
       status: "calling",
     };
     const index = toolCalls.length;
@@ -699,11 +760,24 @@ async function driveSubagentTurns(
       setCallStatus("done");
     };
 
+    if (unreadable) {
+      reduce(clearToolCallArguments({ toolCallId: call.toolCallId }));
+      reduce(
+        errorToolCall({
+          toolCallId: call.toolCallId,
+          output: [unreadableToolCallItem(unreadable)],
+        }),
+      );
+      setCallStatus("errored");
+      return false;
+    }
+
     if (!tools.some((t) => t.function.name === name)) {
       fail(
         unknownToolResult(
           name,
           tools.map((t) => t.function.name),
+          call.parsedArgs ?? call.toolCall.function.arguments,
         ),
       );
       return false;
@@ -717,14 +791,25 @@ async function driveSubagentTurns(
       }
 
       let current = findLocalCall(call.toolCallId) ?? call;
-      const pre = await ideMessenger.request("tools/preprocessArgs", {
-        toolName: name,
-        args: current.parsedArgs ?? {},
-        ...(input.workspaceDirs ? { workspaceDirs: input.workspaceDirs } : {}),
-        ...(allowOutsideWorkspaceOf(getState())
-          ? { allowOutsideWorkspace: true }
-          : {}),
-      });
+      const pre = await requestWithin(
+        ideMessenger,
+        "arguments",
+        "tools/preprocessArgs",
+        {
+          toolName: name,
+          args: current.parsedArgs ?? {},
+          ...(input.workspaceDirs
+            ? { workspaceDirs: input.workspaceDirs }
+            : {}),
+          ...(allowOutsideWorkspaceOf(getState())
+            ? { allowOutsideWorkspace: true }
+            : {}),
+        },
+      );
+      if (isTimedOut(pre)) {
+        fail(argumentsCheckTimedOut(name));
+        return false;
+      }
       if (pre.status === "success") {
         if (pre.content.errorMessage) {
           fail(pre.content.errorMessage);
@@ -760,6 +845,10 @@ async function driveSubagentTurns(
         input.audit?.sessionId,
         input.audit?.agent,
       );
+      if (policy.source === "check-timeout") {
+        fail(refusalMessage(name, policy.source, policy.reason).content);
+        return false;
+      }
       if (policy.policy === "disabled") {
         fail(
           `${name} was refused by the person's tool policies${

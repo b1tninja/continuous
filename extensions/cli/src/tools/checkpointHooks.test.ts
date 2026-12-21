@@ -20,7 +20,8 @@ describe("file tools take a checkpoint before they write", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = fs.realpathSync(
+    // native: expands a Windows 8.3 temp folder (RUNNER~1), which the protected-path check refuses
+    dir = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "cn-ckpt-hooks-")),
     );
     updateSessionHistory([

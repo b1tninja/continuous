@@ -198,23 +198,26 @@ describe("session log: compaction", () => {
     expect(asSaved(new HistoryManager().load(s.sessionId))).toEqual(
       asSaved(cur),
     );
-  });
+    // 80 locked writes: slow on a loaded Windows machine
+  }, 30_000);
 });
 
 describe("session log: crash safety", () => {
-  it("ignores a cut-off last line, and the next save appends cleanly", async () => {
+  it("ignores a cut-off last line, leaves it to the writer, and the next save appends cleanly", async () => {
     const m = logManager();
     const s = session([user("turn 1"), assistant("answer 1")]);
     m.save(s);
     await m.flush(s.sessionId);
     const file = getSessionLogFilePath(s.sessionId);
-    fs.appendFileSync(file, '{"t":"item","i":2,"v":{"message":{"ro');
+    const cut = '{"t":"item","i":2,"v":{"message":{"ro';
+    fs.appendFileSync(file, cut);
+    const size = fs.statSync(file).size;
 
     const reader = logManager();
     const back = reader.load(s.sessionId);
     expect(asSaved(back)).toEqual(asSaved(s));
-    // cut off the file, so an append starts on a line of its own
-    expect(fs.readFileSync(file, "utf8").endsWith("\n")).toBe(true);
+    // A reader never cuts the file: the line may be another window's write
+    expect(fs.statSync(file).size).toBe(size);
 
     const next = { ...back, history: [...back.history, user("turn 2")] };
     reader.save(next);
@@ -327,16 +330,43 @@ describe("session log: migration from .json", () => {
     ).toBe(true);
   });
 
-  it("turning the log off writes .json and removes the log", async () => {
+  it("a session read from a log stays a log with the log off (the CLI)", async () => {
     const m = logManager();
     const s = session([user("q"), ...toolRound("c", [big("o")])]);
     m.save(s);
     await m.flush(s.sessionId);
+    const blobs = blobFiles(s.sessionId);
     const off = new HistoryManager();
-    off.save(off.load(s.sessionId));
-    expect(fs.existsSync(getSessionLogFilePath(s.sessionId))).toBe(false);
-    expect(blobFiles(s.sessionId)).toEqual([]);
-    expect(asSaved(off.load(s.sessionId))).toEqual(asSaved(s));
+    const loaded = off.load(s.sessionId);
+    const next = { ...loaded, history: [...loaded.history, user("more")] };
+    off.save(next);
+    await off.flush(s.sessionId);
+    // Appended to the log the IDE writes; no .json beside it, blobs kept
+    expect(fs.existsSync(getSessionFilePath(s.sessionId))).toBe(false);
+    expect(blobFiles(s.sessionId)).toEqual(blobs);
+    expect(asSaved(new HistoryManager().load(s.sessionId))).toEqual(
+      asSaved(next),
+    );
+  });
+
+  it("a .json save never removes a .jsonl it did not read", async () => {
+    const m = logManager();
+    const s = session([user("q"), ...toolRound("c", [big("o")])]);
+    m.save(s);
+    await m.flush(s.sessionId);
+    const before = fs.readFileSync(getSessionLogFilePath(s.sessionId), "utf8");
+    // A process with the log off saves the same id without reading it
+    const off = new HistoryManager();
+    off.save({ ...s, history: [...s.history, user("from the CLI")] });
+    await off.flush(s.sessionId);
+    const after = fs.readFileSync(getSessionLogFilePath(s.sessionId), "utf8");
+    expect(after.startsWith(before)).toBe(true);
+    expect(blobFiles(s.sessionId).length).toBeGreaterThan(0);
+    expect(
+      new HistoryManager()
+        .load(s.sessionId)
+        .history.map((h) => h.message.content),
+    ).toContain("from the CLI");
   });
 });
 
@@ -472,8 +502,11 @@ describe("session log: deltas", () => {
     });
   });
 
-  it("asks for the whole session when another window wrote the file", async () => {
+  it("keeps another window's turn and saves this window's as a copy", async () => {
     const m = logManager();
+    const diverged: string[] = [];
+    m.onSessionDiverged((e) => diverged.push(e.copyId));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const s = session([user("q")]);
     const { rev } = m.save(s);
     await m.flush(s.sessionId);
@@ -488,7 +521,30 @@ describe("session log: deltas", () => {
       items: [{ index: 1, item: assistant("mine") }],
       meta: {},
     });
-    expect(result.needFull).toBe(true);
+    expect(result.needFull).toBeFalsy();
+    await m.flush(s.sessionId);
+    const contents = (id: string) =>
+      new HistoryManager().load(id).history.map((h) => h.message.content);
+    expect(contents(s.sessionId)).toEqual(["q", "other window"]);
+    expect(diverged).toHaveLength(1);
+    const copy = new HistoryManager().load(diverged[0]);
+    expect(copy.forkedFrom).toEqual({ sessionId: s.sessionId });
+    expect(copy.title).toBe("A title (copy)");
+    expect(contents(diverged[0])).toEqual(["q", "mine"]);
+    // Listed, and the window's next turn goes to the copy
+    expect(new HistoryManager().list({}).map((x) => x.sessionId)).toContain(
+      diverged[0],
+    );
+    m.saveDelta({
+      sessionId: s.sessionId,
+      baseRev: result.rev!,
+      length: 3,
+      items: [{ index: 2, item: user("next") }],
+      meta: {},
+    });
+    await m.flush(s.sessionId);
+    expect(contents(diverged[0])).toEqual(["q", "mine", "next"]);
+    expect(contents(s.sessionId)).toEqual(["q", "other window"]);
   });
 });
 

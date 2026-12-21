@@ -10,6 +10,7 @@ import {
   PROJECT_STATE_DIRS,
   RC_FILE,
 } from "../../util/productPaths";
+import { rootAncestorCount } from "./protectedPaths";
 
 /**
  * Which paths are the product's own configuration, code, rules or hooks, read
@@ -33,6 +34,12 @@ export interface LockOptions {
   globalDirs?: string[];
   /** Normalised working directory, to tell a global folder from a project one. */
   cwd?: string;
+  /**
+   * Normalised workspace folders the session was opened on. A `.claude` above
+   * one is not the workspace's own. Never a command's cwd, which the model
+   * can move; with none, every `.claude` on the path counts.
+   */
+  roots?: string[];
 }
 
 const MAX_VARIANTS = 256;
@@ -100,8 +107,17 @@ function literalHit(segs: string[], opts: LockOptions): boolean {
   }
   const i = segs.findIndex((s) => CONFIG_DIRS.has(s));
   if (i >= 0 && insideConfigDir(segs.slice(i + 1), true, true)) return true;
-  const f = segs.indexOf(FOREIGN_CONFIG_DIR);
-  if (f >= 0 && foreignHit(segs.slice(f + 1))) return true;
+  // A `.claude` folder above a workspace root is not the workspace's own
+  // (`~/.claude/worktrees/x` is a project), and one inside it counts wherever
+  // it sits: the first `.claude` on the path must not hide a nested one. Only
+  // the roots the session was opened on say where the workspace starts; a
+  // command's cwd does not, since the model can move it.
+  const own = rootAncestorCount(segs, opts.roots);
+  for (let f = own; f < segs.length; f++) {
+    if (segs[f] === FOREIGN_CONFIG_DIR && foreignHit(segs.slice(f + 1))) {
+      return true;
+    }
+  }
   const base = segs[segs.length - 1] ?? "";
   return RC_FILE.test(base) || ROOT_FILES.has(base);
 }

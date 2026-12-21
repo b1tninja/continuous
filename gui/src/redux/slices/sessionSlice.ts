@@ -42,6 +42,10 @@ import {
   Usage,
 } from "core";
 import { mergeReasoningDetails } from "core/llm/openaiTypeConverters";
+import {
+  isPhantomToolCall,
+  matchStreamedToolCall,
+} from "core/tools/streamedToolCalls";
 import { addRequestUsage } from "core/llm/utils/sessionUsage";
 import { addFileSnapshot } from "core/util/checkpoints";
 import { NEW_SESSION_TITLE } from "core/util/constants";
@@ -85,8 +89,10 @@ import { interruptSubagentRuns } from "../../util/subagents/interrupt";
 import { abortLoopWorkers } from "../../util/subagents/loopWorkers";
 import { addToolCallDeltaToState, isEditTool } from "../../util/toolCallState";
 import { liftUnopenedThinking } from "../../util/unopenedThinking";
+import { addRuntimeCases, type RunControl } from "../sessions/runtime";
 import { RootState } from "../store";
 import { streamResponseThunk } from "../thunks/streamResponse";
+import type { ToolCheckStep } from "../thunks/toolCheck";
 import { findChatHistoryItemByToolCallId, findToolCallById } from "../util";
 
 /**
@@ -164,47 +170,50 @@ function applyToolCallDelta(
   toolCallDelta: ToolCallDelta,
   toolCallStates: ToolCallState[],
 ): void {
-  // Find existing state by matching toolCallId - this ensures we update
-  // the correct tool call even when multiple tool calls are being streamed
-  let existingStateIndex = -1;
-
-  if (toolCallDelta.id) {
-    // Tool call has an ID - find by exact match
-    // This handles: new tool calls or explicit updates to existing ones
-    existingStateIndex = toolCallStates.findIndex(
-      (state) => state.toolCallId === toolCallDelta.id,
-    );
-  }
-  if (existingStateIndex < 0 && typeof toolCallDelta.index === "number") {
-    // Parallel calls interleave argument fragments that carry index but no id
-    // after the first chunk. Matching the most recent call would mix them.
-    existingStateIndex = toolCallStates.findIndex(
-      (state) => state.index === toolCallDelta.index,
-    );
-  }
-  if (
-    existingStateIndex < 0 &&
-    !toolCallDelta.id &&
-    typeof toolCallDelta.index !== "number" &&
-    toolCallStates.length > 0
-  ) {
-    // No ID and no index (a single call streamed as fragments).
-    existingStateIndex = toolCallStates.length - 1;
-  }
-
-  const existingState =
-    existingStateIndex >= 0 ? toolCallStates[existingStateIndex] : undefined;
-
-  // Apply the delta to create an updated state (either updating existing or creating new)
-  const updatedState = addToolCallDeltaToState(toolCallDelta, existingState);
-
-  if (existingStateIndex >= 0) {
-    // Update existing tool call state in place
-    toolCallStates[existingStateIndex] = updatedState;
+  // By id, then by index, else a fragment of a call already open; only a
+  // delta with a name starts a call (core/tools/streamedToolCalls.ts). A
+  // fragment that matched nothing used to become a call with no name.
+  const { at, dropId } = matchStreamedToolCall(
+    toolCallDelta,
+    toolCallStates.map((state) => ({
+      id: state.toolCallId,
+      index: state.index,
+      name: state.toolCall.function.name,
+    })),
+  );
+  const delta = dropId ? { ...toolCallDelta, id: undefined } : toolCallDelta;
+  const existingState = at >= 0 ? toolCallStates[at] : undefined;
+  const updatedState = addToolCallDeltaToState(delta, existingState);
+  if (at >= 0) {
+    toolCallStates[at] = updatedState;
   } else {
-    // Add new tool call state for a newly discovered tool call
     toolCallStates.push(updatedState);
   }
+}
+
+/**
+ * The tool calls already open in this reply, before `lastItem`: a reasoning
+ * chunk that arrives in the middle of a call starts a new history item, and
+ * the call's next fragments, which carry no name, belong to the call in the
+ * item before it, not to a new call in this one.
+ */
+function openCallsOfReply(
+  history: ChatHistoryItemWithMessageId[] | undefined,
+  lastItem: ChatHistoryItemWithMessageId,
+): ToolCallState[] | undefined {
+  if (!history) return undefined;
+  const end = history.lastIndexOf(lastItem);
+  for (let i = end - 1; i >= 0; i--) {
+    const item = history[i];
+    const role = item.message.role;
+    if (role !== "assistant" && role !== "thinking") return undefined;
+    if (item.toolCallStates?.length) {
+      return item.toolCallStates.some((s) => s.status === "generating")
+        ? item.toolCallStates
+        : undefined;
+    }
+  }
+  return undefined;
 }
 
 /** A batch of the current request's stream arrived (SessionState.streamActivity) */
@@ -227,6 +236,7 @@ function noteStreamData(state: SessionState): void {
 export function handleStreamingToolCallUpdates(
   message: ChatMessage,
   lastItem: ChatHistoryItemWithMessageId,
+  history?: ChatHistoryItemWithMessageId[],
 ): void {
   if (
     message.role === "assistant" &&
@@ -242,6 +252,19 @@ export function handleStreamingToolCallUpdates(
 
     // Process each filtered tool call delta, matching by ID to update the correct state
     filteredToolCalls.forEach((toolCallDelta) => {
+      if (updatedToolCallStates.length === 0 && !toolCallDelta.function?.name) {
+        const earlier = openCallsOfReply(history, lastItem);
+        if (earlier) {
+          applyToolCallDelta(toolCallDelta, earlier);
+          const earlierMessage = history!.find(
+            (item) => item.toolCallStates === earlier,
+          )?.message;
+          if (earlierMessage?.role === "assistant") {
+            earlierMessage.toolCalls = earlier.map((state) => state.toolCall);
+          }
+          return;
+        }
+      }
       applyToolCallDelta(toolCallDelta, updatedToolCallStates);
     });
 
@@ -378,7 +401,12 @@ export interface CompactionProgress {
   spanTokens?: number;
 }
 
-type SessionState = {
+/**
+ * Every field is classified as the window's or the session's in
+ * `SESSION_FIELD_SCOPE` (redux/sessions/runtime.ts); a new field fails the
+ * type check there until it is classified.
+ */
+export type SessionState = {
   /**
    * The session left last, in any window: the webview's storage is shared by
    * every window. Kept to show the reopen action; which session it reopens
@@ -555,6 +583,10 @@ type SessionState = {
   isQueuePaused: boolean;
   /** Set when a turn ends; the chat view then sends the queue and clears it */
   isQueueSendRequested: boolean;
+  /** Pause, Resume and slot waits for this session (MS1). Never persisted. */
+  run?: RunControl;
+  /** This session's own chat model, when it has one (MS1). */
+  modelTitle?: string;
 };
 
 export interface ContextRemovalUndo {
@@ -601,6 +633,11 @@ export interface StreamActivityState {
   toolCallsArriveWhole?: boolean;
   /** How long the stream may stay silent before the turn ends (streamDeadline) */
   silenceLimitMs?: number;
+  /**
+   * After the stream ended: the step of the tool calls' check that is
+   * running, and since when (thunks/toolCheck.ts), for the activity line
+   */
+  checkStep?: { step: ToolCheckStep; since: number };
 }
 
 export const INITIAL_SESSION_STATE: SessionState = {
@@ -1191,6 +1228,18 @@ export const sessionSlice = createSlice({
     ) => {
       state.streamActivity = { ...payload };
     },
+    /** The tool calls' check moved to a step, or ended (undefined) */
+    noteToolCheckStep: (
+      state,
+      { payload }: PayloadAction<ToolCheckStep | undefined>,
+    ) => {
+      if (!state.streamActivity) return;
+      if (payload) {
+        state.streamActivity.checkStep = { step: payload, since: Date.now() };
+      } else {
+        delete state.streamActivity.checkStep;
+      }
+    },
     /** The model request's stream ended (done, stopped or failed) */
     noteStreamEnded: (state) => {
       if (state.streamActivity && state.streamActivity.endedAt === undefined) {
@@ -1398,7 +1447,7 @@ export const sessionSlice = createSlice({
             message.toolCalls?.length &&
             lastMessage.role === "assistant"
           ) {
-            handleStreamingToolCallUpdates(message, lastItem);
+            handleStreamingToolCallUpdates(message, lastItem, state.history);
           }
 
           // Attach Responses API output item id to the current assistant message if present
@@ -1455,7 +1504,7 @@ export const sessionSlice = createSlice({
       // A loop's wave belongs to the session that started it: its workers
       // end with it (their worktrees go as each one settles), and a loop
       // loaded mid-wave comes back stopped (restoreLoop)
-      abortLoopWorkers("The session changed");
+      abortLoopWorkers("The session changed", state.id);
 
       state.isStreaming = false;
       state.streamActivity = undefined;
@@ -1754,10 +1803,61 @@ export const sessionSlice = createSlice({
         }
       }
     },
+    // Calls of the reply being written that came with no name and no
+    // arguments (a stray delta, core/tools/streamedToolCalls.ts): removed
+    // from the call states and from the assistant message, so nothing answers
+    // them, nothing counts them as failed and the next request does not
+    // carry them. A reply left with no call is a reply with no tool call.
+    dropPhantomToolCalls: (state) => {
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const item = state.history[i];
+        const role = item.message.role;
+        if (role !== "assistant" && role !== "thinking") return;
+        if (!item.toolCallStates?.length) continue;
+        const kept = item.toolCallStates.filter(
+          (s) =>
+            s.status !== "generating" ||
+            !isPhantomToolCall(
+              s.toolCall.function.name,
+              s.toolCall.function.arguments,
+            ),
+        );
+        if (kept.length === item.toolCallStates.length) return;
+        item.toolCallStates = kept;
+        if (item.message.role === "assistant") {
+          if (kept.length > 0) {
+            item.message.toolCalls = kept.map((s) => s.toolCall);
+          } else {
+            delete item.message.toolCalls;
+          }
+        }
+        return;
+      }
+    },
     // A call made under the name another surface uses for a tool on offer
     // here (core/tools/unknownTool): it becomes a call to that tool, in the
     // call's state and in the assistant message, so every later check, the
     // run and the next request see the tool that ran
+    // The evidence record of a malformed reply (core/tools/toolCallEvidence.ts),
+    // kept on the calls that survived it so their cards can offer "Copy details"
+    setToolCallEvidence: (
+      state,
+      { payload }: PayloadAction<{ toolCallIds: string[]; evidence: string }>,
+    ) => {
+      const ids = new Set(payload.toolCallIds);
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const states = state.history[i].toolCallStates;
+        if (!states) continue;
+        let found = false;
+        for (const tc of states) {
+          if (ids.has(tc.toolCallId)) {
+            tc.evidence = payload.evidence;
+            found = true;
+          }
+        }
+        if (found) return;
+      }
+    },
     renameToolCall: (
       state,
       {
@@ -2245,6 +2345,8 @@ export const sessionSlice = createSlice({
   },
   extraReducers: (builder) => {
     addPassthroughCases(builder, [streamResponseThunk]);
+    // Last: it adds a matcher, and the builder takes no case after one
+    addRuntimeCases(builder);
   },
 });
 
@@ -2302,6 +2404,7 @@ export const {
   streamUpdate,
   noteStreamSent,
   noteStreamEnded,
+  noteToolCheckStep,
   newSession,
   updateSessionTitle,
   setLoadingSessionId,
@@ -2345,6 +2448,8 @@ export const {
   errorToolCall,
   acceptToolCall,
   setToolGenerated,
+  dropPhantomToolCalls,
+  setToolCallEvidence,
   renameToolCall,
   updateToolCallOutput,
   setProcessedToolCallArgs,

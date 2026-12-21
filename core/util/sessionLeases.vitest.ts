@@ -10,16 +10,23 @@ import os from "node:os";
 import path from "node:path";
 
 import { v4 as uuidv4 } from "uuid";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatHistoryItem, Session } from "../index.js";
 
 import { HistoryManager } from "./history.js";
 import {
+  closeSession,
+  isLeaseHeartbeatRunning,
+  LEASE_HEARTBEAT_MS,
   LEASE_REFRESH_MS,
   leaseDir,
   markSessionOpen,
+  OPEN_WITHIN_MS,
+  openSession,
   openSessions,
+  ownOpenSessions,
+  refreshOpenSessions,
   resetOwnLease,
 } from "./sessionLeases.js";
 
@@ -135,5 +142,158 @@ describe("saves to the session log record the session as open", () => {
     );
     const newest = Math.max(...own.map((l) => l.at));
     expect(lease.at).toBe(newest);
+  });
+});
+
+describe("the open set (openSession / closeSession)", () => {
+  const t0 = 1_000_000_000;
+  const later = t0 + OPEN_WITHIN_MS + 60_000;
+
+  it("keeps two sessions of one process open when neither was saved for over 2 hours", () => {
+    openSession("a", { root, now: t0 });
+    openSession("b", { root, now: t0 + 1_000 });
+    const open = openSessions({ root, now: later });
+    expect(open.has("a")).toBe(true);
+    expect(open.has("b")).toBe(true);
+  });
+
+  it("closing one makes only that one closed, for this reader and for an older one", () => {
+    openSession("a", { root, now: t0 });
+    openSession("b", { root, now: t0 + 1_000 });
+    closeSession("a", { now: t0 + 2_000 });
+    const open = openSessions({ root, now: later });
+    expect(open.has("a")).toBe(false);
+    expect(open.has("b")).toBe(true);
+    // An older build reads `sessions` only: the closed one is gone from it
+    expect(Object.keys(recorded())).toEqual(["b"]);
+  });
+
+  it("an implicit entry of a process with an open set needs a recent touch", () => {
+    openSession("a", { root, now: t0 });
+    markSessionOpen("renamed", { root, now: t0 + 1_000 });
+    expect(openSessions({ root, now: t0 + 2_000 }).has("renamed")).toBe(true);
+    // Newest, but the process says what it holds: not open any more
+    expect(openSessions({ root, now: later }).has("renamed")).toBe(false);
+    expect(openSessions({ root, now: later }).has("a")).toBe(true);
+  });
+
+  it("sweeps the open set of a process that is gone", () => {
+    openSession("a", { root, now: t0 });
+    const file = ownLeaseFile();
+    const open = openSessions({ root, now: t0, alive: () => false });
+    expect(open.size).toBe(0);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("on another machine only recent use counts, open set or not", () => {
+    openSession("a", { root, now: t0 });
+    const file = ownLeaseFile();
+    const lease = JSON.parse(fs.readFileSync(file, "utf8"));
+    lease.host = "elsewhere";
+    fs.writeFileSync(
+      path.join(leaseDir(root), "elsewhere-1.json"),
+      JSON.stringify(lease),
+    );
+    fs.rmSync(file);
+    expect(openSessions({ root, now: t0 + 1_000 }).has("a")).toBe(true);
+    expect(openSessions({ root, now: later }).has("a")).toBe(false);
+  });
+
+  it("a refresh touches every open session, and the heartbeat stops with the last close", () => {
+    expect(isLeaseHeartbeatRunning()).toBe(false);
+    openSession("a", { root, now: t0 });
+    openSession("b", { root, now: t0 });
+    expect(isLeaseHeartbeatRunning()).toBe(true);
+    refreshOpenSessions({ now: t0 + LEASE_HEARTBEAT_MS });
+    expect(recorded()).toEqual({
+      a: t0 + LEASE_HEARTBEAT_MS,
+      b: t0 + LEASE_HEARTBEAT_MS,
+    });
+    closeSession("a");
+    expect(isLeaseHeartbeatRunning()).toBe(true);
+    closeSession("b");
+    expect(isLeaseHeartbeatRunning()).toBe(false);
+    expect(ownOpenSessions()).toEqual([]);
+  });
+
+  it("the heartbeat timer itself re-touches the open set", () => {
+    vi.useFakeTimers({ now: t0 });
+    try {
+      openSession("a", { root });
+      vi.advanceTimersByTime(LEASE_HEARTBEAT_MS);
+      expect(recorded().a).toBe(t0 + LEASE_HEARTBEAT_MS);
+      vi.advanceTimersByTime(LEASE_HEARTBEAT_MS);
+      expect(recorded().a).toBe(t0 + 2 * LEASE_HEARTBEAT_MS);
+    } finally {
+      resetOwnLease();
+      vi.useRealTimers();
+    }
+  });
+
+  it("never drops an open session to make room for implicit ones", () => {
+    openSession("held", { root, now: t0 });
+    for (let i = 0; i < 60; i++) {
+      markSessionOpen(`s${i}`, { root, now: t0 + 1_000 + i });
+    }
+    expect(recorded().held).toBe(t0);
+    expect(openSessions({ root, now: later }).has("held")).toBe(true);
+  });
+
+  it("still reads a lease file written before the open set existed", () => {
+    const dir = leaseDir(root);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, `${os.hostname()}-4242.json`),
+      JSON.stringify({
+        pid: 4242,
+        host: os.hostname(),
+        sessions: { old: t0, newest: t0 + 1_000 },
+      }),
+    );
+    const open = openSessions({ root, now: later, alive: () => true });
+    // As before: past 2 hours only the newest of a live process is open
+    expect(open.has("newest")).toBe(true);
+    expect(open.has("old")).toBe(false);
+    expect(
+      openSessions({ root, now: t0 + 2_000, alive: () => true }).has("old"),
+    ).toBe(true);
+  });
+});
+
+describe("HistoryManager and the open set", () => {
+  it("archiving a session takes it out of this process's record", () => {
+    const m = new HistoryManager();
+    const s = session([user("q"), assistant("a")]);
+    m.save(s);
+    expect(openSessions().has(s.sessionId)).toBe(true);
+    m.setArchived(s.sessionId, true);
+    expect(openSessions().has(s.sessionId)).toBe(false);
+  });
+
+  it("closeSession writes what is queued, then closes", async () => {
+    const m = new HistoryManager();
+    m.setSessionLog(true);
+    const s = session([user("q")]);
+    m.save(s);
+    m.openSession(s.sessionId);
+    expect(openSessions().has(s.sessionId)).toBe(true);
+    await m.closeSession(s.sessionId);
+    expect(openSessions().has(s.sessionId)).toBe(false);
+    expect(m.load(s.sessionId).history).toHaveLength(1);
+  });
+
+  it("closeOtherSessions drops what an earlier webview left open and keeps the named", async () => {
+    const m = new HistoryManager();
+    const [a, b, c] = [1, 2, 3].map(() => session([user("q")]));
+    for (const s of [a, b, c]) {
+      m.save(s);
+      m.openSession(s.sessionId);
+    }
+    await m.closeOtherSessions([b.sessionId]);
+    expect(ownOpenSessions()).toEqual([b.sessionId]);
+    expect(openSessions().has(a.sessionId)).toBe(false);
+    expect(openSessions().has(b.sessionId)).toBe(true);
+    await m.closeOtherSessions([]);
+    expect(ownOpenSessions()).toEqual([]);
   });
 });

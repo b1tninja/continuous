@@ -574,6 +574,55 @@ export function repairConverseTurns<
 }
 
 /**
+ * Nova Pro, Lite, Micro and Premier (v1): the models that write their
+ * reasoning as `<thinking>` tags in the text.
+ */
+const NOVA_V1_MODEL = /nova-(pro|lite|micro|premier)/i;
+
+/**
+ * Whether this model needs the person's text ahead of the tool results in the
+ * user message that carries both (see `textBeforeToolResults`).
+ */
+export function bedrockWantsTextBeforeToolResults(modelId: string): boolean {
+  return NOVA_V1_MODEL.test(modelId);
+}
+
+/**
+ * Puts the text and image blocks of a user message ahead of its toolResult
+ * blocks, for the models that need it (`bedrockWantsTextBeforeToolResults`).
+ *
+ * A steer, or a Stop, after a tool result reaches Converse as one user
+ * message, the toolResult blocks and then the person's text. Given that,
+ * Nova Lite ended its turn after a lone `<thinking>` line, with no answer, in
+ * 4 of 10 requests for a steer and 5 of 10 for parallel calls with one
+ * stopped; with the text first and the same content, 0 of 25 (Converse
+ * stream, us.amazon.nova-lite-v1:0, 2026-12-20). The order is accepted by
+ * Converse, and the block set is unchanged. Run it after
+ * `repairConverseTurns` (which turns a toolResult that has no toolUse into
+ * text) and before a cache point is added.
+ */
+export function textBeforeToolResults<
+  M extends { role?: string; content?: ConverseBlockLike[] },
+>(messages: M[], modelId: string): M[] {
+  if (!bedrockWantsTextBeforeToolResults(modelId)) return messages;
+  return messages.map((message) => {
+    const content = message.content ?? [];
+    if (message.role !== "user") return message;
+    const firstResult = content.findIndex((b) => b.toolResult !== undefined);
+    if (firstResult === -1) return message;
+    const text = content.filter((b) => b.toolResult === undefined);
+    // Already in order: nothing after the first result but results
+    if (!content.slice(firstResult).some((b) => b.toolResult === undefined)) {
+      return message;
+    }
+    return {
+      ...message,
+      content: [...text, ...content.filter((b) => b.toolResult !== undefined)],
+    } as M;
+  });
+}
+
+/**
  * Whether Bedrock refused a request because it does not know the model ID.
  * Happens when `crossRegionInference: auto` put a geographic prefix on a
  * model that is only offered on demand (`qwen.*`, `deepseek.v3.2`, the newer

@@ -51,6 +51,11 @@ import {
 
 export interface LoopWorkerInput {
   itemId: string;
+  /**
+   * The session whose wave this is, read where the wave was started; when
+   * absent, the session in `getState()` at the call.
+   */
+  sessionId?: string;
   /** The item prompt, with its plan block (loopItemPrompt + loopPlanBlock) */
   prompt: string;
   /** The worktree's local path */
@@ -166,12 +171,18 @@ export async function runLoopItemSubagent(
   /** Aborted when the loop stops; the worker's own controller follows it */
   loopSignal?: AbortSignal,
 ): Promise<LoopWorkerResult> {
+  // The session whose wave this worker belongs to, fixed once, before the
+  // first await: the caller's when it names one, else the session in the
+  // caller's state at the call (advanceLoop's parallel branch calls this
+  // synchronously, from a thunk of the session that started the wave). A
+  // later read could name another session, after a switch.
+  const sessionId = input.sessionId ?? getState().session.id;
   const controller = new AbortController();
   const onLoopAbort = () =>
     controller.abort(new Error(WORKERS_STOPPED_WITH_LOOP));
   if (loopSignal?.aborted) onLoopAbort();
   else loopSignal?.addEventListener("abort", onLoopAbort, { once: true });
-  const unregister = registerLoopWorker(input.itemId, controller);
+  const unregister = registerLoopWorker(sessionId, input.itemId, controller);
   const signal = controller.signal;
 
   const questions: LoopWorkerResult["questions"] = [];
@@ -316,8 +327,8 @@ export async function runLoopItemSubagent(
       handleCall,
       workspaceDirs: [localPathUri(input.worktree)],
       audit: {
-        sessionId: getState().session.id,
-        agent: loopWorkerAuditAgent(getState().session.id, input.itemId),
+        sessionId,
+        agent: loopWorkerAuditAgent(sessionId, input.itemId),
       },
     });
     status = outcome.status;

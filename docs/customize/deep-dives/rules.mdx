@@ -73,6 +73,8 @@ Rules can be simple text, written in YAML configuration files, or as Markdown (`
   - `false`: Included if globs exist AND match file context, or the agent decides to pull the rule into context based on its description
   - `undefined` (default behavior): Included if no globs exist OR globs exist and match
 
+The terminal agent (`cn`) builds its system message once and has no files in context to match, so it sends only the rules that always apply: `alwaysApply: true`, or no `globs`, `regex` or `alwaysApply: false`. A rule scoped by `globs` or `regex` is left out, and `cn` prints a warning naming it; set `alwaysApply: true` on it to send it on every turn.
+
 <Tabs>
 <Tab title="Markdown">
 ```md title="doc-standards.md"

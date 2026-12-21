@@ -83,6 +83,31 @@ describe("ensureSessionEnvironment", () => {
     expect(t.getState().session.environment).toBe(saved);
   });
 
+  it("asks again for a session after another session was asked about, so core freezes its shell again", async () => {
+    const t = setup();
+    await t.run();
+    const a = t.getState();
+    const b = { ...a, session: { ...a.session, id: "s2" } } as RootState;
+    expect(needsSessionEnvironment(b)).toBe(true);
+    await ensureSessionEnvironment(
+      () => b,
+      t.dispatch as never,
+      { request: t.request } as never,
+    );
+    expect(needsSessionEnvironment(b)).toBe(false);
+    // Back to the first session: core holds the second one's shell now
+    expect(needsSessionEnvironment(a)).toBe(true);
+    await ensureSessionEnvironment(
+      () => a,
+      t.dispatch as never,
+      { request: t.request } as never,
+    );
+    expect(t.request).toHaveBeenCalledTimes(3);
+    expect(t.request).toHaveBeenLastCalledWith("environment/session", {
+      saved: ENV,
+    });
+  });
+
   it("goes without when core cannot answer, and does not ask again", async () => {
     const t = setup(undefined, { status: "error", error: "no" });
     await t.run();

@@ -74,7 +74,11 @@ function subagentCall(id: string): ToolCallState {
   };
 }
 
-function makeStore(callIds: string[], ui: Partial<RootState["ui"]> = {}) {
+function makeStore(
+  callIds: string[],
+  ui: Partial<RootState["ui"]> = {},
+  experimental: RootState["config"]["config"]["experimental"] = undefined,
+) {
   const empty = getEmptyRootState();
   const calls = callIds.map(subagentCall);
   const messenger = new MockIdeMessenger();
@@ -89,6 +93,7 @@ function makeStore(callIds: string[], ui: Partial<RootState["ui"]> = {}) {
         config: {
           ...empty.config.config,
           tools: TOOLS,
+          ...(experimental ? { experimental } : {}),
           modelsByRole: { ...empty.config.config.modelsByRole, chat: [model] },
           selectedModelByRole: {
             ...empty.config.config.selectedModelByRole,
@@ -359,6 +364,44 @@ describe("runSubagentTool", () => {
     expect(
       request.mock.calls.filter(([type]) => type === "tools/call"),
     ).toHaveLength(0);
+  });
+
+  it("answers a text tool call it could not read, without running it", async () => {
+    // Tools in the system message: the reply's call is parsed from its text
+    const { store, messenger } = makeStore(
+      ["s1"],
+      {},
+      {
+        onlyUseSystemMessageTools: true,
+      },
+    );
+    const requests = script(messenger, [
+      [
+        {
+          role: "assistant",
+          content: "```tool\nTOOL_NAME: read_file\npath: README.md\n```",
+        },
+      ],
+      [{ role: "assistant", content: "ok" }],
+    ]);
+    const request = vi.spyOn(messenger, "request");
+    await runSubagentTool(args(), "s1", extras(store, messenger));
+    expect(runOf(store, "s1")!.toolCalls[0]).toEqual({
+      name: BuiltInToolNames.ReadFile,
+      summary: "",
+      status: "errored",
+    });
+    expect(
+      request.mock.calls.filter(
+        ([type]) => type === "tools/call" || type === "tools/preprocessArgs",
+      ),
+    ).toHaveLength(0);
+    // The model is told what to write; the parser's note is not sent back
+    const next = JSON.stringify(requests[1].messages);
+    expect(next).toContain(
+      'The read_file call was not run: no arguments were read from it, because the line \\"path: README.md\\" is not an argument.',
+    );
+    expect(next).not.toContain("__continue_unreadable_tool_call");
   });
 
   it("is cancelled with the parent and returns what it wrote, without continuing the parent", async () => {

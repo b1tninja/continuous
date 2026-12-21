@@ -22,7 +22,9 @@ const bashCheck = (base: any, args: Record<string, unknown>) =>
 // git is vouched as read-only only in a repository whose config runs nothing
 let repo: string;
 beforeAll(() => {
-  repo = fs.mkdtempSync(path.join(os.tmpdir(), "cn-plan-rules-"));
+  repo = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cn-plan-rules-")),
+  );
   fs.mkdirSync(path.join(repo, ".git"));
   fs.writeFileSync(
     path.join(repo, ".git", "config"),

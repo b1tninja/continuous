@@ -298,6 +298,46 @@ describe("describeActivity", () => {
     ).toBeUndefined();
   });
 
+  it("names the step of the check that runs, timed from when that step began", () => {
+    const at = (step: string, generated = 1) =>
+      describeActivity(
+        input({
+          stream: {
+            sentAt: T0,
+            lastDataAt: T0 + 1_000,
+            endedAt: T0 + 1_000,
+            checkStep: { step: step as never, since: T0 + 2_000 },
+          },
+          generated,
+        }),
+        T0 + 14_000,
+        T0 + 1_000,
+      );
+    expect(at("arguments").text).toBe(
+      "Checking the tool call's arguments, 12 s",
+    );
+    expect(at("edit-file").text).toBe("Reading the file for the edit, 12 s");
+    expect(at("rules", 3).text).toBe(
+      "Checking your rules for 3 tool calls, 12 s",
+    );
+    expect(at("reviewer").text).toBe(
+      "Asking the reviewer model about the tool call, 12 s",
+    );
+    expect(at("audit").text).toBe("Recording the refused tool call, 12 s");
+    // A call left waiting while nothing checks it keeps the general line,
+    // with the time since the stream ended
+    expect(
+      describeActivity(
+        input({
+          stream: { sentAt: T0, lastDataAt: T0 + 1_000, endedAt: T0 + 1_000 },
+          generated: 1,
+        }),
+        T0 + 14_000,
+        T0 + 9_000,
+      ).text,
+    ).toBe("Checking the tool call before it runs, 13 s");
+  });
+
   it("compacts, timed from when the line saw it start", () => {
     const a = describeActivity(input({ compacting: true }), T0 + 9_000, T0);
     expect(a.text).toBe("Compacting the conversation, 9 s");

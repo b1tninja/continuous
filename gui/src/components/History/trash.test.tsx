@@ -254,3 +254,85 @@ describe("History message-text search", () => {
     }
   });
 });
+
+describe("History failure notices", () => {
+  const boom = () => {
+    throw new Error("disk is full");
+  };
+
+  function expectNotice(...parts: string[]) {
+    const text = screen.getByTestId("history-undo").textContent ?? "";
+    expect(text).not.toContain("[object Object]");
+    expect(text).toContain("disk is full");
+    for (const part of parts) expect(text).toContain(part);
+  }
+
+  it("a failed Delete says why, that the chat is still listed, and what to do", async () => {
+    const { messenger } = await renderHistory();
+    messenger.responseHandlers["history/trash"] = boom;
+    const row = screen.getByText("First chat").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+    await screen.findByTestId("history-undo");
+    expectNotice("“First chat” could not be moved to the trash", "try Delete");
+    expect(screen.getByText("First chat")).toBeTruthy();
+  });
+
+  it("a failed Undo keeps the session in the trash and says so", async () => {
+    const { messenger } = await renderHistory();
+    const row = screen.getByText("First chat").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+    const undo = await screen.findByTestId("history-undo-button");
+    messenger.responseHandlers["history/restore"] = boom;
+    fireEvent.click(undo);
+    await waitFor(() =>
+      expect(screen.getByTestId("history-undo").textContent).toContain(
+        "could not be restored",
+      ),
+    );
+    expectNotice("“First chat”", "stays in the Trash group", "try Restore");
+  });
+
+  it("a failed Delete permanently keeps the session in the trash", async () => {
+    const { store, messenger } = await renderHistory();
+    const row = screen.getByText("First chat").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+    fireEvent.click(await screen.findByTestId("history-trash-toggle"));
+    messenger.responseHandlers["history/deleteFromTrash"] = boom;
+    fireEvent.click(screen.getByTestId("history-trash-delete-0"));
+    const dialog = store.getState().ui.dialogMessage as any;
+    await act(async () => {
+      await dialog.props.onConfirm();
+    });
+    expectNotice(
+      "“First chat” could not be deleted permanently",
+      "still in the Trash group",
+    );
+    expect(screen.getByTestId("history-trash-row-0")).toBeTruthy();
+  });
+
+  it("a failed Empty trash says what is left and what to do", async () => {
+    const { store, messenger } = await renderHistory();
+    const row = screen.getByText("First chat").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+    fireEvent.click(await screen.findByTestId("history-trash-toggle"));
+    messenger.responseHandlers["history/emptyTrash"] = boom;
+    fireEvent.click(screen.getByTestId("history-trash-empty"));
+    const dialog = store.getState().ui.dialogMessage as any;
+    await act(async () => {
+      await dialog.props.onConfirm();
+    });
+    expectNotice("The trash could not be emptied", "try Empty trash again");
+  });
+
+  it("a failed Clear chats keeps the list and says what to do", async () => {
+    const { store, messenger } = await renderHistory();
+    messenger.responseHandlers["history/clear"] = boom;
+    fireEvent.click(screen.getByRole("button", { name: "Clear chats" }));
+    const dialog = store.getState().ui.dialogMessage as any;
+    await act(async () => {
+      await dialog.props.onConfirm();
+    });
+    expectNotice("The chats could not be cleared", "try Clear chats again");
+    await waitFor(() => expect(screen.getByText("First chat")).toBeTruthy());
+  });
+});

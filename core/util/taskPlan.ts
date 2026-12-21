@@ -94,6 +94,25 @@ export interface TaskItemInput {
   budget?: unknown;
 }
 
+/**
+ * Stored items as `buildTaskPlan` takes them. A stored item's `after` holds
+ * ids; the input's `after` holds 1-based positions in the same list. Passing
+ * stored items straight in re-points every `after` at whatever sits at the
+ * position equal to the id, so a client that edits stored items (the panel)
+ * goes through this. References to items not in the list are dropped.
+ */
+export function taskItemsAsInput(
+  items: Array<Partial<TaskItem>>,
+): TaskItemInput[] {
+  return items.map((item) => {
+    const { after, ...rest } = item;
+    const positions = (after ?? [])
+      .map((id) => items.findIndex((i) => i.id === id) + 1)
+      .filter((p) => p > 0);
+    return positions.length ? { ...rest, after: positions } : rest;
+  });
+}
+
 export type TaskPlanResult =
   { ok: true; plan: TaskPlan } | { ok: false; error: string };
 
@@ -157,6 +176,14 @@ export function buildTaskPlan(
      * already exists. The check is what marks the item done.
      */
     lockChecks?: boolean;
+    /**
+     * The model's list carries only id, text, status, note and activeForm. With
+     * this set, an item whose id (or text) matches a previous item keeps that
+     * item's check, model, files, budget and after when the list does not send
+     * the field (absent or null). A field sent empty ("" or []) clears it. Not
+     * set for a plan file or the person's panel, which send the whole item.
+     */
+    keepUnsentFields?: boolean;
   } = {},
 ): TaskPlanResult {
   if (!Array.isArray(input)) {
@@ -179,9 +206,12 @@ export function buildTaskPlan(
 
   const items: TaskItem[] = [];
   const seenIds = new Set<string>();
-  let inProgress = 0;
+  /** How the list named each item it marked in progress */
+  const inProgress: string[] = [];
   /** Each item's `after` positions, resolved to ids once every id is known */
   const afterPositions: number[][] = [];
+  /** Ids of items whose `after` the list did not send (see keepUnsentFields) */
+  const afterUnsent = new Set<string>();
 
   for (let i = 0; i < input.length; i++) {
     const position = i + 1;
@@ -200,7 +230,7 @@ export function buildTaskPlan(
         error: `Item ${position} is longer than ${TASK_PLAN_LIMITS.maxTextLength} characters. Keep items short.`,
       };
     }
-    const status = raw.status === undefined ? "pending" : raw.status;
+    const status = statusOf(raw, previousItems, options.keepOpen);
     if (!isStatus(status)) {
       return {
         ok: false,
@@ -208,7 +238,7 @@ export function buildTaskPlan(
       };
     }
     if (status === "in_progress") {
-      inProgress++;
+      inProgress.push(itemLabel(raw, position));
     }
 
     let id: string | undefined;
@@ -255,6 +285,18 @@ export function buildTaskPlan(
     }
     afterPositions.push(extras.after);
 
+    if (
+      options.keepUnsentFields &&
+      id !== undefined &&
+      keepEarlierFields(
+        previousItems.find((item) => item.id === id),
+        raw,
+        extras.fields,
+      )
+    ) {
+      afterUnsent.add(id);
+    }
+
     if (id !== undefined) {
       seenIds.add(id);
     }
@@ -273,10 +315,11 @@ export function buildTaskPlan(
     return { ok: false, error: circle };
   }
 
-  if (inProgress > 1) {
+  if (inProgress.length > 1) {
+    const last = inProgress[inProgress.length - 1];
     return {
       ok: false,
-      error: `${inProgress} items are in_progress; at most one may be. Mark the others pending or completed.`,
+      error: `${inProgress.length} items are in_progress (${inProgress.join(", ")}); at most one may be. Keep one in_progress and set ${last} (or any other) to pending or completed.`,
     };
   }
 
@@ -324,6 +367,9 @@ export function buildTaskPlan(
       error: `Too many items (${finalItems.length}); the limit is ${TASK_PLAN_LIMITS.maxItems}.`,
     };
   }
+  if (afterUnsent.size) {
+    keepUnsentAfter(finalItems, previousItems, afterUnsent);
+  }
 
   return {
     ok: true,
@@ -335,6 +381,70 @@ export function buildTaskPlan(
       updatedBy: options.updatedBy ?? "model",
     },
   };
+}
+
+/**
+ * Copies the earlier item's check, model, files and budget into `fields` where
+ * the list did not send them (absent or null). Returns true when the list did
+ * not send `after` either, so the caller keeps the earlier one.
+ */
+function keepEarlierFields(
+  earlier: TaskItem | undefined,
+  raw: TaskItemInput,
+  fields: Partial<TaskItem>,
+): boolean {
+  if (!earlier) return false;
+  for (const key of ["check", "model", "files", "budget"] as const) {
+    if (
+      (raw[key] === undefined || raw[key] === null) &&
+      earlier[key] !== undefined
+    ) {
+      Object.assign(fields, { [key]: earlier[key] });
+    }
+  }
+  return raw.after === undefined || raw.after === null;
+}
+
+/**
+ * Gives an item whose list did not send `after` the ids it had, less those no
+ * longer in the list. Mutates `items`.
+ */
+function keepUnsentAfter(
+  items: TaskItem[],
+  previous: TaskItem[],
+  unsent: Set<string>,
+): void {
+  const present = new Set(items.map((item) => item.id));
+  for (const item of items) {
+    if (!unsent.has(item.id)) continue;
+    const kept = previous
+      .find((p) => p.id === item.id)
+      ?.after?.filter((id) => present.has(id) && id !== item.id);
+    if (kept?.length) item.after = kept;
+    else delete item.after;
+  }
+}
+
+/**
+ * The status an item gets: the one sent. Left out, it keeps the status of the
+ * previous item its id names when building from a plan (a partial update that
+ * only adds a note must not reset it), and is pending otherwise.
+ */
+function statusOf(
+  raw: TaskItemInput,
+  previous: TaskItem[],
+  keepOpen: boolean | undefined,
+): unknown {
+  if (raw.status !== undefined && raw.status !== null) return raw.status;
+  if (!keepOpen) return "pending";
+  const id = String(raw.id ?? "").trim();
+  return previous.find((item) => item.id === id)?.status ?? "pending";
+}
+
+/** How an item is named in an error: by the id the list sent, else its position. */
+function itemLabel(raw: TaskItemInput, position: number): string {
+  const id = String(raw.id ?? "").trim();
+  return id ? `item ${id}` : `item ${position}`;
 }
 
 /** An item's text, or that of the previous item its id names; undefined if none. */

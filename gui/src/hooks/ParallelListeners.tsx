@@ -39,6 +39,7 @@ import { expectsStartupResume } from "../pages/gui/resumingSession";
 import { cancelStream } from "../redux/thunks/cancelStream";
 import { handleApplyStateUpdate } from "../redux/thunks/handleApplyStateUpdate";
 import {
+  migrateArchivedSessions,
   refreshSessionMetadata,
   restoreWorkspaceSession,
   saveCurrentSession,
@@ -211,6 +212,8 @@ function ParallelListeners() {
         ideMessenger.post("docs/initStatuses", undefined);
         void dispatch(updateFileSymbolsFromHistory());
         void dispatch(refreshSessionMetadata({}));
+        // Sessions archived only in this webview's storage move to core once
+        void dispatch(migrateArchivedSessions());
 
         // This triggers sending pending status to the GUI for relevant docs indexes
         clearInterval(interval);
@@ -332,6 +335,17 @@ function ParallelListeners() {
       ideMessenger.post("showToast", ["warning", text]);
     },
     [ideMessenger],
+  );
+  // Another window changed this session while this one had turns for it:
+  // they were saved as a copy (core/util/sessionLog.ts). One sentence, and
+  // the copy appears in the session list.
+  useWebviewListener(
+    "history/diverged",
+    async ({ text }) => {
+      ideMessenger.post("showToast", ["warning", text]);
+      void dispatch(refreshSessionMetadata({}));
+    },
+    [ideMessenger, dispatch],
   );
   useWebviewListener(
     "mcp/elicit/withdraw",

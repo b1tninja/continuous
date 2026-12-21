@@ -19,7 +19,9 @@ let work: string;
 let root: string;
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cn-ckpt-store-"));
+  tmp = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cn-ckpt-store-")),
+  );
   work = path.join(tmp, "work");
   root = path.join(tmp, "global", "checkpoints");
   fs.mkdirSync(work, { recursive: true });

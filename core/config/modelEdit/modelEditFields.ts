@@ -377,7 +377,11 @@ export const MODEL_EDIT_FIELDS: readonly ModelEditField[] = [
     label: "API key",
     kind: "secretRef",
     unset: "b",
-    notSet: "no key is sent",
+    // Bedrock and BedrockMantle read the AWS variable when the config has no key
+    notSet: (c) =>
+      c.provider === "bedrock" || c.provider === "bedrock-mantle"
+        ? "the AWS_BEARER_TOKEN_BEDROCK environment variable of the editor, when it is set and no AWS profile or access keys are given; otherwise AWS credentials sign the requests"
+        : "no key is sent",
   },
   {
     path: ["env", "region"],

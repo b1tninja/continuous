@@ -23,6 +23,7 @@ export function convertYamlRuleToContinueRule(rule: Rule): RuleWithSource {
       source: "rules-block",
       rule: rule.rule,
       globs: rule.globs,
+      regex: rule.regex,
       name: rule.name,
       description: rule.description,
       sourceFile: rule.sourceFile,

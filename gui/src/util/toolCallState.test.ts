@@ -529,6 +529,35 @@ describe("addToolCallDeltaToState", () => {
     expect(next.toolCall.function.arguments).toBe('{"path":');
   });
 
+  it("takes the id a later delta brings when the call had none", () => {
+    const started = addToolCallDeltaToState(
+      { index: 0, function: { name: "read_file", arguments: "" } },
+      undefined,
+    );
+    const next = addToolCallDeltaToState(
+      { index: 0, id: "call_a", function: { arguments: '{"filepath":"a"}' } },
+      started,
+    );
+    expect(next.toolCallId).toBe("call_a");
+    expect(next.toolCall.id).toBe("call_a");
+    expect(next.toolCall.function).toEqual({
+      name: "read_file",
+      arguments: '{"filepath":"a"}',
+    });
+  });
+
+  it("keeps the index the call was first given", () => {
+    const started = addToolCallDeltaToState(
+      { id: "a", index: 0, function: { name: "ls" } },
+      undefined,
+    );
+    const next = addToolCallDeltaToState(
+      { index: 3, function: { arguments: "{}" } },
+      started,
+    );
+    expect(next.index).toBe(0);
+  });
+
   it("keeps appending when a fragment ends on an inner brace", () => {
     let state = addToolCallDeltaToState(
       { id: "c", function: { name: "t", arguments: '{"a": [{"b": 1}' } },

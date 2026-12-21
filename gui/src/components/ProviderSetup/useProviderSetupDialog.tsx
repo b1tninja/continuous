@@ -1,9 +1,10 @@
 import type { ProviderConnectionKey } from "core/config/providerSetup";
-import { useCallback } from "react";
+import { useCallback, useContext } from "react";
+import { IdeMessengerContext } from "../../context/IdeMessenger";
 import { useAppDispatch } from "../../redux/hooks";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import { ProviderSetupFlow } from "./ProviderSetupFlow";
-import type { SetupStep } from "./providerSetupUtils";
+import { connectionForModel, type SetupStep } from "./providerSetupUtils";
 
 export interface OpenProviderSetupOptions {
   initialProvider?: string;
@@ -69,5 +70,34 @@ export function useProviderSetupDialog() {
     [dispatch, close],
   );
 
-  return { openSetup, openEnterKey };
+  const ideMessenger = useContext(IdeMessengerContext);
+
+  /**
+   * Open the connection that serves the model with this picker title at
+   * `step` ("credentials": its key and endpoint). When no connection lists
+   * the model (a `uses:` block, another file, a provider the form has no
+   * page for) `notFound` runs instead, so the caller can show where it is.
+   */
+  const openConnectionOf = useCallback(
+    (title: string | undefined, step: SetupStep, notFound: () => void) => {
+      void ideMessenger
+        .request("config/getProviderSetup", undefined)
+        .then((res) => {
+          const found =
+            res.status === "success"
+              ? connectionForModel(res.content.connections, title)
+              : undefined;
+          if (!found) return notFound();
+          openSetup({
+            initialProvider: found.provider,
+            initialConnection: found.connection,
+            initialStep: step,
+          });
+        })
+        .catch(notFound);
+    },
+    [ideMessenger, openSetup],
+  );
+
+  return { openSetup, openEnterKey, openConnectionOf };
 }

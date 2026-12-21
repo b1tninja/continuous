@@ -142,6 +142,8 @@ export interface ListHistoryOptions {
   workspaceDirectory?: string;
   /** Leave out sessions the person archived (the terminal agent's picker). */
   excludeArchived?: boolean;
+  /** Leave out sessions started by another session (those with a `parent`). */
+  excludeChildren?: boolean;
 }
 
 /** Connection settings the add-model form sends to try out Bedrock before saving. */
@@ -243,7 +245,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
 
   // History
   "history/list": [ListHistoryOptions, BaseSessionMetadata[]];
-  "history/delete": [{ id: string }, void];
+  /** Refused while another window or terminal has it open, unless `force`. */
+  "history/delete": [{ id: string; force?: boolean }, void];
   "history/load": [{ id: string }, Session];
   "history/save": [Session, SessionSaveResult | void];
   "history/saveDelta": [SessionDelta, SessionSaveResult];
@@ -271,8 +274,28 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   /** Delete now: to the trash, restorable for 7 days (NI10). */
   "history/trash": [{ id: string; force?: boolean }, TrashSessionResult];
   "history/restore": [{ id: string }, BaseSessionMetadata];
-  /** Archive or unarchive: hides the session from lists; the file is kept. */
-  "history/archive": [{ id: string; archived: boolean }, BaseSessionMetadata];
+  /**
+   * Archive or unarchive: hides the session from lists; the file is kept.
+   * `at`: when it was archived, for an archive made earlier (the webview's
+   * own archive list, moved to core once); now when absent.
+   */
+  "history/archive": [
+    { id: string; archived: boolean; at?: number },
+    BaseSessionMetadata,
+  ];
+  /**
+   * This window has the session open (it shows it, or runs it in the
+   * background) until `history/close`: a cleanup or a trash in another
+   * window or terminal leaves it alone, however long ago it was saved.
+   */
+  "history/open": [{ id: string }, void];
+  /** This window no longer has the session open (it left it). */
+  "history/close": [{ id: string }, void];
+  /**
+   * A window started or reloaded: it holds open only the sessions in `keep`,
+   * and sessions an earlier webview of this process left open are closed.
+   */
+  "history/closeOthers": [{ keep: string[] }, void];
   /** Pin or unpin: pinned sessions are listed first; the file is kept as is. */
   "history/pin": [{ id: string; pinned: boolean }, BaseSessionMetadata];
   /** Rename in core: the title is normalized and the session file updated. */
@@ -1102,6 +1125,20 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       answer: string;
       source: string;
       basis?: "recommended" | "first" | "none";
+    },
+    void,
+  ];
+  /**
+   * The webview's record of a slow tool check (stream end to tool start):
+   * per-step milliseconds, the tool names, no argument values. Written to
+   * core's log.
+   */
+  "tools/checkTiming": [
+    {
+      totalMs: number;
+      steps: { step: string; ms: number }[];
+      tools: string[];
+      outcome: string;
     },
     void,
   ];

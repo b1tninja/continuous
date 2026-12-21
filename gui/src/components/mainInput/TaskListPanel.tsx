@@ -3,6 +3,7 @@ import type { TaskItem, TaskPlan, TaskStatus } from "core";
 import {
   buildTaskPlan,
   formatTaskProgress,
+  taskItemsAsInput,
   TASK_PLAN_LIMITS,
 } from "core/util/taskPlan";
 import {
@@ -35,7 +36,8 @@ export function applyUserEdit(
   items: Array<Partial<TaskItem> & { text: string }>,
 ): TaskPlan | undefined | string {
   // Keep the single-in-progress rule: the item just set wins.
-  const result = buildTaskPlan(items, {
+  // `after` holds ids in the items and positions in buildTaskPlan's input.
+  const result = buildTaskPlan(taskItemsAsInput(items), {
     previous: plan,
     reset: true,
     updatedBy: "user",

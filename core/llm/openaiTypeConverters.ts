@@ -522,34 +522,25 @@ function handleTextDeltaEvent(
   return e.delta ? { role: "assistant", content: e.delta } : undefined;
 }
 
-function handleFunctionCallArgsDelta(e: any): ChatMessage | undefined {
-  const ev: any = e as any;
-  const item = ev.item || {};
-  const name = item && typeof item.name === "string" ? item.name : undefined;
-  const argDelta =
-    typeof ev.delta === "string"
-      ? ev.delta
-      : (ev.delta?.arguments ?? ev.arguments);
-  if (typeof argDelta === "string" && argDelta.length > 0) {
-    const call_id =
-      (item?.call_id as string | undefined) ||
-      (item?.id as string | undefined) ||
-      "";
-    const toolCalls: ToolCallDelta[] = [
-      {
-        id: call_id,
-        type: "function",
-        function: { name: name || "", arguments: argDelta },
-      },
-    ];
-    const assistant: AssistantChatMessage = {
-      role: "assistant",
-      content: "",
-      toolCalls,
-    };
-    return assistant;
-  }
-  return undefined;
+/**
+ * `response.function_call_arguments.delta` carries `item_id`, `output_index`
+ * and `delta`; it has no `item`, so no name and no call_id. The call it
+ * belongs to is the one `response.output_item.added` announced at the same
+ * `output_index`, so the delta goes out with that index and nothing else, and
+ * a consumer merges it by index. Parallel calls have different indexes.
+ */
+function handleFunctionCallArgsDelta(
+  e: ResponseFunctionCallArgumentsDeltaEvent,
+): ChatMessage | undefined {
+  if (typeof e.delta !== "string" || e.delta.length === 0) return undefined;
+  const toolCalls: ToolCallDelta[] = [
+    {
+      type: "function",
+      ...(typeof e.output_index === "number" ? { index: e.output_index } : {}),
+      function: { arguments: e.delta },
+    },
+  ];
+  return { role: "assistant", content: "", toolCalls };
 }
 
 function handleOutputItemAdded(
@@ -595,6 +586,10 @@ function handleOutputItemAdded(
           {
             id: item.call_id || item.id,
             type: "function",
+            // The argument deltas that follow carry this index, not the id
+            ...(typeof e.output_index === "number"
+              ? { index: e.output_index }
+              : {}),
             function: { name: item.name, arguments: item.arguments || "" },
           },
         ]
@@ -711,7 +706,9 @@ function handleResponsesStreamEvent(
     return undefined; // avoid duplicate final text
   }
   if (t === "response.function_call_arguments.delta") {
-    return handleFunctionCallArgsDelta(e);
+    return handleFunctionCallArgsDelta(
+      e as ResponseFunctionCallArgumentsDeltaEvent,
+    );
   }
   if (t === "response.function_call_arguments.done") {
     return undefined;

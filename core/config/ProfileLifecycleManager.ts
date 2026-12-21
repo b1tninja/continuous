@@ -26,10 +26,17 @@ export interface ProfileDescription {
   rawYaml?: string;
 }
 
+export const TOOL_CHECK_RELOAD_GRACE_MS = 2_000;
+
 export class ProfileLifecycleManager {
   private savedConfigResult: ConfigResult<ContinueConfig> | undefined;
   private savedBrowserConfigResult?: ConfigResult<BrowserSerializedContinueConfig>;
   private pendingConfigPromise?: Promise<ConfigResult<ContinueConfig>>;
+  /** Kept through a reload, for configForToolCheck; dropped by clearConfig */
+  private lastConfigResult: ConfigResult<ContinueConfig> | undefined;
+  private lastConfigGeneration = 0;
+  private loadGeneration = 0;
+  private toolCheckGraceMs = TOOL_CHECK_RELOAD_GRACE_MS;
 
   constructor(
     private readonly profileLoader: IProfileLoader,
@@ -47,12 +54,22 @@ export class ProfileLifecycleManager {
     this.savedConfigResult = undefined;
     this.savedBrowserConfigResult = undefined;
     this.pendingConfigPromise = undefined;
+    this.lastConfigResult = undefined;
+    // A load still in flight belongs to the profile as it was
+    this.loadGeneration += 1;
+    this.lastConfigGeneration = this.loadGeneration;
   }
 
   // Clear saved config and reload
   async reloadConfig(
     additionalContextProviders: IContextProvider[] = [],
+    options: { toolCheckGraceMs?: number } = {},
   ): Promise<ConfigResult<ContinueConfig>> {
+    // How long a tool check waits for this reload before the earlier config
+    // answers: none for a reload an MCP server's change started, which
+    // changes no rule
+    this.toolCheckGraceMs =
+      options.toolCheckGraceMs ?? TOOL_CHECK_RELOAD_GRACE_MS;
     await closeContextProviders(
       this.savedConfigResult?.config?.contextProviders,
     );
@@ -77,7 +94,8 @@ export class ProfileLifecycleManager {
     }
 
     // Set pending config promise
-    this.pendingConfigPromise = new Promise((resolve) => {
+    const generation = ++this.loadGeneration;
+    const promise = new Promise<ConfigResult<ContinueConfig>>((resolve) => {
       void (async () => {
         let result: ConfigResult<ContinueConfig>;
         // This try catch is expected to catch high-level errors that aren't block-specific
@@ -117,10 +135,79 @@ export class ProfileLifecycleManager {
       })();
     });
 
-    // Wait for the config promise to resolve
-    this.savedConfigResult = await this.pendingConfigPromise;
-    this.pendingConfigPromise = undefined;
-    return this.savedConfigResult;
+    this.pendingConfigPromise = promise;
+
+    // Wait for the config promise to resolve. A newer load started meanwhile
+    // (reloads overlap when MCP servers change their tools one after another)
+    // owns the saved result: an older one finishing last must not replace it.
+    const result = await promise;
+    if (generation === this.loadGeneration) {
+      this.savedConfigResult = result;
+      this.pendingConfigPromise = undefined;
+    }
+    if (result.config && generation >= this.lastConfigGeneration) {
+      this.lastConfigResult = result;
+      this.lastConfigGeneration = generation;
+    }
+    return result;
+  }
+
+  /**
+   * The config a tool call is checked against (its rules, levels and tool
+   * definitions). A reload in flight is waited for at most
+   * TOOL_CHECK_RELOAD_GRACE_MS: a reload that ends by then (a rule saved a
+   * moment ago) applies, and after that the config loaded before the reload
+   * answers. A reload can take minutes (an MCP server that is slow to list
+   * its prompts, a provider's model listing), and every check waited for all
+   * of it. Only the first load, with nothing earlier to use, is waited for.
+   */
+  async configForToolCheck(
+    additionalContextProviders: IContextProvider[],
+    /**
+     * For a model request: a reload that may change models or rules is
+     * waited for in full, as before; only one an MCP server's change started
+     * (no grace) is not
+     */
+    options: { onlySkipMcpReloads?: boolean } = {},
+  ): Promise<{
+    result: ConfigResult<ContinueConfig>;
+    /** A reload was in flight and the earlier config answered */
+    reloadPending: boolean;
+  }> {
+    if (this.savedConfigResult) {
+      return { result: this.savedConfigResult, reloadPending: false };
+    }
+    const last = this.lastConfigResult;
+    if (!last) {
+      return {
+        result: await this.loadConfig(additionalContextProviders),
+        reloadPending: false,
+      };
+    }
+    const pending = this.pendingConfigPromise;
+    if (options.onlySkipMcpReloads && this.toolCheckGraceMs > 0) {
+      return {
+        result: await this.loadConfig(additionalContextProviders),
+        reloadPending: false,
+      };
+    }
+    // Between a reload's start and its load (closing the old context
+    // providers) there is no promise yet: the earlier config answers
+    if (!pending || this.toolCheckGraceMs <= 0) {
+      return { result: last, reloadPending: true };
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const graceOver = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), this.toolCheckGraceMs);
+    });
+    try {
+      const reloaded = await Promise.race([pending, graceOver]);
+      if (reloaded?.config) return { result: reloaded, reloadPending: false };
+      // The reload failed (a broken config.yaml): the earlier rules stand
+      return { result: last, reloadPending: true };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async getSerializedConfig(

@@ -21,6 +21,9 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "history/trash",
     "history/restore",
     "history/archive",
+    "history/open",
+    "history/close",
+    "history/closeOthers",
     "history/pin",
     "history/rename",
     "history/listTrash",
@@ -180,6 +183,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "audit/inbox",
     "audit/get",
     "tools/preprocessArgs",
+    "tools/checkTiming",
     "isItemTooBig",
     "process/markAsBackgrounded",
     "process/isBackgrounded",
@@ -224,4 +228,5 @@ export const CORE_TO_WEBVIEW_PASS_THROUGH: (keyof ToWebviewFromCoreProtocol)[] =
     "mcp/elicit",
     "mcp/elicit/withdraw",
     "mcp/elicit/notice",
+    "history/diverged",
   ];

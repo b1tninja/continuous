@@ -1,4 +1,5 @@
 import { BaseSessionMetadata } from "core";
+import type { FromWebviewProtocol } from "core/protocol";
 import type { SessionSearchResult } from "core/util/sessionSearch";
 import type { TrashedSession } from "core/util/sessionTrash";
 import MiniSearch from "minisearch";
@@ -24,6 +25,7 @@ import {
 } from "../../redux/slices/sessionSlice";
 import { setDialogMessage, setShowDialog } from "../../redux/slices/uiSlice";
 import {
+  archiveSession,
   refreshSessionMetadata,
   restoreTrashedSession,
   trashSession,
@@ -40,6 +42,12 @@ import { Button } from "../ui";
 import { HistoryTableRow } from "./HistoryTableRow";
 import { TrashSection } from "./TrashSection";
 import {
+  archiveFailureNotice,
+  clearFailureNotice,
+  deleteFromTrashFailureNotice,
+  emptyTrashFailureNotice,
+  restoreTrashFailureNotice,
+  trashFailureNotice,
   groupSessionsByDate,
   HistorySort,
   parseDate,
@@ -195,7 +203,8 @@ export function History() {
   }, [allSessionMetadata, searchTerm, minisearch, messageMatches]);
 
   // Archived sessions leave the date groups for a group of their own,
-  // collapsed until opened; a search looks through both
+  // collapsed until opened; a search looks through both. Core's flag
+  // decides; the webview's own list counts until it is moved to core
   const archivedIds = useAppSelector((state) => state.ui.archivedSessions);
   const [showArchived, setShowArchived] = useState(false);
   const { active, archived } = useMemo(
@@ -236,7 +245,7 @@ export function History() {
   const [undo, setUndo] = useState<{ sessionId: string; title: string } | null>(
     null,
   );
-  const [trashError, setTrashError] = useState<string | undefined>();
+  const [actionError, setActionError] = useState<string | undefined>();
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const refreshTrash = useCallback(async () => {
     try {
@@ -261,16 +270,14 @@ export function History() {
     session: BaseSessionMetadata,
     force = false,
   ): Promise<void> => {
-    setTrashError(undefined);
+    setActionError(undefined);
     let result;
     try {
       result = await dispatch(
         trashSession({ id: session.sessionId, force }),
       ).unwrap();
     } catch (error) {
-      setTrashError(
-        `“${session.title}” could not be deleted: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      setActionError(trashFailureNotice(session.title, error));
       return;
     }
     if (result.status === "open-elsewhere") {
@@ -292,16 +299,44 @@ export function History() {
   };
 
   const restoreFromTrash = async (sessionId: string): Promise<void> => {
-    setTrashError(undefined);
+    setActionError(undefined);
     try {
       await dispatch(restoreTrashedSession(sessionId)).unwrap();
     } catch (error) {
-      setTrashError(
-        `The session could not be restored: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      const title =
+        trash.find((t) => t.sessionId === sessionId)?.metadata.title ??
+        (undo?.sessionId === sessionId ? undo.title : undefined);
+      setActionError(restoreTrashFailureNotice(title, error));
     }
     setUndo((u) => (u?.sessionId === sessionId ? null : u));
     void refreshTrash();
+  };
+
+  // Archive and Restore: core may refuse, and then the row stays where it
+  // was and the line below the search box says why
+  const archiveOrRestore = async (
+    session: BaseSessionMetadata,
+    archive: boolean,
+  ): Promise<void> => {
+    setActionError(undefined);
+    try {
+      await dispatch(
+        archiveSession({ sessionId: session.sessionId, archived: archive }),
+      ).unwrap();
+    } catch (error) {
+      setActionError(
+        archiveFailureNotice(session.title, archive, error, "history"),
+      );
+    }
+  };
+
+  /** A direct request to core, thrown when core answers with an error */
+  const requestOrThrow = async <T extends keyof FromWebviewProtocol>(
+    type: T,
+    data: FromWebviewProtocol[T][0],
+  ): Promise<void> => {
+    const response = await ideMessenger.request(type, data);
+    if (response.status === "error") throw new Error(response.error);
   };
 
   const confirmDeletePermanently = (entry: TrashedSession) => {
@@ -312,9 +347,18 @@ export function History() {
           text={`Delete “${entry.metadata.title || "Untitled session"}” permanently? It cannot be restored.`}
           confirmText="Delete permanently"
           onConfirm={async () => {
-            await ideMessenger.request("history/deleteFromTrash", {
-              id: entry.sessionId,
-            });
+            setActionError(undefined);
+            try {
+              await requestOrThrow("history/deleteFromTrash", {
+                id: entry.sessionId,
+              });
+            } catch (error) {
+              setActionError(
+                deleteFromTrashFailureNotice(entry.metadata.title, error),
+              );
+              void refreshTrash();
+              return;
+            }
             setUndo((u) => (u?.sessionId === entry.sessionId ? null : u));
             void refreshTrash();
           }}
@@ -332,7 +376,14 @@ export function History() {
           text={`Delete the ${trash.length} session(s) in the trash permanently? They cannot be restored.`}
           confirmText="Empty trash"
           onConfirm={async () => {
-            await ideMessenger.request("history/emptyTrash", undefined);
+            setActionError(undefined);
+            try {
+              await requestOrThrow("history/emptyTrash", undefined);
+            } catch (error) {
+              setActionError(emptyTrashFailureNotice(error));
+              void refreshTrash();
+              return;
+            }
             setUndo(null);
             void refreshTrash();
           }}
@@ -353,7 +404,16 @@ export function History() {
             dispatch(setAllSessionMetadata([]));
 
             // actual update + refresh
-            await ideMessenger.request("history/clear", undefined);
+            setActionError(undefined);
+            try {
+              await requestOrThrow("history/clear", undefined);
+            } catch (error) {
+              // Show what is really left, and stay on this page
+              setActionError(clearFailureNotice(error));
+              void dispatch(refreshSessionMetadata({}));
+              void refreshTrash();
+              return;
+            }
             // The sessions' unsent drafts go with them
             clearDraftsExcept([]);
             void dispatch(refreshSessionMetadata({}));
@@ -419,16 +479,16 @@ export function History() {
               : "")}
       </div>
 
-      {(undo || trashError) && (
+      {(undo || actionError) && (
         <div
           role="status"
           className="mx-1 my-1 flex items-center gap-2 rounded-md bg-input px-2 py-1 text-xs"
           data-testid="history-undo"
         >
           <span className="min-w-0 flex-1 break-all">
-            {trashError ?? `“${undo!.title}” moved to the trash.`}
+            {actionError ?? `“${undo!.title}” moved to the trash.`}
           </span>
-          {undo && !trashError && (
+          {undo && !actionError && (
             <button
               type="button"
               ref={undoButtonRef}
@@ -445,7 +505,7 @@ export function History() {
             className="cursor-pointer border-none bg-transparent p-0 text-description"
             onClick={() => {
               setUndo(null);
-              setTrashError(undefined);
+              setActionError(undefined);
             }}
           >
             <XMarkIcon className="h-4 w-4" />
@@ -529,6 +589,7 @@ export function History() {
                   sessionMetadata={session}
                   index={i}
                   onDelete={deleteToTrash}
+                  onArchive={archiveOrRestore}
                   match={messageMatches.get(session.sessionId)}
                 />
               ))}
@@ -554,6 +615,7 @@ export function History() {
                       sessionMetadata={session}
                       index={sessionIndex}
                       onDelete={deleteToTrash}
+                      onArchive={archiveOrRestore}
                       match={messageMatches.get(session.sessionId)}
                     />
                   ))}
@@ -618,6 +680,7 @@ export function History() {
                             sessionMetadata={session}
                             index={first + i}
                             onDelete={deleteToTrash}
+                            onArchive={archiveOrRestore}
                             match={messageMatches.get(session.sessionId)}
                           />
                         ))}
@@ -648,6 +711,7 @@ export function History() {
                       index={active.length + i}
                       archived
                       onDelete={deleteToTrash}
+                      onArchive={archiveOrRestore}
                       match={messageMatches.get(session.sessionId)}
                     />
                   ))}

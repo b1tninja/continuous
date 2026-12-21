@@ -25,7 +25,7 @@ The VS Code extension and the terminal agent keep everything on your machine: on
 
 | Name                       | What it holds                                                               | Reset                                                       |
 | -------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `sessions/`                | Chat sessions of both products, and the loops saved with them: `<id>.jsonl` (the extension's append-only log, with tool outputs and images in `<id>/blobs/`) or `<id>.json` (the CLI, or the extension with "Save chats as an append-only log" off)               | `continuous sessions prune --older-than <age>` or `continuous clean` (older than 30 days by default), both to the trash; `continuous sessions clean`; or delete |
+| `sessions/`                | Chat sessions of both products, and the loops saved with them: `<id>.jsonl` (the extension's append-only log, with tool outputs and images in `<id>/blobs/`) or `<id>.json` (sessions the CLI starts, or the extension with "Save chats as an append-only log" off). A session that has a `.jsonl` stays one: the CLI resumes and saves it in that format               | `continuous sessions prune --older-than <age>` or `continuous clean` (older than 30 days by default), both to the trash; `continuous sessions clean`; or delete |
 | `sessions-trash/`          | Deleted sessions, kept 7 days so they can be restored: `<id>/trashed.json` (when, and the list entry) and `<id>/files/` (the `.jsonl` with its `blobs/`, or the `.json`). See [Deleted sessions](#deleted-sessions) | Removed by itself after 7 days; **Empty trash** on the History page, `continuous sessions trash --empty --yes`, or delete |
 | `command-output/`          | The full output of agent terminal commands whose output was longer than the model sees, as written by the command (not masked); read back by `read_command_output` | Removed by itself after 7 days, or delete |
 | `logs/`                    | `cn.log` (terminal agent), `core.log`, `prompt.log`, and `prompts/` when the debug prompt log is on | `continuous clean` (14 days), or delete |
@@ -87,6 +87,24 @@ Deleting a chat on the History page, or in the terminal agent's session picker (
 - The trash is beside `sessions/`, so cleanup, the session list and the pickers never see a deleted chat as a live one.
 - A chat that another window or a running terminal agent has open (see `sessions-open/`) is not moved until you confirm, because that window may save it again. The session the terminal agent is in cannot be deleted from its own picker.
 - **Clear chats** on the History page deletes every chat and empties the trash; it cannot be undone.
+
+### The same chat in two windows
+
+Two VS Code windows, a JetBrains window and the terminal agent can have one chat open at once. Each save appends to the chat's file while holding a short lock (`sessions/<id>.jsonl.lock`), and a save never writes over changes another window made:
+
+- A rename, or another change to the chat's settings, made in one window is kept when the other window saves; that window's own changes are added after it.
+- When both windows added turns, the chat keeps the turns of the window that saved first. The other window's version is saved as a new chat titled `<title> (copy)`, and that window says so: "This session was changed in another window; your latest turns were saved as a copy". Its later turns go to the copy, which is in the History list.
+- Deleting a chat permanently, or **Clear sessions**, leaves alone the chats another running window or terminal agent has open (see `sessions-open/`).
+
+### Which chats count as open
+
+Each running window and terminal agent keeps one file in `sessions-open/` naming the chats it has open. A chat it loaded or saved counts as open for 2 hours after that, and the one it used last counts as open for as long as it runs.
+
+A window stops counting a chat as open when it switches to another chat or to a new one, when the chat is archived or moved to the trash, and when the window closes. So a chat you left in one window can be deleted from another at once, without the "open in another window" question. The file of a window or agent that is no longer running is removed by the next cleanup, trash or prune.
+
+Archiving a chat (on the History page or a tab) is kept with the session list in `sessions/sessions.json`, so other windows and the terminal agent's picker hide it too. Chats archived by an older version, which kept the list in the window only, are moved there once when a window starts.
+
+`index/globalContext.json` is shared the same way: each change holds `globalContext.json.lock` for its write. A file that cannot be read is moved to `globalContext.json.corrupt-<time>` and a new one is started.
 
 ### Prune old sessions
 

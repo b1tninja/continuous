@@ -125,6 +125,8 @@ jobs:
           key: ${{ runner.os }}-node${{ steps.nodev.outputs.version }}-cli-modules-${{ hashFiles('extensions/cli/package-lock.json') }}
 
       - name: Install dependencies
+        # The script is bash; the Windows default shell is PowerShell, which cannot parse `if [ ... ]`
+        shell: bash
         run: |
           cd extensions/cli
           if [ "${{ steps.cli-modules.outputs.cache-hit }}" != "true" ]; then
