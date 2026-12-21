@@ -44,8 +44,8 @@ import {
   applyCliToolChangesNow,
   cliPendingToolChangesLine,
 } from "./tools/toolListHold.js";
-import { mcpStatusText } from "./ui/mcpDetailsText.js";
 import { SlashCommandResult } from "./ui/hooks/useChat.types.js";
+import { mcpStatusText } from "./ui/mcpDetailsText.js";
 import {
   getThinkingDisplay,
   parseThinkingDisplay,

@@ -1,8 +1,7 @@
 import type { AssistantUnrolled as AssistantConfig } from "@continuedev/config-yaml";
-import { decodeFQSN, getTemplateVariables } from "@continuedev/config-yaml";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { mcpCallReady } from "core/context/mcp/mcpCallReady.js";
-import { countMcpCall, McpHealthRecorder } from "core/context/mcp/mcpHealth.js";
+import type { McpHealthRecorder } from "core/context/mcp/mcpHealth.js";
 import { connectModernIfSupported } from "core/context/mcp/mcpModernConnect.js";
 import type { McpPendingApproval } from "core/tools/roleTools.js";
 
@@ -30,11 +29,21 @@ import {
   type ListRunner,
 } from "./mcpListRefresh.js";
 import {
-  activeHold,
-  holdLists,
-  offeredLists,
+  countToolListChange,
+  firstStatus,
+  heldMarks,
+  isConnecting,
+  markClosing,
+  markConnectFailed,
+  offeredState,
+  publishedInfos,
+  reconnectReadiness,
   recorderOf,
   setConnectionStatus,
+  startAfter,
+  toolOwner,
+  watchServerClose,
+  whenHoldEnds,
   type HeldLists,
 } from "./mcpReconnectHold.js";
 import {
@@ -45,16 +54,17 @@ import {
   McpSignInNotAllowedError,
   signInWarnings,
 } from "./mcpRemoteFallback.js";
-import {
-  callToolPausingForForms,
-  enableElicitationLogged,
-} from "./mcpToolCall.js";
+import { callToolCounted, enableElicitationLogged } from "./mcpToolCall.js";
 import {
   constructHttpTransport,
   constructSseTransport,
   constructStdioTransport,
 } from "./mcpTransports.js";
-import { isAuthError, modernProbeHeaders } from "./mcpUtils.js";
+import {
+  isAuthError,
+  modernProbeHeaders,
+  unresolvedSecretsMessage,
+} from "./mcpUtils.js";
 import { serviceContainer } from "./ServiceContainer.js";
 import {
   MCPConnectionInfo,
@@ -79,9 +89,6 @@ interface ServerConnection extends MCPConnectionInfo {
   /** Closed on purpose: its close is not a server that went away */
   closing?: boolean;
 }
-
-/** The error of a connected server that went away */
-export const MCP_SERVER_STOPPED = "The server stopped.";
 
 export type { PendingMcpTool };
 
@@ -177,48 +184,15 @@ export class MCPService
    * Update internal state based on current connections
    */
   private updateState() {
-    const now = Date.now();
-    const live = Array.from(this.connections.values());
-    const connections = this.connectionInfos(now);
     // What the next request is offered: a server inside its hold counts with
     // the lists it had, so a reconnect does not change the tool list
-    const tools = live.flatMap((s) =>
-      (offeredLists(s, now)?.tools ?? []).map((tool) => ({
-        ...tool,
-        serverName: s.config?.name,
-      })),
-    );
-    const prompts = live.flatMap((s) => offeredLists(s, now)?.prompts ?? []);
-
     const newState: MCPServiceState = {
       mcpService: this,
-      connections,
-      tools,
-      prompts,
+      connections: publishedInfos(this.connections),
+      ...offeredState([...this.connections.values()]),
     };
     this.setState(newState);
     serviceContainer.set(SERVICE_NAMES.MCP, newState);
-  }
-
-  /** Each connection as the state publishes it, with its counts of now. */
-  private connectionInfos(now: number = Date.now()): MCPConnectionInfo[] {
-    return Array.from(this.connections.values()).map((connection) => {
-      const {
-        client: _,
-        held,
-        recorder: _r,
-        closing: _c,
-        ...rest
-      } = connection;
-      return {
-        ...rest,
-        health: recorderOf(connection).snapshot(
-          rest.status !== "connected" && held && held.until > now
-            ? held.until
-            : undefined,
-        ),
-      };
-    });
   }
 
   /**
@@ -226,7 +200,8 @@ export class MCPService
    * moves them without publishing a new state, which would only be noise.
    */
   getState(): MCPServiceState {
-    return { ...this.currentState, connections: this.connectionInfos() };
+    const connections = publishedInfos(this.connections);
+    return { ...this.currentState, connections };
   }
 
   /**
@@ -239,11 +214,7 @@ export class MCPService
     const connections = Array.from(this.connections.values());
     const hasWarnings = connections.some((c) => c.warnings.length > 0);
 
-    if (
-      connections.some(
-        (c) => c.status === "connecting" || c.status === "reconnecting",
-      )
-    ) {
+    if (connections.some((c) => isConnecting(c.status))) {
       return { status: "connecting", hasWarnings };
     }
     if (connections.some((c) => c.status === "error")) {
@@ -304,15 +275,10 @@ export class MCPService
       ) {
         return;
       }
-      const before = kind === "tools" ? JSON.stringify(connection.tools) : "";
+      const counted = kind === "tools" && countToolListChange(connection);
       await loadList(kind, connection, this.listRunner(name), "reload");
-      if (kind === "tools") {
-        await this.refreshPins(connection);
-        // Counted, with whether the list the model is offered changed
-        recorderOf(connection).toolListChanged(
-          JSON.stringify(connection.tools) !== before,
-        );
-      }
+      if (kind === "tools") await this.refreshPins(connection);
+      if (counted) counted();
       this.updateState();
     };
     attachListChangeHandlers(client as never, {
@@ -355,17 +321,9 @@ export class MCPService
     serverName: string,
     toolName: string,
   ): McpPendingApproval | undefined {
-    return this.marks(serverName)?.pendingTools?.get(toolName);
-  }
-
-  /**
-   * The approval marks of a server's tools: the ones it had when last
-   * connected while its hold runs, so a tool waiting for approval is not
-   * offered because a reconnect has not read the list yet.
-   */
-  private marks(serverName: string) {
-    const connection = this.connections.get(serverName);
-    return connection && (offeredLists(connection) ?? connection);
+    return heldMarks(this.connections.get(serverName))?.pendingTools?.get(
+      toolName,
+    );
   }
 
   /** Every tool waiting for approval, by server. */
@@ -400,7 +358,9 @@ export class MCPService
 
   /** What the policy needs to know before it lets a call to this tool run. */
   public getPinChange(serverName: string, toolName: string) {
-    return this.marks(serverName)?.pinChanges?.get(toolName);
+    return heldMarks(this.connections.get(serverName))?.pinChanges?.get(
+      toolName,
+    );
   }
 
   /**
@@ -414,88 +374,36 @@ export class MCPService
     args: Record<string, any>,
     serverName?: string,
   ) {
-    const owners = [...this.connections.values()].filter(
-      (c) =>
-        (serverName === undefined || c.config?.name === serverName) &&
-        (offeredLists(c)?.tools ?? []).some((t) => t.name === name),
-    );
-    if (owners.length > 1) {
-      throw new Error(
-        `Tool ${name} is offered by more than one MCP server (${owners
-          .map((c) => c.config?.name)
-          .join(", ")}); refusing to guess which one to run`,
-      );
-    }
-    const [owner] = owners;
+    const owner = toolOwner([...this.connections.values()], name, serverName);
     if (owner) {
       const ownerName = owner.config!.name;
       // Its server is connecting again: wait for it, within a bound, and
       // answer with the server's name and state if it does not come back
       // (core/context/mcp/mcpCallReady.ts, as in the editor)
-      await mcpCallReady(this.readiness(ownerName), name);
+      await mcpCallReady(
+        reconnectReadiness(ownerName, () => this.connections.get(ownerName)),
+        name,
+      );
       return await this.withTokenRefresh(ownerName, async () => {
         const conn = this.connections.get(ownerName);
         if (!conn?.client) {
           throw new Error(`Client for ${ownerName} not available`);
         }
-        const client = conn.client;
         // Counted: that it ran, how it ended, how long it took. Never the
         // arguments or the result (core/context/mcp/mcpHealth.ts)
-        const result = await countMcpCall(
+        const result = await callToolCounted(
           recorderOf(conn),
-          () =>
-            callToolPausingForForms(
-              client,
-              ownerName,
-              name,
-              args,
-              conn.config ?? {},
-            ),
-          (answer) => (answer as { isError?: unknown })?.isError === true,
+          conn.client,
+          ownerName,
+          name,
+          args,
+          conn.config ?? {},
         );
         await this.recordPins(conn, name);
         return result;
       });
     }
     throw new Error(`Tool ${name} not found`);
-  }
-
-  /**
-   * A server as mcpCallReady reads it. By name, because a restart replaces
-   * the connection object while the call waits.
-   */
-  private readiness(serverName: string) {
-    const current = () => this.connections.get(serverName);
-    const connecting = (status?: string) =>
-      status === "connecting" || status === "reconnecting";
-    return {
-      get status() {
-        const c = current();
-        // Connected, but its client is not there yet: still connecting
-        return c?.status === "connected" && !c.client
-          ? "reconnecting"
-          : (c?.status ?? "idle");
-      },
-      options: { name: serverName },
-      get errors() {
-        const error = current()?.error;
-        return error ? [error] : [];
-      },
-      get health() {
-        const c = current();
-        return c && recorderOf(c);
-      },
-      async waitUntilConnected(ms: number) {
-        const end = Date.now() + ms;
-        for (;;) {
-          const c = current();
-          if (c?.status === "connected" && c.client) return true;
-          if (!connecting(c?.status) && c?.status !== "connected") return false;
-          if (Date.now() >= end) return false;
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        }
-      },
-    };
   }
 
   /**
@@ -542,42 +450,22 @@ export class MCPService
     serverConfig: MCPServerConfig,
     previous?: ServerConnection,
   ) {
-    const recorder = previous?.recorder ?? new McpHealthRecorder();
     const connection: ServerConnection = {
       config: serverConfig,
       client: null,
-      prompts: [],
-      tools: [],
       status: "idle",
       warnings: [],
-      recorder,
-      held: previous && activeHold(previous),
+      ...startAfter(previous),
     };
-    setConnectionStatus(
-      connection,
-      recorder.snapshot().connects > 0 ? "reconnecting" : "connecting",
-    );
+    setConnectionStatus(connection, firstStatus(connection));
     const serverName = serverConfig.name;
     this.connections.set(serverName, connection);
-    this.updateState();
-    this.noticeHoldEnd(connection);
-
-    const vars = getTemplateVariables(JSON.stringify(serverConfig));
-    const secretVars = vars.filter((v) => v.startsWith("secrets."));
-    const unrendered = secretVars.map((v) => {
-      return decodeFQSN(v.replace("secrets.", "")).secretName;
-    });
+    this.publishHold(connection);
 
     try {
-      if (unrendered.length > 0) {
-        const message = `${serverConfig.name} MCP Server has unresolved secrets: ${unrendered.join(", ")}
-Set each secret as an environment variable or in a .env file (~/.continuous/.env, .continuous/.env, .continue/.env or .env in the project). Secrets are never fetched from a server.`;
-        if (this.isHeadless) {
-          throw new Error(message);
-        } else {
-          connection.warnings.push(message);
-        }
-      }
+      const unresolved = unresolvedSecretsMessage(serverConfig);
+      if (unresolved && this.isHeadless) throw new Error(unresolved);
+      if (unresolved) connection.warnings.push(unresolved);
 
       // A server that never answers must not hold start-up: its time is
       // `connectionTimeout`, and a client that connects after that is closed.
@@ -591,7 +479,14 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
 
       connection.client = client;
       setConnectionStatus(connection, "connected");
-      this.watchClose(client, connection);
+      // A transport that closes under it: the server went away. Its state
+      // says so, and its tools stay offered for the hold
+      watchServerClose(
+        client,
+        connection,
+        () => this.connections.get(serverName) === connection,
+        () => this.publishHold(connection),
+      );
       this.updateState();
 
       const capabilities = client.getServerCapabilities();
@@ -603,22 +498,7 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
       // Its own lists answer from here
       connection.held = undefined;
     } catch (error) {
-      const errorMessage = getErrorString(error);
-      setConnectionStatus(connection, "error");
-      recorderOf(connection).error(errorMessage);
-      // A client still starting (a timeout) is stopped, not left running
-      const unfinished = connection.client;
-      connection.client = null;
-      void Promise.resolve(unfinished?.close?.()).catch(() => undefined);
-
-      // Convert any warnings to error at time of connection failure
-      if (connection.warnings.length > 0) {
-        const stderrContent = connection.warnings.join("\n");
-        connection.error = `${errorMessage}\n\nServer stderr:\n${stderrContent}`;
-        connection.warnings = [];
-      } else {
-        connection.error = errorMessage;
-      }
+      markConnectFailed(connection, getErrorString(error));
       // What the person can do about a refused sign-in stays on the connection
       connection.warnings.push(...signInWarnings(error));
 
@@ -631,52 +511,11 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
     this.updateState();
   }
 
-  /**
-   * A connected server whose transport closes without us closing it went
-   * away. Nothing reconnects it; its state says so, and its tools stay
-   * offered for the hold, as after a restart. The SDK rejects the calls that
-   * were out, so none of them hangs.
-   */
-  private watchClose(client: Client, connection: ServerConnection) {
-    const name = connection.config?.name ?? "";
-    const sdkClose = client.onclose;
-    client.onclose = () => {
-      sdkClose?.();
-      if (
-        connection.closing ||
-        connection.client !== client ||
-        connection.status !== "connected" ||
-        this.connections.get(name) !== connection
-      ) {
-        return;
-      }
-      connection.held = holdLists(connection);
-      setConnectionStatus(connection, "error");
-      connection.error = MCP_SERVER_STOPPED;
-      connection.client = null;
-      recorderOf(connection).dropped();
-      recorderOf(connection).error(MCP_SERVER_STOPPED);
-      logger.warn("MCP server stopped", { name });
-      this.updateState();
-      this.noticeHoldEnd(connection);
-    };
-  }
-
-  /** When a connection's hold ends, the tool list changes: publish it then. */
-  private noticeHoldEnd(connection: ServerConnection) {
-    const held = connection.held;
-    if (!held) return;
-    const timer = setTimeout(
-      () => {
-        if (connection.held !== held) return;
-        connection.held = undefined;
-        const name = connection.config?.name ?? "";
-        if (this.connections.get(name) === connection) this.updateState();
-      },
-      Math.max(0, held.until - Date.now()) + 50,
-    );
-    // Never keeps the process alive
-    (timer as { unref?: () => void }).unref?.();
+  /** Publish the state now, and again when the connection's hold ends. */
+  private publishHold(connection: ServerConnection) {
+    this.updateState();
+    // Republished even if the connection was replaced meanwhile: harmless
+    whenHoldEnds(connection, () => this.updateState());
   }
 
   /**
@@ -709,11 +548,7 @@ Set each secret as an environment variable or in a .env file (~/.continuous/.env
   ): Promise<void> {
     // `hold`: it is about to connect again, so what it offers is kept for
     // the connection that replaces it. Stopped by the person: nothing is.
-    if (!hold) connection.held = undefined;
-    else if (connection.status === "connected") {
-      connection.held = holdLists(connection);
-    }
-    connection.closing = true;
+    markClosing(connection, hold);
     try {
       if (connection.client) {
         await connection.client.close();

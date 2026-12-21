@@ -33,24 +33,33 @@ export function mcpStateLine(
   return mcpStateSentence(conn.status, conn.health, now, RESTART);
 }
 
+/** `text(value)` when there is a value, `otherwise` when there is none yet */
+function known<T>(
+  value: T | undefined,
+  text: (value: T) => string,
+  otherwise = "",
+): string {
+  return value === undefined ? otherwise : text(value);
+}
+
 export function mcpDetailLines(
   conn: Pick<MCPConnectionInfo, "status" | "health">,
   now: number = Date.now(),
 ): string[] {
   const h = conn.health;
-  if (!h) return [`State: ${STATE[conn.status] ?? conn.status}`];
-  const ago = (at: number) => `${mcpDuration(now - at)} ago`;
   const state = STATE[conn.status] ?? conn.status;
+  if (!h) return [`State: ${state}`];
+  const ago = (at: number) => `${mcpDuration(now - at)} ago`;
+  const drops = h.drops > 0 ? ` (${h.drops} by itself)` : "";
+  const total = h.calls > 0 ? `total ${mcpElapsed(h.totalCallMs)}` : NONE_YET;
   return [
-    h.since !== undefined
-      ? `State: ${state} for ${mcpDuration(now - h.since)}`
-      : `State: ${state}`,
-    `Connects: ${h.connects}, disconnects: ${h.disconnects}${h.drops > 0 ? ` (${h.drops} by itself)` : ""}${h.lastDisconnectedAt !== undefined ? `, last ${ago(h.lastDisconnectedAt)}` : ""}`,
-    `Time to connect: ${h.lastConnectMs !== undefined ? mcpElapsed(h.lastConnectMs) : NONE_YET}`,
-    `Last error: ${h.lastError !== undefined ? `${h.lastError.split("\n", 1)[0]}${h.lastErrorAt !== undefined ? ` (${ago(h.lastErrorAt)})` : ""}` : NONE_YET}`,
+    `State: ${state}${known(h.since, (at) => ` for ${mcpDuration(now - at)}`)}`,
+    `Connects: ${h.connects}, disconnects: ${h.disconnects}${drops}${known(h.lastDisconnectedAt, (at) => `, last ${ago(at)}`)}`,
+    `Time to connect: ${known(h.lastConnectMs, mcpElapsed, NONE_YET)}`,
+    `Last error: ${known(h.lastError, (text) => text.split("\n", 1)[0] + known(h.lastErrorAt, (at) => ` (${ago(at)})`), NONE_YET)}`,
     `Tool-list changes: ${h.toolListChanges} received, ${h.toolListReloads} changed the list`,
     `Calls: ${h.calls}, failed: ${h.callsFailed}, timed out: ${h.callsTimedOut}, waited for the server: ${h.callsWaited}, not sent: ${h.callsNotSent}`,
-    `Call time: ${h.calls > 0 ? `total ${mcpElapsed(h.totalCallMs)}` : NONE_YET}${h.lastCallMs !== undefined ? `, last ${mcpElapsed(h.lastCallMs)}` : ""}`,
+    `Call time: ${total}${known(h.lastCallMs, (ms) => `, last ${mcpElapsed(ms)}`)}`,
   ];
 }
 
