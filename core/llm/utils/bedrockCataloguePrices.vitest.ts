@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 
-import { Bedrock } from "../../../packages/llm-info/src/providers/bedrock";
-import { BEDROCK_MODEL_CARDS } from "../../../packages/llm-info/src/providers/bedrockModelCards.generated";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   getBedrockPriceList,
@@ -31,10 +31,23 @@ function priced(model: string): boolean {
   );
 }
 
+/**
+ * The `model: "..."` entries of a file in packages/llm-info. Read as text,
+ * the way egressAllowlist.vitest.ts reads the source tree: an import from
+ * outside core would move the root of core's build output.
+ */
+function modelIdsIn(file: string): string[] {
+  const text = fs.readFileSync(
+    path.resolve(__dirname, "../../../packages/llm-info/src/providers", file),
+    "utf8",
+  );
+  return [...text.matchAll(/^\s*model: "([^"]+)",$/gm)].map((m) => m[1]);
+}
+
 const CATALOGUE: string[] = [
   ...new Set([
-    ...Bedrock.models.map((m) => m.model),
-    ...BEDROCK_MODEL_CARDS.map((m) => m.model),
+    ...modelIdsIn("bedrock.ts"),
+    ...modelIdsIn("bedrockModelCards.generated.ts"),
   ]),
 ].sort();
 
