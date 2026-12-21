@@ -42,6 +42,10 @@ function known<T>(
   return value === undefined ? otherwise : text(value);
 }
 
+function mostCalled(tools: { name: string; calls: number }[]): string {
+  return tools.map((t) => `${t.name} (${t.calls})`).join(", ");
+}
+
 function responseTime(h: NonNullable<MCPConnectionInfo["health"]>): string {
   if (h.medianCallMs !== undefined && h.slowestCallMs !== undefined) {
     return `median ${mcpElapsed(h.medianCallMs)}, slowest ${mcpElapsed(h.slowestCallMs)}`;
@@ -69,7 +73,7 @@ export function mcpDetailLines(
     `Call time: ${total}${known(h.lastCallMs, (ms) => `, last ${mcpElapsed(ms)}`)}`,
     `Longest wait: ${known(h.longestWaitMs, mcpElapsed, NONE_YET)}`,
     `Response time: ${responseTime(h)}`,
-    `Most called: ${known(h.topTools, (tools) => tools.map((t) => `${t.name} (${t.calls})`).join(", "), NONE_YET)}`,
+    `Most called: ${known(h.topTools, mostCalled, NONE_YET)}`,
   ];
 }
 
