@@ -192,6 +192,32 @@ function applyToolCallDelta(
 }
 
 /**
+ * The calls of the item before `lastItem` (back to the person's last
+ * message) that holds the open call `id`: a fragment that carries the id and
+ * no name belongs to it, whatever has been put into the history since (a
+ * reasoning chunk, a tool result). Undefined when no open call has the id.
+ */
+function openCallsHolding(
+  history: ChatHistoryItemWithMessageId[] | undefined,
+  lastItem: ChatHistoryItemWithMessageId,
+  id: string,
+): ToolCallState[] | undefined {
+  if (!history || !id) return undefined;
+  for (let i = history.lastIndexOf(lastItem) - 1; i >= 0; i--) {
+    const item = history[i];
+    if (item.message.role === "user") return undefined;
+    if (
+      item.toolCallStates?.some(
+        (s) => s.toolCallId === id && s.status === "generating",
+      )
+    ) {
+      return item.toolCallStates;
+    }
+  }
+  return undefined;
+}
+
+/**
  * The tool calls already open in this reply, before `lastItem`: a reasoning
  * chunk that arrives in the middle of a call starts a new history item, and
  * the call's next fragments, which carry no name, belong to the call in the
@@ -252,6 +278,25 @@ export function handleStreamingToolCallUpdates(
 
     // Process each filtered tool call delta, matching by ID to update the correct state
     filteredToolCalls.forEach((toolCallDelta) => {
+      if (
+        !toolCallDelta.function?.name &&
+        toolCallDelta.id &&
+        !updatedToolCallStates.some((s) => s.toolCallId === toolCallDelta.id)
+      ) {
+        // By id first: the call it continues may be in an earlier item, with
+        // other items (a tool result, reasoning) between
+        const holder = openCallsHolding(history, lastItem, toolCallDelta.id);
+        if (holder) {
+          applyToolCallDelta(toolCallDelta, holder);
+          const holderMessage = history!.find(
+            (item) => item.toolCallStates === holder,
+          )?.message;
+          if (holderMessage?.role === "assistant") {
+            holderMessage.toolCalls = holder.map((state) => state.toolCall);
+          }
+          return;
+        }
+      }
       if (updatedToolCallStates.length === 0 && !toolCallDelta.function?.name) {
         const earlier = openCallsOfReply(history, lastItem);
         if (earlier) {
