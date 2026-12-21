@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockIdeMessenger } from "../context/MockIdeMessenger";
 import { switchSession } from "./sessions/runtimesSlice";
 import { withSession } from "./sessions/scope";
-import { errorToolCall, newSession, setInactive } from "./slices/sessionSlice";
+import {
+  errorToolCall,
+  newSession,
+  noteStreamSent,
+  setInactive,
+} from "./slices/sessionSlice";
 import { setupStore } from "./store";
+import { OVERLAP_NOTICE } from "./util/concurrentStreams";
 import {
   getChatDebugEvents,
   resetChatDebugForTests,
@@ -123,5 +129,33 @@ describe("chatDebugMiddleware", () => {
     expect(event.kind).toBe("tool-error");
     // Named from A's history; B's does not hold the call
     expect(event.summary).toContain("read_file");
+  });
+
+  it("judges an overlapping request by the sending session, not the one on screen", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const store = setupStore({ ideMessenger: new MockIdeMessenger() });
+    const session = (sessionId: string) => ({
+      sessionId,
+      title: sessionId,
+      workspaceDirectory: "",
+      history: [
+        {
+          message: { role: "user" as const, id: sessionId, content: "hi" },
+          contextItems: [],
+        },
+      ],
+    });
+    const sent = noteStreamSent({ sentAt: 1 } as never);
+    store.dispatch(newSession(session("parked")));
+    store.dispatch(switchSession({ load: session("shown") }));
+    // The shown session streams; the parked one sends its first request
+    store.dispatch(sent);
+    store.dispatch(withSession("parked", (d) => d(sent)) as never);
+    expect(warn).not.toHaveBeenCalledWith(OVERLAP_NOTICE);
+
+    // A second request beside its own is reported
+    store.dispatch(withSession("parked", (d) => d(sent)) as never);
+    expect(warn).toHaveBeenCalledWith(OVERLAP_NOTICE);
+    warn.mockRestore();
   });
 });

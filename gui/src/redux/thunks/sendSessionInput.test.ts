@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { switchSession } from "../sessions/runtimesSlice";
 import { selectRuntime, withSession } from "../sessions/scope";
-import { enqueueMessage, newSession } from "../slices/sessionSlice";
+import {
+  enqueueMessage,
+  newSession,
+  requestQueuedMessagesSend,
+} from "../slices/sessionSlice";
 import { setupStore } from "../store";
 import { sendQueuedSessionMessages } from "./sendSessionInput";
 
@@ -56,5 +60,20 @@ describe("a queued send with no model", () => {
     const outcome = store.dispatch(sendQueuedSessionMessages("A"));
     expect(outcome).toBe("no-model");
     expect(store.getState().session.queuedMessages).toHaveLength(0);
+  });
+});
+
+describe("a queued send with several messages", () => {
+  it("takes one message and answers the request: the rest wait for the end of its turn", () => {
+    const store = setup();
+    store.dispatch(withSession("A", (d) => d(queued("after that"))) as never);
+    store.dispatch(requestQueuedMessagesSend());
+
+    store.dispatch(sendQueuedSessionMessages("A"));
+
+    const session = store.getState().session;
+    expect(session.queuedMessages).toHaveLength(1);
+    expect(JSON.stringify(session.queuedMessages[0])).toContain("after that");
+    expect(session.isQueueSendRequested).toBe(false);
   });
 });

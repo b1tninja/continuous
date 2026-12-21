@@ -18,6 +18,7 @@ import { selectUseActiveFile } from "../../../../redux/selectors";
 import { AppDispatch } from "../../../../redux/store";
 import { exitEdit } from "../../../../redux/thunks/edit";
 import { askToStopResponse } from "../../../../redux/thunks/interruptConfirm";
+import { pinToShown } from "../../../../redux/thunks/sendSessionInput";
 import { getFontSize, isJetBrains } from "../../../../util";
 import { CodeBlock, Mention, PromptBlock, SlashCommand } from "../extensions";
 import { ChatImage } from "../extensions/Image/ChatImage";
@@ -282,7 +283,7 @@ export function createEditorConfig(options: {
                 isStreamingRef.current &&
                 this.editor.isEmpty
               ) {
-                void dispatch(askToStopResponse());
+                void dispatch(pinToShown(askToStopResponse()));
                 return true;
               }
               // In JetBrains, this is how we close the sidebar when the input box is focused

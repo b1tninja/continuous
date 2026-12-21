@@ -186,6 +186,55 @@ describe("a message queued in a session that is not on screen", () => {
     expect(store.getState().session.queuedMessages).toHaveLength(0);
   });
 
+  it("sends several queued messages one at a time, each after the turn before it", async () => {
+    const { store, ideMessenger, configure } = setup();
+    const [alpha, later, last] = scriptTurns(ideMessenger, [
+      { prompt: "alpha", reply: "reply-alpha" },
+      { prompt: "later", reply: "reply-later" },
+      { prompt: "last", reply: "reply-last" },
+    ]);
+    await act(async () => {
+      render(
+        <IdeMessengerProvider messenger={ideMessenger}>
+          <Provider store={store}>
+            <RuntimeDrivers />
+          </Provider>
+        </IdeMessengerProvider>,
+      );
+    });
+    configure();
+    const A = store.getState().session.id;
+    expect(send(store, A, "alpha")).toBe("sent");
+    await waitFor(() => expect(alpha.started()).toBe(true));
+    expect(send(store, A, "later")).toBe("queued");
+    expect(send(store, A, "last")).toBe("queued");
+    await act(async () => {
+      store.dispatch(switchSession({}));
+    });
+
+    await act(async () => {
+      alpha.release();
+    });
+    await waitFor(() => expect(later.started()).toBe(true));
+    expect(last.started()).toBe(false);
+    expect(selectRuntime(store.getState(), A)?.queuedMessages).toHaveLength(1);
+
+    await act(async () => {
+      later.release();
+    });
+    await waitFor(() => expect(last.started()).toBe(true));
+    await act(async () => {
+      last.release();
+    });
+    await waitFor(() =>
+      expect(
+        selectRuntime(store.getState(), A)?.history.at(-1)?.message.content,
+      ).toBe("reply-last"),
+    );
+    expect(selectRuntime(store.getState(), A)?.queuedMessages).toHaveLength(0);
+    expect(store.getState().session.history).toHaveLength(0);
+  });
+
   it("waits, with nothing mounted to drive it", async () => {
     // The control: the same steps with no driver. This is today's behaviour
     // for a session that is not on screen: its queue sits until someone
