@@ -10,7 +10,11 @@ import {
 import { deputyPathHit } from "./deputyPaths";
 import { protectedPathHit, protectedReason } from "./protected";
 import { protectedCommandHit } from "./protectedCall";
-import { expandWindowsShortNames, type ShortNameFs } from "./shortNameExpand";
+import {
+  expandWindowsShortNames,
+  shortNameFsOf,
+  type ShortNameFs,
+} from "./shortNameExpand";
 
 /**
  * A path is judged under one spelling. An 8.3 short name that the file system
@@ -138,6 +142,19 @@ describe("expandWindowsShortNames (no file system needed)", () => {
       path: "HEAD~1",
       unresolved: false,
     });
+  });
+});
+
+describe("where there is no file system (the chat webview)", () => {
+  it("an empty fs module gives no host, and nothing is called", () => {
+    expect(shortNameFsOf({}, { platform: "win32" })).toBeUndefined();
+    expect(shortNameFsOf({}, undefined)).toBeUndefined();
+    expect(
+      expandWindowsShortNames(
+        "C:/Users/RUNNER~1/x",
+        shortNameFsOf({}, undefined),
+      ),
+    ).toEqual({ path: "C:/Users/RUNNER~1/x", unresolved: true });
   });
 });
 

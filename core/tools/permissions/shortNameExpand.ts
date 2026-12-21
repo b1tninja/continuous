@@ -30,18 +30,29 @@ export interface ShortNameFs {
   realpathNative: (p: string) => string;
 }
 
-function hostFs(): ShortNameFs | undefined {
-  // The chat webview is a browser build in which `fs` is an empty module.
-  const native = fs.realpathSync?.native;
-  if (typeof native !== "function" || typeof fs.lstatSync !== "function") {
+/**
+ * The host's file system, or undefined where there is none. The chat webview
+ * is a browser build in which `fs` is an empty module and `process` may not
+ * exist: nothing is called there, and every short name stays unresolved.
+ */
+export function shortNameFsOf(
+  fsModule: Partial<Pick<typeof fs, "lstatSync" | "realpathSync">>,
+  proc: { platform?: string } | undefined,
+): ShortNameFs | undefined {
+  const native = fsModule.realpathSync?.native;
+  const lstatSync = fsModule.lstatSync;
+  if (typeof native !== "function" || typeof lstatSync !== "function") {
     return undefined;
   }
-  if (typeof process === "undefined") return undefined;
-  return {
-    platform: process.platform,
-    lstatSync: fs.lstatSync,
-    realpathNative: native,
-  };
+  if (!proc?.platform) return undefined;
+  return { platform: proc.platform, lstatSync, realpathNative: native };
+}
+
+function hostFs(): ShortNameFs | undefined {
+  return shortNameFsOf(
+    fs,
+    typeof process === "undefined" ? undefined : process,
+  );
 }
 
 /** The last segment of a path with either slash. */
