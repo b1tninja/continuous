@@ -3,6 +3,7 @@ import type { InputModifiers } from "core";
 import { mergeQueuedMessages } from "../../components/mainInput/util/queuedMessages";
 import { scopeFor, withSession } from "../sessions/scope";
 import type { AppThunk } from "../sessions/thunkType";
+import type { RootState } from "../store";
 import {
   selectCurrentToolCalls,
   selectDoneApplyStates,
@@ -42,6 +43,14 @@ export interface SessionInput {
   index?: number;
 }
 
+/** The model a send in this (scoped) state goes to, or null when none */
+function modelForSend(state: RootState) {
+  return state.session.isInEdit
+    ? (state.config.config.selectedModelByRole.edit ??
+        selectSelectedChatModel(state))
+    : selectSelectedChatModel(state);
+}
+
 /**
  * Runs a thunk under the scope of the session that is on screen when it is
  * dispatched. A person's click starts a turn (approve a call, retry, resume);
@@ -77,7 +86,6 @@ export function sendSessionInput(
     const latestPendingApplyStates = selectDoneApplyStates(stateSnapshot);
     const isCurrentlyInEdit = stateSnapshot.session.isInEdit;
     const codeToEditSnapshot = stateSnapshot.editModeState.codeToEdit;
-    const selectedModelByRole = stateSnapshot.config.config.selectedModelByRole;
 
     // Typed while the agent works: queue it for when the turn ends, and
     // leave the running turn alone. An approved tool that is running is
@@ -126,9 +134,7 @@ export function sendSessionInput(
         extra.ideMessenger.post("rejectDiff", applyState);
       }
     });
-    const model = isCurrentlyInEdit
-      ? (selectedModelByRole.edit ?? selectSelectedChatModel(stateSnapshot))
-      : selectSelectedChatModel(stateSnapshot);
+    const model = modelForSend(stateSnapshot);
 
     // The caller leaves the editor as it is, so the message is not lost
     if (!model) return "no-model";
@@ -190,6 +196,15 @@ export function sendQueuedSessionMessages(
       : queuedMessages;
     const merged = mergeQueuedMessages(chosen);
     if (!merged) return undefined;
+    // No model, and nobody looking: the messages stay queued rather than
+    // being taken and lost. On screen the queue is taken as it always was,
+    // and the screen says that no model is selected.
+    if (
+      rootGetState().session.id !== sessionId &&
+      !modelForSend(scope.getState())
+    ) {
+      return "no-model";
+    }
 
     if (chosen.length === all.length) {
       scope.dispatch(takeQueuedMessages());
