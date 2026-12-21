@@ -60,16 +60,18 @@ test("Stop while an approved tool runs: the result is kept but the agent does no
 
   // The call waits for approval; approve it as the Accept button does
   await waitFor(() => expect(toolStatus(store)).toBe("generated"));
-  void store.dispatch(callToolById({ toolCallId: "tool-call-1" }));
+  const call = store.dispatch(callToolById({ toolCallId: "tool-call-1" }));
   await toolStarted;
 
   // Stop while the tool is still running, then let it finish
   await act(async () => {
     await store.dispatch(cancelStream());
   });
+  // The call's thunk resolves after anything it would go on to do, a second
+  // request included
   await act(async () => {
     releaseTool();
-    await new Promise((r) => setTimeout(r, 300));
+    await call;
   });
 
   // The tool's result is recorded, and no second request was made
