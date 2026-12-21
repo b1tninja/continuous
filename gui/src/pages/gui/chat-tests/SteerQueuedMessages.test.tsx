@@ -8,6 +8,7 @@ import {
   getMainEditor,
   sendInputWithMockedResponse,
 } from "../../../util/test/utils";
+import { warmUpChat } from "../../../util/test/warmChat";
 import { Chat } from "../Chat";
 
 const READ_FILE_CALL: ChatMessage[] = [
@@ -92,6 +93,8 @@ async function startTurnWithRunningTool() {
     release: () => releaseTool(),
   };
 }
+
+warmUpChat();
 
 describe("Steering with queued messages", () => {
   test("Send now while a tool runs delivers the message after the tool result, in the same turn", async () => {
