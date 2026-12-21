@@ -65,6 +65,63 @@ const results = (store: any): string[] =>
     .session.history.filter((item: any) => item.message.role === "tool")
     .map((item: any) => item.message.toolCallId);
 
+describe("a reply split into messages", () => {
+  // Seen in a real session: a call with no name was answered, and a command
+  // from the same reply ended a minute later. The reply's latest message
+  // held only the first call, so the command's result was dropped and the
+  // agent waited for ever.
+  it("answers a call that ends late and sends the request", async () => {
+    const slow = call("slow", "run_terminal_command");
+    const bad = call("bad", "run_terminal_command");
+    const state = getEmptyRootState();
+    state.session.history = [
+      { message: { id: "u0", role: "user", content: "go" }, contextItems: [] },
+      {
+        message: { id: "a0", role: "assistant", content: "", toolCalls: [slow, bad] },
+        contextItems: [],
+        toolCallStates: [
+          { toolCallId: "slow", toolCall: slow, status: "done", parsedArgs: {}, output: [{ name: "T", description: "", content: "ok" }] },
+          { toolCallId: "bad", toolCall: bad, status: "errored", parsedArgs: {}, output: [{ name: "E", description: "", content: "no name" }] },
+        ],
+      },
+      { message: { id: "t0", role: "tool", content: "no name", toolCallId: "bad" }, contextItems: [] },
+      {
+        message: { id: "a1", role: "assistant", content: "", toolCalls: [bad] },
+        contextItems: [],
+        toolCallStates: [
+          { toolCallId: "bad", toolCall: bad, status: "errored", parsedArgs: {}, output: [{ name: "E", description: "", content: "no name" }] },
+        ],
+      },
+    ] as any;
+    const store = createMockStore(state);
+    await store.dispatch(streamResponseAfterToolCall({ toolCallId: "slow" }) as any);
+    expect(results(store).sort()).toEqual(["bad", "slow"]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("does not send while a call of the reply is still running", async () => {
+    const a = call("a", "ls");
+    const b = call("b", "ls");
+    const state = getEmptyRootState();
+    state.session.history = [
+      { message: { id: "u0", role: "user", content: "go" }, contextItems: [] },
+      {
+        message: { id: "a0", role: "assistant", content: "", toolCalls: [a] },
+        contextItems: [],
+        toolCallStates: [{ toolCallId: "a", toolCall: a, status: "done", parsedArgs: {}, output: [] }],
+      },
+      {
+        message: { id: "a1", role: "assistant", content: "", toolCalls: [b] },
+        contextItems: [],
+        toolCallStates: [{ toolCallId: "b", toolCall: b, status: "calling", parsedArgs: {}, output: [] }],
+      },
+    ] as any;
+    const store = createMockStore(state);
+    await store.dispatch(streamResponseAfterToolCall({ toolCallId: "a" }) as any);
+    expect(requests).toHaveLength(0);
+  });
+});
+
 describe("a reply with parallel tool calls", () => {
   // Seen in a real session: one call's result was written 1.5 s after it
   // finished (the editor's apply step). The other call's answer found every
