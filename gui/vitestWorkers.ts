@@ -70,3 +70,20 @@ export function idleThreads(before: CpuSample[], after: CpuSample[]): number {
   }
   return idle;
 }
+
+/**
+ * Whether the budget decides for this command line. Only a single run
+ * (`vitest run`, `--run`) is budgeted: in watch mode vitest's default is half
+ * the threads, which the budget would raise on an idle machine. A number given
+ * with --maxWorkers or VITEST_MAX_WORKERS decides.
+ */
+export function budgetApplies(
+  argv: string[],
+  env: { VITEST_MAX_WORKERS?: string },
+): boolean {
+  return (
+    argv.some((arg) => arg === "run" || arg === "--run") &&
+    env.VITEST_MAX_WORKERS === undefined &&
+    !argv.some((arg) => /^--(maxWorkers|max-workers)(=|$)/.test(arg))
+  );
+}

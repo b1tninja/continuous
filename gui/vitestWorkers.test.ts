@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CpuSample, idleThreads, workerBudget } from "./vitestWorkers";
+import {
+  budgetApplies,
+  CpuSample,
+  idleThreads,
+  workerBudget,
+} from "./vitestWorkers";
 
 const cpu = (busy: number, idle: number): CpuSample => ({
   times: { user: busy, nice: 0, sys: 0, idle, irq: 0 },
@@ -38,6 +43,22 @@ describe("how many gui test files run at once", () => {
         });
       }
     }
+  });
+
+  it("applies to a single run nobody chose a number for, not to watch mode", () => {
+    const vitest = ["node", "vitest.mjs"];
+    expect(budgetApplies([...vitest, "run"], {})).toBe(true);
+    expect(budgetApplies([...vitest, "--run", "src/redux"], {})).toBe(true);
+    // watch mode: vitest's own default is half the threads, less than the
+    // budget of an idle machine would be
+    expect(budgetApplies(vitest, {})).toBe(false);
+    expect(budgetApplies([...vitest, "watch"], {})).toBe(false);
+    for (const flag of ["--maxWorkers=4", "--maxWorkers", "--max-workers=4"]) {
+      expect(budgetApplies([...vitest, "run", flag], {})).toBe(false);
+    }
+    expect(budgetApplies([...vitest, "run"], { VITEST_MAX_WORKERS: "4" })).toBe(
+      false,
+    );
   });
 
   it("counts idle time across two samples, and a thread with no tick as idle", () => {

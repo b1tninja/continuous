@@ -3,22 +3,19 @@ import { availableParallelism, cpus } from "os";
 import { resolve } from "path";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
-import { idleThreads, workerBudget } from "./vitestWorkers";
+import { budgetApplies, idleThreads, workerBudget } from "./vitestWorkers";
 
 /**
- * Workers for a test run: the threads that are idle now, within the bounds of
- * vitestWorkers.ts. A quarter of a second of measuring, once, and only for a
- * test run on a machine with more than 8 threads. --maxWorkers and
- * VITEST_MAX_WORKERS decide when given, and then nothing is measured or said.
+ * Workers for a single test run: the threads that are idle now, within the
+ * bounds of vitestWorkers.ts. A quarter of a second of measuring, once, and
+ * only on a machine with more than 8 threads. Undefined leaves vitest's own
+ * default, or the number given on the command line or in VITEST_MAX_WORKERS.
  */
 async function testWorkers(): Promise<number | undefined> {
-  const chosen =
-    process.env.VITEST_MAX_WORKERS !== undefined ||
-    process.argv.some((arg) => /^--(maxWorkers|max-workers)(=|$)/.test(arg));
   const threads = availableParallelism();
   const bounded =
     workerBudget(threads, threads).workers !== workerBudget(threads, 0).workers;
-  if (chosen || !bounded) return undefined;
+  if (!bounded || !budgetApplies(process.argv, process.env)) return undefined;
   const before = cpus();
   await new Promise((done) => setTimeout(done, 250));
   const budget = workerBudget(threads, idleThreads(before, cpus()));
