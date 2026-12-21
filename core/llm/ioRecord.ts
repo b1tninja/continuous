@@ -1,4 +1,9 @@
-import type { RequestTiming, TimedValue, Usage } from "../index.js";
+import type {
+  ChatMessage,
+  RequestTiming,
+  TimedValue,
+  Usage,
+} from "../index.js";
 import { formatOutputRate } from "./outputRate.js";
 import { totalInputTokens } from "./utils/cacheStats.js";
 
@@ -250,6 +255,46 @@ export class IoMonitor {
 
 /** This process's record. Memory only. */
 export const ioMonitor = new IoMonitor();
+
+/**
+ * One request on its way to the record: counts its retries as their notices
+ * pass, and writes the request when it ends.
+ */
+export class RequestIoTally {
+  private retries = 0;
+
+  constructor(
+    private readonly provider: string,
+    private readonly model: string,
+    private readonly title: string | undefined,
+    private readonly monitor: IoMonitor = ioMonitor,
+  ) {}
+
+  /** A retry notice passed (core/llm/retryNotice.ts); its end is not a try. */
+  retryNotice(chunk: ChatMessage): void {
+    if (chunk.role === "assistant" && chunk.retryNotice !== "end") {
+      this.retries++;
+    }
+  }
+
+  /** The request ended; a request still in progress is not written. */
+  end(
+    outcome: IoOutcome | "in_progress",
+    timing: RequestTiming | undefined,
+    usage: Usage | undefined,
+  ): void {
+    if (outcome === "in_progress") return;
+    this.monitor.recordModelRequest({
+      provider: this.provider,
+      model: this.model,
+      title: this.title,
+      outcome,
+      usage,
+      timing,
+      retries: this.retries,
+    });
+  }
+}
 
 // ---------------------------------------------------------------- wording
 

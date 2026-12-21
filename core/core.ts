@@ -780,6 +780,9 @@ export class Core {
   private registerModelListHandlers() {
     const on = this.messenger.on.bind(this.messenger);
 
+    // Counts and durations per model since the app started; memory only
+    on("ioMonitor/record", () => ioMonitor.snapshot());
+
     on("models/fetch", async (msg) => {
       try {
         const models = await fetchModels(
@@ -1916,9 +1919,6 @@ export class Core {
     on("devdata/log", async (msg) => {
       void DataLogger.getInstance().logDevData(msg.data);
     });
-
-    // Counts and durations per model since the app started; memory only
-    on("ioMonitor/record", () => ioMonitor.snapshot());
 
     on("config/addModel", async (msg) => {
       const model = msg.data.model;

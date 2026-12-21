@@ -92,7 +92,7 @@ import {
   type LimitInputs,
   type MaxTokensSource,
 } from "./providerModelLimits.js";
-import { ioMonitor } from "./ioRecord.js";
+import { RequestIoTally } from "./ioRecord.js";
 import { RequestTimer, withTiming } from "./requestTiming.js";
 import { withServerTimings } from "./serverTimings.js";
 import { withResponseInfo } from "./utils/cacheStats.js";
@@ -1896,25 +1896,13 @@ export abstract class BaseLLM implements ILLM {
     // J15: what the request does and how fast, from its own stream. Started
     // again when the request goes out (after any /props probe below).
     let timer = new RequestTimer();
-    // Tries after a failed one, for the I/O record (ioRecord.ts)
-    let retries = 0;
-    const recordIo = (
-      outcome: InteractionStatus,
-      timing: RequestTiming,
-      requestUsage: Usage | undefined,
-    ) => {
-      if (outcome === "in_progress") return;
-      // Counts and durations only; memory only
-      ioMonitor.recordModelRequest({
-        provider: this.providerName,
-        model: completionOptions.model,
-        title: this.title,
-        outcome,
-        usage: requestUsage,
-        timing,
-        retries,
-      });
-    };
+    // The request's line in the I/O record (ioRecord.ts): counts and
+    // durations only, in memory only
+    const io = new RequestIoTally(
+      this.providerName,
+      completionOptions.model,
+      this.title,
+    );
 
     try {
       if (this.templateMessages) {
@@ -2007,9 +1995,7 @@ export abstract class BaseLLM implements ILLM {
           for await (const chunk of iterable) {
             // Not part of the reply: passed on, not logged or timed
             if (isRetryNoticeMessage(chunk)) {
-              if (chunk.role === "assistant" && chunk.retryNotice !== "end") {
-                retries++;
-              }
+              io.retryNotice(chunk);
               yield chunk;
               continue;
             }
@@ -2050,9 +2036,7 @@ export abstract class BaseLLM implements ILLM {
           )) {
             // Not part of the reply: passed on, not logged or timed
             if (isRetryNoticeMessage(chunk)) {
-              if (chunk.role === "assistant" && chunk.retryNotice !== "end") {
-                retries++;
-              }
+              io.retryNotice(chunk);
               yield chunk;
               continue;
             }
@@ -2092,7 +2076,7 @@ export abstract class BaseLLM implements ILLM {
         undefined,
         timing,
       );
-      recordIo(status, timing, usage);
+      io.end(status, timing, usage);
     } catch (e) {
       this._learnFromContextOverflow(e, completionOptions.model, messages);
       Logger.error(e as Error, {
@@ -2115,12 +2099,12 @@ export abstract class BaseLLM implements ILLM {
         e,
         timing,
       );
-      recordIo(status, timing, usage);
+      io.end(status, timing, usage);
       throw await this.asLocalServerError(e);
     } finally {
       if (status === "in_progress") {
         const timing = timer.finish(usage, { stopped: true });
-        recordIo(
+        io.end(
           this._logEnd(
             completionOptions.model,
             prompt,
