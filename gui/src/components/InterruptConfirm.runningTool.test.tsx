@@ -62,10 +62,13 @@ async function renderWithRunningTool(name: string, streaming = true) {
   };
 }
 
-const callStatus = (store: { getState: () => RootState }) =>
-  store
-    .getState()
-    .session.history.flatMap((item) => item.toolCallStates ?? [])[0].status;
+const rootState = (store: { getState: () => unknown }) =>
+  store.getState() as RootState;
+
+const callStatus = (store: { getState: () => unknown }) =>
+  rootState(store).session.history.flatMap(
+    (item) => item.toolCallStates ?? [],
+  )[0].status;
 
 describe("runningToolDetail", () => {
   it("names one tool or the number of tools, and the two ways to stop", () => {
@@ -84,7 +87,7 @@ describe("Stop while a tool runs", () => {
       void store.dispatch(askToStopResponse() as never);
     });
     await waitFor(() =>
-      expect(store.getState().ui.interruptConfirm?.action).toBe("stopRunning"),
+      expect(rootState(store).ui.interruptConfirm?.action).toBe("stopRunning"),
     );
     expect(
       screen.getByRole("button", { name: "Stop and end it" }),
@@ -127,7 +130,7 @@ describe("Stop while a tool runs", () => {
     });
     await waitFor(() => expect(callStatus(store)).toBe("canceled"));
     expect(requests).toEqual([["tools/cancel", { toolCallId: "t1" }]]);
-    expect(store.getState().session.isStreaming).toBe(false);
+    expect(rootState(store).session.isStreaming).toBe(false);
   });
 
   it('"Stop and end it" kills a terminal command', async () => {
@@ -157,7 +160,7 @@ describe("Stop while a tool runs", () => {
       screen.getByRole("button", { name: "Stop reply, let it finish" }).click();
     });
     await waitFor(() =>
-      expect(store.getState().session.isStreaming).toBe(false),
+      expect(rootState(store).session.isStreaming).toBe(false),
     );
     expect(callStatus(store)).toBe("calling");
     expect(requests).toEqual([]);
@@ -173,7 +176,7 @@ describe("Stop while a tool runs", () => {
       screen.getByRole("button", { name: "Keep going" }).click();
     });
     expect(callStatus(store)).toBe("calling");
-    expect(store.getState().session.isStreaming).toBe(true);
+    expect(rootState(store).session.isStreaming).toBe(true);
     expect(requests).toEqual([]);
     expect(vi.isMockFunction(console.error)).toBe(false);
   });

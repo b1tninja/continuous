@@ -1276,6 +1276,14 @@ export class Core {
    */
   private registerPolicyHandlers() {
     const on = this.messenger.on.bind(this.messenger);
+    // Not a policy handler: a method of its own would be one more statement
+    // in registerMessageHandlers, which is at its limit
+    // The person ended a running call (Stop, "end it"): tools that take an
+    // abort signal (MCP calls) stop; the others finish on their own
+    on("tools/cancel", ({ data: { toolCallId } }) => {
+      this.toolCallAborts.abort(toolCallId);
+    });
+
     on("policy/load", async () => readPolicyFile(policyFilePath()));
 
     on("policy/save", async ({ data }) => {
@@ -3031,12 +3039,6 @@ export class Core {
         }
       },
     );
-
-    // The person ended a running call (Stop, "end it"): tools that take an
-    // abort signal (MCP calls) stop; the others finish on their own
-    on("tools/cancel", ({ data: { toolCallId } }) => {
-      this.toolCallAborts.abort(toolCallId);
-    });
 
     this.registerPolicyHandlers();
 
