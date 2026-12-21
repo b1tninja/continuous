@@ -5,6 +5,7 @@ import { cancelStream } from "../../../redux/thunks/cancelStream";
 import { addAndSelectMockLlm } from "../../../util/test/config";
 import { renderWithProviders } from "../../../util/test/render";
 import { sendInputWithMockedResponse } from "../../../util/test/utils";
+import { warmUpChat } from "../../../util/test/warmChat";
 import { Chat } from "../Chat";
 
 const READ_FILE_CALL: ChatMessage[] = [
@@ -31,6 +32,8 @@ const findToolCall = (store: { getState: () => any }) =>
     .find((tc: any) => tc.toolCallId === "tool-call-1");
 const toolStatus = (store: { getState: () => any }) =>
   findToolCall(store)?.status;
+
+warmUpChat();
 
 test("Stop while an approved tool runs: the result is kept but the agent does not continue", async () => {
   const { ideMessenger, store } = await renderWithProviders(<Chat />);
