@@ -19,18 +19,39 @@ import { resumeTurn } from "./resumeTurn";
  */
 
 /**
- * The Stop button: running terminal commands are killed and the reply is
- * cancelled (LumpToolbar's "Stop" and "Stop Terminal").
+ * The Stop button: running tools are ended and the reply is cancelled
+ * (LumpToolbar's "Stop" and "Stop Terminal"). A terminal command is killed;
+ * another tool is asked to stop (`tools/cancel`: tools that take an abort
+ * signal, such as MCP calls, do) and the call is marked cancelled, whatever
+ * the tool does after that. With `leaveRunning` the tools are left alone and
+ * only the reply is cancelled: their results are kept for the next request.
  */
 export const stopResponseThunk = createAsyncThunk<
   boolean,
-  undefined,
+  { leaveRunning?: boolean } | undefined,
   ThunkApiType
->("palette/stopResponse", async (_, { dispatch, getState, extra }) => {
+>("palette/stopResponse", async (options, { dispatch, getState, extra }) => {
   const state = getState();
-  const terminals = selectToolCallsByStatus(state, "calling").filter(
+  const leaveRunning = options?.leaveRunning === true;
+  const running = leaveRunning ? [] : selectToolCallsByStatus(state, "calling");
+  const terminals = running.filter(
     (call) =>
       call.toolCall?.function?.name === BuiltInToolNames.RunTerminalCommand,
+  );
+  const others = running.filter((call) => !terminals.includes(call));
+  await Promise.all(
+    others.map(async (call) => {
+      // The call is over as far as the chat goes; the tool may still finish
+      dispatch(cancelToolCall({ toolCallId: call.toolCallId }));
+      logToolUsage(call, false, true, extra.ideMessenger);
+      try {
+        await extra.ideMessenger.request("tools/cancel", {
+          toolCallId: call.toolCallId,
+        });
+      } catch (error) {
+        console.error(`Failed to cancel tool call ${call.toolCallId}:`, error);
+      }
+    }),
   );
   await Promise.all(
     terminals.map(async (call) => {
@@ -50,7 +71,7 @@ export const stopResponseThunk = createAsyncThunk<
   );
   const streaming = getState().session.isStreaming;
   if (streaming) await dispatch(cancelStream());
-  return terminals.length > 0 || streaming;
+  return terminals.length > 0 || others.length > 0 || streaming;
 });
 
 /** Resume under a stopped, failed or interrupted turn (ResumeResponse). */

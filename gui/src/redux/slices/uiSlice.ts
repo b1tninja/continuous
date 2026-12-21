@@ -127,7 +127,7 @@ export interface PolicyExtras {
 
 /** What stopping is for: the reply alone, or a session switch over running work. */
 export type InterruptAction =
-  "stop" | "newSession" | "openSession" | "switchTab";
+  "stop" | "stopRunning" | "newSession" | "openSession" | "switchTab";
 
 export interface InterruptConfirmRequest {
   id: number;
