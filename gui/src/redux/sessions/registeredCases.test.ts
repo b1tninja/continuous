@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The first import of the app's module graph is transformed cold here: it
+// took about 30 s on a loaded machine, past the 5 s default
+vi.setConfig({ testTimeout: 120_000 });
 
 /**
  * The modules that add reducer cases from outside `sessionSlice.ts`, loaded
