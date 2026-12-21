@@ -99,6 +99,8 @@ Each file's contents are stored once, by hash, and only the files the agent writ
 
 - A file of 2 MiB or more is listed but not copied, and shown as `cannot restore (too large to keep)`.
 - Secret files (`.env`, keys) are never copied.
+- When a file the agent is about to change is not copied (too large, secret, unreadable, or the store cannot be written), the agent says so once for that file, with the reason and what to do, and still makes the change.
+- On Windows a path written with an 8.3 short name (`C:\Users\RUNNER~1\project`) is the same folder as its long name, and its files are copied like any other.
 - A session keeps at most 100 prompts with checkpoints and 64 MiB of copies. Past that the oldest prompts drop off; restoring to any prompt still listed stays exact.
 - Checkpoints of a deleted session, including one removed by `continuous clean`, are removed the next time the agent writes a file.
 - Restores write through a temporary file and a rename, so a crash leaves either the old or the new file, never half of one. Bytes are restored exactly, including line endings.
