@@ -57,12 +57,11 @@ const loaded = (id: string, callIds: string[], status: ToolStatus): Session => {
     workspaceDirectory: "",
     history: [
       {
-        message: { id: `u-${id}`, role: "user", content: "go" },
+        message: { role: "user", content: "go" },
         contextItems: [],
       },
       {
         message: {
-          id: `a-${id}`,
           role: "assistant",
           content: "",
           toolCalls: calls,
@@ -163,7 +162,7 @@ describe("a call fragment for a parked session", () => {
         ...loaded("A", [], "done"),
         history: [
           {
-            message: { id: "u-A", role: "user", content: "go" },
+            message: { role: "user", content: "go" },
             contextItems: [],
           },
         ],

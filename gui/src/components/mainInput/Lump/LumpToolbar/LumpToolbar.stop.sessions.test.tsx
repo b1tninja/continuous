@@ -20,11 +20,11 @@ const loaded = (id: string, callId: string): Session => ({
   workspaceDirectory: "",
   history: [
     {
-      message: { id: `u-${id}`, role: "user", content: "go" },
+      message: { role: "user", content: "go" },
       contextItems: [],
     },
     {
-      message: { id: `a-${id}`, role: "assistant", content: "" },
+      message: { role: "assistant", content: "" },
       contextItems: [],
       toolCallStates: [
         {
