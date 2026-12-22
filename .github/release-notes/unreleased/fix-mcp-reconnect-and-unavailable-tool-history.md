@@ -1,4 +1,0 @@
-## Fixes
-
-- An MCP server that was connected and then stopped (its process exited or its connection dropped, for example after a long idle gap) is now started again, up to 3 times with growing waits (1, 5 and 20 seconds), and a line in its entry says it was. Before, it stayed stopped until you pressed Refresh, and 30 seconds after it stopped its tools left the model's list for good with nothing to tell you. If the 3 tries do not bring it back, its entry says so and Refresh starts it. A server you turned off or refreshed in the meantime is left alone.
-- A model that wrote its tool calls as plain text ("Assistant tool call: Tool name: ... Tool Call ID: ...") instead of calling a tool no longer gets a template to copy. When an earlier call is to a tool the request does not offer, as after an MCP server's tools left the list, Bedrock requests now carry a one-line past-tense note without an id, where they carried that labelled block.
