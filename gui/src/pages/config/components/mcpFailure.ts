@@ -111,6 +111,17 @@ export function describeMcpFailure(
       connectSeconds === undefined
         ? `No answer in time (${DEFAULT_CONNECT_SECONDS} s unless the entry sets its own).`
         : `No answer after ${connectSeconds} s.`;
+    // Core names what it was waiting for. Only the server's own handshake is
+    // the server being slow; any other step is the editor or this machine.
+    const step = /connection timed out while waiting for ([^\n]+)/i.exec(
+      text,
+    )?.[1];
+    if (step && !/handshake|list of/i.test(step)) {
+      return {
+        cause: "timeout",
+        sentence: `${waited} The server was not the slow part: it was waiting for ${step.replace(/\.$/, "")}, before the server was started. Reload the window, and report this if it stays.`,
+      };
+    }
     return {
       cause: "timeout",
       sentence: `${waited} The first run of an npx server can take longer. Try again, or raise the connect timeout.`,

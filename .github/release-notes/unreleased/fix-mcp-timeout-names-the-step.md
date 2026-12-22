@@ -1,0 +1,3 @@
+## Fixes
+
+- When an MCP server "did not start" with "No answer in time", the message now says what the connection was waiting for: the editor (for the working folder or its information), the process of an earlier attempt to finish closing, the check that `node` knows `--use-system-ca`, the saved sign-in, the server's handshake, or the server's list of tools. Before, every one of them read as "the first run of an npx server can take longer", which sent you to raise the timeout when the server was not the slow part. If the editor or this machine was the stuck step, the row now says the server was not the slow part and to reload the window.

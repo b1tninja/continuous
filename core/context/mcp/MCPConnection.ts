@@ -173,6 +173,11 @@ interface ConnectAttempt {
   lost: boolean;
   /** The sign-in this attempt sends, once it has been looked up. */
   authProvider?: MCPConnectionOauthProvider;
+  /**
+   * What the attempt is waiting for now. A timeout names it, so a server that
+   * is fine but is not reached does not read as a slow server.
+   */
+  step?: string;
 }
 
 /** Thrown inside an attempt that is over, to unwind it without a message. */
@@ -794,6 +799,16 @@ class MCPConnection {
   }
 
   /** Still the attempt that decides this connection's state, and in time. */
+  /** Say what the attempt waits for while `work` runs. */
+  private async at<T>(
+    attempt: ConnectAttempt | undefined,
+    step: string,
+    work: Promise<T>,
+  ): Promise<T> {
+    if (attempt) attempt.step = step;
+    return work;
+  }
+
   private assertLive(attempt: ConnectAttempt): void {
     if (this.isStale(attempt) || attempt.timeout.signal.aborted) {
       throw new StaleAttemptError();
@@ -895,12 +910,20 @@ class MCPConnection {
    */
   private async prepare(attempt: ConnectAttempt): Promise<void> {
     // A transport a failed attempt is still closing holds the client
-    await Promise.allSettled([...this.closing]);
+    await this.at(
+      attempt,
+      "the process of the previous attempt to finish closing",
+      Promise.allSettled([...this.closing]),
+    );
     this.assertLive(attempt);
     // Reconnecting (Refresh, or after signing in) must not leave the previous
     // transport attached: the SDK refuses a second connect() otherwise.
     try {
-      await this.closeClient();
+      await this.at(
+        attempt,
+        "the previous connection to close",
+        this.closeClient(),
+      );
     } catch {
       // nothing to close, or it was already closed
     }
@@ -931,7 +954,11 @@ class MCPConnection {
     this.sawUnauthorized = false;
     // OAuth for SSE and streamable-http: if the user has signed in, hand the
     // SDK a provider so it sends the token and refreshes it when it expires.
-    attempt.authProvider = await this.getAuthProvider(attempt);
+    attempt.authProvider = await this.at(
+      attempt,
+      "the saved sign-in to be looked up",
+      this.getAuthProvider(attempt),
+    );
     this.assertLive(attempt);
 
     const vars = getTemplateVariables(JSON.stringify(this.options));
@@ -963,7 +990,13 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       await Promise.race([
         new Promise((_, reject) => {
           attempt.timeout.signal.addEventListener("abort", () => {
-            reject(new Error("Connection timed out"));
+            reject(
+              new Error(
+                attempt.step
+                  ? `Connection timed out while waiting for ${attempt.step}`
+                  : "Connection timed out",
+              ),
+            );
           });
         }),
         this.prepare(attempt).then(() =>
@@ -1075,7 +1108,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
   ): Promise<void> {
     this.assertLive(attempt);
     attempt.opened.push(transport);
-    await this.client.connect(transport, {});
+    await this.at(
+      attempt,
+      "the server to answer the MCP handshake (initialize)",
+      this.client.connect(transport, {}),
+    );
     this.assertLive(attempt);
     this.transport = transport;
   }
@@ -1186,6 +1223,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     keep: (items: T[]) => void | Promise<void>,
   ): Promise<void> {
     try {
+      attempt.step = `the server's list of ${what}`;
       const { items, warning } = await fetch();
       this.assertLive(attempt);
       if (warning) this.infos.push(warning);
@@ -1513,7 +1551,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     attempt?: ConnectAttempt,
   ): Promise<StdioClientTransport> {
     // First: a relative `envFile` is looked up from the working directory
-    const cwd = await this.resolveCwd(options.cwd);
+    const cwd = await this.at(
+      attempt,
+      "the editor to resolve the working folder",
+      this.resolveCwd(options.cwd),
+    );
     let env = stdioServerEnv(options, { cwd, commonNames: COMMONS_ENV_VARS });
     const envFile = options.envFile
       ? envFilePath(options.envFile, cwd)
@@ -1527,7 +1569,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       env.PATH = process.env.PATH;
 
       // For non-Windows platforms or WSL remotes, try to get the PATH from user shell
-      const ideInfo = await this.extras?.ide?.getIdeInfo();
+      const ideInfo = await this.at(
+        attempt,
+        "the editor to answer getIdeInfo",
+        Promise.resolve(this.extras?.ide?.getIdeInfo()),
+      );
       const isWindowsHostWithWslRemote =
         process.platform === "win32" && ideInfo?.remoteName === "wsl";
       if (process.platform !== "win32" || isWindowsHostWithWslRemote) {
@@ -1553,7 +1599,13 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     env = withSystemCaNodeOption(
       env,
       useSystemCa,
-      useSystemCa ? await nodeSupportsSystemCa(env) : false,
+      useSystemCa
+        ? await this.at(
+            attempt,
+            "the check that node knows --use-system-ca",
+            nodeSupportsSystemCa(env),
+          )
+        : false,
     );
 
     // The command and its arguments go to the transport untouched. On Windows

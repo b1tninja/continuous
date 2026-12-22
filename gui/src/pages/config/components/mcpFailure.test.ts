@@ -27,6 +27,31 @@ describe("describeMcpFailure", () => {
     expect(describeMcpFailure(raw)?.cause).toBe("timeout");
   });
 
+  it("says the editor was the slow part when a step before the server was stuck", () => {
+    const f = describeMcpFailure([
+      connect(
+        "a",
+        "Connection timed out while waiting for the editor to answer getIdeInfo",
+      ),
+    ]);
+    expect(f?.cause).toBe("timeout");
+    expect(f?.sentence).toContain("The server was not the slow part");
+    expect(f?.sentence).toContain("the editor to answer getIdeInfo");
+    expect(f?.sentence).not.toContain("npx");
+  });
+
+  it("keeps the npx hint when the server itself did not answer", () => {
+    for (const step of [
+      "the server to answer the MCP handshake (initialize)",
+      "the server's list of tools",
+    ]) {
+      const f = describeMcpFailure([
+        connect("a", `Connection timed out while waiting for ${step}`),
+      ]);
+      expect(f?.sentence, step).toContain("first run of an npx server");
+    }
+  });
+
   it("says a server stopped right after it started", () => {
     const f = describeMcpFailure([
       `${connect("a", "Connection closed")}\n\nProcess output:\nSTDERR:\nboom`,
