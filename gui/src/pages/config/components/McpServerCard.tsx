@@ -46,7 +46,7 @@ import { describeMcpStatus } from "./mcpServerStatus";
 import { openTargetFor } from "./openMcpFile";
 import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
 import { McpServerInfo } from "./McpServerInfo";
-import { McpServerLog } from "./McpServerLog";
+import { McpPanelKind, McpServerLog } from "./McpServerLog";
 
 /*
   One MCP server in the MCP servers tab: where it is saved, its state, its
@@ -861,6 +861,7 @@ export function McpServerCard({
           </Button>
         </div>
       )}
+      <McpServerLog serverId={server.id} kind={McpPanelKind.History} />
       <McpServerLog serverId={server.id} />
       {server.errors && server.errors.length > 0 && (
         <div className="mt-3 space-y-2">

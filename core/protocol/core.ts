@@ -637,6 +637,15 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     { id: string },
     { text: string; truncated: boolean; lines: number },
   ];
+  /**
+   * What happened to a server over time (connected, did not start, stopped,
+   * started again, its tools left the model's list), one line each, kept across
+   * attempts. For the History panel; empty for an unknown server.
+   */
+  "mcp/getEvents": [
+    { id: string },
+    { text: string; truncated: boolean; lines: number },
+  ];
   "mcp/getPrompt": [
     {
       serverName: string;

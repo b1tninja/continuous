@@ -80,6 +80,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "mcp/setServerEnabled",
     "mcp/approveTools",
     "mcp/getLog",
+    "mcp/getEvents",
     "mcp/listTemplates",
     "mcp/parsePaste",
     "mcp/analyzeLaunch",

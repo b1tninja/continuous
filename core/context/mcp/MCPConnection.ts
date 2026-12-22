@@ -85,6 +85,13 @@ import {
   type ApprovalEvents,
 } from "./mcpToolPins";
 import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
+import {
+  eventDuration,
+  McpEventHistory,
+  McpEventKind,
+  type McpEventView,
+} from "./lifecycleEvents";
+import { getMcpEventSink } from "./mcpEventFile";
 import { StdioLogBuffer, StdioLogView } from "./stdioLog";
 import { stallAwareTimeout } from "./stallAwareTimeout";
 import { StdioOutputBuffer } from "./stdioOutput";
@@ -231,6 +238,7 @@ class MCPConnection {
 
   set status(next: MCPConnectionStatus) {
     const was = this._status;
+    if (next !== was) this.noteTransition(was, next);
     if (was === "connected" && next !== "connected" && next !== "disabled") {
       // Read before the reconnect clears the lists (connectClient); copies,
       // since a stop pushes its message onto the live errors next
@@ -259,6 +267,97 @@ class MCPConnection {
     }
     if (next === "connected") this.connectedAt = Date.now();
     this._status = next;
+  }
+
+  /**
+   * What happened to this server over time, kept across attempts (a
+   * connection's errors and log are cleared by the next attempt). See
+   * lifecycleEvents.ts.
+   */
+  public readonly events = new McpEventHistory();
+  /** When the attempt now running began; 0 when none has. */
+  private connectingAt = 0;
+  /** The reason for the next status change, set just before it. */
+  private pendingEventDetail: string | undefined;
+
+  /** One thing that happened, to the history and, if one is set, the file. */
+  recordEvent(
+    kind: McpEventKind,
+    extra: { detail?: string; durationMs?: number } = {},
+  ): void {
+    try {
+      const at = Date.now();
+      const event = this.events.add(kind, extra, at);
+      // The file keeps every occurrence; only the in-memory view counts repeats
+      getMcpEventSink()?.write(
+        { id: this.options.id, name: this.options.name },
+        {
+          at,
+          lastAt: at,
+          kind,
+          detail: event.detail,
+          durationMs: extra.durationMs,
+          count: 1,
+        },
+      );
+    } catch {
+      // a log never breaks a connection
+    }
+  }
+
+  /** The history as the card shows it. */
+  getEventView(): McpEventView {
+    return this.events.view();
+  }
+
+  private noteTransition(
+    was: MCPConnectionStatus,
+    next: MCPConnectionStatus,
+  ): void {
+    const now = Date.now();
+    const detail = this.pendingEventDetail;
+    this.pendingEventDetail = undefined;
+    const took = this.connectingAt ? now - this.connectingAt : undefined;
+    switch (next) {
+      case "connecting":
+        // No event of its own: the outcome (connected, did not start) carries
+        // how long the attempt took, and a server retried every few seconds
+        // would otherwise alternate two lines that never merge
+        this.connectingAt = now;
+        break;
+      case "connected":
+        this.connectingAt = 0;
+        this.recordEvent(McpEventKind.Connected, { durationMs: took });
+        break;
+      case "error":
+        this.connectingAt = 0;
+        if (was === "connected") {
+          this.recordEvent(McpEventKind.Stopped, {
+            detail,
+            durationMs: this.connectedAt ? now - this.connectedAt : undefined,
+          });
+        } else {
+          this.recordEvent(McpEventKind.Failed, { detail, durationMs: took });
+        }
+        break;
+      case "disabled":
+        this.connectingAt = 0;
+        this.recordEvent(McpEventKind.Disabled);
+        break;
+      case "not-connected":
+        this.connectingAt = 0;
+        if (was === "connected" || was === "connecting") {
+          this.recordEvent(McpEventKind.Disconnected, { detail });
+        }
+        break;
+    }
+  }
+
+  /** The tools of a server that has not come back left the model's list. */
+  noteToolsLeft(): void {
+    this.recordEvent(McpEventKind.ToolsLeft, {
+      detail: "the server was not back within the hold",
+    });
   }
 
   /**
@@ -1097,6 +1196,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       errorMessage += `\n\nProcess output:\nSTDERR:\n${this.stdioStderr.render(this.stdioEnv)}`;
     }
 
+    // Without the "Failed to connect" lead-in and the process output, which
+    // are on the card; the history keeps the reason in a line
+    this.pendingEventDetail = errorMessage
+      .replace(/^Failed to connect to "[^"]*"\s*/, "")
+      .split("\n\nProcess output:")[0];
     this.status = "error";
     this.errors.push(errorMessage);
   }
@@ -1382,11 +1486,17 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     clearTimeout(this.reconnectTimer);
     const delay = MCP_AUTO_RECONNECT_DELAYS_MS[this.reconnectTries];
     if (delay === undefined) {
+      this.recordEvent(McpEventKind.GaveUp, {
+        detail: `stopped ${MCP_AUTO_RECONNECT_DELAYS_MS.length} times in a row; Refresh starts it`,
+      });
       this.infos.push(
         `MCP server ${this.options.name} stopped ${MCP_AUTO_RECONNECT_DELAYS_MS.length} times in a row and was started again each time. Use Refresh to start it.`,
       );
       return;
     }
+    this.recordEvent(McpEventKind.ReconnectScheduled, {
+      detail: `try ${this.reconnectTries + 1} of ${MCP_AUTO_RECONNECT_DELAYS_MS.length} in ${eventDuration(delay)}`,
+    });
     const id = this.attemptId;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
@@ -1410,6 +1520,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
   /** A connected server went away. `scheduleReconnect` starts it again. */
   private reportServerStopped(): void {
+    this.pendingEventDetail = SERVER_STOPPED;
     this.status = "error";
     let message = `MCP server ${this.options.name}: ${SERVER_STOPPED}`;
     const output = this.getCapturedStderr().trimEnd();

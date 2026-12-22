@@ -26,6 +26,7 @@ import {
   missingSecretSummary,
   otherErrors,
 } from "../../../../util/missingSecrets";
+import { configErrorDestination } from "../../../../util/configErrorDestination";
 
 export function BlockSettingsTopToolbar() {
   const navigate = useNavigate();
@@ -48,6 +49,13 @@ export function BlockSettingsTopToolbar() {
 
   const missingSecrets = missingSecretsFromErrors(configError);
   const otherConfigErrors = otherErrors(configError);
+  // An error about an MCP server leads to the servers page, not the config file
+  const errorDestination = configErrorDestination(
+    otherConfigErrors,
+    missingSecrets.length > 0
+      ? missingSecretSummary(missingSecrets)
+      : undefined,
+  );
   // Only a missing key is wrong: say which one, and offer the fix right here.
   // Any other error keeps today's behaviour (open the Configs tab).
   const onlyMissingSecrets =
@@ -114,22 +122,15 @@ export function BlockSettingsTopToolbar() {
         )}
 
         {shouldShowError && !onlyMissingSecrets && (
-          <ToolTip
-            delayShow={700}
-            content={
-              missingSecrets.length > 0
-                ? `${missingSecretSummary(missingSecrets)}. View configuration errors`
-                : "View configuration errors"
-            }
-          >
+          <ToolTip delayShow={700} content={errorDestination.tooltip}>
             <div
               role="button"
               tabIndex={0}
-              onClick={() => navigate(CONFIG_ROUTES.CONFIGS)}
+              onClick={() => navigate(errorDestination.route)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  navigate(CONFIG_ROUTES.CONFIGS);
+                  navigate(errorDestination.route);
                 }
               }}
               data-testid="block-settings-toolbar-icon-error"
