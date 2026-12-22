@@ -116,6 +116,14 @@ export function describeMcpFailure(
     const step = /connection timed out while waiting for ([^\n]+)/i.exec(
       text,
     )?.[1];
+    // Or says this window was held up: the time was not the server's
+    const held = /held up for (\d+) s while this ran/i.exec(text)?.[1];
+    if (held) {
+      return {
+        cause: "timeout",
+        sentence: `${waited} This window was busy for ${held} s of that, so the server may be fine. Reload the window, and try again.`,
+      };
+    }
     if (step && !/handshake|list of/i.test(step)) {
       return {
         cause: "timeout",

@@ -40,6 +40,19 @@ describe("describeMcpFailure", () => {
     expect(f?.sentence).not.toContain("npx");
   });
 
+  it("says the window was busy when core says it was held up, not that the server is slow", () => {
+    const f = describeMcpFailure([
+      connect(
+        "a",
+        "Connection timed out while waiting for the server to answer the MCP handshake (initialize)\n\nThis window was held up for 25 s while this ran, so the server may be fine. Reload the window if it keeps happening.",
+      ),
+    ]);
+    expect(f?.cause).toBe("timeout");
+    expect(f?.sentence).toContain("This window was busy for 25 s");
+    expect(f?.sentence).toContain("the server may be fine");
+    expect(f?.sentence).not.toContain("npx");
+  });
+
   it("keeps the npx hint when the server itself did not answer", () => {
     for (const step of [
       "the server to answer the MCP handshake (initialize)",
