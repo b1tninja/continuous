@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+
 import { describe, expect, it } from "vitest";
 
 import type { InternalMcpOptions } from "../..";
@@ -41,7 +43,8 @@ describe("a timeout names the step it was stuck on", () => {
 
   it("the editor not answering for its information", async () => {
     const conn = new MCPConnection(
-      { ...options, cwd: "C:\\absolute\\folder" } as InternalMcpOptions,
+      // absolute on every platform: the folder step must not need the editor
+      { ...options, cwd: tmpdir() } as InternalMcpOptions,
       { ide: ide() },
     );
     const text = await failure(conn);
