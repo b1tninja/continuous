@@ -914,7 +914,14 @@ class MCPConnection {
       tools: this.tools,
       status: this.status,
       isProtectedResource: this.isProtectedResource,
-      statusSince: this.statusSince || undefined,
+      // Not while connected: what a connected server offers must read the
+      // same after it drops and comes back inside the hold (offeredView), or
+      // the config reloads and the model's tool list changes for nothing. The
+      // page needs it only for a server that is down.
+      statusSince:
+        this.status !== "connected" && this.statusSince
+          ? this.statusSince
+          : undefined,
     };
   }
 

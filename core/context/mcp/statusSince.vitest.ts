@@ -51,4 +51,16 @@ describe("a server's status says since when it has had it", () => {
     c.status = "connecting";
     expect(c.getStatus().statusSince).toBe(down + 30_000);
   });
+
+  it("is not given while connected, so a server that returns reads as it did", () => {
+    const c = new MCPConnection(options);
+    c.status = "connected";
+    const before = JSON.stringify(c.getStatus());
+    vi.advanceTimersByTime(60_000);
+    c.status = "error";
+    vi.advanceTimersByTime(5_000);
+    c.status = "connected";
+    expect(c.getStatus().statusSince).toBeUndefined();
+    expect(JSON.stringify(c.getStatus())).toBe(before);
+  });
 });
