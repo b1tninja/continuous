@@ -1,4 +1,5 @@
 import { act, screen } from "@testing-library/react";
+import { useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { MockIdeMessenger } from "../../../../context/MockIdeMessenger";
@@ -7,6 +8,7 @@ import {
   setConfigResult,
 } from "../../../../redux/slices/configSlice";
 import { setupStore } from "../../../../redux/store";
+import { CONFIG_ROUTES } from "../../../../util/navigation";
 import { renderWithProviders } from "../../../../util/test/render";
 import { BlockSettingsTopToolbar } from "./BlockSettingsTopToolbar";
 
@@ -124,6 +126,79 @@ describe("rules, tools and models shortcuts at narrow widths", () => {
     await user.tab();
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Configure rules" }),
+    );
+  });
+});
+
+const mcpError = (server: string) => ({
+  fatal: false,
+  message: `Failed to connect to "${server}"`,
+  action: { kind: "openMcpServers" as const, server },
+});
+
+function Where() {
+  return <div data-testid="where">{useLocation().pathname}</div>;
+}
+
+async function setupWithLocation(errors: any[] | undefined) {
+  const ideMessenger = new MockIdeMessenger();
+  const store = setupStore({ ideMessenger });
+  const view = await renderWithProviders(
+    <>
+      <BlockSettingsTopToolbar />
+      <Where />
+    </>,
+    { store, mockIdeMessenger: ideMessenger },
+  );
+  await act(async () => {
+    store.dispatch(
+      setConfigResult({
+        config: EMPTY_CONFIG,
+        errors,
+        configLoadInterrupted: false,
+      }),
+    );
+  });
+  return view;
+}
+
+describe("the warning triangle for an MCP server that did not start", () => {
+  it("opens the MCP servers page, not the Configs page", async () => {
+    const { user } = await setupWithLocation([mcpError("Datadog")]);
+    await user.click(screen.getByTestId("block-settings-toolbar-icon-error"));
+    expect(screen.getByTestId("where").textContent).toBe(
+      new URL(CONFIG_ROUTES.MCP, "http://x").pathname,
+    );
+  });
+
+  it("works from the keyboard too", async () => {
+    const { user } = await setupWithLocation([mcpError("Datadog")]);
+    screen.getByTestId("block-settings-toolbar-icon-error").focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByTestId("where").textContent).toBe(
+      new URL(CONFIG_ROUTES.MCP, "http://x").pathname,
+    );
+  });
+
+  it("still opens the Configs page for an error that is not about a server", async () => {
+    const { user } = await setupWithLocation([
+      mcpError("Datadog"),
+      { fatal: false, message: "bad yaml" },
+    ]);
+    await user.click(screen.getByTestId("block-settings-toolbar-icon-error"));
+    expect(screen.getByTestId("where").textContent).toBe(
+      new URL(CONFIG_ROUTES.CONFIGS, "http://x").pathname,
+    );
+  });
+
+  it("still opens the Configs page when a missing key comes with a server's error", async () => {
+    const { user } = await setupWithLocation([
+      secretError,
+      mcpError("Datadog"),
+    ]);
+    await user.click(screen.getByTestId("block-settings-toolbar-icon-error"));
+    expect(screen.getByTestId("where").textContent).toBe(
+      new URL(CONFIG_ROUTES.CONFIGS, "http://x").pathname,
     );
   });
 });
