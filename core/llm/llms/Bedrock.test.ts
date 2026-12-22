@@ -1463,13 +1463,22 @@ describe("Bedrock", () => {
       const availableTools = new Set<string>();
       const converted = bedrock["_convertMessages"](messages, availableTools);
 
+      // A note in the past tense: no "Tool name:" or id for the model to copy
+            const text = (
+        converted[1] as unknown as { content: { text: string }[] }
+      ).content[0].text;
+      expect(text).toContain('called the tool "unavailable_tool"');
+      expect(text).toContain('{"arg":"value"}');
+      expect(text).not.toContain("Tool name:");
+      expect(text).not.toContain("Tool Call ID");
+      expect(text).not.toContain("tool-1");
       expect(converted).toEqual([
         { role: "user", content: [{ text: "Use a tool" }] },
         {
           role: "assistant",
           content: [
             {
-              text: expect.stringContaining("Assistant tool call:"),
+              text: expect.stringContaining("is not offered in this request"),
             },
           ],
         },
