@@ -1,4 +1,0 @@
-## Fixes
-
-- A running subagent's clock no longer makes the conversation jump. Its run time and "last activity" counter moved out of the card's header, where they redrew every second in a row that could wrap, and now sit in the column beside the message time. Digits are fixed-width and each part reserves its usual room, so a tick moves nothing and the scrollbar stops appearing and disappearing. The generic running-time counter on other tools uses fixed-width digits too.
-- The "Nothing new for a while" line that appeared under a quiet subagent after 2 minutes, and vanished at the next activity, is gone: that added and removed a whole line. The counter turns the warning colour instead, and the explanation (a long model call can be quiet, Stop ends the run) is in its tooltip and read out to screen readers.
