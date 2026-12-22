@@ -3208,6 +3208,12 @@ export type MCPServerStatus = InternalMcpOptions & {
   errors: string[];
   infos: string[];
   isProtectedResource: boolean;
+  /**
+   * When `status` last changed (ms since the epoch). Undefined for a server
+   * whose status has not changed since core started; the page then says
+   * nothing about how long.
+   */
+  statusSince?: number;
   prompts: MCPPrompt[];
   tools: MCPTool[];
   resources: MCPResource[];

@@ -277,6 +277,8 @@ class MCPConnection {
   public readonly events = new McpEventHistory();
   /** When the attempt now running began; 0 when none has. */
   private connectingAt = 0;
+  /** When `status` last changed; 0 before the first change. */
+  private statusSince = 0;
   /** The reason for the next status change, set just before it. */
   private pendingEventDetail: string | undefined;
 
@@ -315,6 +317,7 @@ class MCPConnection {
     next: MCPConnectionStatus,
   ): void {
     const now = Date.now();
+    this.statusSince = now;
     const detail = this.pendingEventDetail;
     this.pendingEventDetail = undefined;
     const took = this.connectingAt ? now - this.connectingAt : undefined;
@@ -911,6 +914,7 @@ class MCPConnection {
       tools: this.tools,
       status: this.status,
       isProtectedResource: this.isProtectedResource,
+      statusSince: this.statusSince || undefined,
     };
   }
 
