@@ -1,0 +1,3 @@
+## Fixes
+
+- Walking the folders of a big workspace no longer holds the editor's extension host up for seconds. The walk (used to find colocated rules, build file lists and similar) serves most folders from a cache, so most of its loop was CPU work with no real wait in it; nothing else in the host could run until it ended, including every MCP server's connection timer and the replies from their processes. It now lets go of the thread after each 8 ms of work, so a due timer or a waiting reply runs in between. The files it returns, and their order, are unchanged. In saved profiles from one machine this was the second largest source of Continuous holding the host up, about 13% after token counting.

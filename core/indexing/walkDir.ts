@@ -3,6 +3,7 @@ import ignore, { Ignore } from "ignore";
 import type { FileType, IDE } from "..";
 
 import { joinPathsToUri } from "../util/uri";
+import { createYielder } from "../util/yieldToEventLoop";
 import { IGNORE_FILES } from "../util/workspaceDirs";
 import { getGlobalContinueIgArray } from "./continueignore";
 import { defaultIgnoreFileAndDir, gitIgArrayFromFile } from "./ignore";
@@ -122,6 +123,11 @@ class DFSWalker {
       ignoreContexts: [],
     };
     const stack = [rootContext];
+    // The listings and ignore rules come from a cache, so most of this loop is
+    // CPU work with no real wait in it: without letting go now and then it
+    // held the extension host up for seconds in a big workspace, and no timer
+    // (an MCP server's connection timeout) or reply could run meanwhile
+    const maybeYield = createYielder();
 
     for (let cur = stack.pop(); cur; cur = stack.pop()) {
       // Previous no caching approach:
@@ -192,6 +198,7 @@ class DFSWalker {
       ignoreFileTime += Date.now() - section;
 
       for (const entry of entries) {
+        await maybeYield();
         if (this.entryIsSymlink(entry)) {
           // If called from the root, a symlink either links to a real file in this repository,
           // and therefore will be walked OR it links to something outside of the repository and
