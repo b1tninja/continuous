@@ -109,6 +109,19 @@ export const MCP_RECONNECT_GRACE_MS = 30_000;
  */
 export const MCP_CALL_RECONNECT_WAIT_MS = 15_000;
 
+/**
+ * A server that was connected and stopped (its process exited, its connection
+ * dropped) is started again after each of these waits, then left stopped for
+ * the person to refresh. Without it its tools leave the model's list at the
+ * end of the grace for good, and nothing says so.
+ */
+export const MCP_AUTO_RECONNECT_DELAYS_MS: readonly number[] = [
+  1_000, 5_000, 20_000,
+];
+
+/** Connected this long before it stopped: the tries start again from the first. */
+export const MCP_STABLE_AFTER_MS = 60_000;
+
 /** What a local server gets from the editor's environment besides PATH and its own `env`. */
 export const COMMONS_ENV_VARS = [
   "HOME",
@@ -241,6 +254,7 @@ class MCPConnection {
       // Connected again: the live lists answer. Turned off: nothing is held.
       this.lastConnected = undefined;
     }
+    if (next === "connected") this.connectedAt = Date.now();
     this._status = next;
   }
 
@@ -349,6 +363,11 @@ class MCPConnection {
   private closedTransports = new WeakSet<object>();
   /** The latest attempt, so `dispose` can close what it opened. */
   private currentAttempt: ConnectAttempt | undefined;
+  /** When the server last became connected, for `scheduleReconnect`. */
+  private connectedAt = 0;
+  /** Automatic reconnects made since the server was last stable. */
+  private reconnectTries = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   /** The `envFile` the running process was started with, and its state then. */
   private envFileAtStart: { path: string; stamp: string } | undefined;
   private stdioStderr = new StdioOutputBuffer();
@@ -1328,11 +1347,52 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       if (this.closingTransport && this.closingTransport !== transport) return;
       if (this.isStale(attempt)) return;
       attempt.lost = true;
-      if (this.status === "connected") this.reportServerStopped();
+      if (this.status === "connected") {
+        const wasStableFor = Date.now() - this.connectedAt;
+        this.reportServerStopped();
+        this.scheduleReconnect(wasStableFor >= MCP_STABLE_AFTER_MS);
+      }
     };
   }
 
-  /** A connected server went away. No reconnect: Refresh starts it again. */
+  /**
+   * Start a server that stopped again, a few times, with growing waits. Not
+   * when the person turned it off or refreshed it meanwhile (a new attempt
+   * owns the state then), and not for good once the tries are used: the
+   * person's Refresh starts it after that.
+   */
+  private scheduleReconnect(stable: boolean): void {
+    if (stable) this.reconnectTries = 0;
+    clearTimeout(this.reconnectTimer);
+    const delay = MCP_AUTO_RECONNECT_DELAYS_MS[this.reconnectTries];
+    if (delay === undefined) {
+      this.infos.push(
+        `MCP server ${this.options.name} stopped ${MCP_AUTO_RECONNECT_DELAYS_MS.length} times in a row and was started again each time. Use Refresh to start it.`,
+      );
+      return;
+    }
+    const id = this.attemptId;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      // Refreshed, turned off or removed since: that owns the server now
+      if (id !== this.attemptId || this._status !== "error") return;
+      if (this.options.projectTrust === "required") return;
+      this.reconnectTries++;
+      void this.connectClient(true, new AbortController().signal)
+        .then(() => {
+          if (this._status === "connected") {
+            this.infos.push(
+              `MCP server ${this.options.name} stopped and was started again.`,
+            );
+          }
+        })
+        .catch(() => {});
+    }, delay);
+    // Never keeps the process alive
+    (this.reconnectTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** A connected server went away. `scheduleReconnect` starts it again. */
   private reportServerStopped(): void {
     this.status = "error";
     let message = `MCP server ${this.options.name}: ${SERVER_STOPPED}`;
