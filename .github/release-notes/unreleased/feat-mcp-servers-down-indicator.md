@@ -1,0 +1,4 @@
+## New
+
+- A plug with a slash appears above the chat while an MCP server is down (its connection failed or it stopped), with a count when there is more than one. Hover for the servers and how long each has been down ("Datadog (down 12 min), Wiz (down 3 min)"); a server that needs you to sign in says so; click to open the MCP servers page, where each one has its reason, History and Try again. It is gone when every server is up, off or starting. Before, a server that stopped was only a warning triangle that said "View configuration errors", mixed with real problems in the config file. The triangle no longer repeats a problem the plug already shows, and stays for everything else: a config error, a missing key, or a notice about a server that is running.
+- Each server's status now says when it last changed, which is what the plug uses for "down 12 min".

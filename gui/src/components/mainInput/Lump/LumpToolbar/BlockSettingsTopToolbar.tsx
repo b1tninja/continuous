@@ -27,6 +27,11 @@ import {
   otherErrors,
 } from "../../../../util/missingSecrets";
 import { configErrorDestination } from "../../../../util/configErrorDestination";
+import {
+  serversDown,
+  withoutErrorsOfServersDown,
+} from "../../../../util/serversDown";
+import { ServersDownButton } from "./ServersDownButton";
 
 export function BlockSettingsTopToolbar() {
   const navigate = useNavigate();
@@ -35,7 +40,14 @@ export function BlockSettingsTopToolbar() {
   const dispatch = useAppDispatch();
   const { selectedProfile } = useAuth();
 
-  const configError = useAppSelector((store) => store.config.configError);
+  const rawConfigError = useAppSelector((store) => store.config.configError);
+  const mcpStatuses = useAppSelector(
+    (store) => store.config.config.mcpServerStatuses,
+  );
+  const down = serversDown(mcpStatuses);
+  // A server that is down is shown by its own indicator; the triangle is for
+  // the rest (a config problem, a missing key, a notice about a running server)
+  const configError = withoutErrorsOfServersDown(rawConfigError, down);
   const ideMessenger = useContext(IdeMessengerContext);
 
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
@@ -100,6 +112,7 @@ export function BlockSettingsTopToolbar() {
   return (
     <div className="flex flex-1 flex-wrap items-center justify-between gap-1 md:gap-3">
       <div className="flex items-center gap-1">
+        {down.length > 0 && <ServersDownButton down={down} />}
         {shouldShowError && onlyMissingSecrets && (
           <ToolTip
             delayShow={700}
