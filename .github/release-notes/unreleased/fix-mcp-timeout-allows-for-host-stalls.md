@@ -1,0 +1,3 @@
+## Fixes
+
+- An MCP server could "time out" because the window itself was busy, not because the server was slow. The extension host runs on one thread; when something there blocks it for a while, the connection's 20 second timer can fire before a reply the server already sent is read, so a healthy server fails with "No answer in time". A timer that fires late now gives the connection the time the window was held up, up to three times. An attempt that still fails says how long the window was held up ("so the server may be fine, reload the window"), and the row says the window was busy instead of blaming the server. A server that really is silent still fails on time.

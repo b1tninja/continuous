@@ -86,6 +86,7 @@ import {
 } from "./mcpToolPins";
 import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
 import { StdioLogBuffer, StdioLogView } from "./stdioLog";
+import { stallAwareTimeout } from "./stallAwareTimeout";
 import { StdioOutputBuffer } from "./stdioOutput";
 import { nodeSupportsSystemCa, withSystemCaNodeOption } from "./stdioSystemCa";
 import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
@@ -191,6 +192,8 @@ interface ConnectAttempt {
    * is fine but is not reached does not read as a slow server.
    */
   step?: string;
+  /** How long this process was held up while the attempt ran (stallAwareTimeout). */
+  stalledMs?: number;
 }
 
 /** Thrown inside an attempt that is over, to unwind it without a message. */
@@ -1000,20 +1003,33 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
   /** Prepare, connect and load the lists within the timeout, or record why not. */
   private async connectWithTimeout(attempt: ConnectAttempt): Promise<void> {
-    const connectionTimeout = setTimeout(
-      () => attempt.timeout.abort(),
-      this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
-    );
+    // Not a plain timer: when this process was held up, the time it was
+    // blocked is not the server's silence, and is given back (stallAwareTimeout)
+    const connectionTimeout = stallAwareTimeout({
+      ms: this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
+      onStall: ({ lateMs }) =>
+        this.logEvent(
+          `This window was held up for ${Math.round(lateMs / 1000)} s while connecting; the connection gets that time back.`,
+        ),
+      onExpire: ({ stalledMs }) => {
+        attempt.stalledMs = stalledMs;
+        attempt.timeout.abort();
+      },
+    });
 
     try {
       await Promise.race([
         new Promise((_, reject) => {
           attempt.timeout.signal.addEventListener("abort", () => {
+            const stalled = attempt.stalledMs ?? 0;
             reject(
               new Error(
-                attempt.step
+                (attempt.step
                   ? `Connection timed out while waiting for ${attempt.step}`
-                  : "Connection timed out",
+                  : "Connection timed out") +
+                  (stalled >= 1_000
+                    ? `\n\nThis window was held up for ${Math.round(stalled / 1000)} s while this ran, so the server may be fine. Reload the window if it keeps happening.`
+                    : ""),
               ),
             );
           });
@@ -1025,7 +1041,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     } catch (error) {
       await this.failAttempt(attempt, error, !!attempt.authProvider);
     } finally {
-      clearTimeout(connectionTimeout);
+      connectionTimeout.cancel();
       if (attempt.id === this.attemptId) {
         this.connectionPromise = null;
       }
