@@ -1,6 +1,5 @@
 import type { AssistantUnrolled as AssistantConfig } from "@continuedev/config-yaml";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { mcpCallReady } from "core/context/mcp/mcpCallReady.js";
 import type { McpHealthRecorder } from "core/context/mcp/mcpHealth.js";
 import { connectModernIfSupported } from "core/context/mcp/mcpModernConnect.js";
 import type { McpPendingApproval } from "core/tools/roleTools.js";
@@ -37,7 +36,7 @@ import {
   markConnectFailed,
   offeredState,
   publishedInfos,
-  reconnectReadiness,
+  waitForReconnect,
   recorderOf,
   setConnectionStatus,
   startAfter,
@@ -368,26 +367,20 @@ export class MCPService
    * and no other. Without it the name must belong to exactly one connected
    * server: when two offer it the call is refused, because running "whichever
    * connected first" is how an approval card and the executed server differ.
+   * `signal` is the turn's stop: a wait for a reconnect ends when it aborts.
    */
   public async runTool(
     name: string,
     args: Record<string, any>,
     serverName?: string,
-    /** The turn's stop signal: a wait for a reconnect ends when it aborts */
     signal?: AbortSignal,
   ) {
     const owner = toolOwner([...this.connections.values()], name, serverName);
     if (owner) {
       const ownerName = owner.config!.name;
-      // Its server is connecting again: wait for it, within a bound, and
-      // answer with the server's name and state if it does not come back
-      // (core/context/mcp/mcpCallReady.ts, as in the editor)
-      await mcpCallReady(
-        reconnectReadiness(ownerName, () => this.connections.get(ownerName)),
-        name,
-        undefined,
-        signal,
-      );
+      // Its server is connecting again: wait for it, within a bound, until
+      // `signal` aborts (core/context/mcp/mcpCallReady.ts, as in the editor)
+      await waitForReconnect(this.connections, ownerName, name, signal);
       return await this.withTokenRefresh(ownerName, async () => {
         const conn = this.connections.get(ownerName);
         if (!conn?.client) {
