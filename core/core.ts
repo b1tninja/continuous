@@ -849,7 +849,11 @@ export class Core {
       ].some(
         (m) =>
           !!m &&
-          needsCommunityPrice({ provider: m.providerName, model: m.model }),
+          needsCommunityPrice({
+            provider: m.providerName,
+            model: m.model,
+            apiBase: m.apiBase,
+          }),
       );
     };
     if (!underTestRunner()) {

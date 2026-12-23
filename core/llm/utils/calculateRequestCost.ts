@@ -521,8 +521,10 @@ function tokenPricing(input: number, output: number): ModelPricing {
  * bedrock-mantle provider prices through this table too. Keys are the model
  * ID without a geography prefix (`us.`, `eu.`, `apac.`, `global.`) and
  * without the `-v1:0`, `-1:0` or `-instruct-v1:0` tail, which the match
- * ignores. Nova Premier has no row: it is retired. Qwen3 Next 80B A3B has
- * only flex and priority rows in the Price List and stays unpriced.
+ * ignores. Nova Premier has no row: it is retired. Qwen3 Next 80B A3B had
+ * only flex and priority rows in the Price List when the table was written and
+ * stays unpriced. Every Bedrock model ID the repository knows that has no row
+ * here is listed, with the reason, in bedrockCataloguePrices.vitest.ts.
  */
 const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
   { id: "deepseek.v3.2", pricing: tokenPricing(0.62, 1.85) },
@@ -569,6 +571,13 @@ const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
     id: "mistral.mistral-large-3-675b-instruct",
     pricing: tokenPricing(0.5, 1.5),
   },
+  // Ministral 3: the `USE1-Ministral-3-<size>-Instruct-input-tokens` and
+  // `-output-tokens` rows (offer version 20261211204013, published
+  // 2026-12-11, read 2026-12-20): $0.0002, $0.00015 and $0.0001 per 1K tokens,
+  // the same in and out. The `-mantle-...-standard` rows carry the same prices.
+  { id: "mistral.ministral-3-14b", pricing: tokenPricing(0.2, 0.2) },
+  { id: "mistral.ministral-3-8b", pricing: tokenPricing(0.15, 0.15) },
+  { id: "mistral.ministral-3-3b", pricing: tokenPricing(0.1, 0.1) },
   { id: "meta.llama4-maverick-17b", pricing: tokenPricing(0.24, 0.97) },
   { id: "meta.llama4-scout-17b", pricing: tokenPricing(0.17, 0.66) },
   { id: "moonshotai.kimi-k2.5", pricing: tokenPricing(0.6, 3.0) },
