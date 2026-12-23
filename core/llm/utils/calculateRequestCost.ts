@@ -60,7 +60,9 @@ export const AWS_PRICE_LIST_SOURCE: PriceSource = {
   kind: "curated",
   label: "AWS Price List, us-east-1 on-demand",
   url: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
-  asOf: "2026-11-08",
+  // Offer version 20261222070400 (published 2026-12-22): every row of NOVA_PRICING
+  // and BEDROCK_PRICING was compared with it on this date
+  asOf: "2026-12-23",
 };
 
 export interface CostBreakdown {
@@ -220,8 +222,10 @@ function continuesWithMinorVersion(rest: string): boolean {
  * On Bedrock the endpoint type is the prefix of the model ID: the geographic
  * ones (`us.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`) carry the premium and
  * `global.` does not. `us-gov.` is GovCloud, which is priced separately, so it
- * is left at list. A bare ID with `crossRegionInference` set is prefixed later,
- * at request time, so it cannot be seen here and stays at list.
+ * is left at list. A bare Claude or GPT ID with `crossRegionInference` set is
+ * prefixed later, at request time, so it cannot be seen here and stays at
+ * list. A bare Grok, Ergo or Kimi K3 ID is the in-region endpoint (see
+ * BEDROCK_BARE_ID).
  *
  * Only `us.` was seen in billing data; the other prefixes follow the vendor's
  * statement and are not measured.
@@ -232,7 +236,13 @@ function continuesWithMinorVersion(rest: string): boolean {
  */
 const BEDROCK_GEO_PROFILE_FACTOR = 1.1;
 const BEDROCK_GEO_PREFIX =
-  /^(?:us|eu|apac|jp|au|ca)\.(anthropic|openai|xai)\.(.+)$/i;
+  /^(?:us|eu|apac|jp|au|ca)\.(anthropic|openai|xai|amazon|moonshotai)\.(.+)$/i;
+/**
+ * A bare ID of these vendors is served in the region it is called in, which the
+ * AWS Price List's `-mantle-...-standard` rows price at 1.1 times the
+ * `-global-standard` rows that a `global.` profile bills.
+ */
+const BEDROCK_BARE_ID = /^(xai|amazon|moonshotai)\.(.+)$/i;
 /** Normalized IDs of the Claude models the premium applies to: 4.5 and later. */
 const REGIONAL_PREMIUM_MODELS =
   /^claude-(?:(?:opus|sonnet|haiku)-(?:4-[5-9]|[5-9])|fable|mythos)/;
@@ -240,19 +250,28 @@ const REGIONAL_PREMIUM_MODELS =
  * The OpenAI and xAI models whose geographic profiles carry the premium. GPT
  * 5.x and 6.x: the gateway's table bills `us.openai.gpt-5.6-sol` at $4.40 /
  * $22 against OpenAI's $4 / $20, and the same 1.1 on Terra, Luna and 6.x.
- * Grok: the AWS Price List rows `xai.grok-4.6-mantle-*-standard` are 1.1 times
- * the `-global-standard` rows (2026-11-14). GPT OSS is on-demand by its bare
- * ID and stays at list.
+ * Grok 4.6 and 4.7, Amazon Ergo and Kimi K3: the AWS Price List rows
+ * `<id>-mantle-*-standard` are 1.1 times the `-global-standard` rows (offer
+ * version 20261222070400); BEDROCK_PRICING carries the global rows. Grok 4.3
+ * has a standard row only, with no global row to scale from, so it takes no
+ * factor. GPT OSS is on-demand by its bare ID and stays at list.
  */
 const REGIONAL_PREMIUM_OTHER: Record<string, RegExp> = {
   openai: /^gpt-[5-9](?:[.-]|$)/i,
-  xai: /^grok-/i,
+  xai: /^grok-(?!4\.3(?:[-:]|$))/i,
+  amazon: /^ergo-/i,
+  moonshotai: /^kimi-k3(?:[-:]|$)/i,
 };
 
 /** The multiplier to apply to list prices for this model ID. */
 export function bedrockRegionalPriceFactor(model: string): number {
   const geo = BEDROCK_GEO_PREFIX.exec(model);
-  if (!geo) return 1;
+  if (!geo) {
+    const bare = BEDROCK_BARE_ID.exec(model);
+    return bare && REGIONAL_PREMIUM_OTHER[bare[1].toLowerCase()]?.test(bare[2])
+      ? BEDROCK_GEO_PROFILE_FACTOR
+      : 1;
+  }
   const vendor = geo[1].toLowerCase();
   if (vendor !== "anthropic") {
     return REGIONAL_PREMIUM_OTHER[vendor]?.test(geo[2])
@@ -521,9 +540,9 @@ function tokenPricing(input: number, output: number): ModelPricing {
  * bedrock-mantle provider prices through this table too. Keys are the model
  * ID without a geography prefix (`us.`, `eu.`, `apac.`, `global.`) and
  * without the `-v1:0`, `-1:0` or `-instruct-v1:0` tail, which the match
- * ignores. Nova Premier has no row: it is retired. Qwen3 Next 80B A3B had
- * only flex and priority rows in the Price List when the table was written and
- * stays unpriced. Every Bedrock model ID the repository knows that has no row
+ * ignores. Nova Premier has no row: it is retired. Qwen3 Next 80B A3B has a
+ * standard row (`qwen.qwen3-next-80b-a3b-instruct-mantle-...-standard`) as of
+ * offer version 20261222070400, and is priced. Every Bedrock model ID the repository knows that has no row
  * here is listed, with the reason, in bedrockCataloguePrices.vitest.ts.
  */
 const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
@@ -556,9 +575,11 @@ const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
     },
   },
   // xAI Grok: the AWS Price List's `xai.grok-4.x-mantle-*-global-standard`
-  // rows (us-east-1 and us-east-2, fetched 2026-11-14); a regional profile
-  // bills 1.1 times this (bedrockRegionalPriceFactor). Cache reads have their
-  // own row ($0.50 per MTok for 4.6 and 4.7).
+  // rows ($0.002 and $0.006 per 1K tokens, cache read $0.0005; offer version
+  // 20261222070400, read 2026-12-23). The in-region `-standard` rows, which a
+  // bare ID or a geographic profile bills, are 1.1 times these ($2.20 / $6.60,
+  // cache read $0.55), which bedrockRegionalPriceFactor applies; a `global.`
+  // profile bills these as they are.
   {
     id: "xai.grok-4.7",
     pricing: { ...tokenPricing(2, 6), cacheRead: 0.5 },
@@ -588,6 +609,83 @@ const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
   { id: "zai.glm-5", pricing: tokenPricing(1.0, 3.2) },
   { id: "minimax.minimax-m2.5", pricing: tokenPricing(0.3, 1.2) },
   { id: "nvidia.nemotron-super-3-120b", pricing: tokenPricing(0.15, 0.65) },
+  // The rows below were added from offer version 20261222070400 (published
+  // 2026-12-22, read 2026-12-23): the `USE1-<name>-input-tokens` and
+  // `-output-tokens` rows, or for a model with only a mantle row the
+  // `USE1-<id>-mantle-input-tokens-standard` and `-output-tokens-standard`
+  // rows, whose usage type spells the model ID. Prices are per 1K tokens in the
+  // offer, times 1000 here. Standard tier only (no flex, priority, batch or
+  // latency-optimized row).
+  // Amazon Ergo 1.0: the `-global-standard` rows ($0.001 in, $0.003 out, cache
+  // read $0.00003, 30-minute cache write $0.00125); the in-region rows are 1.1
+  // times these (bedrockRegionalPriceFactor). The offer has no 1-hour write
+  // row, so both write lifetimes take the 30-minute rate.
+  {
+    id: "amazon.ergo-1.0",
+    pricing: {
+      input: 1,
+      output: 3,
+      cacheWrite: 1.25,
+      cacheWrite1h: 1.25,
+      cacheRead: 0.03,
+    },
+  },
+  // Kimi K3: the `-global-standard` rows ($0.003 in, $0.015 out, cache read
+  // $0.0003, 30-minute cache write $0.00375); in-region is 1.1 times these.
+  {
+    id: "moonshotai.kimi-k3",
+    pricing: {
+      input: 3,
+      output: 15,
+      cacheWrite: 3.75,
+      cacheWrite1h: 3.75,
+      cacheRead: 0.3,
+    },
+  },
+  { id: "moonshotai.kimi-k2-thinking", pricing: tokenPricing(0.6, 2.5) },
+  { id: "moonshot.kimi-k2-thinking", pricing: tokenPricing(0.6, 2.5) },
+  // xai.grok-4.3: the `-mantle-...-standard` rows, per 1M tokens in the offer
+  // ($1.25 in, $2.50 out, cache read $0.20). It has no global row, so it is
+  // the one Grok that takes no regional factor.
+  {
+    id: "xai.grok-4.3",
+    pricing: { ...tokenPricing(1.25, 2.5), cacheRead: 0.2 },
+  },
+  { id: "deepseek.r1", pricing: tokenPricing(1.35, 5.4) },
+  { id: "deepseek.v3.1", pricing: tokenPricing(0.58, 1.68) },
+  { id: "google.gemma-3-4b-it", pricing: tokenPricing(0.04, 0.08) },
+  { id: "google.gemma-3-12b-it", pricing: tokenPricing(0.09, 0.29) },
+  { id: "google.gemma-3-27b-it", pricing: tokenPricing(0.23, 0.38) },
+  { id: "google.gemma-4-e2b", pricing: tokenPricing(0.04, 0.08) },
+  { id: "google.gemma-4-26b-a4b", pricing: tokenPricing(0.13, 0.4) },
+  { id: "google.gemma-4-31b", pricing: tokenPricing(0.14, 0.4) },
+  { id: "meta.llama3-8b", pricing: tokenPricing(0.3, 0.6) },
+  { id: "meta.llama3-70b", pricing: tokenPricing(2.65, 3.5) },
+  { id: "meta.llama3-1-8b", pricing: tokenPricing(0.22, 0.22) },
+  { id: "meta.llama3-1-70b", pricing: tokenPricing(0.72, 0.72) },
+  { id: "meta.llama3-2-1b", pricing: tokenPricing(0.1, 0.1) },
+  { id: "meta.llama3-2-3b", pricing: tokenPricing(0.15, 0.15) },
+  { id: "meta.llama3-2-11b", pricing: tokenPricing(0.16, 0.16) },
+  { id: "meta.llama3-2-90b", pricing: tokenPricing(0.72, 0.72) },
+  { id: "meta.llama3-3-70b", pricing: tokenPricing(0.72, 0.72) },
+  { id: "minimax.minimax-m2", pricing: tokenPricing(0.3, 1.2) },
+  { id: "minimax.minimax-m2.1", pricing: tokenPricing(0.3, 1.2) },
+  { id: "mistral.devstral-2-123b", pricing: tokenPricing(0.4, 2) },
+  { id: "mistral.magistral-small-2509", pricing: tokenPricing(0.5, 1.5) },
+  { id: "mistral.voxtral-mini-3b-2507", pricing: tokenPricing(0.04, 0.04) },
+  { id: "mistral.voxtral-small-24b-2507", pricing: tokenPricing(0.1, 0.3) },
+  { id: "nvidia.nemotron-nano-3-30b", pricing: tokenPricing(0.06, 0.24) },
+  { id: "nvidia.nemotron-nano-9b-v2", pricing: tokenPricing(0.06, 0.23) },
+  { id: "nvidia.nemotron-nano-12b-v2", pricing: tokenPricing(0.2, 0.6) },
+  { id: "openai.gpt-oss-safeguard-120b", pricing: tokenPricing(0.15, 0.6) },
+  { id: "openai.gpt-oss-safeguard-20b", pricing: tokenPricing(0.07, 0.2) },
+  { id: "qwen.qwen3-235b-a22b-2507", pricing: tokenPricing(0.22, 0.88) },
+  { id: "qwen.qwen3-coder-480b-a35b", pricing: tokenPricing(0.45, 1.8) },
+  { id: "qwen.qwen3-next-80b-a3b", pricing: tokenPricing(0.14, 1.2) },
+  { id: "writer.palmyra-vision-7b", pricing: tokenPricing(0.15, 0.6) },
+  // GLM 4.7 Flash first: `zai.glm-4.7` also matches `zai.glm-4.7-flash`
+  { id: "zai.glm-4.7-flash", pricing: tokenPricing(0.07, 0.4) },
+  { id: "zai.glm-4.7", pricing: tokenPricing(0.6, 2.2) },
 ].map((row) => ({ ...row }));
 
 function escapeRegExp(s: string): string {
