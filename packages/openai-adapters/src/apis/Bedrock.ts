@@ -99,6 +99,7 @@ import {
   usageChatChunk,
 } from "../util.js";
 import { safeParseArgs } from "../util/parseArgs.js";
+import { unofferedToolCallNote } from "../util/unofferedToolCall.js";
 import { parseDataUrl } from "../util/url.js";
 import {
   BaseLlmApi,
@@ -550,7 +551,10 @@ export class BedrockApi implements BaseLlmApi {
                 });
                 hasAddedToolCallIds.add(toolCall.id);
               } else {
-                const toolCallText = `Assistant tool call:\nTool name: ${toolCall.function.name}\nTool Call ID: ${toolCall.id}\nArguments: ${toolCall.function?.arguments ?? "{}"}`;
+                const toolCallText = unofferedToolCallNote(
+                  toolCall.function.name,
+                  toolCall.function?.arguments,
+                );
                 currentBlocks.push({
                   text: toolCallText,
                 });

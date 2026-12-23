@@ -1,6 +1,7 @@
 import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
+import { MessageTime } from "../../../components/StepContainer/MessageTime";
 import {
   KeptOpenScope,
   useKeptOpenState,
@@ -8,7 +9,6 @@ import {
 import { useThrottledValue } from "../../../hooks/useThrottledValue";
 import { useAppSelector } from "../../../redux/hooks";
 import { RootState } from "../../../redux/store";
-import { MessageTime } from "../../../components/StepContainer/MessageTime";
 import { CopyEvidenceButton } from "./CopyEvidenceButton";
 import FunctionSpecificToolCallDiv from "./FunctionSpecificToolCallDiv";
 import { GroupedToolCallHeader } from "./GroupedToolCallHeader";
@@ -17,6 +17,7 @@ import { PlanCard } from "./PlanCard";
 import { SimpleToolCallUI } from "./SimpleToolCallUI";
 import { SubagentCard } from "./SubagentCard";
 import { ToolCallArguments } from "./ToolCallArguments";
+import { SubagentClock } from "./SubagentClock";
 import { ToolCallDisplay } from "./ToolCallDisplay";
 import {
   ToolCallRunningTime,
@@ -175,8 +176,13 @@ export function ToolCallDiv({
           durationMs={endedAt === undefined ? undefined : endedAt - startedAt}
           className="pt-1"
         />
-        {toolCallState.status === "calling" && (
-          <ToolCallRunningTime toolCallState={toolCallState} />
+        {toolCallState.toolCall.function?.name === BuiltInToolNames.Subagent ? (
+          // The run's clock and its last activity, in the column beside the time
+          <SubagentClock toolCallState={toolCallState} className="pt-1" />
+        ) : (
+          toolCallState.status === "calling" && (
+            <ToolCallRunningTime toolCallState={toolCallState} />
+          )
         )}
       </div>
     );

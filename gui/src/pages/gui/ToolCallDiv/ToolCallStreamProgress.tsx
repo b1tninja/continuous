@@ -69,7 +69,7 @@ export function ToolCallRunningTime({
   if (!shown.length) return null;
   return (
     <span
-      className="shrink-0 pt-1 text-2xs text-description-muted"
+      className="shrink-0 pt-1 text-2xs text-description-muted tabular-nums"
       data-testid="tool-call-running-time"
     >
       {shown.join(" · ")}
