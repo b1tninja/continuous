@@ -51,7 +51,6 @@ export const CurrentActionLine: React.FC<{
       ACTION_LINGER_MS,
     );
     return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId]);
 
   if (!active) return null;
