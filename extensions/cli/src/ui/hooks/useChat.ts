@@ -33,6 +33,10 @@ import {
   mergeQueuedMessages,
   messageQueue,
 } from "../../stream/messageQueue.js";
+import {
+  createOutputReadingStore,
+  type OutputReadingStore,
+} from "../../stream/outputMeter.js";
 import { telemetryService } from "../../telemetry/telemetryService.js";
 import { formatError } from "../../util/formatError.js";
 import { logger } from "../../util/logger.js";
@@ -180,6 +184,11 @@ export function useChat({
   const [promptProgress, setPromptProgress] = useState<
     PromptProgress | undefined
   >(undefined);
+  // What the streaming reply has delivered, for the status row's rate. A
+  // store, not state: a new reading redraws that row only
+  const outputReadingRef = useRef<OutputReadingStore | null>(null);
+  outputReadingRef.current ??= createOutputReadingStore();
+  const outputReading = outputReadingRef.current;
   // The reasoning of the reply now streaming, shown live; null when none
   const [liveReasoning, setLiveReasoning] = useState<string | null>(null);
   const [responseStartTime, setResponseStartTime] = useState<number | null>(
@@ -418,6 +427,7 @@ export function useChat({
         onShowStatusMessage,
         onRecoveryHold: setIsReadingReply,
         onPromptProgress: setPromptProgress,
+        onOutputReading: outputReading.set,
         onReasoning: (text: string) =>
           setLiveReasoning((prev) => (prev ?? "") + text),
         onReasoningDone: () => setLiveReasoning(null),
@@ -491,6 +501,7 @@ export function useChat({
       setIsWaitingForResponse(false);
       setIsReadingReply(false);
       setPromptProgress(undefined);
+      outputReading.set(undefined);
       setLiveReasoning(null);
       setResponseStartTime(null);
       setInputMode(true);
@@ -1165,6 +1176,7 @@ export function useChat({
     isWaitingForResponse,
     isReadingReply,
     promptProgress,
+    outputReading,
     liveReasoning,
     responseStartTime,
     isCompacting,

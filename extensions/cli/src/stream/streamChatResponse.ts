@@ -64,6 +64,7 @@ import {
   recoverMidReplyDrop,
   type MidReplyDropState,
 } from "./midReplyDrop.js";
+import { outputSinkFor } from "./outputMeter.js";
 import {
   promptProgressOf,
   promptProgressSinkFor,
@@ -510,6 +511,9 @@ export async function processStreamingResponse(
   // asked only when someone will see it, and only of a server whose /props
   // says it takes the field (J17)
   const progressSink = promptProgressSinkFor(callbacks, !!isHeadless);
+  // The reply's output by arrival time, for the status row's live rate;
+  // counted only when a row will show it
+  const outputSink = outputSinkFor(callbacks, !!isHeadless);
   if (progressSink && (await requestsPromptProgress(model))) {
     // Not an OpenAI field, so not in the SDK's type
     (requestBody as unknown as Record<string, unknown>).return_progress = true;
@@ -605,6 +609,7 @@ export async function processStreamingResponse(
         continue;
       }
       progressSink?.clear();
+      outputSink.chunk(chunk);
 
       // Track first token time
       firstTokenTime = trackFirstTokenTime(
@@ -629,6 +634,7 @@ export async function processStreamingResponse(
       if (!result.shouldContinue) break;
     }
 
+    outputSink.end();
     const responseEndTime = Date.now();
     const cost = recordStreamTelemetry({
       requestStartTime,
@@ -669,6 +675,7 @@ export async function processStreamingResponse(
       duration: totalDuration,
     });
   } catch (error: any) {
+    outputSink.end();
     const errorDuration = Date.now() - requestStartTime;
 
     // Log failed API request

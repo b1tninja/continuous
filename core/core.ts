@@ -58,6 +58,7 @@ import {
 import { countingSafetyBuffer, outputReserve } from "./llm/contextThresholds";
 import { countTokens } from "./llm/countTokens";
 import { fetchModels } from "./llm/fetchModels";
+import { ioMonitor } from "./llm/ioRecord";
 import {
   firstAttempt,
   rememberLearned,
@@ -789,6 +790,9 @@ export class Core {
   /** Live model lists, and the local servers running on this machine. */
   private registerModelListHandlers() {
     const on = this.messenger.on.bind(this.messenger);
+
+    // Counts and durations per model since the app started; memory only
+    on("ioMonitor/record", () => ioMonitor.snapshot());
 
     on("models/fetch", async (msg) => {
       try {

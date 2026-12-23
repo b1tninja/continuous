@@ -216,6 +216,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
     isWaitingForResponse,
     isReadingReply,
     promptProgress,
+    outputReading,
     liveReasoning,
     responseStartTime,
     isCompacting,
@@ -468,6 +469,7 @@ const TUIChat: React.FC<TUIChatProps> = ({
           visible={isWaitingForResponse && !!responseStartTime}
           startTime={responseStartTime || 0}
           message={spinnerMessage(isReadingReply, promptProgress)}
+          output={outputReading}
           showSpinner={true}
           additionalHint={
             isBashToolRunning ? "ctrl+b to background" : undefined

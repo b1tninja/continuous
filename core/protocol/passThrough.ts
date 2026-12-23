@@ -31,6 +31,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "history/emptyTrash",
     "history/search",
     "devdata/log",
+    "ioMonitor/record",
     "config/addModel",
     "config/newPromptFile",
     "config/newAssistantFile",
