@@ -10,7 +10,11 @@ describe("subagentTimingText", () => {
         lastActivityAt: 63_000,
         now: 75_000,
       }),
-    ).toEqual({ run: "1 min 15 s", last: "last activity 12 s ago" });
+    ).toEqual({
+      run: "1 min 15 s",
+      last: "last activity 12 s ago",
+      lastAgo: "12 s",
+    });
   });
 
   it("running with no recorded activity: the run time only", () => {
@@ -43,6 +47,7 @@ describe("subagentTimingText", () => {
       now: QUIET_HINT_MS,
     });
     expect(quiet.hint).toContain("Stop ends this run");
+    expect(quiet.quiet).toBe(true);
     expect(quiet.hint).not.toMatch(/again|retry|repeat/i);
     expect(
       subagentTimingText({

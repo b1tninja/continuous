@@ -219,17 +219,21 @@ describe("a reconnect is its own state", () => {
 
   it("a server that goes away reads stopped at once, with its error and when; its tools stay for the grace and then leave in one reload", async () => {
     const transport = new FakeTransport();
-    const conn = serverWith(manager, "ghidra", [transport]);
+    // The automatic restart never gets an answer (its start is held)
+    const restart = new FakeTransport(new Promise<void>(() => {}));
+    const conn = serverWith(manager, "ghidra", [transport, restart]);
     await manager.refreshConnection("ghidra");
     const before = offered(manager);
     shown.mockClear();
     vi.useFakeTimers();
 
     transport.drop();
-    expect(conn.status).toBe("error");
-    expect(shown).toHaveBeenCalledTimes(1);
+    // Stopped, and core is already starting it again: one state, not two
+    expect(conn.status).toBe("reconnecting");
+    expect(shown).toHaveBeenCalledTimes(2);
     const now = manager.shownStates()[0];
-    expect(now.status).toBe("error");
+    expect(now.status).toBe("reconnecting");
+    expect(now.health.reconnect).toMatchObject({ attempt: 1, of: 3 });
     expect(now.errors.at(-1)).toContain("The server stopped.");
     expect(now.health).toMatchObject({
       drops: 1,
@@ -245,6 +249,7 @@ describe("a reconnect is its own state", () => {
     expect(reloads).toHaveBeenCalledTimes(2);
     // Past the grace the config reads the state as it is: not connected,
     // so none of its tools are offered
+    // (the restart got no answer and timed out, so it did not start)
     expect(manager.getStatuses()[0].status).toBe("error");
     expect(manager.getStatuses()[0].held).toBeUndefined();
     expect(manager.shownStates()[0].health.toolsHeldUntil).toBeUndefined();
@@ -519,6 +524,7 @@ describe("what the webview gets", () => {
       "id",
       "infos",
       "status",
+      "statusSince",
     ]);
     expect(sent.health.lastError).toContain("upstream said");
     expect(JSON.stringify(sent)).not.toContain(SECRET);
@@ -552,7 +558,7 @@ describe("the sentence of a state", () => {
     );
   });
 
-  it("a stopped server says that nothing reconnects it and what does", () => {
+  it("a stopped server says what starts it again", () => {
     expect(
       mcpStateSentence(
         "error",
@@ -560,7 +566,7 @@ describe("the sentence of a state", () => {
         100_000,
       ),
     ).toBe(
-      "Disconnected 5 s ago. Nothing reconnects it by itself: Reload starts it again; its tools are not offered until then.",
+      "Disconnected 5 s ago. Reload starts it again; its tools are not offered until then.",
     );
   });
 

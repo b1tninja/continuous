@@ -21,6 +21,8 @@ export interface McpShownState {
   errors: string[];
   infos: string[];
   health: MCPServerHealth;
+  /** Since when it has been in this state; not while connected (MCPServerStatus) */
+  statusSince?: number;
 }
 
 /**
@@ -119,6 +121,13 @@ export class MCPManagerSingleton {
     const timer = setTimeout(
       () => {
         this.graceTimers.delete(connection);
+        // Still not back when the hold ended: its tools leave the model's list
+        if (
+          connection.status !== "connected" &&
+          connection.status !== "disabled"
+        ) {
+          connection.noteToolsLeft();
+        }
         this.notifyIfChanged();
       },
       Math.max(0, until - Date.now()) + 50,

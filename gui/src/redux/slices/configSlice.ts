@@ -101,6 +101,7 @@ export const configSlice = createSlice({
         server.errors = next.errors;
         server.infos = next.infos;
         server.health = next.health;
+        server.statusSince = next.statusSince;
       }
     },
   },

@@ -343,11 +343,17 @@ export function convertMcpToolToContinueTool(
         ? true
         : undefined,
     isBuiltIn: false,
-    run: async (args: any) => {
+    run: async (args: any, context?: ToolRunContext) => {
       // Runs on the server this tool was listed under, never on whichever
-      // server answers to the name
+      // server answers to the name. The stop of the turn ends a wait for a
+      // reconnect at once
       const result = serverName
-        ? await services.mcp?.runTool(mcpTool.name, args, serverName)
+        ? await services.mcp?.runTool(
+            mcpTool.name,
+            args,
+            serverName,
+            context?.abortSignal,
+          )
         : await services.mcp?.runTool(mcpTool.name, args);
       return JSON.stringify(result?.content) ?? "";
     },

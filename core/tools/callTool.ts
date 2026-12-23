@@ -124,7 +124,7 @@ async function callToolFromUri(
       }
       // A reconnect in progress is waited for, bounded; a server that is
       // down answers with its name and state (mcpCallReady.ts)
-      await mcpCallReady(client, toolName);
+      await mcpCallReady(client, toolName, undefined, extras.abortSignal);
       const coercedArgs = coerceArgsToSchema(
         args,
         extras.tool?.function?.parameters,

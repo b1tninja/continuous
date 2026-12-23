@@ -90,7 +90,16 @@ import {
   type ApprovalEvents,
 } from "./mcpToolPins";
 import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
+import {
+  eventDuration,
+  McpEventHistory,
+  McpEventKind,
+  type McpEventView,
+} from "./lifecycleEvents";
+import { getMcpEventSink } from "./mcpEventFile";
 import { StdioLogBuffer, StdioLogView } from "./stdioLog";
+import { stallAwareTimeout } from "./stallAwareTimeout";
+import { abortableSleep } from "./mcpCallReady";
 import { StdioOutputBuffer } from "./stdioOutput";
 import { nodeSupportsSystemCa, withSystemCaNodeOption } from "./stdioSystemCa";
 import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
@@ -100,6 +109,19 @@ export const DEFAULT_MCP_TIMEOUT = 20_000; // 20 seconds
 
 // The grace and the call's wait live in mcpReconnect.ts, which the CLI reads too
 export { MCP_CALL_RECONNECT_WAIT_MS, MCP_RECONNECT_GRACE_MS };
+
+/**
+ * A server that was connected and stopped (its process exited, its connection
+ * dropped) is started again after each of these waits, then left stopped for
+ * the person to refresh. Without it its tools leave the model's list at the
+ * end of the grace for good, and nothing says so.
+ */
+export const MCP_AUTO_RECONNECT_DELAYS_MS: readonly number[] = [
+  1_000, 5_000, 20_000,
+];
+
+/** Connected this long before it stopped: the tries start again from the first. */
+export const MCP_STABLE_AFTER_MS = 60_000;
 
 /** What a local server gets from the editor's environment besides PATH and its own `env`. */
 export const COMMONS_ENV_VARS = [
@@ -165,6 +187,13 @@ interface ConnectAttempt {
   lost: boolean;
   /** The sign-in this attempt sends, once it has been looked up. */
   authProvider?: MCPConnectionOauthProvider;
+  /**
+   * What the attempt is waiting for now. A timeout names it, so a server that
+   * is fine but is not reached does not read as a slow server.
+   */
+  step?: string;
+  /** How long this process was held up while the attempt ran (stallAwareTimeout). */
+  stalledMs?: number;
 }
 
 /** Thrown inside an attempt that is over, to unwind it without a message. */
@@ -212,11 +241,9 @@ class MCPConnection {
 
   set status(next: MCPConnectionStatus) {
     const was = this._status;
+    if (next !== was) this.noteTransition(was, next);
     this.setStatus(next);
-    if (was !== this._status) {
-      this.health.state(was, this._status);
-      this.onStateChanged?.();
-    }
+    if (was !== this._status) this.onStateChanged?.();
   }
 
   private setStatus(next: MCPConnectionStatus) {
@@ -247,7 +274,117 @@ class MCPConnection {
       // Connected again: the live lists answer. Turned off: nothing is held.
       this.lastConnected = undefined;
     }
+    if (next === "connected") this.connectedAt = Date.now();
     this._status = next;
+  }
+
+  /**
+   * What happened to this server over time, kept across attempts (a
+   * connection's errors and log are cleared by the next attempt). See
+   * lifecycleEvents.ts.
+   */
+  public readonly events = new McpEventHistory();
+  /** The reason for the next status change, set just before it. */
+  private pendingEventDetail: string | undefined;
+  /**
+   * The automatic restart now waiting or running (`scheduleReconnect`): try
+   * `attempt` of `of`, starting at `at`; `running` once it has started.
+   * Part of the one state the surfaces read (`shownState`), not a second one.
+   */
+  private reconnectPlan:
+    { attempt: number; of: number; at: number; running: boolean } | undefined;
+
+  /** One thing that happened, to the history and, if one is set, the file. */
+  recordEvent(
+    kind: McpEventKind,
+    extra: { detail?: string; durationMs?: number } = {},
+  ): void {
+    try {
+      const at = Date.now();
+      const event = this.events.add(kind, extra, at);
+      // The file keeps every occurrence; only the in-memory view counts repeats
+      getMcpEventSink()?.write(
+        { id: this.options.id, name: this.options.name },
+        {
+          at,
+          lastAt: at,
+          kind,
+          detail: event.detail,
+          durationMs: extra.durationMs,
+          count: 1,
+        },
+      );
+    } catch {
+      // a log never breaks a connection
+    }
+  }
+
+  /** The history as the card shows it. */
+  getEventView(): McpEventView {
+    return this.events.view();
+  }
+
+  private noteTransition(
+    was: MCPConnectionStatus,
+    next: MCPConnectionStatus,
+  ): void {
+    const now = Date.now();
+    const detail = this.pendingEventDetail;
+    this.pendingEventDetail = undefined;
+    // The counts, the clock and the attempt's start live in one place: the
+    // history below reads them, it keeps no timer of its own
+    const took = this.health.attemptElapsed(now);
+    this.health.state(was, next, now);
+    switch (next) {
+      case "connecting":
+      case "reconnecting":
+        // No event of its own: the outcome (connected, did not start) carries
+        // how long the attempt took, and a server retried every few seconds
+        // would otherwise alternate two lines that never merge
+        break;
+      case "connected":
+        this.reconnectPlan = undefined;
+        this.recordEvent(McpEventKind.Connected, { durationMs: took });
+        break;
+      case "error":
+        this.reconnectPlan = undefined;
+        if (was === "connected") {
+          this.recordEvent(McpEventKind.Stopped, {
+            detail,
+            durationMs: this.connectedAt ? now - this.connectedAt : undefined,
+          });
+        } else {
+          this.recordEvent(McpEventKind.Failed, { detail, durationMs: took });
+        }
+        break;
+      case "disabled":
+        this.reconnectPlan = undefined;
+        this.recordEvent(McpEventKind.Disabled);
+        break;
+      case "not-connected":
+        this.reconnectPlan = undefined;
+        if (was === "connected" || was === "connecting") {
+          this.recordEvent(McpEventKind.Disconnected, { detail });
+        }
+        break;
+    }
+  }
+
+  /**
+   * A connection error or a stop, said once: it is the last error of the
+   * counts and the reason the history gives for the change of state that
+   * follows. `detail` is the one line for the history.
+   */
+  private noteFailure(text: string, detail: string): void {
+    this.health.error(text);
+    this.pendingEventDetail = detail;
+  }
+
+  /** The tools of a server that has not come back left the model's list. */
+  noteToolsLeft(): void {
+    this.recordEvent(McpEventKind.ToolsLeft, {
+      detail: "the server was not back within the hold",
+    });
   }
 
   /**
@@ -299,8 +436,10 @@ class MCPConnection {
     errors: string[];
     infos: string[];
     health: ReturnType<McpHealthRecorder["snapshot"]>;
+    statusSince: number | undefined;
   } {
     const until = this.heldUntil();
+    const plan = this.reconnectPlan;
     return {
       status: this._status,
       errors: this.errors,
@@ -309,7 +448,15 @@ class MCPConnection {
         this._status !== "connected" && until !== undefined && until > now
           ? until
           : undefined,
+        plan
+          ? {
+              attempt: plan.attempt,
+              of: MCP_AUTO_RECONNECT_DELAYS_MS.length,
+              at: plan.running ? undefined : plan.at,
+            }
+          : undefined,
       ),
+      statusSince: this.shownSince(),
     };
   }
 
@@ -318,9 +465,10 @@ class MCPConnection {
    * is connected, false when it is not by `ms` or cannot become so without
    * the person (disabled, stopped with an error, not connecting).
    */
-  async waitUntilConnected(ms: number): Promise<boolean> {
+  async waitUntilConnected(ms: number, signal?: AbortSignal): Promise<boolean> {
     const end = Date.now() + ms;
     while (this._status !== "connected") {
+      if (signal?.aborted) return false;
       // Stopped with an error or turned off: only the person starts it again
       if (this._status === "error" || this._status === "disabled") {
         return false;
@@ -333,7 +481,7 @@ class MCPConnection {
         return false;
       }
       if (Date.now() >= end) return false;
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await abortableSleep(200, signal);
     }
     return true;
   }
@@ -387,6 +535,11 @@ class MCPConnection {
   private closedTransports = new WeakSet<object>();
   /** The latest attempt, so `dispose` can close what it opened. */
   private currentAttempt: ConnectAttempt | undefined;
+  /** When the server last became connected, for `scheduleReconnect`. */
+  private connectedAt = 0;
+  /** Automatic reconnects made since the server was last stable. */
+  private reconnectTries = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   /** The `envFile` the running process was started with, and its state then. */
   private envFileAtStart: { path: string; stamp: string } | undefined;
   private stdioStderr = new StdioOutputBuffer();
@@ -828,7 +981,21 @@ class MCPConnection {
       tools: this.tools,
       status: this.status,
       isProtectedResource: this.isProtectedResource,
+      // Not while connected: what a connected server offers must read the
+      // same after it drops and comes back inside the hold (offeredView), or
+      // the config reloads and the model's tool list changes for nothing. The
+      // page needs it only for a server that is down.
+      statusSince: this.shownSince(),
     };
+  }
+
+  /**
+   * Since when the server has been in the state it is in, for the server list
+   * and the servers-down indicator: the clock the counts keep. Not while
+   * connected, so a server that drops and returns reads as it did.
+   */
+  private shownSince(): number | undefined {
+    return this._status !== "connected" ? this.health.stateSince() : undefined;
   }
 
   /** Superseded by a later attempt, a disconnect or removal: it changes nothing. */
@@ -837,6 +1004,16 @@ class MCPConnection {
   }
 
   /** Still the attempt that decides this connection's state, and in time. */
+  /** Say what the attempt waits for while `work` runs. */
+  private async at<T>(
+    attempt: ConnectAttempt | undefined,
+    step: string,
+    work: Promise<T>,
+  ): Promise<T> {
+    if (attempt) attempt.step = step;
+    return work;
+  }
+
   private assertLive(attempt: ConnectAttempt): void {
     if (this.isStale(attempt) || attempt.timeout.signal.aborted) {
       throw new StaleAttemptError();
@@ -884,6 +1061,11 @@ class MCPConnection {
       this._status === "connected" || this.lastConnected
         ? "reconnecting"
         : "connecting";
+    // A try started (this one, or a Refresh that overtakes the wait for the
+    // automatic one): the wait before it, if there was one, is over
+    clearTimeout(this.reconnectTimer);
+    this.health.attemptStarted();
+    if (this.reconnectPlan) this.reconnectPlan.running = true;
     this.tools = [];
     this.changedTools = new Map();
     this.pendingTools = new Map();
@@ -942,12 +1124,20 @@ class MCPConnection {
    */
   private async prepare(attempt: ConnectAttempt): Promise<void> {
     // A transport a failed attempt is still closing holds the client
-    await Promise.allSettled([...this.closing]);
+    await this.at(
+      attempt,
+      "the process of the previous attempt to finish closing",
+      Promise.allSettled([...this.closing]),
+    );
     this.assertLive(attempt);
     // Reconnecting (Refresh, or after signing in) must not leave the previous
     // transport attached: the SDK refuses a second connect() otherwise.
     try {
-      await this.closeClient();
+      await this.at(
+        attempt,
+        "the previous connection to close",
+        this.closeClient(),
+      );
     } catch {
       // nothing to close, or it was already closed
     }
@@ -978,7 +1168,11 @@ class MCPConnection {
     this.sawUnauthorized = false;
     // OAuth for SSE and streamable-http: if the user has signed in, hand the
     // SDK a provider so it sends the token and refreshes it when it expires.
-    attempt.authProvider = await this.getAuthProvider(attempt);
+    attempt.authProvider = await this.at(
+      attempt,
+      "the saved sign-in to be looked up",
+      this.getAuthProvider(attempt),
+    );
     this.assertLive(attempt);
 
     const vars = getTemplateVariables(JSON.stringify(this.options));
@@ -1001,16 +1195,35 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
   /** Prepare, connect and load the lists within the timeout, or record why not. */
   private async connectWithTimeout(attempt: ConnectAttempt): Promise<void> {
-    const connectionTimeout = setTimeout(
-      () => attempt.timeout.abort(),
-      this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
-    );
+    // Not a plain timer: when this process was held up, the time it was
+    // blocked is not the server's silence, and is given back (stallAwareTimeout)
+    const connectionTimeout = stallAwareTimeout({
+      ms: this.options.timeout ?? DEFAULT_MCP_TIMEOUT,
+      onStall: ({ lateMs }) =>
+        this.logEvent(
+          `This window was held up for ${Math.round(lateMs / 1000)} s while connecting; the connection gets that time back.`,
+        ),
+      onExpire: ({ stalledMs }) => {
+        attempt.stalledMs = stalledMs;
+        attempt.timeout.abort();
+      },
+    });
 
     try {
       await Promise.race([
         new Promise((_, reject) => {
           attempt.timeout.signal.addEventListener("abort", () => {
-            reject(new Error("Connection timed out"));
+            const stalled = attempt.stalledMs ?? 0;
+            reject(
+              new Error(
+                (attempt.step
+                  ? `Connection timed out while waiting for ${attempt.step}`
+                  : "Connection timed out") +
+                  (stalled >= 1_000
+                    ? `\n\nThis window was held up for ${Math.round(stalled / 1000)} s while this ran, so the server may be fine. Reload the window if it keeps happening.`
+                    : ""),
+              ),
+            );
           });
         }),
         this.prepare(attempt).then(() =>
@@ -1020,7 +1233,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     } catch (error) {
       await this.failAttempt(attempt, error, !!attempt.authProvider);
     } finally {
-      clearTimeout(connectionTimeout);
+      connectionTimeout.cancel();
       if (attempt.id === this.attemptId) {
         this.connectionPromise = null;
       }
@@ -1076,7 +1289,15 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       errorMessage += `\n\nProcess output:\nSTDERR:\n${this.stdioStderr.render(this.stdioEnv)}`;
     }
 
-    this.health.error(errorMessage);
+    // One entry point: the same text is the last error of the counts and, cut
+    // to a line without the lead-in and the process output (which are on the
+    // card), the reason the history keeps
+    this.noteFailure(
+      errorMessage,
+      errorMessage
+        .replace(/^Failed to connect to "[^"]*"\s*/, "")
+        .split("\n\nProcess output:")[0],
+    );
     this.status = "error";
     this.errors.push(errorMessage);
   }
@@ -1123,7 +1344,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
   ): Promise<void> {
     this.assertLive(attempt);
     attempt.opened.push(transport);
-    await this.client.connect(transport, {});
+    await this.at(
+      attempt,
+      "the server to answer the MCP handshake (initialize)",
+      this.client.connect(transport, {}),
+    );
     this.assertLive(attempt);
     this.transport = transport;
   }
@@ -1234,6 +1459,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     keep: (items: T[]) => void | Promise<void>,
   ): Promise<void> {
     try {
+      attempt.step = `the server's list of ${what}`;
       const { items, warning } = await fetch();
       this.assertLive(attempt);
       if (warning) this.infos.push(warning);
@@ -1338,14 +1564,75 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       if (this.closingTransport && this.closingTransport !== transport) return;
       if (this.isStale(attempt)) return;
       attempt.lost = true;
-      if (this.status === "connected") this.reportServerStopped();
+      if (this.status === "connected") {
+        const wasStableFor = Date.now() - this.connectedAt;
+        this.reportServerStopped();
+        this.scheduleReconnect(wasStableFor >= MCP_STABLE_AFTER_MS);
+      }
     };
   }
 
-  /** A connected server went away. No reconnect: Refresh starts it again. */
+  /**
+   * Start a server that stopped again, a few times, with growing waits. Not
+   * when the person turned it off or refreshed it meanwhile (a new attempt
+   * owns the state then), and not for good once the tries are used: the
+   * person's Refresh starts it after that.
+   */
+  private scheduleReconnect(stable: boolean): void {
+    if (stable) this.reconnectTries = 0;
+    clearTimeout(this.reconnectTimer);
+    const delay = MCP_AUTO_RECONNECT_DELAYS_MS[this.reconnectTries];
+    if (delay === undefined) {
+      this.recordEvent(McpEventKind.GaveUp, {
+        detail: `stopped ${MCP_AUTO_RECONNECT_DELAYS_MS.length} times in a row; Refresh starts it`,
+      });
+      this.infos.push(
+        `MCP server ${this.options.name} stopped ${MCP_AUTO_RECONNECT_DELAYS_MS.length} times in a row and was started again each time. Use Refresh to start it.`,
+      );
+      return;
+    }
+    this.recordEvent(McpEventKind.ReconnectScheduled, {
+      detail: `try ${this.reconnectTries + 1} of ${MCP_AUTO_RECONNECT_DELAYS_MS.length} in ${eventDuration(delay)}`,
+    });
+    const id = this.attemptId;
+    // From here until it is connected again, or it is left to the person, the
+    // server reads "Reconnecting", with the try and when it starts: the one
+    // state every surface shows (shownState), and what a call to its tools
+    // waits on (waitUntilConnected)
+    this.reconnectPlan = {
+      attempt: this.reconnectTries + 1,
+      of: MCP_AUTO_RECONNECT_DELAYS_MS.length,
+      at: Date.now() + delay,
+      running: false,
+    };
+    this.status = "reconnecting";
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      // Refreshed, turned off or removed since: that owns the server now
+      if (id !== this.attemptId || this._status !== "reconnecting") return;
+      if (this.options.projectTrust === "required") return;
+      this.reconnectTries++;
+      void this.connectClient(true, new AbortController().signal)
+        .then(() => {
+          if (this._status === "connected") {
+            this.infos.push(
+              `MCP server ${this.options.name} stopped and was started again.`,
+            );
+          }
+        })
+        .catch(() => {});
+    }, delay);
+    // Never keeps the process alive
+    (this.reconnectTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** A connected server went away. `scheduleReconnect` starts it again. */
   private reportServerStopped(): void {
     this.health.dropped();
-    this.health.error(`MCP server ${this.options.name}: ${SERVER_STOPPED}`);
+    this.noteFailure(
+      `MCP server ${this.options.name}: ${SERVER_STOPPED}`,
+      SERVER_STOPPED,
+    );
     this.status = "error";
     let message = `MCP server ${this.options.name}: ${SERVER_STOPPED}`;
     const output = this.getCapturedStderr().trimEnd();
@@ -1563,7 +1850,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     attempt?: ConnectAttempt,
   ): Promise<StdioClientTransport> {
     // First: a relative `envFile` is looked up from the working directory
-    const cwd = await this.resolveCwd(options.cwd);
+    const cwd = await this.at(
+      attempt,
+      "the editor to resolve the working folder",
+      this.resolveCwd(options.cwd),
+    );
     let env = stdioServerEnv(options, { cwd, commonNames: COMMONS_ENV_VARS });
     const envFile = options.envFile
       ? envFilePath(options.envFile, cwd)
@@ -1577,7 +1868,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       env.PATH = process.env.PATH;
 
       // For non-Windows platforms or WSL remotes, try to get the PATH from user shell
-      const ideInfo = await this.extras?.ide?.getIdeInfo();
+      const ideInfo = await this.at(
+        attempt,
+        "the editor to answer getIdeInfo",
+        Promise.resolve(this.extras?.ide?.getIdeInfo()),
+      );
       const isWindowsHostWithWslRemote =
         process.platform === "win32" && ideInfo?.remoteName === "wsl";
       if (process.platform !== "win32" || isWindowsHostWithWslRemote) {
@@ -1603,7 +1898,13 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     env = withSystemCaNodeOption(
       env,
       useSystemCa,
-      useSystemCa ? await nodeSupportsSystemCa(env) : false,
+      useSystemCa
+        ? await this.at(
+            attempt,
+            "the check that node knows --use-system-ca",
+            nodeSupportsSystemCa(env),
+          )
+        : false,
     );
 
     // The command and its arguments go to the transport untouched. On Windows

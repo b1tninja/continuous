@@ -275,7 +275,7 @@ describe("McpServerCard: state and Details", () => {
       }),
     );
     const line = screen.getByTestId("mcp-failed-start").textContent ?? "";
-    expect(line).toContain("Nothing reconnects it by itself");
+    expect(line).toContain("starts it again");
     expect(line).not.toContain("did not start");
   });
 

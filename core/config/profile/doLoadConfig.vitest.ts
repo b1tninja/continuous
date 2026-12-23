@@ -311,6 +311,7 @@ describe("doLoadConfig and an MCP server inside its reconnect grace", () => {
             lastDisconnectedAt: 1_000,
             toolsHeldUntil: 31_000,
           },
+          statusSince: 1_000,
         },
       ];
       const during = await load();
@@ -325,6 +326,12 @@ describe("doLoadConfig and an MCP server inside its reconnect grace", () => {
         toolsHeldUntil: 31_000,
       });
       expect(during.mcpServerStatuses[0].tools).toHaveLength(1);
+      // The same clock the card reads (health.since): the indicator's "down
+      // for" comes from it, so the two cannot disagree
+      expect(during.mcpServerStatuses[0].statusSince).toBe(1_000);
+      expect(during.mcpServerStatuses[0].statusSince).toBe(
+        during.mcpServerStatuses[0].health?.since,
+      );
     } finally {
       mcp.statuses = [];
       mcp.shown = [];

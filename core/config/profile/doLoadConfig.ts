@@ -53,6 +53,7 @@ import { rectifySelectedModelsFromGlobalContext } from "../selectedModels";
 import { loadContinueConfigFromYaml } from "../yaml/loadYaml";
 import { withholdWebTools } from "../../tools/permissions/webPolicy";
 import { getWebConfig } from "../../util/webConfig";
+import { mcpServerConfigErrors, mcpServerNoticeError } from "./mcpConfigErrors";
 
 async function loadRules(ide: IDE) {
   const rules: RuleWithSource[] = [];
@@ -286,6 +287,7 @@ export default async function doLoadConfig(options: {
           errors: now.errors,
           infos: now.infos,
           health: now.health,
+          statusSince: now.statusSince,
         }
       : rest;
   });
@@ -325,13 +327,9 @@ export default async function doLoadConfig(options: {
   );
 
   for (const server of mcpServerStatuses) {
-    server.errors.forEach((error) => {
-      // MCP errors will also show as config loading errors
-      errors.push({
-        fatal: false,
-        message: error,
-      });
-    });
+    // MCP errors will also show as config loading errors, marked as about the
+    // server so the alert leads to the MCP servers page
+    errors.push(...mcpServerConfigErrors(server));
     if (server.status === "connected") {
       // A server reconnecting inside its grace reads as it was (offeredView)
       const connection = mcpManager.offeredMarks(server.id);
@@ -384,10 +382,7 @@ export default async function doLoadConfig(options: {
         };
       });
       if (limitNotices.length > 0) {
-        errors.push({
-          fatal: false,
-          message: `MCP server ${server.name}: ${limitNotices.join("; ")}`,
-        });
+        errors.push(mcpServerNoticeError(server.name, limitNotices));
       }
       newConfig.tools.push(...serverTools);
 

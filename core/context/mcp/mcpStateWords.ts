@@ -61,7 +61,15 @@ export function mcpStateSentence(
       ? `Disconnected ${mcpDuration(now - lostAt)} ago.`
       : undefined;
   if (status === "reconnecting") {
-    return `${lost ?? "Disconnected."} Connecting again; ${held ?? "its tools are not offered until it is back"}.${lastErrorPart(health, now)}`;
+    const plan = health?.reconnect;
+    const trying = plan
+      ? `Starting it again, try ${plan.attempt} of ${plan.of}${
+          plan.at !== undefined
+            ? ` in ${mcpDuration(Math.max(0, plan.at - now))}`
+            : ", now"
+        }`
+      : "Connecting again";
+    return `${lost ?? "Disconnected."} ${trying}; ${held ?? "its tools are not offered until it is back"}.${lastErrorPart(health, now)}`;
   }
   if (status === "error") {
     if (!lost) {
@@ -70,7 +78,7 @@ export function mcpStateSentence(
         since !== undefined ? ` ${mcpDuration(now - since)} ago` : "";
       return `Could not connect${when}. Its tools are not offered. ${restart} tries again.`;
     }
-    return `${lost} Nothing reconnects it by itself: ${restart} starts it again; ${held ?? "its tools are not offered until then"}.`;
+    return `${lost} ${restart} starts it again; ${held ?? "its tools are not offered until then"}.`;
   }
   if (status === "connecting" && health?.since !== undefined) {
     return `Connecting for ${mcpDuration(now - health.since)}.`;

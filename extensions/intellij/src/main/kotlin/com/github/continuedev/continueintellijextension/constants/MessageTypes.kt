@@ -150,6 +150,7 @@ class MessageTypes {
             "mcp/approveTools",
             "mcp/getLog",
             "mcp/getStates",
+            "mcp/getEvents",
             "mcp/getPrompt",
             "mcp/listTemplates",
             "mcp/parsePaste",

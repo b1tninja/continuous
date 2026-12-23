@@ -62,12 +62,36 @@ export class McpHealthRecorder {
     toolListReloads: 0,
   };
 
+  /**
+   * When the current state began: the one clock every surface reads (the
+   * settings card, the servers-down indicator, the sentence under the name,
+   * the history).
+   */
+  stateSince(): number | undefined {
+    return this.since;
+  }
+
+  /** A connection attempt starts now (a state that stays "reconnecting" starts one too). */
+  attemptStarted(now: number = Date.now()): void {
+    this.attemptStartedAt = now;
+  }
+
+  /** How long the attempt now running, or the last one, has taken. */
+  attemptElapsed(now: number = Date.now()): number | undefined {
+    return this.attemptStartedAt === undefined
+      ? undefined
+      : Math.max(0, now - this.attemptStartedAt);
+  }
+
   /** The connection's state changed from `was` to `next`. */
   state(was: string, next: string, now: number = Date.now()): void {
     if (was === next) return;
     this.since = now;
     if (next === "connecting" || next === "reconnecting") {
-      this.attemptStartedAt = now;
+      // A wait for the next try is part of "reconnecting" and not of an attempt
+      if (was !== "reconnecting") this.attemptStartedAt = now;
+    } else if (next !== "connected") {
+      this.attemptStartedAt = undefined;
     }
     if (next === "connected") {
       this.n.connects++;
@@ -135,13 +159,17 @@ export class McpHealthRecorder {
    * What is shown. A value that does not exist yet is left out, never zero:
    * a server that was never called has no `lastCallMs`.
    */
-  snapshot(toolsHeldUntil?: number): MCPServerHealth {
+  snapshot(
+    toolsHeldUntil?: number,
+    reconnect?: MCPServerHealth["reconnect"],
+  ): MCPServerHealth {
     const timed = this.n.calls >= MCP_RESPONSE_TIME_MIN_CALLS;
     return {
       ...this.n,
       ...defined({
         since: this.since,
         toolsHeldUntil,
+        reconnect,
         lastError: this.lastError,
         lastErrorAt: this.lastErrorAt,
         lastConnectedAt: this.lastConnectedAt,

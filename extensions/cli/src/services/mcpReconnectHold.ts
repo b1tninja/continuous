@@ -1,5 +1,6 @@
 import { McpHealthRecorder } from "core/context/mcp/mcpHealth.js";
 import { MCP_RECONNECT_GRACE_MS } from "core/context/mcp/mcpReconnect.js";
+import { abortableSleep } from "core/context/mcp/mcpCallReady.js";
 import { mcpShownStateForWebview } from "core/context/mcp/mcpStatusForWebview.js";
 
 import { logger } from "../util/logger.js";
@@ -181,14 +182,15 @@ export function reconnectReadiness(
       const c = current();
       return c && recorderOf(c);
     },
-    async waitUntilConnected(ms: number) {
+    async waitUntilConnected(ms: number, signal?: AbortSignal) {
       const end = Date.now() + ms;
       for (;;) {
         const c = current();
         if (ready(c)) return true;
+        if (signal?.aborted) return false;
         if (!isConnecting(c?.status) && c?.status !== "connected") return false;
         if (Date.now() >= end) return false;
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await abortableSleep(200, signal);
       }
     },
   };

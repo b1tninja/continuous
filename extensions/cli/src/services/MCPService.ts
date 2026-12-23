@@ -373,6 +373,8 @@ export class MCPService
     name: string,
     args: Record<string, any>,
     serverName?: string,
+    /** The turn's stop signal: a wait for a reconnect ends when it aborts */
+    signal?: AbortSignal,
   ) {
     const owner = toolOwner([...this.connections.values()], name, serverName);
     if (owner) {
@@ -383,6 +385,8 @@ export class MCPService
       await mcpCallReady(
         reconnectReadiness(ownerName, () => this.connections.get(ownerName)),
         name,
+        undefined,
+        signal,
       );
       return await this.withTokenRefresh(ownerName, async () => {
         const conn = this.connections.get(ownerName);

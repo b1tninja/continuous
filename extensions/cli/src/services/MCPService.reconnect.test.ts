@@ -271,6 +271,48 @@ describe("a call made while its server reconnects", () => {
   });
 });
 
+describe("a call waiting for a reconnect ends at once when the person stops it", () => {
+  it("rejects within the tick the stop is made, names what it waited for, and sends nothing", async () => {
+    await started();
+    made.gates.push(new Promise<void>(() => {}));
+    void service.restartServer("ghidra");
+    await vi.waitFor(() => expect(made.clients).toHaveLength(2));
+
+    const stop = new AbortController();
+    const started_at = Date.now();
+    let error: Error | undefined;
+    const call = service
+      .runTool("list", {}, "ghidra", stop.signal)
+      .catch((e) => (error = e));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(error).toBeUndefined();
+
+    stop.abort();
+    await call;
+    // Not after the 15 s bound: within the poll of the wait
+    expect(Date.now() - started_at).toBeLessThan(2000);
+    expect(error?.name).toBe("AbortError");
+    expect(error?.message).toContain('"ghidra"');
+    expect(error?.message).toContain("stopped");
+    expect(made.clients[1].callTool).not.toHaveBeenCalled();
+    expect(info(service).health).toMatchObject({ calls: 0, callsNotSent: 0 });
+  });
+
+  it("does not wait at all when it was already stopped", async () => {
+    await started();
+    made.gates.push(new Promise<void>(() => {}));
+    void service.restartServer("ghidra");
+    await vi.waitFor(() => expect(made.clients).toHaveLength(2));
+    const stop = new AbortController();
+    stop.abort();
+    const t = Date.now();
+    await expect(
+      service.runTool("list", {}, "ghidra", stop.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(Date.now() - t).toBeLessThan(500);
+  });
+});
+
 describe("the counts", () => {
   it("count calls by how they ended, and keep no argument and no result", async () => {
     await started();
@@ -309,7 +351,7 @@ describe("the counts", () => {
     made.clients[0].onclose?.();
     const text = mcpStatusText(service.getState().connections);
     expect(text).toMatch(
-      /^ghidra\n {2}Disconnected \d s ago\. Nothing reconnects it by itself: Restart server starts it again; its tools stay offered for \d+ s more\./,
+      /^ghidra\n {2}Disconnected \d s ago\. Restart server starts it again; its tools stay offered for \d+ s more\./,
     );
     expect(text).toContain("disconnects: 1 (1 by itself)");
     expect(text).toMatch(/Last error: The server stopped\. \(\d s ago\)/);

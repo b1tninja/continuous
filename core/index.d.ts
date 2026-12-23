@@ -3106,6 +3106,11 @@ export interface MCPServerHealth {
   since?: number;
   /** Not connected, and its last tool list is offered until then */
   toolsHeldUntil?: number;
+  /**
+   * Core is starting the server again by itself: this is try `attempt` of
+   * `of`, and it begins at `at` (absent while the try is running).
+   */
+  reconnect?: { attempt: number; of: number; at?: number };
   /** The last connection error (a failed connect, a server that stopped) */
   lastError?: string;
   lastErrorAt?: number;
@@ -3269,6 +3274,14 @@ export type MCPServerStatus = InternalMcpOptions & {
   errors: string[];
   infos: string[];
   isProtectedResource: boolean;
+  /**
+   * When `status` last changed (ms since the epoch), for a status other than
+   * "connected": how long a server has been down. Undefined while connected
+   * (so a server that drops and returns reads the same), and for one whose
+   * status has not changed since core started; the page then says nothing
+   * about how long.
+   */
+  statusSince?: number;
   prompts: MCPPrompt[];
   tools: MCPTool[];
   resources: MCPResource[];
