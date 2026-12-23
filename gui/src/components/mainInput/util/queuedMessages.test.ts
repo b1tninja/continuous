@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mergeQueuedMessages, queuedMessagePreview } from "./queuedMessages";
+import {
+  mergeQueuedMessages,
+  queuedMessagePreview,
+  queuedMessagesToSend,
+} from "./queuedMessages";
 
 const doc = (...texts: string[]) => ({
   type: "doc",
@@ -53,5 +57,39 @@ describe("queuedMessagePreview", () => {
         ],
       }),
     ).toBe("Also check@README.md [image] thanks");
+  });
+});
+
+describe("queuedMessagesToSend", () => {
+  const q = (id: string, loopAnswerId?: string) => ({ id, loopAnswerId });
+
+  it("sends nothing from an empty queue", () => {
+    expect(queuedMessagesToSend([])).toEqual([]);
+    expect(queuedMessagesToSend([], ["a"])).toEqual([]);
+  });
+
+  it("sends only the first message at a turn end", () => {
+    expect(queuedMessagesToSend([q("a"), q("b"), q("c")])).toEqual([q("a")]);
+    expect(queuedMessagesToSend([q("a")])).toEqual([q("a")]);
+  });
+
+  it("never sends a loop answer as a turn of its own", () => {
+    expect(queuedMessagesToSend([q("x", "ans"), q("b"), q("c")])).toEqual([
+      q("b"),
+    ]);
+    expect(queuedMessagesToSend([q("x", "ans")])).toEqual([]);
+  });
+
+  it("sends exactly the chosen messages, in queue order", () => {
+    const queue = [q("a"), q("b"), q("c")];
+    expect(queuedMessagesToSend(queue, ["c", "a"])).toEqual([q("a"), q("c")]);
+    expect(queuedMessagesToSend(queue, ["zzz"])).toEqual([]);
+    expect(queuedMessagesToSend([q("x", "ans"), q("b")], ["x", "b"])).toEqual([
+      q("b"),
+    ]);
+  });
+
+  it("keeps the order of the queue when it was reordered", () => {
+    expect(queuedMessagesToSend([q("c"), q("a"), q("b")])).toEqual([q("c")]);
   });
 });

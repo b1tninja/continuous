@@ -4,19 +4,30 @@ import { ConfigYaml, configYamlSchema } from "./schemas/index.js";
  * Something the GUI can offer to do about an error. Optional, so existing
  * producers and consumers of ConfigValidationError are unaffected.
  */
-export type ConfigErrorAction = {
-  /**
-   * A `${{ secrets.NAME }}` reference in a model's credentials has no value on
-   * this machine (not in ~/.continuous/.env, the workspace .env files or the
-   * environment).
-   */
-  kind: "setSecret";
-  secretName: string;
-  /** Providers of the models that use the secret, for a readable message. */
-  providers: string[];
-  /** Names (titles) of the models that use the secret. */
-  modelNames: string[];
-};
+export type ConfigErrorAction =
+  | {
+      /**
+       * A `${{ secrets.NAME }}` reference in a model's credentials has no value on
+       * this machine (not in ~/.continuous/.env, the workspace .env files or the
+       * environment).
+       */
+      kind: "setSecret";
+      secretName: string;
+      /** Providers of the models that use the secret, for a readable message. */
+      providers: string[];
+      /** Names (titles) of the models that use the secret. */
+      modelNames: string[];
+    }
+  | {
+      /**
+       * An MCP server did not start or stopped. The error is about that
+       * server, not about the config file, so the MCP servers page is where
+       * it is read and fixed.
+       */
+      kind: "openMcpServers";
+      /** The server's name, for a readable message. */
+      server: string;
+    };
 
 export interface ConfigValidationError {
   fatal: boolean;

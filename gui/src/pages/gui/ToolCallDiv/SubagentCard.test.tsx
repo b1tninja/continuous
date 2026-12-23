@@ -200,54 +200,25 @@ describe("SubagentCard", () => {
 });
 
 describe("SubagentCard timing", () => {
-  const timing = () => screen.getByTestId(`subagent-timing-${ID}`).textContent;
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
-  });
-  afterEach(() => {
-    forgetSubagentActivity(ID);
-    vi.useRealTimers();
-  });
+  afterEach(() => forgetSubagentActivity(ID));
 
-  it("shows run time and last activity, ticking each second", () => {
-    const start = Date.now();
-    noteSubagentActivity(ID, start);
-    render(<SubagentCard toolCallState={callWith({ startedAt: start })} />);
-    expect(timing()).toBe("0 s, last activity 0 s ago");
-    act(() => {
-      vi.advanceTimersByTime(12_000);
-    });
-    expect(timing()).toBe("12 s, last activity 12 s ago");
+  it("in the conversation draws no clock of its own: it is beside the message time", () => {
+    noteSubagentActivity(ID, Date.now());
+    render(
+      <SubagentCard toolCallState={callWith({ startedAt: Date.now() })} />,
+    );
+    expect(screen.queryByTestId(`subagent-timing-${ID}`)).toBeNull();
     expect(screen.queryByTestId(`subagent-quiet-${ID}`)).toBeNull();
   });
 
-  it("adds a hint after a long silence", () => {
-    const start = Date.now();
-    noteSubagentActivity(ID, start);
-    render(<SubagentCard toolCallState={callWith({ startedAt: start })} />);
-    act(() => {
-      vi.advanceTimersByTime(130_000);
-    });
-    expect(timing()).toBe("2 min 10 s, last activity 2 min 10 s ago");
-    expect(screen.getByTestId(`subagent-quiet-${ID}`).textContent).toContain(
-      "Stop ends this run",
-    );
-  });
-
-  it("a finished run shows its total only and does not tick", () => {
-    const start = Date.now();
-    const spy = vi.spyOn(globalThis, "setInterval");
+  it("in the agents panel keeps the clock in its header", () => {
+    noteSubagentActivity(ID, Date.now());
     render(
       <SubagentCard
-        toolCallState={callWith(
-          { status: "completed", startedAt: start, endedAt: start + 42_000 },
-          "done",
-        )}
+        readOnly
+        toolCallState={callWith({ startedAt: Date.now() })}
       />,
     );
-    expect(timing()).toBe("42 s");
-    expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
+    expect(screen.getByTestId(`subagent-timing-${ID}`)).toBeTruthy();
   });
 });

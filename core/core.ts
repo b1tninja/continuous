@@ -339,6 +339,10 @@ import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
+import {
+  createMcpEventFile,
+  setMcpEventSink,
+} from "./context/mcp/mcpEventFile";
 import { stdioLogFor } from "./context/mcp/stdioLog";
 import { myersDiff } from "./diff/myers";
 import { ApplyAbortManager } from "./edit/applyAbortManager";
@@ -407,6 +411,8 @@ export class Core {
   /** Prices and quotas for the selected Bedrock model (not started in tests). */
   private bedrockMetadata?: BedrockMetadataTracker;
   private messageAbortControllers = new MessageAbortControllers();
+  /** The running `tools/call`s, by tool call id, for `tools/cancel`. */
+  private toolCallAborts = new MessageAbortControllers();
   private addMessageAbortController(id: string): AbortController {
     return this.messageAbortControllers.add(id);
   }
@@ -438,6 +444,10 @@ export class Core {
     try {
       // Ensure .continuous directory is created
       migrateV1DevDataFiles();
+
+      // What happens to each MCP server over time, kept in a capped file that
+      // survives a reload (core/context/mcp/mcpEventFile.ts)
+      setMcpEventSink(createMcpEventFile(getContinueGlobalPath()));
 
       // A second reader of POSIX commands for the read-only classifier. It
       // loads in the background and changes nothing if it cannot: the strict
@@ -615,6 +625,7 @@ export class Core {
       this.registerMcpElicitation();
       this.registerCompactionHandlers();
       this.registerMcpWizardHandlers();
+      this.registerMcpPanelHandlers();
       this.registerEnvironmentHandlers();
     } catch (error) {
       Logger.error(error);
@@ -1275,6 +1286,14 @@ export class Core {
    */
   private registerPolicyHandlers() {
     const on = this.messenger.on.bind(this.messenger);
+    // Not a policy handler: a method of its own would be one more statement
+    // in registerMessageHandlers, which is at its limit
+    // The person ended a running call (Stop, "end it"): tools that take an
+    // abort signal (MCP calls) stop; the others finish on their own
+    on("tools/cancel", ({ data: { toolCallId } }) => {
+      this.toolCallAborts.abort(toolCallId);
+    });
+
     on("policy/load", async () => readPolicyFile(policyFilePath()));
 
     on("policy/save", async ({ data }) => {
@@ -1833,6 +1852,26 @@ export class Core {
     });
   }
 
+  /**
+   * What a server's card can read about it: its output and its history. A
+   * method of their own, since registerMessageHandlers is at its statement
+   * limit.
+   */
+  private registerMcpPanelHandlers() {
+    const on = this.messenger.on.bind(this.messenger);
+    on("mcp/getLog", async (msg) => {
+      return stdioLogFor(
+        MCPManagerSingleton.getInstance().getConnection(msg.data.id),
+      );
+    });
+    on("mcp/getEvents", async (msg) => {
+      const view = MCPManagerSingleton.getInstance()
+        .getConnection(msg.data.id)
+        ?.getEventView();
+      return view ?? { text: "", truncated: false, lines: 0 };
+    });
+  }
+
   private registerMessageHandlers(ideSettingsPromise: Promise<IdeSettings>) {
     const on = this.messenger.on.bind(this.messenger);
 
@@ -2323,11 +2362,6 @@ export class Core {
       const { id, tools } = msg.data;
       const connection = MCPManagerSingleton.getInstance().getConnection(id);
       return connection ? await connection.approveTools(tools) : [];
-    });
-    on("mcp/getLog", async (msg) => {
-      return stdioLogFor(
-        MCPManagerSingleton.getInstance().getConnection(msg.data.id),
-      );
     });
     on("mcp/getPrompt", async (msg) => {
       const { serverName, promptName, args } = msg.data;
@@ -3013,6 +3047,11 @@ export class Core {
       }) => {
         // The chat's stop button aborts this message id
         const abortController = this.addMessageAbortController(messageId);
+        // And "end it" on a running call aborts it by the call's id
+        const callAbort = this.toolCallAborts.add(toolCall.id);
+        callAbort.signal.addEventListener("abort", () =>
+          abortController.abort(),
+        );
         try {
           return await this.handleToolCall(
             toolCall,
@@ -3025,6 +3064,7 @@ export class Core {
           );
         } finally {
           this.messageAbortControllers.release(messageId, abortController);
+          this.toolCallAborts.release(toolCall.id, callAbort);
         }
       },
     );

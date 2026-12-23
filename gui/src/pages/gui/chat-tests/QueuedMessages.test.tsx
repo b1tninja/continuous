@@ -70,11 +70,23 @@ describe("Queued messages", () => {
     await getElementByTestId("queued-messages");
     expect(userMessages(store)).toEqual(["first"]);
 
-    // When the turn ends, both go as one message
+    // When the turn ends the first one goes, and the other waits for the end
+    // of that turn: they are not sent together
+    let sentWhileStreaming = false;
+    let last = {
+      count: userMessages(store).length,
+      streaming: store.getState().session.isStreaming,
+    };
+    store.subscribe(() => {
+      const count = userMessages(store).length;
+      if (count > last.count && last.streaming) sentWhileStreaming = true;
+      last = { count, streaming: store.getState().session.isStreaming };
+    });
     release();
     await waitFor(() =>
-      expect(userMessages(store)).toEqual(["first", "second\nthird"]),
+      expect(userMessages(store)).toEqual(["first", "second", "third"]),
     );
+    expect(sentWhileStreaming).toBe(false);
     expect(store.getState().session.queuedMessages).toHaveLength(0);
   });
 
@@ -316,10 +328,10 @@ describe("Queued messages", () => {
     });
     expect(order()).toEqual(["beta", "gamma", "alpha"]);
 
-    // Sent merged, in the new order
+    // Sent one after the other, in the new order
     release();
     await waitFor(() =>
-      expect(userMessages(store)).toEqual(["first", "beta\ngamma\nalpha"]),
+      expect(userMessages(store)).toEqual(["first", "beta", "gamma", "alpha"]),
     );
   });
 

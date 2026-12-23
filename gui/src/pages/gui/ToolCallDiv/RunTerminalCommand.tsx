@@ -1,5 +1,9 @@
 import { ToolCallState } from "core";
 import { UnifiedTerminalCommand } from "../../../components/UnifiedTerminal/UnifiedTerminal";
+import {
+  terminalStatusType,
+  type TerminalStatusType,
+} from "../../../components/UnifiedTerminal/terminalStatus";
 
 interface RunTerminalCommandToolCallProps {
   command: string;
@@ -20,15 +24,9 @@ export function RunTerminalCommand(props: RunTerminalCommandToolCallProps) {
   const isRunning = props.toolCallState.status === "calling";
 
   // Determine status type
-  let statusType: "running" | "completed" | "failed" | "background" =
-    "completed";
-  if (isRunning) {
-    statusType = "running";
-  } else if (isErrored || statusMessage?.includes("failed")) {
-    statusType = "failed";
-  } else if (statusMessage?.includes("background")) {
-    statusType = "background";
-  }
+  let statusType: TerminalStatusType = "completed";
+  if (isErrored) statusType = "failed";
+  statusType = terminalStatusType(statusMessage, statusType, isRunning);
 
   return (
     <UnifiedTerminalCommand

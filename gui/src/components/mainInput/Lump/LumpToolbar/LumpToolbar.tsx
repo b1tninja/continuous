@@ -103,11 +103,16 @@ export function LumpToolbar() {
   const runningTerminalCalls = runningToolCalls.filter(isTerminalCommand);
   const hasRunningTerminalCommand = runningTerminalCalls.length > 0;
 
-  // The same Stop as the Command Palette's "Stop Response": running
-  // terminal commands are killed and the reply is cancelled. From the
-  // keyboard it asks first (NI8); a pointer click stops at once.
+  // The same Stop as the Command Palette's "Stop Response": running tools
+  // are ended and the reply is cancelled. From the keyboard it asks first
+  // (NI8), and so does a click while a tool runs, which can be left to
+  // finish; a click with only a reply streaming stops at once.
   const handleStopAction = (fromKeyboard: boolean) => {
-    void dispatch(fromKeyboard ? askToStopResponse() : stopResponseThunk());
+    void dispatch(
+      fromKeyboard || runningToolCalls.length > 0
+        ? askToStopResponse()
+        : stopResponseThunk(),
+    );
   };
 
   useEffect(() => {
