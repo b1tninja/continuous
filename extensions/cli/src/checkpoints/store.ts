@@ -327,6 +327,17 @@ export class CheckpointStore {
     return this.load().turns;
   }
 
+  /** Every file key the store holds an entry for, in whatever spelling. */
+  storedKeys(): string[] {
+    const index = this.load();
+    const keys = new Set<string>(Object.keys(index.lastWritten));
+    const add = (f: FileSnapshot) => keys.add(f.uri);
+    index.turns.forEach((t) => t.files.forEach(add));
+    index.redo?.files.forEach(add);
+    index.redo?.removedTurns.forEach((t) => t.files.forEach(add));
+    return [...keys];
+  }
+
   /**
    * What restoring to before `targetTurnId` would change, compared with the
    * files now. Files that already match are left out.
