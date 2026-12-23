@@ -162,6 +162,11 @@ const Layout = () => {
   useWebviewListener(
     "focusEdit",
     async () => {
+      // PROBE: lose the first focusEdit, as a message sent before the GUI is listening is lost.
+      if (!(globalThis as any).__probeLost) {
+        (globalThis as any).__probeLost = true;
+        return;
+      }
       await ideMessenger.request("edit/addCurrentSelection", undefined);
       await dispatch(enterEdit({ editorContent: mainEditor?.getJSON() }));
       mainEditor?.commands.focus();
