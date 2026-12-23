@@ -212,7 +212,7 @@ describe("a call's wait for the restart ends when the person stops it", () => {
     await vi.advanceTimersByTimeAsync(300);
     stopIt.abort();
     await vi.advanceTimersByTimeAsync(1);
-    const error = await result;
+    const error = (await result) as Error;
     expect(error.name).toBe("AbortError");
     expect(error.message).toContain('"Datadog"');
     expect(conn.shownState().health.callsNotSent).toBe(0);
