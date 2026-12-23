@@ -72,6 +72,7 @@ class MessageTypes {
             "mcp/elicit",
             "mcp/elicit/withdraw",
             "mcp/elicit/notice",
+            "mcp/states",
             "history/diverged",
         )
 
@@ -150,6 +151,7 @@ class MessageTypes {
             "mcp/setServerEnabled",
             "mcp/approveTools",
             "mcp/getLog",
+            "mcp/getStates",
             "mcp/getEvents",
             "mcp/getPrompt",
             "mcp/listTemplates",

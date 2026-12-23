@@ -63,6 +63,7 @@ import {
 } from "./mcpClientLists";
 import { enableElicitation } from "./mcpElicitationClient";
 import { listChangeNotice, suspiciousPromptNotice } from "./mcpListNotices";
+import { McpHealthRecorder } from "./mcpHealth";
 import { connectModernIfSupported } from "./mcpModernConnect";
 import {
   DEFAULT_OAUTH_CALLBACK_PORT,
@@ -72,6 +73,10 @@ import {
 } from "./MCPOauth";
 import { oauthOptionsFromSettings } from "./mcpOauthSettings";
 import { announcePins, announceTrustedApproval } from "./mcpPinNotices";
+import {
+  MCP_CALL_RECONNECT_WAIT_MS,
+  MCP_RECONNECT_GRACE_MS,
+} from "./mcpReconnect";
 import {
   adoptFromHistory,
   adoptLegacyPin,
@@ -94,6 +99,7 @@ import {
 import { getMcpEventSink } from "./mcpEventFile";
 import { StdioLogBuffer, StdioLogView } from "./stdioLog";
 import { stallAwareTimeout } from "./stallAwareTimeout";
+import { abortableSleep } from "./mcpCallReady";
 import { StdioOutputBuffer } from "./stdioOutput";
 import { nodeSupportsSystemCa, withSystemCaNodeOption } from "./stdioSystemCa";
 import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
@@ -101,21 +107,8 @@ import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
 /** How long a connection may take when the entry has no `connectionTimeout`. */
 export const DEFAULT_MCP_TIMEOUT = 20_000; // 20 seconds
 
-/**
- * How long a server that left "connected" keeps offering the tools, prompts
- * and resources it had (MCPConnection.offeredView). A reconnect inside it
- * with the same lists changes nothing the model sees: no reload, no new tool
- * list, no prompt-cache break. Past it the server's tools leave the list,
- * through the warm-cache hold (C88, toolListHold.ts), and its state shows in
- * the server list.
- */
-export const MCP_RECONNECT_GRACE_MS = 30_000;
-
-/**
- * How long a call to a server's tool waits for that server to finish
- * connecting before it is answered with the server's state.
- */
-export const MCP_CALL_RECONNECT_WAIT_MS = 15_000;
+// The grace and the call's wait live in mcpReconnect.ts, which the CLI reads too
+export { MCP_CALL_RECONNECT_WAIT_MS, MCP_RECONNECT_GRACE_MS };
 
 /**
  * A server that was connected and stopped (its process exited, its connection
@@ -231,6 +224,16 @@ class MCPConnection {
     | undefined;
   /** Told when the server leaves "connected", so the end of the grace can be noticed */
   public onLost?: () => void;
+  /**
+   * Told when the state changes, so the server list can show it at once.
+   * Not a reason to reload the config: what is offered did not change.
+   */
+  public onStateChanged?: () => void;
+  /**
+   * Counts and times since the editor started (mcpHealth.ts). The manager
+   * hands it on when the config replaces this connection.
+   */
+  public health = new McpHealthRecorder();
 
   get status(): MCPConnectionStatus {
     return this._status;
@@ -239,6 +242,12 @@ class MCPConnection {
   set status(next: MCPConnectionStatus) {
     const was = this._status;
     if (next !== was) this.noteTransition(was, next);
+    this.setStatus(next);
+    if (was !== this._status) this.onStateChanged?.();
+  }
+
+  private setStatus(next: MCPConnectionStatus) {
+    const was = this._status;
     if (was === "connected" && next !== "connected" && next !== "disabled") {
       // Read before the reconnect clears the lists (connectClient); copies,
       // since a stop pushes its message onto the live errors next
@@ -275,12 +284,15 @@ class MCPConnection {
    * lifecycleEvents.ts.
    */
   public readonly events = new McpEventHistory();
-  /** When the attempt now running began; 0 when none has. */
-  private connectingAt = 0;
-  /** When `status` last changed; 0 before the first change. */
-  private statusSince = 0;
   /** The reason for the next status change, set just before it. */
   private pendingEventDetail: string | undefined;
+  /**
+   * The automatic restart now waiting or running (`scheduleReconnect`): try
+   * `attempt` of `of`, starting at `at`; `running` once it has started.
+   * Part of the one state the surfaces read (`shownState`), not a second one.
+   */
+  private reconnectPlan:
+    { attempt: number; of: number; at: number; running: boolean } | undefined;
 
   /** One thing that happened, to the history and, if one is set, the file. */
   recordEvent(
@@ -317,23 +329,25 @@ class MCPConnection {
     next: MCPConnectionStatus,
   ): void {
     const now = Date.now();
-    this.statusSince = now;
     const detail = this.pendingEventDetail;
     this.pendingEventDetail = undefined;
-    const took = this.connectingAt ? now - this.connectingAt : undefined;
+    // The counts, the clock and the attempt's start live in one place: the
+    // history below reads them, it keeps no timer of its own
+    const took = this.health.attemptElapsed(now);
+    this.health.state(was, next, now);
     switch (next) {
       case "connecting":
+      case "reconnecting":
         // No event of its own: the outcome (connected, did not start) carries
         // how long the attempt took, and a server retried every few seconds
         // would otherwise alternate two lines that never merge
-        this.connectingAt = now;
         break;
       case "connected":
-        this.connectingAt = 0;
+        this.reconnectPlan = undefined;
         this.recordEvent(McpEventKind.Connected, { durationMs: took });
         break;
       case "error":
-        this.connectingAt = 0;
+        this.reconnectPlan = undefined;
         if (was === "connected") {
           this.recordEvent(McpEventKind.Stopped, {
             detail,
@@ -344,16 +358,26 @@ class MCPConnection {
         }
         break;
       case "disabled":
-        this.connectingAt = 0;
+        this.reconnectPlan = undefined;
         this.recordEvent(McpEventKind.Disabled);
         break;
       case "not-connected":
-        this.connectingAt = 0;
+        this.reconnectPlan = undefined;
         if (was === "connected" || was === "connecting") {
           this.recordEvent(McpEventKind.Disconnected, { detail });
         }
         break;
     }
+  }
+
+  /**
+   * A connection error or a stop, said once: it is the last error of the
+   * counts and the reason the history gives for the change of state that
+   * follows. `detail` is the one line for the history.
+   */
+  private noteFailure(text: string, detail: string): void {
+    this.health.error(text);
+    this.pendingEventDetail = detail;
   }
 
   /** The tools of a server that has not come back left the model's list. */
@@ -402,20 +426,62 @@ class MCPConnection {
   }
 
   /**
+   * The state as it is, for the server list: unlike `offeredView`, which
+   * reads "connected" for the whole grace so the tool list stays as it was,
+   * this says reconnecting or stopped from the moment it happens, with the
+   * messages of now and the counts.
+   */
+  shownState(now: number = Date.now()): {
+    status: MCPConnectionStatus;
+    errors: string[];
+    infos: string[];
+    health: ReturnType<McpHealthRecorder["snapshot"]>;
+    statusSince: number | undefined;
+  } {
+    const until = this.heldUntil();
+    const plan = this.reconnectPlan;
+    return {
+      status: this._status,
+      errors: this.errors,
+      infos: this.infos,
+      health: this.health.snapshot(
+        this._status !== "connected" && until !== undefined && until > now
+          ? until
+          : undefined,
+        plan
+          ? {
+              attempt: plan.attempt,
+              of: MCP_AUTO_RECONNECT_DELAYS_MS.length,
+              at: plan.running ? undefined : plan.at,
+            }
+          : undefined,
+      ),
+      statusSince: this.shownSince(),
+    };
+  }
+
+  /**
    * For a call to one of this server's tools: resolves true once the server
    * is connected, false when it is not by `ms` or cannot become so without
    * the person (disabled, stopped with an error, not connecting).
    */
-  async waitUntilConnected(ms: number): Promise<boolean> {
+  async waitUntilConnected(ms: number, signal?: AbortSignal): Promise<boolean> {
     const end = Date.now() + ms;
     while (this._status !== "connected") {
+      if (signal?.aborted) return false;
       // Stopped with an error or turned off: only the person starts it again
       if (this._status === "error" || this._status === "disabled") {
         return false;
       }
-      if (this._status !== "connecting" && !this.lastConnected) return false;
+      if (
+        this._status !== "connecting" &&
+        this._status !== "reconnecting" &&
+        !this.lastConnected
+      ) {
+        return false;
+      }
       if (Date.now() >= end) return false;
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await abortableSleep(200, signal);
     }
     return true;
   }
@@ -443,9 +509,10 @@ class MCPConnection {
   public pendingTools: Map<string, McpPendingApproval> = new Map();
   /**
    * Told when the tool list or its pin state, or the prompt or resource list,
-   * changed after connect, and when a connected server stopped.
+   * changed after connect, and when a connected server stopped. Answers
+   * whether the config was reloaded for it.
    */
-  public onToolsChanged?: () => void;
+  public onToolsChanged?: () => boolean | void;
   /** Per kind of list: how many refetches started, to drop a stale answer. */
   private listFetches = { prompts: 0, resources: 0 };
   /** The change notices now in `infos`, replaced by the next change. */
@@ -524,7 +591,7 @@ class MCPConnection {
           if (warning) this.infos.push(warning);
           await this.refreshPins();
           if (over()) return;
-          this.onToolsChanged?.();
+          this.health.toolListChanged(this.onToolsChanged?.() === true);
         } catch (e) {
           if (over()) return;
           this.errors.push(
@@ -918,11 +985,17 @@ class MCPConnection {
       // same after it drops and comes back inside the hold (offeredView), or
       // the config reloads and the model's tool list changes for nothing. The
       // page needs it only for a server that is down.
-      statusSince:
-        this.status !== "connected" && this.statusSince
-          ? this.statusSince
-          : undefined,
+      statusSince: this.shownSince(),
     };
+  }
+
+  /**
+   * Since when the server has been in the state it is in, for the server list
+   * and the servers-down indicator: the clock the counts keep. Not while
+   * connected, so a server that drops and returns reads as it did.
+   */
+  private shownSince(): number | undefined {
+    return this._status !== "connected" ? this.health.stateSince() : undefined;
   }
 
   /** Superseded by a later attempt, a disconnect or removal: it changes nothing. */
@@ -983,7 +1056,16 @@ class MCPConnection {
       }
     }
 
-    this.status = "connecting";
+    // Connected before, in this run of the editor: this is a reconnect
+    this.status =
+      this._status === "connected" || this.lastConnected
+        ? "reconnecting"
+        : "connecting";
+    // A try started (this one, or a Refresh that overtakes the wait for the
+    // automatic one): the wait before it, if there was one, is over
+    clearTimeout(this.reconnectTimer);
+    this.health.attemptStarted();
+    if (this.reconnectPlan) this.reconnectPlan.running = true;
     this.tools = [];
     this.changedTools = new Map();
     this.pendingTools = new Map();
@@ -1207,11 +1289,15 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       errorMessage += `\n\nProcess output:\nSTDERR:\n${this.stdioStderr.render(this.stdioEnv)}`;
     }
 
-    // Without the "Failed to connect" lead-in and the process output, which
-    // are on the card; the history keeps the reason in a line
-    this.pendingEventDetail = errorMessage
-      .replace(/^Failed to connect to "[^"]*"\s*/, "")
-      .split("\n\nProcess output:")[0];
+    // One entry point: the same text is the last error of the counts and, cut
+    // to a line without the lead-in and the process output (which are on the
+    // card), the reason the history keeps
+    this.noteFailure(
+      errorMessage,
+      errorMessage
+        .replace(/^Failed to connect to "[^"]*"\s*/, "")
+        .split("\n\nProcess output:")[0],
+    );
     this.status = "error";
     this.errors.push(errorMessage);
   }
@@ -1509,10 +1595,21 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       detail: `try ${this.reconnectTries + 1} of ${MCP_AUTO_RECONNECT_DELAYS_MS.length} in ${eventDuration(delay)}`,
     });
     const id = this.attemptId;
+    // From here until it is connected again, or it is left to the person, the
+    // server reads "Reconnecting", with the try and when it starts: the one
+    // state every surface shows (shownState), and what a call to its tools
+    // waits on (waitUntilConnected)
+    this.reconnectPlan = {
+      attempt: this.reconnectTries + 1,
+      of: MCP_AUTO_RECONNECT_DELAYS_MS.length,
+      at: Date.now() + delay,
+      running: false,
+    };
+    this.status = "reconnecting";
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
       // Refreshed, turned off or removed since: that owns the server now
-      if (id !== this.attemptId || this._status !== "error") return;
+      if (id !== this.attemptId || this._status !== "reconnecting") return;
       if (this.options.projectTrust === "required") return;
       this.reconnectTries++;
       void this.connectClient(true, new AbortController().signal)
@@ -1531,7 +1628,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
   /** A connected server went away. `scheduleReconnect` starts it again. */
   private reportServerStopped(): void {
-    this.pendingEventDetail = SERVER_STOPPED;
+    this.health.dropped();
+    this.noteFailure(
+      `MCP server ${this.options.name}: ${SERVER_STOPPED}`,
+      SERVER_STOPPED,
+    );
     this.status = "error";
     let message = `MCP server ${this.options.name}: ${SERVER_STOPPED}`;
     const output = this.getCapturedStderr().trimEnd();

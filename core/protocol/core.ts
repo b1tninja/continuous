@@ -12,6 +12,7 @@ import {
   RecentlyEditedRange,
 } from "../autocomplete/util/types";
 import type { ElicitationResponse } from "../context/mcp/mcpElicitation";
+import type { McpShownState } from "../context/mcp/MCPManagerSingleton";
 import type {
   McpImportPreview,
   McpImportRequest,
@@ -648,6 +649,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * The masked stderr a running local (stdio) server has written, for the
    * Logs panel. Empty for a remote or unknown server.
    */
+  /**
+   * Every server's state of now with its counts, scrubbed like the status
+   * (mcpStatusForWebview.ts). The open Details of a server card asks for it.
+   */
+  "mcp/getStates": [undefined, McpShownState[]];
   "mcp/getLog": [
     { id: string },
     { text: string; truncated: boolean; lines: number },

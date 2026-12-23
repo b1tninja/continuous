@@ -82,6 +82,7 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "mcp/setServerEnabled",
     "mcp/approveTools",
     "mcp/getLog",
+    "mcp/getStates",
     "mcp/getEvents",
     "mcp/listTemplates",
     "mcp/parsePaste",
@@ -232,5 +233,6 @@ export const CORE_TO_WEBVIEW_PASS_THROUGH: (keyof ToWebviewFromCoreProtocol)[] =
     "mcp/elicit",
     "mcp/elicit/withdraw",
     "mcp/elicit/notice",
+    "mcp/states",
     "history/diverged",
   ];

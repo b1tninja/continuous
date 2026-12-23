@@ -2,6 +2,10 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { elicitationPending } from "core/context/mcp/mcpElicitation.js";
 import { enableElicitation } from "core/context/mcp/mcpElicitationClient.js";
 import {
+  countMcpCall,
+  type McpHealthRecorder,
+} from "core/context/mcp/mcpHealth.js";
+import {
   SDK_NO_TIMEOUT,
   withPausableDeadline,
 } from "core/context/mcp/mcpTimeouts.js";
@@ -26,6 +30,25 @@ export function callToolPausingForForms(
         timeout: SDK_NO_TIMEOUT,
         signal,
       }),
+  );
+}
+
+/**
+ * The same call, counted for the server's Details: that it ran, how it ended
+ * and how long it took. Never the arguments or the result
+ * (core/context/mcp/mcpHealth.ts).
+ */
+export function callToolCounted(
+  health: McpHealthRecorder,
+  ...call: Parameters<typeof callToolPausingForForms>
+) {
+  return countMcpCall(
+    health,
+    () => callToolPausingForForms(...call),
+    (answer) => (answer as { isError?: unknown })?.isError === true,
+    Date.now,
+    // The tool's name: callToolPausingForForms(client, server, name, ...)
+    call[2],
   );
 }
 

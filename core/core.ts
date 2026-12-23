@@ -337,6 +337,7 @@ import {
   createNewWorkspaceBlockFile,
 } from "./config/workspace/workspaceBlocks";
 import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
+import { serveMcpStates } from "./context/mcp/mcpStatesProtocol";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
@@ -483,6 +484,7 @@ export class Core {
           },
         ),
       );
+      serveMcpStates(this.messenger);
       MCPManagerSingleton.getInstance().onConnectionsRefreshed = () => {
         reloadForMcp();
 

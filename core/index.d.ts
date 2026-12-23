@@ -3085,7 +3085,73 @@ export type MCPConnectionStatus =
   | "connected"
   | "error"
   | "authenticating"
-  | "not-connected";
+  | "not-connected"
+  /**
+   * Connecting again after it was connected: a Refresh, a reload, or a start
+   * after the server went away. For MCP_RECONNECT_GRACE_MS from the moment it
+   * left "connected" its last tool list is still offered
+   * (`MCPServerHealth.toolsHeldUntil`).
+   */
+  | "reconnecting";
+
+/**
+ * What one MCP server did since the editor started (core/context/mcp/
+ * mcpHealth.ts). Counts, times in milliseconds since the epoch, lengths in
+ * milliseconds, tool names, and the text of the last connection error. Never a tool's
+ * arguments or its result. Held in memory only. A time or a length that does
+ * not exist yet is absent, not zero.
+ */
+export interface MCPServerHealth {
+  /** When the current state began */
+  since?: number;
+  /** Not connected, and its last tool list is offered until then */
+  toolsHeldUntil?: number;
+  /**
+   * Core is starting the server again by itself: this is try `attempt` of
+   * `of`, and it begins at `at` (absent while the try is running).
+   */
+  reconnect?: { attempt: number; of: number; at?: number };
+  /** The last connection error (a failed connect, a server that stopped) */
+  lastError?: string;
+  lastErrorAt?: number;
+  /** Times it reached "connected" */
+  connects: number;
+  /** Times it left "connected", for any reason */
+  disconnects: number;
+  /** Of those, the times it went away by itself */
+  drops: number;
+  lastConnectedAt?: number;
+  lastDisconnectedAt?: number;
+  /** The last successful connect, from its start to the lists loaded */
+  lastConnectMs?: number;
+  /** Calls sent to the server */
+  calls: number;
+  /** Of those, calls that ended in an error (a timeout included) */
+  callsFailed: number;
+  /** Of those, calls that ran out of time */
+  callsTimedOut: number;
+  /** Calls that waited for the server to finish connecting */
+  callsWaited: number;
+  /** Calls answered without reaching the server, because it was not connected */
+  callsNotSent: number;
+  /** The time all sent calls took together */
+  totalCallMs: number;
+  /** The time the last sent call took */
+  lastCallMs?: number;
+  /** The longest a call waited for the server to connect */
+  longestWaitMs?: number;
+  /** Of the latest calls; absent under five calls */
+  medianCallMs?: number;
+  /** Of all calls; absent under five calls */
+  slowestCallMs?: number;
+  /** The three tools called most */
+  topTools?: { name: string; calls: number }[];
+  /** Times the server said its tool list changed */
+  toolListChanges: number;
+  /** Of those, the times the config was reloaded for it */
+  toolListReloads: number;
+  lastToolListChangeAt?: number;
+}
 
 export type MCPPromptArgs = {
   name: string;
@@ -3234,6 +3300,11 @@ export type MCPServerStatus = InternalMcpOptions & {
    * form). A copy of the server starts those arguments empty.
    */
   maskedArgs?: number[];
+  /**
+   * In the settings page's copy of the status: what the server did since the
+   * editor started. Not part of what the config's tool list is built from.
+   */
+  health?: MCPServerHealth;
 };
 
 export interface ContinueUIConfig {
