@@ -1,0 +1,6 @@
+## Fixes
+
+- Editors: when a file the agent is about to change gets no checkpoint (a secret file, a file of about 90 KB or more, an unreadable file, or a session over its checkpoint limit), a warning now says once for that file which file, why, and what to do, before the change. Before, "Restore to here" skipped the file without saying so.
+- Editors, Windows: a file reached by an 8.3 short name (`MYLONG~1`) that exists is no longer recorded as a secret file by the chat panel's own guess. The panel asks the core, which can look the name up, so the file gets a checkpoint like any other.
+- Windows: the product's own-config lock (`CONTIN~1` for a folder under your project) is now judged on the file system's answer first. A project folder that merely sits under a short name that looks like `.continuous` is no longer locked as the product's config folder; the short spelling of the real config folder, and a short name that matches no file, are still locked.
+- `cn`: one file now has one checkpoint entry whichever way its path is written (the short or long name, or another letter case on Windows). Before, writing it by both spellings in one turn kept a second snapshot taken after the first change, and `/rewind` put the file back to the wrong contents. A checkpoint store from an older version keeps its entry and is used as it is.

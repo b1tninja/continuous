@@ -21,6 +21,7 @@ let work: string;
 let store: CheckpointStore;
 
 beforeEach(() => {
+  // native: the store keys a file by its real name (a Windows 8.3 temp folder such as RUNNER~1 as its long name), so the paths asserted here are built the same way
   tmp = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "cn-rewind-")),
   );
