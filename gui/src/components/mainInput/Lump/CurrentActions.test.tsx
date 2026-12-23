@@ -200,7 +200,8 @@ describe("the actions line above the input", () => {
       written("c", "ls", { dirPath: "src" }),
       written("d", "fetch_url_content", { url: "https://example.com/x" }),
     ]);
-    expect(within(row()).getAllByRole("button")).toHaveLength(2);
+    // Two entries and the button that lists the rest
+    expect(within(row()).getAllByRole("button")).toHaveLength(3);
     const more = screen.getByTestId("current-actions-more");
     expect(more.textContent).toBe("+2");
     expect(more.getAttribute("title")).toBe(
@@ -210,6 +211,42 @@ describe("the actions line above the input", () => {
     expect(
       screen.getByTestId("current-action-a").querySelector("span")?.className,
     ).toContain("truncate");
+  });
+
+  it("opens the actions it counted in a list, each opening its arguments", async () => {
+    const store = await streaming();
+    await setCalls(store, [
+      written("a", "read_file", { filepath: "a.ts" }),
+      written("b", "grep_search", { query: "x" }),
+      written("c", "ls", { dirPath: "src" }),
+      written("d", "fetch_url_content", { url: "https://example.com/x" }),
+    ]);
+    const more = screen.getByRole("button", { name: "2 more actions" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("current-actions-rest")).toBeNull();
+    // The row keeps its height: the list opens above it
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    const list = screen.getByTestId("current-actions-rest");
+    expect(more.getAttribute("aria-controls")).toBe(list.id);
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+    expect(row().className).toContain("h-6");
+
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(screen.queryByTestId("current-actions-rest")).toBeNull();
+
+    fireEvent.click(more);
+    fireEvent.click(
+      within(screen.getByTestId("current-actions-rest")).getByTestId(
+        "current-action-d",
+      ),
+    );
+    expect(screen.queryByTestId("current-actions-rest")).toBeNull();
+    expect(
+      within(screen.getByTestId("tool-call-arguments")).getByTestId(
+        "tool-call-argument-url",
+      ).textContent,
+    ).toContain("example.com");
   });
 
   it("opens an action's arguments in place from the keyboard or a click, and closes them", async () => {

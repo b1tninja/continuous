@@ -2,7 +2,7 @@ import type { ChatHistoryItem, ToolStatus } from "core/index.js";
 import { Box, Text } from "ink";
 import { render } from "ink-testing-library";
 import React from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CurrentActionLine } from "./components/CurrentActionLine.js";
 import { currentActionText, primaryAction } from "./currentAction.js";
@@ -107,5 +107,44 @@ describe("the action line of cn", () => {
     const lines = toolArgumentLines({ password: "hunter2-horse" }).join("\n");
     expect(lines).toContain("password:");
     expect(lines).not.toContain("hunter2");
+  });
+
+  describe("an action that ended", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const frameAfter = async (
+      end: ToolStatus,
+      waitMs: number,
+    ): Promise<string> => {
+      vi.useFakeTimers();
+      const line = (status: ToolStatus) => (
+        <CurrentActionLine
+          chatHistory={history(state("a", "Bash", { command: "ls" }, status))}
+          active
+          waiting={false}
+        />
+      );
+      const ui = render(line("calling"));
+      expect(ui.lastFrame()).toContain("running");
+      ui.rerender(line(end));
+      await vi.advanceTimersByTimeAsync(waitMs);
+      const out = ui.lastFrame() ?? "";
+      ui.unmount();
+      return out;
+    };
+
+    it("stays for about two seconds, saying how it ended", async () => {
+      expect(await frameAfter("done", 500)).toContain("Terminal · ls · done");
+      expect(await frameAfter("errored", 500)).toContain("· failed");
+      expect(await frameAfter("canceled", 500)).toContain("· cancelled");
+      // Nothing to press Ctrl+O for once it ended
+      expect(await frameAfter("done", 500)).not.toContain("ctrl+o");
+    });
+
+    it("leaves the line after that", async () => {
+      const out = await frameAfter("done", 2_100);
+      expect(out).not.toContain("Terminal");
+      expect(out).not.toContain("done");
+    });
   });
 });

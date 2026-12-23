@@ -154,6 +154,8 @@ export const ACTION_TEXT = {
   cancelled: "cancelled",
   /** After the entries that fit: how many more there are */
   more: (n: number) => `+${n}`,
+  /** The name of the button that lists them, for assistive technology */
+  moreLabel: (n: number) => (n === 1 ? "1 more action" : `${n} more actions`),
   /** The row's name for assistive technology */
   rowLabel: "Current actions",
   /** An entry's tooltip ends with what pressing it does */

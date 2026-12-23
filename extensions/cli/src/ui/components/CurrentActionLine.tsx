@@ -2,7 +2,12 @@ import type { ChatHistoryItem } from "core/index.js";
 import { Box, Text } from "ink";
 import React, { useEffect, useRef, useState } from "react";
 
-import { currentActionText, primaryAction } from "../currentAction.js";
+import {
+  ACTION_LINGER_MS,
+  callOfTurn,
+  currentActionText,
+  primaryAction,
+} from "../currentAction.js";
 
 /**
  * The action in progress, on a row of its own above the prompt. The row is
@@ -27,10 +32,40 @@ export const CurrentActionLine: React.FC<{
     return () => clearInterval(id);
   }, [running]);
 
+  // The call that was on the line when it ended stays for a moment, saying
+  // how it ended, so an action that took a blink is still seen
+  const [lingering, setLingering] = useState<string | undefined>(undefined);
+  const lastId = useRef<string | undefined>(undefined);
+  const currentId = action?.call.toolCallId;
+  useEffect(() => {
+    const previous = lastId.current;
+    lastId.current = currentId;
+    if (!previous || previous === currentId) return;
+    const call = callOfTurn(chatHistory, previous);
+    if (!call || call.status === "generated" || call.status === "calling") {
+      return;
+    }
+    setLingering(previous);
+    const id = setTimeout(
+      () => setLingering((now) => (now === previous ? undefined : now)),
+      ACTION_LINGER_MS,
+    );
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId]);
+
   if (!active) return null;
 
   let text = " ";
-  if (action) {
+  const ended =
+    !action && lingering ? callOfTurn(chatHistory, lingering) : undefined;
+  if (ended) {
+    text = currentActionText(ended, {
+      waiting: false,
+      others: 0,
+      elapsedMs: 0,
+    });
+  } else if (action) {
     const id = action.call.toolCallId;
     const now = Date.now();
     if (running && !started.current.has(id)) started.current.set(id, now);

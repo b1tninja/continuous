@@ -1,4 +1,4 @@
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask.js";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
 import { Box, Text } from "ink";
 import React from "react";
 
@@ -22,7 +22,7 @@ export const ToolArgsDetail: React.FC<{ toolArgs: unknown }> = ({
   toolArgs,
 }) => {
   if (!toolArgs || typeof toolArgs !== "object") return null;
-  const entries = Object.entries(maskArgsForDisplay(toolArgs));
+  const entries = Object.entries(maskNamedForDisplay(toolArgs));
   if (entries.length === 0) return null;
   return (
     <Box flexDirection="column" marginTop={1}>
