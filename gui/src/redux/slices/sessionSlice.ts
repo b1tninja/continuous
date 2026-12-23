@@ -1061,6 +1061,9 @@ export const sessionSlice = createSlice({
           (tc) => tc.toolCallId === payload.toolCallId,
         );
         if (!toolCallState) continue;
+        // What the model sent stays readable in the card's Arguments view
+        toolCallState.sentArguments ??=
+          toolCallState.toolCall.function.arguments;
         toolCallState.toolCall.function.arguments = "{}";
         toolCallState.parsedArgs = {};
         if (item.message.role === "assistant") {
@@ -1947,6 +1950,11 @@ export const sessionSlice = createSlice({
         );
         if (!toolCallState) continue;
         const argumentsText = JSON.stringify(payload.args);
+        // What the model sent stays readable in the card's Arguments view
+        if (toolCallState.toolCall.function.arguments !== argumentsText) {
+          toolCallState.sentArguments ??=
+            toolCallState.toolCall.function.arguments;
+        }
         toolCallState.toolCall.function.name = payload.name;
         toolCallState.toolCall.function.arguments = argumentsText;
         toolCallState.parsedArgs = payload.args;

@@ -25,10 +25,12 @@ import { logger } from "../util/logger.js";
 
 import { ActionStatus, spinnerMessage } from "./components/ActionStatus.js";
 import { BottomStatusBar } from "./components/BottomStatusBar.js";
+import { CurrentActionLine } from "./components/CurrentActionLine.js";
 import { ResourceDebugBar } from "./components/ResourceDebugBar.js";
 import { ScreenContent } from "./components/ScreenContent.js";
 import { StaticChatContent } from "./components/StaticChatContent.js";
 import { LiveThinking } from "./components/ThinkingBlock.js";
+import { ToolArgumentsPanel } from "./components/ToolArgumentsPanel.js";
 import { useNavigation } from "./context/NavigationContext.js";
 import { useChat } from "./hooks/useChat.js";
 import { useContextPercentage } from "./hooks/useContextPercentage.js";
@@ -464,6 +466,12 @@ const TUIChat: React.FC<TUIChatProps> = ({
           <LiveThinking text={liveReasoning} />
         )}
 
+        {/* Ctrl+O: the last tool call's arguments in full */}
+        <ToolArgumentsPanel
+          chatHistory={chatHistory}
+          waiting={!!activePermissionRequest}
+        />
+
         {/* Status */}
         <ActionStatus
           visible={isWaitingForResponse && !!responseStartTime}
@@ -491,6 +499,13 @@ const TUIChat: React.FC<TUIChatProps> = ({
             <Text color="green">{statusMessage}</Text>
           </Box>
         )}
+
+        {/* What the agent is doing now */}
+        <CurrentActionLine
+          chatHistory={chatHistory}
+          active={isWaitingForResponse}
+          waiting={!!activePermissionRequest}
+        />
 
         {/* All screen-specific content */}
         <ScreenContent

@@ -176,10 +176,9 @@ describe("describeActivity", () => {
       T0 + 6_000,
     );
     expect(a.phase).toBe("tool-call");
-    expect(a.text).toBe(
-      "Writing create_new_file src/foo.ts: 340 lines so far, 14 s",
-    );
-    expect(a.announcement).toBe("Writing a create_new_file call");
+    // The action itself (its kind, path and lines) is on the actions line
+    expect(a.text).toBe("Receiving an action, 14 s");
+    expect(a.announcement).toBe("New file, writing a file");
   });
 
   it("does not show a path that is still being written", () => {
@@ -228,8 +227,7 @@ describe("describeActivity", () => {
       }),
       T0 + 30_000,
     );
-    expect(a.text).toBe("Received create_new_file a.ts: 2 lines");
-    expect(a.text).not.toContain("so far");
+    expect(a.text).toBe("Received an action");
   });
 
   it("hints at a silence after the stall threshold, as a hint, with the turn's limit", () => {
@@ -264,7 +262,7 @@ describe("describeActivity", () => {
       T0 + 31_000,
     );
     expect(a.phase).toBe("writing");
-    expect(a.hint).toBe("no data for 30 s, tool calls arrive whole");
+    expect(a.hint).toBe("no data for 30 s, actions arrive whole");
     // No size or rate is made up for the call that has not arrived
     expect(a.text).toBe("Writing a reply, 22 characters");
   });
@@ -281,7 +279,7 @@ describe("describeActivity", () => {
     );
     const a = describeActivity(input({ running: [running] }), T0 + 5_000);
     expect(a.phase).toBe("running");
-    expect(a.text).toBe("Running read_file, 4 s");
+    expect(a.text).toBe("Running an action, 4 s");
     expect(a.hint).toBeUndefined();
   });
 
@@ -289,10 +287,10 @@ describe("describeActivity", () => {
     const ended = { sentAt: T0, lastDataAt: T0 + 1_000, endedAt: T0 + 1_000 };
     expect(
       describeActivity(input({ stream: ended, generated: 2 }), T0 + 2_000).text,
-    ).toBe("Checking the tool calls before they run");
+    ).toBe("Checking the actions before they run");
     expect(
       describeActivity(input({ stream: ended, done: 1 }), T0 + 2_000).text,
-    ).toBe("Sending the tool results to the model");
+    ).toBe("Sending the results to the model");
     // A stream that ended is not silent
     expect(
       describeActivity(input({ stream: ended }), T0 + 60_000).hint,
@@ -314,17 +312,13 @@ describe("describeActivity", () => {
         T0 + 14_000,
         T0 + 1_000,
       );
-    expect(at("arguments").text).toBe(
-      "Checking the tool call's arguments, 12 s",
-    );
+    expect(at("arguments").text).toBe("Checking the action's arguments, 12 s");
     expect(at("edit-file").text).toBe("Reading the file for the edit, 12 s");
-    expect(at("rules", 3).text).toBe(
-      "Checking your rules for 3 tool calls, 12 s",
-    );
+    expect(at("rules", 3).text).toBe("Checking your rules for 3 actions, 12 s");
     expect(at("reviewer").text).toBe(
-      "Asking the reviewer model about the tool call, 12 s",
+      "Asking the reviewer model about the action, 12 s",
     );
-    expect(at("audit").text).toBe("Recording the refused tool call, 12 s");
+    expect(at("audit").text).toBe("Recording the refused action, 12 s");
     // A call left waiting while nothing checks it keeps the general line,
     // with the time since the stream ended
     expect(
@@ -336,7 +330,7 @@ describe("describeActivity", () => {
         T0 + 14_000,
         T0 + 9_000,
       ).text,
-    ).toBe("Checking the tool call before it runs, 13 s");
+    ).toBe("Checking the action before it runs, 13 s");
   });
 
   it("compacts, timed from when the line saw it start", () => {
@@ -532,9 +526,7 @@ describe("the live output rate on the line", () => {
       }),
       T0 + 6_000,
     );
-    expect(tool.text).toMatch(
-      /^Writing create_new_file a\.ts: 1 character so far, about 1\d\d tok\/s$/,
-    );
+    expect(tool.text).toMatch(/^Receiving an action, about 1\d\d tok\/s$/);
   });
 
   it("gives a call that has arrived whole no rate: nothing is being written", () => {
@@ -616,7 +608,7 @@ describe("runningText", () => {
       startedAt,
     });
 
-  it("names the tool that started first and counts the rest", () => {
+  it("counts the actions and times the one that started first", () => {
     const text = runningText(
       [
         running("b", "grep_search", T0 + 5_000),
@@ -625,16 +617,16 @@ describe("runningText", () => {
       ],
       T0 + 42_000,
     );
-    expect(text).toBe("Running code_navigation and 2 more, 42 s");
+    expect(text).toBe("Running 3 actions, 42 s");
   });
 
   it("gives no seconds before 3 s, and uses the line's own start when a call has no startedAt", () => {
     expect(runningText([running("a", "read_file", T0)], T0 + 2_000)).toBe(
-      "Running read_file",
+      "Running an action",
     );
     expect(
       runningText([running("a", "read_file", undefined)], T0 + 9_000, T0),
-    ).toBe("Running read_file, 9 s");
+    ).toBe("Running an action, 9 s");
   });
 
   it("says how long read_command_output may wait, and only when it says so", () => {
@@ -652,6 +644,6 @@ describe("runningText", () => {
     ).toBe("Waiting up to 5 min for the command to finish");
     expect(
       runningText([running("r", "read_command_output", T0)], T0 + 1_000),
-    ).toBe("Running read_command_output");
+    ).toBe("Running an action");
   });
 });

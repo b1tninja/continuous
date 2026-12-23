@@ -7,6 +7,8 @@ import { selectPendingToolCalls } from "../../../../redux/selectors/selectToolCa
 import { callToolById } from "../../../../redux/thunks/callToolById";
 import { setToolCallTimer } from "../../../../redux/slices/sessionSlice";
 import { cancelToolCallThunk } from "../../../../redux/thunks/cancelToolCall";
+import { KeptOpenScope } from "../../../../hooks/useKeptOpenState";
+import { ToolCallArguments } from "../../../../pages/gui/ToolCallDiv/ToolCallArguments";
 import { useApprovalFocus } from "../../../a11y/useApprovalFocus";
 import { useRestoreFocusOnResolve } from "../../../a11y/useRestoreFocusOnResolve";
 import { getMetaKeyLabel, isJetBrains } from "../../../../util";
@@ -156,6 +158,12 @@ export function PendingToolCallToolbar() {
               rule={toolCall.policyRule}
               pinNote={index === 0}
             />
+            {/* Every argument and the raw text, where the person decides */}
+            <div className="min-w-0 basis-full">
+              <KeptOpenScope id={`pending/${toolCall.toolCallId}`}>
+                <ToolCallArguments toolCallState={toolCall} inset="px-1" />
+              </KeptOpenScope>
+            </div>
 
             {/* The first call's buttons stay in sight when the list is
                 shorter than the call: its text scrolls under them */}

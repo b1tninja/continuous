@@ -1,4 +1,5 @@
 import { Toolbox } from "../Toolbox/Toolbox";
+import { CurrentActions } from "./CurrentActions";
 import {
   isInlineToolbarKind,
   LumpToolbar,
@@ -11,6 +12,7 @@ import { SessionControls } from "./SessionControls";
  * state toolbar and the toolbox glyph. A one-line toolbar shares the row with
  * the session controls and drops below them only when the panel is too narrow;
  * a block toolbar (pending tool calls, edits) always takes the full width.
+ * Under them, while a turn runs, the actions line has a row of its own.
  */
 export function Lump() {
   const kind = useLumpToolbarKind();
@@ -32,6 +34,8 @@ export function Lump() {
         <div className="order-3 ml-auto shrink-0">
           <Toolbox />
         </div>
+        {/* What the agent is doing now, one entry for each action */}
+        <CurrentActions />
       </div>
     </div>
   );

@@ -6,15 +6,23 @@ import {
   maskArgsForDisplay,
   maskCommandForDisplay,
 } from "core/tools/permissions/displayMask";
-import { isTruncatedJson } from "core/util/truncatedJson";
 import type {
   ChatHistoryItemWithMessageId,
   RetryNoticeState,
   StreamActivityState,
 } from "../redux/slices/sessionSlice";
 import type { RootState } from "../redux/store";
-import type { ToolCheckStep } from "../redux/thunks/toolCheck";
 import { formatPromptProgress, RECOVERY_HOLD_TEXT } from "./promptProgress";
+import { readArgumentArrival } from "./toolCallArguments";
+import {
+  ACTION_TEXT,
+  actionKind,
+  actionLabel,
+  formatElapsed,
+  SHOW_SECONDS_AFTER_MS,
+} from "core/tools/actionText";
+
+export { formatElapsed, SHOW_SECONDS_AFTER_MS };
 
 /**
  * The activity line above the input while the agent works: which phase the
@@ -39,7 +47,6 @@ import { formatPromptProgress, RECOVERY_HOLD_TEXT } from "./promptProgress";
  *   hint, not an error: a provider that sends a tool call only when it is
  *   complete (Ollama, Gemini) is silent for as long as the call takes.
  */
-export const SHOW_SECONDS_AFTER_MS = 3_000;
 export const SILENCE_HINT_MS = STALL_MS;
 /** A held reply looks like any short pause until then (as before). */
 export const HOLD_SECONDS_AFTER_MS = 10_000;
@@ -124,15 +131,6 @@ export function formatCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
-/** "12 s", "2 min 5 s". */
-export function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s} s`;
-  const m = Math.floor(s / 60);
-  const rest = s % 60;
-  return rest ? `${m} min ${rest} s` : `${m} min`;
-}
-
 /** A wait in seconds as the tool takes it: "60 s", "5 min". */
 export function formatWait(seconds: number): string {
   return seconds < 120
@@ -204,7 +202,8 @@ export function toolCallProgress(
     state.parsedArgs && typeof state.parsedArgs === "object"
       ? state.parsedArgs
       : {};
-  const complete = raw.trim() !== "" && !isTruncatedJson(raw);
+  // One reading of the raw text, shared with the card's Arguments view
+  const { complete, arrivingKey } = readArgumentArrival(raw);
 
   let target: string | undefined;
   for (const key of TARGET_KEYS) {
@@ -212,7 +211,7 @@ export function toolCallProgress(
     if (typeof value !== "string" || !value.trim()) continue;
     // Partial JSON gives a string cut anywhere; the value is whole once its
     // closing quote has arrived
-    if (!complete && !raw.includes(JSON.stringify(value))) break;
+    if (key === arrivingKey) break;
     const firstLine = value.trim().split("\n")[0];
     const masked =
       key === "command"
@@ -292,10 +291,11 @@ export function activityPhase(
 }
 
 /**
- * What runs: the call that started first, how many others run beside it, and
- * for how long (from its `startedAt`, set when it began to run). A wait for a
- * command says how long it may wait, from its own argument, since the tool
- * sends nothing until the command ends or the time is up.
+ * How many actions run, and for how long: from the `startedAt` of the one
+ * that started first, set when it began to run. Which actions they are is on
+ * the actions line (currentActions.ts). A wait for a command says how long it
+ * may wait, from its own argument, since the tool sends nothing until the
+ * command ends or the time is up.
  */
 export function runningText(
   running: ToolCallState[],
@@ -304,14 +304,15 @@ export function runningText(
 ): string {
   const since = (c: ToolCallState) => c.startedAt ?? phaseSince;
   const oldest = running.reduce((a, b) => (since(b) < since(a) ? b : a));
-  const name = oldest.toolCall.function?.name || "a tool";
+  const name = oldest.toolCall.function?.name;
   const more = running.length > 1 ? ` and ${running.length - 1} more` : "";
   const elapsed = seconds(now - since(oldest));
   const wait = Number(oldest.parsedArgs?.waitSeconds);
   if (name === "read_command_output" && Number.isFinite(wait) && wait > 0) {
     return `Waiting up to ${formatWait(wait)} for the command to finish${more}${elapsed}`;
   }
-  return `Running ${name}${more}${elapsed}`;
+  // Which actions, and what they act on, are on the actions line below
+  return `${ACTION_TEXT.activity.running(running.length)}${elapsed}`;
 }
 
 /**
@@ -354,10 +355,9 @@ function silenceHint(
   const quiet = formatNoData(silent);
   if (stream.toolCallsArriveWhole && phase !== "tool-call") {
     return {
-      hint: `${quiet}, tool calls arrive whole`,
-      hintDetail:
-        "This provider sends a tool call only when it is complete, so the model may be writing one: it shows when it arrives.",
-      said: "No new data. This provider sends a tool call only when it is whole.",
+      hint: `${quiet}, ${ACTION_TEXT.activity.arriveWhole}`,
+      hintDetail: ACTION_TEXT.activity.arriveWholeDetail,
+      said: ACTION_TEXT.activity.arriveWholeSaid,
     };
   }
   const limit = stream.silenceLimitMs
@@ -369,17 +369,6 @@ function silenceHint(
     said: "No new data. The server may be busy or stalled.",
   };
 }
-
-const CHECK_STEP_TEXT: Record<ToolCheckStep, (calls: string) => string> = {
-  arguments: (calls) =>
-    calls === "the tool call"
-      ? "Checking the tool call's arguments"
-      : `Checking the arguments of ${calls}`,
-  "edit-file": () => "Reading the file for the edit",
-  rules: (calls) => `Checking your rules for ${calls}`,
-  reviewer: (calls) => `Asking the reviewer model about ${calls}`,
-  audit: () => "Recording the refused tool call",
-};
 
 /**
  * Written calls after the stream ended. While the check runs (toolCheck.ts)
@@ -396,12 +385,12 @@ function checkingText(
   if (step) {
     const calls =
       generated === 1
-        ? "the tool call"
-        : `${formatCount(generated)} tool calls`;
-    return `${CHECK_STEP_TEXT[step.step](calls)}${seconds(now - step.since)}`;
+        ? ACTION_TEXT.activity.theAction
+        : ACTION_TEXT.activity.actions(formatCount(generated));
+    return `${ACTION_TEXT.activity.checkStep[step.step](calls)}${seconds(now - step.since)}`;
   }
   const since = stream.endedAt ?? now;
-  return `Checking the tool ${generated === 1 ? "call" : "calls"} before ${generated === 1 ? "it runs" : "they run"}${seconds(now - since)}`;
+  return `${ACTION_TEXT.activity.checkingBeforeRun(generated)}${seconds(now - since)}`;
 }
 
 /**
@@ -459,7 +448,7 @@ export function describeActivity(
         input.generated > 0
           ? checkingText(input.generated, stream!, now)
           : input.done > 0
-            ? `Sending the tool results to the model${seconds(inPhase)}`
+            ? `Sending the results to the model${seconds(inPhase)}`
             : `Finishing the reply${seconds(inPhase)}`;
       break;
     case "waiting":
@@ -489,15 +478,24 @@ export function describeActivity(
       break;
     }
     case "tool-call": {
+      // Which action, its target and its size are on the actions line below
+      // (currentActions.ts); this line says the phase and for how long
       const { call, others } = lastGenerating(last)!;
-      const p = toolCallProgress(call);
-      const what = p.target ? `${p.name} ${p.target}` : p.name || "a tool call";
-      const also = others > 0 ? ` (and ${others} more)` : "";
-      text = p.complete
-        ? `Received ${what}${also}: ${formatToolCallSize(p)}`
-        : `Writing ${what}${also}: ${formatToolCallSize(p)} so far${seconds(inPhase)}`;
-      announcement = p.complete ? "" : `Writing a ${p.name || "tool"} call`;
-      rated = !p.complete;
+      const { complete } = readArgumentArrival(
+        call.toolCall.function?.arguments ?? "",
+      );
+      text = complete
+        ? ACTION_TEXT.activity.received(others + 1)
+        : `${ACTION_TEXT.activity.receiving(others + 1)}${seconds(inPhase)}`;
+      const kind = actionKind(call);
+      announcement = complete
+        ? ""
+        : ACTION_TEXT.activity.announceWriting(
+            actionLabel(call, kind),
+            ACTION_TEXT.kind[kind].composing,
+          );
+      // The rate shows while an action's arguments arrive
+      rated = !complete;
       break;
     }
   }
@@ -513,7 +511,7 @@ export function describeActivity(
 }
 
 /** The current turn's items: after the person's last message. */
-function currentTurn(
+export function currentTurn(
   history: ChatHistoryItemWithMessageId[],
 ): ChatHistoryItemWithMessageId[] {
   let i = history.length - 1;

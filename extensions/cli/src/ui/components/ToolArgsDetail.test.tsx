@@ -30,6 +30,15 @@ describe("ToolArgsDetail", () => {
     expect(out).not.toContain(FAKE);
   });
 
+  it("hides a value under a secret-named key, whatever its shape", () => {
+    const out = frameOf(
+      <ToolArgsDetail toolArgs={{ password: "hunter2", note: "plain" }} />,
+    );
+    expect(out).toContain("password:");
+    expect(out).not.toContain("hunter2");
+    expect(out).toContain("plain");
+  });
+
   it("says how long a very long value is instead of printing it", () => {
     const out = frameOf(
       <ToolArgsDetail toolArgs={{ contents: "y".repeat(5000) }} />,
