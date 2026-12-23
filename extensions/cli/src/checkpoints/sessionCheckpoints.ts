@@ -1,8 +1,9 @@
 /**
  * Glue between the checkpoint store and the running session: which store,
  * which turn, and the two calls the file tools make around a write. Neither
- * call ever throws or blocks the tool: a checkpoint that cannot be taken is
- * logged and the write goes ahead.
+ * call ever throws or blocks the tool: when a checkpoint cannot be taken the
+ * write goes ahead and the person is told, once per file, which file, why and
+ * what to do (skipNotice.ts).
  */
 import fs from "fs";
 import path from "path";
@@ -14,9 +15,15 @@ import { env } from "../env.js";
 import { services } from "../services/index.js";
 import { getCurrentSession } from "../session.js";
 import { logger } from "../util/logger.js";
+import { userNotice } from "../util/userNotice.js";
 
 import { messageText, promptHash, promptLabel, type TurnRef } from "./model.js";
 import { pruneOrphanedCheckpoints } from "./prune.js";
+import {
+  checkpointFailedNotice,
+  checkpointSkipNotice,
+  checkpointWriteNotRecordedNotice,
+} from "./skipNotice.js";
 import { CheckpointStore } from "./store.js";
 
 /** `CONTINUOUS_CHECKPOINTS=off` turns snapshots off for the process. */
@@ -96,9 +103,19 @@ export function checkpointBeforeWrite(file: string): void {
   if (!checkpointsEnabled()) return;
   try {
     const store = checkpointStoreFor(getCurrentSession().sessionId);
-    store.snapshotBefore(keyFor(file), turnRefFromHistory(currentHistory()));
+    const key = keyFor(file);
+    const snapshot = store.snapshotBefore(
+      key,
+      turnRefFromHistory(currentHistory()),
+    );
+    const notice = checkpointSkipNotice(snapshot, store.caps);
+    if (notice) userNotice(notice, `checkpoint-skipped:${key}`);
   } catch (error) {
-    logger.warn(`Checkpoint not taken for ${file}`, { error });
+    logger.debug(`Checkpoint not taken for ${file}`, { error });
+    userNotice(
+      checkpointFailedNotice(file, checkpointsRoot(), error),
+      `checkpoint-failed:${file}`,
+    );
   }
 }
 
@@ -109,6 +126,10 @@ export function checkpointAfterWrite(file: string, content: string): void {
     const store = checkpointStoreFor(getCurrentSession().sessionId);
     store.recordWrite(keyFor(file), content);
   } catch (error) {
-    logger.warn(`Checkpoint write not recorded for ${file}`, { error });
+    logger.debug(`Checkpoint write not recorded for ${file}`, { error });
+    userNotice(
+      checkpointWriteNotRecordedNotice(file, checkpointsRoot(), error),
+      `checkpoint-write-not-recorded:${file}`,
+    );
   }
 }

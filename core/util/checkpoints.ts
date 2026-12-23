@@ -1,6 +1,9 @@
 import type { FileCheckpoint, IDE, TurnCheckpoint } from "..";
 import { BuiltInToolNames } from "../tools/builtIn";
-import { protectedPathHit } from "../tools/permissions/protected";
+import {
+  protectedPathHit,
+  type ProtectedHit,
+} from "../tools/permissions/protected";
 import {
   inferResolvedUriFromRelativePath,
   resolveRelativePathInDir,
@@ -116,7 +119,16 @@ function pathForSecretCheck(uri: string): string {
  * they are; the snapshot only records that they existed.
  */
 export function checkpointHoldsSecret(uri: string): boolean {
-  return protectedPathHit(pathForSecretCheck(uri), ["secret"]) !== undefined;
+  return checkpointSecretHit(uri) !== undefined;
+}
+
+/**
+ * Why a checkpoint does not copy this file, for the line that tells the
+ * person: the path as it was judged, and `shortName` when the only reason is
+ * an 8.3 short name that could not be expanded.
+ */
+export function checkpointSecretHit(uri: string): ProtectedHit | undefined {
+  return protectedPathHit(pathForSecretCheck(uri), ["secret"]);
 }
 
 /** Capture the current state of one file. Never throws. */
