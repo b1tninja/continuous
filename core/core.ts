@@ -173,6 +173,7 @@ import { webCallContext } from "./tools/permissions/webPolicy";
 import { deputyWorkspace } from "./tools/permissions/workspaceRoots";
 import { unknownToolResult } from "./tools/unknownTool";
 import { ChatDescriber } from "./util/chatDescriber";
+import { judgeCheckpointFile } from "./util/checkpoints";
 import { listCommands } from "./util/commandOutputStore";
 import {
   compactConversation,
@@ -2020,6 +2021,10 @@ export class Core {
       );
       return { saved: true };
     });
+
+    on("checkpoints/judgeFile", ({ data: { uri } }) =>
+      judgeCheckpointFile(uri),
+    );
 
     on("tools/suggestAllowRule", async ({ data: { toolName, parsedArgs } }) => {
       const { config } = await this.configHandler.loadConfig();

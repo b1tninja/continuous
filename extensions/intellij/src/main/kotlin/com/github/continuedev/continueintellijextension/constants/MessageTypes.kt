@@ -131,6 +131,7 @@ class MessageTypes {
             "audit/shadowSettings",
             "audit/setShadowSettings",
             "tools/suggestAllowRule",
+            "checkpoints/judgeFile",
             "config/refreshProfiles",
             "config/openProfile",
             "config/updateSharedConfig",

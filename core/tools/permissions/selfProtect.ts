@@ -6,7 +6,7 @@ import {
 } from "../../util/productPaths";
 import { commandCandidateSet } from "./candidates";
 import { isLockedProductPath } from "./lockedPaths";
-import { normalizeProtectedPath } from "./protected";
+import { canonicalProtectedPath, normalizeProtectedPath } from "./protected";
 import {
   isPowerShellProfilePath,
   POWERSHELL_PROFILE_VARIABLE,
@@ -64,8 +64,9 @@ export function isPolicyFilePath(
   globalDirs?: string[],
   cwd?: string,
   roots?: string[],
+  guessShortNames?: boolean,
 ): boolean {
-  return isLockedProductPath(p, { globalDirs, cwd, roots });
+  return isLockedProductPath(p, { globalDirs, cwd, roots, guessShortNames });
 }
 
 function policyPathHit(
@@ -75,12 +76,17 @@ function policyPathHit(
   roots?: readonly string[],
 ): PolicyFileHit | undefined {
   if (!raw) return undefined;
-  const path = normalizeProtectedPath(raw, home, cwd);
+  // One spelling (protected.ts): a short name that exists is the file it
+  // names. Only a path with a short name left unresolved is read as any long
+  // name it could stand for.
+  const { path, unresolved } = canonicalProtectedPath(raw, home, cwd);
   if (!path) return undefined;
-  const globalDirs = globalDirsFor(home);
-  const normCwd = cwd ? normalizeProtectedPath(cwd, home) : undefined;
-  const normRoots = roots?.map((r) => normalizeProtectedPath(r, home));
-  return isPolicyFilePath(path, globalDirs, normCwd, normRoots)
+  const globalDirs = globalDirsFor(home).map(
+    (d) => canonicalProtectedPath(d, home).path,
+  );
+  const normCwd = cwd ? canonicalProtectedPath(cwd, home).path : undefined;
+  const normRoots = roots?.map((r) => canonicalProtectedPath(r, home).path);
+  return isPolicyFilePath(path, globalDirs, normCwd, normRoots, unresolved)
     ? { path }
     : undefined;
 }

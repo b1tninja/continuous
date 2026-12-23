@@ -491,6 +491,15 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       | { ok: false; reason: string }
     ),
   ];
+  /**
+   * Whether a checkpoint would copy this file, judged where there is a file
+   * system: the chat webview has none, so it cannot tell an 8.3 short name
+   * that exists (MYLONG~1) from one that does not and asks here.
+   */
+  "checkpoints/judgeFile": [
+    { uri: string },
+    import("../util/checkpoints").CheckpointJudgement,
+  ];
   "config/refreshProfiles": [
     (
       | undefined

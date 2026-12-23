@@ -131,16 +131,39 @@ export function checkpointSecretHit(uri: string): ProtectedHit | undefined {
   return protectedPathHit(pathForSecretCheck(uri), ["secret"]);
 }
 
+/**
+ * What the check for "does a checkpoint copy this file" says. The chat webview
+ * has no file system, so it cannot expand an 8.3 short name; core can, and the
+ * webview asks it (`checkpoints/judgeFile`) instead of guessing.
+ */
+export interface CheckpointJudgement {
+  secret: boolean;
+  /** The only reason is a short name that matches no existing file. */
+  shortName?: true;
+}
+
+/** Judge one file with the file system of this process. */
+export function judgeCheckpointFile(uri: string): CheckpointJudgement {
+  const hit = checkpointSecretHit(uri);
+  if (!hit) return { secret: false };
+  return hit.shortName ? { secret: true, shortName: true } : { secret: true };
+}
+
+export type CheckpointJudge = (
+  uri: string,
+) => CheckpointJudgement | Promise<CheckpointJudgement>;
+
 /** Capture the current state of one file. Never throws. */
 export async function snapshotFile(
   ide: IDE,
   uri: string,
+  judge: CheckpointJudge = judgeCheckpointFile,
 ): Promise<FileCheckpoint> {
   try {
     if (!(await ide.fileExists(uri))) {
       return { uri, existed: false };
     }
-    if (checkpointHoldsSecret(uri)) {
+    if ((await judge(uri)).secret) {
       return { uri, existed: true, skipped: "secret" };
     }
     let size: number | undefined;
@@ -162,6 +185,39 @@ export async function snapshotFile(
   } catch {
     return { uri, existed: true, skipped: "unreadable" };
   }
+}
+
+const NO_UNDO =
+  "Restoring to an earlier message will leave this file as it is now.";
+
+/**
+ * The line a person gets when a file the agent is about to change is not
+ * copied into the checkpoint, said before the change instead of at "Restore".
+ * Undefined when the file was kept or did not exist yet.
+ */
+export function checkpointSkipNotice(
+  file: FileCheckpoint,
+  options: { shortName?: boolean } = {},
+): string | undefined {
+  if (!file.skipped) return undefined;
+  let why: string;
+  switch (file.skipped) {
+    case "secret":
+      why = options.shortName
+        ? "its path holds an 8.3 short name (like PROGRA~1) that matches no existing file, so it could be another spelling of a credential file, and a checkpoint never copies those. Open the project from the full name of its folder, or copy the file aside yourself before the agent edits it again."
+        : "its name or folder marks it as a file that can hold credentials (.env, keys, a credentials folder), and a checkpoint never copies those. To be able to undo the agent's changes to it, copy it aside yourself before the agent edits it again.";
+      break;
+    case "too_large":
+      why = `a checkpoint copies only files under ${MAX_CHECKPOINT_FILE_BYTES} bytes, and this one is larger. To be able to undo the agent's changes to it, commit it or copy it aside before the agent edits it again.`;
+      break;
+    case "evicted":
+      why = `this session's checkpoints are over their limit of ${MAX_CHECKPOINT_SESSION_CHARS} characters, so its earlier copy was dropped to make room. Commit it or copy it aside before the agent edits it again.`;
+      break;
+    default:
+      why =
+        "it could not be read (another program may hold it open, or your account may not be allowed to read it). Close that program or fix the permission, or copy the file aside yourself.";
+  }
+  return `No checkpoint was kept for ${file.uri}: ${why} ${NO_UNDO}`;
 }
 
 function storedChars(checkpoints: TurnCheckpoint[]): number {
