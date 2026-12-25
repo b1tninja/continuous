@@ -129,14 +129,14 @@ describe("withJobReports", () => {
   });
 
   it("coalesces several endings into one message", () => {
-    endedJob("one");
-    endedJob("two");
+    endedJob("build-alpha");
+    endedJob("build-beta");
     const after = withJobReports([user("a")], opts())!;
     expect(
       after.filter((h) => isBoundaryReport(h.message as never)),
     ).toHaveLength(1);
-    expect(String(after[0].message.content)).toContain("one");
-    expect(String(after[0].message.content)).toContain("two");
+    expect(String(after[0].message.content)).toContain("build-alpha");
+    expect(String(after[0].message.content)).toContain("build-beta");
   });
 
   it("leaves out what the agent already read, and another session's jobs", () => {
@@ -188,5 +188,28 @@ describe("withJobReports", () => {
     expect(withJobReports(idle, opts(false))).toBeUndefined();
     const after = withJobReports(idle, opts(true))!;
     expect(isBoundaryReport(after.at(-1)!.message as never)).toBe(true);
+  });
+});
+
+describe("a restarted job", () => {
+  const told = (id: string) =>
+    ({
+      message: {
+        role: "user",
+        content: "earlier",
+        metadata: {
+          source: "background-commands",
+          keys: [`command-ended:${id}`],
+        },
+      },
+      contextItems: [],
+    }) as unknown as ChatHistoryItem;
+
+  it("is told again under its next generation, and a key without one still counts", () => {
+    const job = endedJob();
+    const history = [told(job.id), user("a")];
+    expect(withJobReports(history, opts())).toBeUndefined();
+    job.generation = 2;
+    expect(withJobReports(history, opts())).toBeDefined();
   });
 });

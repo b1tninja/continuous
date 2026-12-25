@@ -54,6 +54,7 @@ export function endedCommandOfJob(job: BackgroundJob): EndedCommand {
   const kind = endKindOfJob(job);
   return {
     key: job.id,
+    generation: job.generation ?? 1,
     id: job.id,
     command: clean(job.command, COMMAND_CHARS),
     kind,

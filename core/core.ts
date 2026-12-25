@@ -177,13 +177,13 @@ import {
   commandsEndNotices,
   stopCommandById,
   watchCommands,
+  commandsList,
 } from "./util/commandHandlers";
 import {
   listCommands,
   markBackground,
   findCommand,
 } from "./util/commandOutputStore";
-import { listSummaries } from "./util/commandSummary";
 import {
   compactConversation,
   summarizeConversation,
@@ -738,15 +738,17 @@ export class Core {
    * the person's stop (core/util/commandHandlers.ts).
    */
   private registerCommandHandlers() {
-    this.messenger.on("commands/list", async () => listSummaries());
+    this.messenger.on("commands/list", async (msg) =>
+      commandsList(msg.data.sessionId),
+    );
     this.messenger.on("commands/endNotices", async (msg) =>
-      commandsEndNotices(msg.data.toolCallIds),
+      commandsEndNotices(msg.data.sessionId, msg.data.toolCallIds),
     );
     this.messenger.on("commands/stop", async (msg) =>
-      stopCommandById(msg.data.id),
+      stopCommandById(msg.data.sessionId, msg.data.id),
     );
     this.messenger.on("commands/output", async (msg) =>
-      commandOutputOf(msg.data.id, msg.data.lines),
+      commandOutputOf(msg.data.sessionId, msg.data.id, msg.data.lines),
     );
     watchCommands(
       () => void this.messenger.send("commands/changed", undefined),

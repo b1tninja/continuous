@@ -40,13 +40,14 @@ afterEach(() => {
 });
 
 describe("when a background job ends", () => {
-  it("rings the bell with the program's name and state, never the arguments", () => {
+  it("hands the bell the command and how it ended (the notice itself keeps only the name)", () => {
     const stop = startJobEndWatch(service, deps());
     end();
     stop();
     expect(notifyPerson).toHaveBeenCalledTimes(1);
     const event = notifyPerson.mock.calls[0][0];
     expect(event.kind).toBe("command-ended");
+    expect(event.name).toContain("npm test");
     expect(event.state).toBe("finished (exit 1)");
   });
 

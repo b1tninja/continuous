@@ -348,17 +348,19 @@ function ParallelListeners() {
     },
     [ideMessenger, dispatch],
   );
-  // The list of commands, once at the start (a reload keeps the host's commands)
+  // This session's commands: at the start (a reload keeps the host's commands)
+  // and on a switch to another session
+  const commandSessionId = useAppSelector((state) => state.session.id);
   useEffect(() => {
-    void refreshCommands(ideMessenger);
-  }, [ideMessenger]);
+    void refreshCommands(ideMessenger, commandSessionId);
+  }, [ideMessenger, commandSessionId]);
   // A command the agent started began, ended or moved to the background
   useWebviewListener(
     "commands/changed",
     async () => {
-      await refreshCommands(ideMessenger);
+      await refreshCommands(ideMessenger, commandSessionId);
     },
-    [ideMessenger],
+    [ideMessenger, commandSessionId],
   );
   useWebviewListener(
     "mcp/elicit/withdraw",

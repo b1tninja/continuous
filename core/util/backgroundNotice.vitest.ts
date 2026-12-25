@@ -152,8 +152,8 @@ describe("the notice message and what was told", () => {
     expect(m.role).toBe("user");
     expect(m.metadata?.source).toBe(BOUNDARY_REPORT_SOURCE);
     expect(m.metadata?.keys).toEqual([
-      "command-ended:call_1",
-      "command-ended:call_2",
+      "command-ended:call_1:1",
+      "command-ended:call_2:1",
     ]);
     expect(isBoundaryReport(m)).toBe(true);
     expect(isBoundaryReport({ role: "user" })).toBe(false);
@@ -170,7 +170,7 @@ describe("the notice message and what was told", () => {
       { message: { role: "user", content: "run it" } },
       { message: noticeMessage([ended()]) },
     ];
-    expect([...toldKeys(history)]).toEqual(["command-ended:call_1"]);
+    expect([...toldKeys(history)]).toEqual(["command-ended:call_1:1"]);
     const again = commandReports([
       ended(),
       ended({ key: "call_2", id: "cmd-2" }),

@@ -1,6 +1,7 @@
 import type { ChatHistoryItem } from "core";
 import { wasRunningAtClose } from "core/util/backgroundNotice";
 import {
+  callGenerations,
   commandReports,
   reportMessage,
   toldKeys,
@@ -91,6 +92,7 @@ export async function deliverBackgroundReports(
   let answer;
   try {
     const result = await ideMessenger.request("commands/endNotices", {
+      sessionId: session.id,
       toolCallIds: [...ids],
     });
     if (result.status !== "success") return false;
@@ -109,7 +111,12 @@ export async function deliverBackgroundReports(
     (id) => known.has(id),
     toldKeys(history),
   );
-  const reports = untold(commandReports([...gone, ...answer.ended]), history);
+  const made = callGenerations(realHistory(history));
+  const ended = answer.ended.map((e) => ({
+    ...e,
+    generation: made.get(e.key) ?? 1,
+  }));
+  const reports = untold(commandReports([...gone, ...ended]), history);
   if (reports.length === 0) return false;
   const message = reportMessage(reports);
   dispatch(

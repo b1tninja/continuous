@@ -8,7 +8,8 @@
  * reports are coalesced into one message (`reportMessage`), and which were
  * already delivered (`toldKeys`: read back from the history, so delivery is
  * exactly once, per session, and survives a resume with nothing stored beside
- * the session). Today's kind is `command-ended`. A background subagent's
+ * the session). A report's key is `kind:id:generation`, so a restarted job or
+ * a reused id is told again. Today's kind is `command-ended`. A background subagent's
  * report (SES5, PD-8) is one more kind: its producer makes a `BoundaryReport`
  * with `kind: "subagent-report"`, a key (the subagent's run id) and its text,
  * and calls the same delivery; nothing else here changes.
@@ -16,24 +17,24 @@
  * No node imports: the webview builds it too.
  */
 import { type EndedCommand, renderEndNotice } from "./backgroundNotice";
+import {
+  type BoundaryReportKind,
+  isTold,
+  reportKey,
+  type ReportIdentity,
+} from "./reportKeys";
 
+export { callGenerations, isTold, reportKey } from "./reportKeys";
+export type { BoundaryReportKind } from "./reportKeys";
 /** `metadata.source` of the message that carries reports. */
 export const BOUNDARY_REPORT_SOURCE = "background-commands";
 
-export type BoundaryReportKind = "command-ended" | "subagent-report";
-
-export interface BoundaryReport {
-  kind: BoundaryReportKind;
-  /** Unique within its kind for the session (tool call id, job id, run id). */
-  key: string;
+export interface BoundaryReport extends ReportIdentity {
   /** `command-ended`: what ended. */
   command?: EndedCommand;
   /** Other kinds: the text, already worded and bounded by its producer. */
   text?: string;
 }
-
-export const reportKey = (r: Pick<BoundaryReport, "kind" | "key">): string =>
-  `${r.kind}:${r.key}`;
 
 export function commandReports(
   ended: readonly EndedCommand[],
@@ -41,6 +42,7 @@ export function commandReports(
   return ended.map((command) => ({
     kind: "command-ended",
     key: command.key,
+    generation: command.generation ?? 1,
     command,
   }));
 }
@@ -88,7 +90,7 @@ export function isBoundaryReport(message: {
   );
 }
 
-/** The keys (`kind:key`) of every report the history already carries. */
+/** The keys (`kind:id:generation`) of every report the history already carries. */
 export function toldKeys(
   history: readonly {
     message: { role: string; metadata?: Record<string, unknown> };
@@ -113,7 +115,7 @@ export function untold(
   }[],
 ): BoundaryReport[] {
   const told = toldKeys(history);
-  return reports.filter((r) => !told.has(reportKey(r)));
+  return reports.filter((r) => !isTold(told, r));
 }
 
 /** One line for a screen that shows the report folded: what the agent was told. */

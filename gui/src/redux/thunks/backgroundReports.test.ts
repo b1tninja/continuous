@@ -192,6 +192,7 @@ describe("deliverBackgroundReports", () => {
     const h = harness([...started, placeholder()], { ended: [], known: [] });
     await h.run();
     expect(h.request).toHaveBeenCalledWith("commands/endNotices", {
+      sessionId: expect.any(String),
       toolCallIds: ["call_1"],
     });
   });
@@ -220,5 +221,51 @@ describe("boundaryReportIndex", () => {
   it("is after the tool results and before the empty reply", () => {
     expect(boundaryReportIndex([...started, placeholder()])).toBe(3);
     expect(boundaryReportIndex([user("u", "x"), placeholder()])).toBe(0);
+  });
+});
+
+describe("a reused tool call id", () => {
+  const legacy = {
+    message: {
+      id: "rep",
+      role: "user",
+      content: "earlier report",
+      metadata: {
+        source: "background-commands",
+        keys: ["command-ended:call_1"],
+      },
+    },
+    contextItems: [],
+  } as unknown as ChatHistoryItem;
+
+  it("is told again, under the next generation, once", async () => {
+    const h = harness(
+      [
+        user("u", "go"),
+        reply("a1", "", ["call_1"]),
+        toolResult("call_1", "ok"),
+        legacy,
+        reply("a2", "", ["call_1"]),
+        toolResult("call_1", "ok"),
+        placeholder(),
+      ],
+      { ended: [ended()], known: ["call_1"] },
+    );
+    expect(await h.run()).toBe(true);
+    expect(await h.run()).toBe(false);
+  });
+
+  it("stays told when the call was made once", async () => {
+    const h = harness(
+      [
+        user("u", "go"),
+        reply("a1", "", ["call_1"]),
+        toolResult("call_1", "ok"),
+        legacy,
+        placeholder(),
+      ],
+      { ended: [ended()], known: ["call_1"] },
+    );
+    expect(await h.run()).toBe(false);
   });
 });

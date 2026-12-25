@@ -2,6 +2,7 @@ import { CommandLineIcon } from "@heroicons/react/24/outline";
 import type { CommandSummary } from "core/util/commandSummary";
 import { memo, useContext, useEffect, useState } from "react";
 import { IdeMessengerContext } from "../../../../context/IdeMessenger";
+import { useAppSelector } from "../../../../redux/hooks";
 import { clock, runningCount, stateLabel } from "../../../../util/commandRows";
 import { refreshCommands } from "../../../../util/commandsStore";
 import { Popover, PopoverButton, PopoverPanel } from "../../../ui";
@@ -151,13 +152,17 @@ function Panel({ rows }: { rows: readonly CommandSummary[] }) {
   const ideMessenger = useContext(IdeMessengerContext);
   const [outputs, setOutputs] = useState<Record<string, OutputState>>({});
   const openIds = Object.keys(outputs).join(",");
+  const sessionId = useAppSelector((s) => s.session.id);
 
   // While the list is open, the last lines are asked for every two seconds
   useEffect(() => {
     const load = async () => {
-      await refreshCommands(ideMessenger);
+      await refreshCommands(ideMessenger, sessionId);
       for (const id of openIds ? openIds.split(",") : []) {
-        const result = await ideMessenger.request("commands/output", { id });
+        const result = await ideMessenger.request("commands/output", {
+          sessionId,
+          id,
+        });
         if (result.status === "success" && result.content) {
           setOutputs((o) => (id in o ? { ...o, [id]: result.content! } : o));
         }
@@ -165,7 +170,7 @@ function Panel({ rows }: { rows: readonly CommandSummary[] }) {
     };
     const timer = setInterval(() => void load(), 2000);
     return () => clearInterval(timer);
-  }, [ideMessenger, openIds]);
+  }, [ideMessenger, openIds, sessionId]);
 
   const toggle = async (id: string) => {
     if (id in outputs) {
@@ -173,14 +178,17 @@ function Panel({ rows }: { rows: readonly CommandSummary[] }) {
       return;
     }
     setOutputs((o) => ({ ...o, [id]: { lines: [], moreLines: 0 } }));
-    const result = await ideMessenger.request("commands/output", { id });
+    const result = await ideMessenger.request("commands/output", {
+      sessionId,
+      id,
+    });
     if (result.status === "success" && result.content) {
       setOutputs((o) => (id in o ? { ...o, [id]: result.content! } : o));
     }
   };
   const stop = async (id: string) => {
-    await ideMessenger.request("commands/stop", { id });
-    await refreshCommands(ideMessenger);
+    await ideMessenger.request("commands/stop", { sessionId, id });
+    await refreshCommands(ideMessenger, sessionId);
   };
   return (
     <div

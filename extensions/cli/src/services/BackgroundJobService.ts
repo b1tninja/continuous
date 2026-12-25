@@ -25,6 +25,8 @@ export interface BackgroundJob {
   error?: string;
   /** The signal that ended it, when one did (its exit code is then null). */
   signal?: string;
+  /** Which run of this id (1 when not given), for the end report's key. */
+  generation?: number;
   /** The session that started it, so a session lists and is told of its own only. */
   sessionId?: string;
   /** The shell could not start: `error` says why. */

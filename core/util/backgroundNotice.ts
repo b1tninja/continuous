@@ -8,6 +8,7 @@
  * No node imports: the webview builds it too.
  */
 import { CONTEXT_CLOSE } from "./environmentUpdate";
+import { callGenerations, isTold } from "./reportKeys";
 
 export const BACKGROUND_BLOCK_OPEN = '<context name="background-commands">';
 
@@ -26,6 +27,8 @@ export type EndKind =
 export interface EndedCommand {
   /** What identifies it in the session: its tool call id (core) or job id (CLI). */
   key: string;
+  /** Which run of `key` (1 when not given): see core/util/boundaryReports.ts. */
+  generation?: number;
   /** What the reading tool takes: `cmd-3`, `bg-1-...`. */
   id: string;
   command: string;
@@ -240,14 +243,18 @@ export function wasRunningAtClose(
       }
     }
   }
+  const made = callGenerations(history);
   const unknown: EndedCommand[] = [];
   for (const [callId, id] of found) {
     const key = keyBy === "id" ? id : callId;
-    if (told.has(`command-ended:${key}`) || coreKnows(key)) continue;
+    const generation = keyBy === "id" ? 1 : (made.get(callId) ?? 1);
+    if (isTold(told, { kind: "command-ended", key, generation })) continue;
+    if (coreKnows(key)) continue;
     // Its end was read already (read_command_output, stop_command): not unknown
     if (endedInHistory(history, id)) continue;
     unknown.push({
       key,
+      generation,
       id,
       command: commandOf(history, callId),
       kind: "unknown",

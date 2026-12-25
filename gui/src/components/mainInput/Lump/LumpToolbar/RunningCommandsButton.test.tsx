@@ -71,7 +71,7 @@ async function setup(rows: CommandSummary[], ownCalls = ["call_1", "call_2"]) {
         ],
       } as never),
     );
-    await refreshCommands(ideMessenger);
+    await refreshCommands(ideMessenger, "s1");
   });
   return { ...view, stop, ideMessenger };
 }
@@ -133,7 +133,7 @@ describe("the running commands control", () => {
     const { user, stop } = await setup([row({})]);
     await user.click(screen.getByTestId(BUTTON));
     await user.click(await screen.findByLabelText("Stop npm run dev"));
-    expect(stop).toHaveBeenCalledWith({ id: "cmd-1" });
+    expect(stop).toHaveBeenCalledWith({ sessionId: "s1", id: "cmd-1" });
   });
 
   it("shows the output of one command, and says how much is not shown", async () => {

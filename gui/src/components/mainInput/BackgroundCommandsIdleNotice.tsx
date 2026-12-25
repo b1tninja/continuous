@@ -1,5 +1,5 @@
 import { idleLine } from "core/util/backgroundNotice";
-import { toldKeys } from "core/util/boundaryReports";
+import { callGenerations, toldKeys } from "core/util/boundaryReports";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSessionCommands } from "../../hooks/useSessionCommands";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
@@ -24,7 +24,7 @@ export function BackgroundCommandsIdleNotice() {
   );
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const pending = useMemo(
-    () => untoldRows(rows, toldKeys(history)),
+    () => untoldRows(rows, toldKeys(history), callGenerations(history)),
     [rows, history],
   );
   const shown = pending.filter((r) => !dismissed.has(r.toolCallId));

@@ -71,7 +71,7 @@ async function setup(opts: { wake?: boolean; extraHistory?: unknown[] } = {}) {
       } as never),
     );
     store.dispatch(setInactive());
-    await refreshCommands(ideMessenger);
+    await refreshCommands(ideMessenger, "s1");
   });
   return { ...view, store };
 }

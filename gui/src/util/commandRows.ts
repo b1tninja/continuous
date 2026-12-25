@@ -1,6 +1,6 @@
 import type { CommandSummary } from "core/util/commandSummary";
 import { clock, stateChip } from "core/util/backgroundNotice";
-import { toldKeys } from "core/util/boundaryReports";
+import { isTold, toldKeys } from "core/util/boundaryReports";
 
 /** Finished commands stay in the list this long. */
 export const FINISHED_LISTED_MS = 5 * 60 * 1000;
@@ -44,17 +44,23 @@ export function runningCount(rows: readonly CommandSummary[]): number {
 
 /**
  * Rows that ended, the agent has not been told, and the history has no report
- * for: the idle line offers them. `told` is `toldKeys(history)`.
+ * for: the idle line offers them. `told` is `toldKeys(history)`, `made` is
+ * `callGenerations(history)`.
  */
 export function untoldRows(
   rows: readonly CommandSummary[],
   told: ReadonlySet<string>,
+  made: ReadonlyMap<string, number> = new Map(),
 ): CommandSummary[] {
   return rows.filter(
     (c) =>
       c.state !== "running" &&
       c.untold &&
-      !told.has(`command-ended:${c.toolCallId}`),
+      !isTold(told, {
+        kind: "command-ended",
+        key: c.toolCallId,
+        generation: made.get(c.toolCallId) ?? 1,
+      }),
   );
 }
 

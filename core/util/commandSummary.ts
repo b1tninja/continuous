@@ -5,7 +5,7 @@ import {
   TAIL_LINES_ALONE,
 } from "./backgroundNotice";
 import { fullText, RunawayReason, runawayMessage } from "./commandOutputBuffer";
-import { type CommandRecord, listCommands } from "./commandOutputStore";
+import { type CommandRecord, commandsOf } from "./commandOutputStore";
 import { scrubForDisk } from "./secretScan/scrubForDisk";
 
 /**
@@ -123,8 +123,11 @@ export function endedCommandOf(record: CommandRecord): EndedCommand {
  */
 export function endedCommands(
   toolCallIds: ReadonlySet<string>,
+  sessionId: string | undefined,
 ): EndedCommand[] {
-  return listCommands()
+  // A provider may reuse a tool call id: only its newest command is the call's
+  const newest = new Map(commandsOf(sessionId).map((r) => [r.toolCallId, r]));
+  return [...newest.values()]
     .filter(
       (r) =>
         r.background &&
@@ -136,7 +139,10 @@ export function endedCommands(
     .map(endedCommandOf);
 }
 
-/** Every command of this window as list rows; the webview keeps its session's. */
-export function listSummaries(now: number = Date.now()): CommandSummary[] {
-  return listCommands().map((r) => summaryOf(r, now));
+/** One session's commands as list rows. */
+export function listSummaries(
+  sessionId: string | undefined,
+  now: number = Date.now(),
+): CommandSummary[] {
+  return commandsOf(sessionId).map((r) => summaryOf(r, now));
 }

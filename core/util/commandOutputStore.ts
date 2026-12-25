@@ -179,11 +179,19 @@ function pruneFinished(): void {
   }
 }
 
-/** By its id (cmd-3) or the tool call that started it. */
+/**
+ * One session's commands. A record answers only to the session that started
+ * it, so another session's id, output or end is as good as absent.
+ */
+export function commandsOf(sessionId: string | undefined): CommandRecord[] {
+  return listCommands().filter((r) => r.sessionId === sessionId);
+}
+
+/** By its id (cmd-3) or the tool call that started it (the newest, when a call id is reused). */
 export function findCommand(idOrToolCallId: string): CommandRecord | undefined {
   return (
     records.get(idOrToolCallId) ??
-    [...records.values()].find((r) => r.toolCallId === idOrToolCallId)
+    [...records.values()].reverse().find((r) => r.toolCallId === idOrToolCallId)
   );
 }
 

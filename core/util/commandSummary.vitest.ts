@@ -149,16 +149,18 @@ describe("endedCommands for a session", () => {
     for (const r of [mine, theirs, fg, seen]) finishCommand(r, 0, 2000);
     seen.seenByAgent = true;
     const own = new Set(["call_mine", "call_fg", "call_run", "call_seen"]);
-    expect(endedCommands(own).map((e) => e.key)).toEqual(["call_mine"]);
+    expect(endedCommands(own, undefined).map((e) => e.key)).toEqual([
+      "call_mine",
+    ]);
     expect(running.endedAt).toBeUndefined();
   });
 
   it("does not tell the agent what its own read_command_output already showed", async () => {
     const r = bg("x", "call_x");
     finishCommand(r, 0, 2000);
-    expect(endedCommands(new Set(["call_x"]))).toHaveLength(1);
+    expect(endedCommands(new Set(["call_x"]), undefined)).toHaveLength(1);
     await readCommandOutputImpl({ id: r.id }, {} as never);
-    expect(endedCommands(new Set(["call_x"]))).toHaveLength(0);
+    expect(endedCommands(new Set(["call_x"]), undefined)).toHaveLength(0);
   });
 
   it("does not tell the agent what its own stop_command showed, but does tell it of a stop by the person", async () => {
@@ -177,7 +179,7 @@ describe("endedCommands for a session", () => {
     await stopping;
     expect(r.stoppedBy).toBe("person");
     finishCommand(r, null, 3000, { signal: "SIGTERM" });
-    expect(endedCommands(new Set(["call_p"]))[0].kind).toBe(
+    expect(endedCommands(new Set(["call_p"]), undefined)[0].kind).toBe(
       "stopped-by-person",
     );
   });
