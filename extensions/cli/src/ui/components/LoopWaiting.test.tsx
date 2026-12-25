@@ -59,7 +59,7 @@ const waitingLoop = (): LoopState => {
           askedAt: "2026-12-24T10:00:00Z",
         },
       ],
-      items: loop.items.map((i) =>
+      items: loop.items.map((i: LoopState["items"][number]) =>
         i.id === "1" ? { ...i, status: "waiting" as const } : i,
       ),
     },
