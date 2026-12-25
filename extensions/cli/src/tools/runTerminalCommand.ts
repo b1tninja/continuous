@@ -157,6 +157,9 @@ function endLine(code: number | null, signal: NodeJS.Signals | null): string {
   return `No exit code: ended by ${signal ?? "an unknown signal"}.`;
 }
 
+const JOB_LIMIT_NOTE =
+  "\n\n[Not moved to the background: the most background jobs allowed are already running. The command goes on here, and Esc still stops it. To make room for a later command, cancel a job in /jobs once this turn ends.]";
+
 export const runTerminalCommandTool: Tool = {
   name: "Bash",
   displayName: "Bash",
@@ -278,6 +281,9 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
       let isResolved = false;
       // Set by Stop: from then on only the stop answers the call
       let isStopping = false;
+      // Set when Ctrl+B was refused: ends the output, apart from stderr,
+      // which decides whether a failure is thrown
+      let jobLimitNote = "";
 
       // Determine timeout: use provided timeout (capped at 600s), test env variable, or default 120s
       let TIMEOUT_MS = 180000; // 180 seconds default
@@ -312,9 +318,10 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
           maxChars,
           maxLines,
         });
-        return cut.wasTruncated
+        const shown = cut.wasTruncated
           ? appendParallelLimitNote(cut.output)
           : cut.output;
+        return shown + jobLimitNote;
       };
 
       const onStop = () => {
@@ -344,8 +351,12 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
           stdout,
         );
         // No room for another job: the command stays this call's, with its
-        // timeout and Stop
-        if (!job) return;
+        // timeout and Stop, and its output says why the key did nothing
+        if (!job) {
+          jobLimitNote = JOB_LIMIT_NOTE;
+          showCurrentOutput();
+          return;
+        }
         isResolved = true;
 
         if (timeoutId) {
@@ -395,7 +406,7 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
           const currentOutput = stdout + (stderr ? `\nStderr: ${stderr}` : "");
           services.chatHistory.addToolResult(
             context.toolCallId,
-            currentOutput,
+            currentOutput + jobLimitNote,
             "calling",
           );
         } catch {

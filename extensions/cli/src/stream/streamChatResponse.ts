@@ -965,7 +965,9 @@ async function runTurn(
       systemMessage,
       tools,
       persistSession,
+      abortController,
     });
+    if (abortController.signal.aborted) return finalResponse || fullResponse;
     chatHistory = preCompactionResult.chatHistory;
     compactionOccurredThisTurn ||= preCompactionResult.wasCompacted;
 
@@ -1032,6 +1034,7 @@ async function runTurn(
           systemMessage,
           tools,
           persistSession,
+          abortController,
         },
       );
       if (!recovered.retry) throw recovered.error;
@@ -1138,8 +1141,10 @@ async function runTurn(
         systemMessage,
         tools,
         persistSession,
+        abortController,
       },
     );
+    if (abortController.signal.aborted) return finalResponse || content;
     chatHistory = afterTools.chatHistory;
     compactionOccurredThisTurn ||= afterTools.wasCompacted;
 

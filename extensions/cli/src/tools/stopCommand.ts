@@ -1,6 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import fs from "fs";
 
+import { endWindowsTree } from "./windowsProcessTree.js";
+
 /*
  * Ending a command the turn started, with everything it started.
  *
@@ -14,6 +16,8 @@ import fs from "fs";
 const KILL_GRACE_MS = 2000;
 /** The longest a stop is waited for. */
 const STOP_WAIT_MS = 5000;
+/** The same, from when Windows has to list the tree because taskkill failed. */
+const WALK_WAIT_MS = 10000;
 const POLL_MS = 100;
 
 /** Where the command's shell runs (core/util/commandExecutor.ts). */
@@ -27,6 +31,8 @@ export interface StopOutcome {
   confirmed: boolean;
   /** Process ids still seen running */
   survivors: number[];
+  /** The ended shell's id, when what it started could not be listed */
+  orphanedFrom?: number;
 }
 
 const hasExited = (child: ChildProcess) =>
@@ -36,6 +42,8 @@ export interface ProcessRow {
   pid: number;
   ppid: number;
   dead: boolean;
+  /** When it started: tells a reused pid from the process that had it */
+  start?: string;
 }
 
 function procTable(): ProcessRow[] {
@@ -45,8 +53,15 @@ function procTable(): ProcessRow[] {
     try {
       const stat = fs.readFileSync(`/proc/${name}/stat`, "utf8");
       // "pid (name) state ppid ...": the name may itself hold ")" and spaces
-      const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      rows.push({ pid: Number(name), ppid: Number(ppid), dead: state === "Z" });
+      // The start time is field 22, the twentieth after the name
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      const [state, ppid] = fields;
+      rows.push({
+        pid: Number(name),
+        ppid: Number(ppid),
+        dead: state === "Z",
+        start: fields[19],
+      });
     } catch {
       // ended while we were reading
     }
@@ -55,7 +70,7 @@ function procTable(): ProcessRow[] {
 }
 
 /**
- * The rows of `ps -o pid= -o ppid= -o stat=`. Undefined when a line has no
+ * The rows of `ps -o pid= -o ppid= -o stat= -o lstart=`. Undefined when a line has no
  * parent column: a listing that cannot name parents finds no child, and must
  * not be read as "nothing is left running".
  */
@@ -63,12 +78,14 @@ export function parsePsRows(stdout: string): ProcessRow[] | undefined {
   const rows: ProcessRow[] = [];
   for (const line of stdout.split("\n")) {
     if (!line.trim()) continue;
-    const [pid, ppid, stat] = line.trim().split(/\s+/);
+    // lstart is a date with spaces in it, so it is last and takes the rest
+    const [pid, ppid, stat, ...started] = line.trim().split(/\s+/);
     if (!/^\d+$/.test(pid ?? "") || !/^\d+$/.test(ppid ?? "")) return undefined;
     rows.push({
       pid: Number(pid),
       ppid: Number(ppid),
       dead: !!stat?.startsWith("Z"),
+      ...(started.length > 0 && { start: started.join(" ") }),
     });
   }
   return rows.length > 0 ? rows : undefined;
@@ -83,7 +100,7 @@ function processTable(): ProcessRow[] | undefined {
     // the pid alone, so no child would ever be found
     const ps = spawnSync(
       "ps",
-      ["-A", "-o", "pid=", "-o", "ppid=", "-o", "stat="],
+      ["-A", "-o", "pid=", "-o", "ppid=", "-o", "stat=", "-o", "lstart="],
       { encoding: "utf8", timeout: 2000 },
     );
     if (ps.status !== 0) return undefined;
@@ -94,32 +111,47 @@ function processTable(): ProcessRow[] | undefined {
 }
 
 /**
- * Brings `tracked` up to date: adds the children of the processes in it and
- * drops those that have gone, so a pid is never signalled after it was seen
- * to end. False when the processes cannot be listed.
+ * Brings `tracked` (pid to start time) up to date with a listing: adds the
+ * children of the processes in it and drops those that have gone. A pid whose
+ * start time changed is another process now: it is dropped before anything is
+ * looked for under it, so neither it nor its children are signalled.
  */
-function rescan(child: ChildProcess, tracked: Set<number>): boolean {
-  const root = child.pid!;
-  const table = processTable();
-  if (table) {
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const row of table) {
-        if (tracked.has(row.ppid) && !tracked.has(row.pid)) {
-          tracked.add(row.pid);
-          grew = true;
-        }
+export function followTree(
+  tracked: Map<number, string | undefined>,
+  table: ProcessRow[],
+): void {
+  for (const row of table) {
+    if (!tracked.has(row.pid)) continue;
+    const start = tracked.get(row.pid);
+    if (start === undefined) tracked.set(row.pid, row.start);
+    else if (start !== row.start) tracked.delete(row.pid);
+  }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const row of table) {
+      if (tracked.has(row.ppid) && !tracked.has(row.pid)) {
+        tracked.set(row.pid, row.start);
+        grew = true;
       }
     }
-    const live = new Set(table.filter((r) => !r.dead).map((r) => r.pid));
-    for (const pid of tracked) if (!live.has(pid)) tracked.delete(pid);
   }
-  if (hasExited(child)) tracked.delete(root);
+  const live = new Set(table.filter((r) => !r.dead).map((r) => r.pid));
+  for (const pid of tracked.keys()) if (!live.has(pid)) tracked.delete(pid);
+}
+
+/** False when the processes cannot be listed. */
+function rescan(
+  child: ChildProcess,
+  tracked: Map<number, string | undefined>,
+): boolean {
+  const table = processTable();
+  if (table) followTree(tracked, table);
+  if (hasExited(child)) tracked.delete(child.pid!);
   return !!table;
 }
 
-function signalAll(pids: Set<number>, signal: NodeJS.Signals): void {
+function signalAll(pids: Iterable<number>, signal: NodeJS.Signals): void {
   for (const pid of pids) {
     try {
       process.kill(pid, signal);
@@ -134,24 +166,36 @@ function stopPosixTree(
   closed: () => boolean,
 ): Promise<StopOutcome> {
   return new Promise((resolve) => {
-    const tracked = new Set<number>(hasExited(child) ? [] : [child.pid!]);
+    const tracked = new Map<number, string | undefined>(
+      hasExited(child) ? [] : [[child.pid!, undefined]],
+    );
     let listed = rescan(child, tracked);
-    signalAll(tracked, "SIGTERM");
+    signalAll(tracked.keys(), "SIGTERM");
     // Without a list only the shell is known, and what it started is not
     if (!listed && !hasExited(child)) child.kill("SIGTERM");
     const started = Date.now();
     const poll = setInterval(() => {
       const waited = Date.now() - started;
       listed = rescan(child, tracked) && listed;
-      if (waited >= KILL_GRACE_MS) signalAll(tracked, "SIGKILL");
+      if (waited >= KILL_GRACE_MS) signalAll(tracked.keys(), "SIGKILL");
       // Open output pipes mean something the tree walk lost still runs
       const gone = listed && tracked.size === 0 && hasExited(child) && closed();
       if (gone || waited >= STOP_WAIT_MS) {
         clearInterval(poll);
-        resolve({ confirmed: gone, survivors: [...tracked] });
+        resolve({ confirmed: gone, survivors: [...tracked.keys()] });
       }
     }, POLL_MS);
   });
+}
+
+/** Whether a process has this id; an ended child of ours does not count. */
+function pidExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
 }
 
 function stopWindowsTree(
@@ -159,29 +203,57 @@ function stopWindowsTree(
   closed: () => boolean,
 ): Promise<StopOutcome> {
   return new Promise((resolve) => {
-    let killed = false;
-    const killShell = () => {
-      if (!hasExited(child)) child.kill("SIGTERM");
-    };
-    const done = (confirmed: boolean) => {
+    const root = child.pid!;
+    // Set once the tree is known to be ended; the pipes then confirm it
+    let ended = false;
+    let walking = false;
+    let settled = false;
+    let survivors: number[] | undefined;
+    let timer: NodeJS.Timeout;
+    const done = (confirmed: boolean, orphanedFrom?: number) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       clearInterval(poll);
-      const survivors = confirmed || hasExited(child) ? [] : [child.pid!];
-      resolve({ confirmed, survivors });
+      const left = survivors ?? (hasExited(child) ? [] : [root]);
+      resolve({
+        confirmed,
+        survivors: confirmed ? [] : left,
+        ...(orphanedFrom !== undefined && { orphanedFrom }),
+      });
     };
-    const timer = setTimeout(() => done(false), STOP_WAIT_MS);
+    timer = setTimeout(() => done(false), STOP_WAIT_MS);
     // "close": nothing holds the output pipes any more
     const poll = setInterval(() => {
-      if (killed && closed()) done(true);
+      if (ended && hasExited(child) && closed()) done(true);
     }, POLL_MS);
-    const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+    const walk = async () => {
+      if (walking || settled) return;
+      walking = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => done(false), WALK_WAIT_MS);
+      const outcome = await endWindowsTree(
+        root,
+        () => {
+          if (!hasExited(child)) child.kill("SIGTERM");
+        },
+        Date.now() + WALK_WAIT_MS - 1000,
+      );
+      survivors = outcome.survivors;
+      // Without a list nobody can say the shell had started nothing
+      if (!outcome.listed) done(false, root);
+      else if (outcome.survivors.length > 0) done(false);
+      else ended = true;
+    };
+    const killer = spawn("taskkill", ["/pid", String(root), "/T", "/F"], {
       stdio: "ignore",
       windowsHide: true,
     });
-    killer.on("error", killShell);
+    killer.on("error", () => void walk());
     killer.on("exit", (code) => {
-      killed = code === 0;
-      if (!killed) killShell();
+      // taskkill also fails for a command that ended by itself meanwhile
+      if (code === 0 || hasExited(child) || !pidExists(root)) ended = true;
+      else void walk();
     });
   });
 }
@@ -209,13 +281,17 @@ export async function stopCommandTree(
 export const NOT_RUN_STOPPED =
   "Not run: the person stopped the turn before this command started. Do not run it unless they ask for it.";
 
-function howToEnd(place: CommandPlace, survivors: number[]): string {
+function howToEnd(place: CommandPlace, outcome: StopOutcome): string {
+  const { survivors, orphanedFrom } = outcome;
   if (place.kind === "container") {
     const runtime = place.executable;
     return `Its container may still be running. Ask the person to find it with \`${runtime} ps\` on the host and end it with \`${runtime} kill <id>\`.`;
   }
   if (place.kind === "wsl") {
     return "Its processes in WSL may still be running. Find them with `ps -ef` and end them with `kill <pid>`.";
+  }
+  if (orphanedFrom !== undefined) {
+    return `Its shell (pid ${orphanedFrom}) was ended, but what it had started could not be listed and may still run. Those processes still name ${orphanedFrom} as their parent: find them with \`Get-CimInstance Win32_Process -Filter "ParentProcessId=${orphanedFrom}"\` (if that fails too, look through \`Get-Process\`) and end each with \`Stop-Process -Id <pid>\`.`;
   }
   const [list, end] =
     process.platform === "win32"
@@ -235,7 +311,7 @@ export function stoppedResult(
 ): string {
   const head = outcome.confirmed
     ? "Stopped by the person before the command finished. It did not complete; do not run it again unless they ask for it."
-    : `The person asked to stop this command, but it could not be confirmed that it ended: it may still be running and changing files. Do not start it again. Before going on, check: ${howToEnd(place, outcome.survivors)}`;
+    : `The person asked to stop this command, but it could not be confirmed that it ended: it may still be running and changing files. Do not start it again. Before going on, check: ${howToEnd(place, outcome)}`;
   const body = outputSoFar.replace(/^\n/, "");
   return body
     ? `${head}\nOutput so far:\n${body}`
