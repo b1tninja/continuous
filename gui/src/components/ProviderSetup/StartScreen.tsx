@@ -9,8 +9,8 @@ import {
 
 interface StartScreenProps {
   detection: LocalServerDetection;
-  /** Models the config already has; they are not part of the search. */
-  setUpModels: number;
+  /** How many models the chat's model selector lists. */
+  chatModels: number;
   onApiKey: () => void;
   /** A found server was chosen. */
   onServer: (server: DetectedLocalServer) => void;
@@ -68,7 +68,7 @@ function Door({
  */
 export function StartScreen({
   detection,
-  setUpModels,
+  chatModels,
   onApiKey,
   onServer,
   onLocalAddress,
@@ -126,11 +126,11 @@ export function StartScreen({
                 <span className="break-words text-description-muted">
                   {nothing}
                 </span>
-                {setUpModels > 0 && (
+                {chatModels > 0 && (
                   <span className="break-words text-description-muted">
-                    {setUpModels === 1
-                      ? "1 model in your config is already set up and is not listed here. Pick it in the chat's model selector."
-                      : `${setUpModels} models in your config are already set up and are not listed here. Pick one in the chat's model selector.`}
+                    {chatModels === 1
+                      ? "The chat's model selector already lists 1 model. It is not listed here."
+                      : `The chat's model selector already lists ${chatModels} models. They are not listed here.`}
                   </span>
                 )}
                 <span className="flex flex-wrap gap-x-3">
