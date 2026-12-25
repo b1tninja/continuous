@@ -19,15 +19,9 @@ import {
   type ToolPolicyResult,
 } from "core/tools/permissions/evaluate.js";
 import { mcpRuleName } from "core/tools/permissions/names.js";
-import type { BuiltinRuleId } from "core/tools/permissions/policy.js";
 import { readUserTrustedDomains } from "core/tools/permissions/readRuleSources.js";
 import { processedPathArgs } from "core/tools/permissions/realPath.js";
-import {
-  levelReadsRules,
-  removalLines,
-  removalNote,
-  removedProtections,
-} from "core/tools/permissions/removals.js";
+import { rulesUnread } from "core/tools/permissions/removals.js";
 import type { ToolPermissions as CoreToolPermissions } from "core/tools/permissions/rules.js";
 import { taintInput } from "core/tools/permissions/taint/taintWiring.js";
 import { readUserEnvNames } from "core/tools/permissions/userEnvNames.js";
@@ -46,11 +40,7 @@ import { createLlmApi } from "../config.js";
 import { logger } from "../util/logger.js";
 
 import { policyCwd } from "./policyCwd.js";
-import {
-  approvalExtras,
-  effectiveLevels,
-  getPolicyExtras,
-} from "./policyLevels.js";
+import { effectiveLevels, getPolicyExtras } from "./policyLevels.js";
 import type {
   PermissionCheckResult,
   PermissionMode,
@@ -558,14 +548,14 @@ function ownCheckAsked(
  * The level of the area a call is in (Context use, Tool use, File edits or
  * Web), as core's engine reads it. Undefined for a call no area covers.
  */
-function cliCallLevel(
+export function levelOfCliCall(
   call: {
     name: string;
     arguments: Record<string, unknown>;
     readonly?: boolean;
   },
   mode: PermissionMode | undefined,
-) {
+): string | undefined {
   const core = toCoreCall(call.name, call.arguments);
   return levelOfCall(
     { levels: effectiveLevels(mode ?? "normal") },
@@ -576,33 +566,7 @@ function cliCallLevel(
       cwd: process.cwd(),
       shell: resolveShell().kind,
     },
-  );
-}
-
-export function levelOfCliCall(
-  call: Parameters<typeof cliCallLevel>[0],
-  mode: PermissionMode | undefined,
-): string | undefined {
-  return cliCallLevel(call, mode)?.level;
-}
-
-/**
- * What the levels and switches in force remove for this call, for its prompt
- * (ROADMAP B88): one line, and the whole list behind the detail key.
- * Undefined when nothing is removed.
- */
-export function removalsOfCliCall(
-  call: Parameters<typeof levelOfCliCall>[0],
-  mode: PermissionMode | undefined,
-): { note: string; lines: string[] } | undefined {
-  const area = cliCallLevel(call, mode)?.area;
-  const removals = removedProtections(
-    effectiveLevels(mode ?? "normal"),
-    approvalExtras(mode).builtin,
-    area ? [area] : [],
-  );
-  const note = removalNote(removals);
-  return note ? { note, lines: removalLines(removals) } : undefined;
+  )?.level;
 }
 
 /**
@@ -617,11 +581,11 @@ export function removalsOfCliCall(
  */
 export function ownRulesAreOff(
   mode: PermissionMode | undefined,
-  builtin: Partial<Record<BuiltinRuleId, boolean>> | undefined,
+  builtin: Parameters<typeof rulesUnread>[0],
   callLevel?: string,
 ): boolean {
   if (mode === "plan") return false;
-  return builtin?.["apply-rules"] === false || !levelReadsRules(callLevel);
+  return rulesUnread(builtin, callLevel);
 }
 
 /**

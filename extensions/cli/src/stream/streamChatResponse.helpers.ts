@@ -71,6 +71,7 @@ import {
   spendTurnBudget,
 } from "../permissions/askCountdown.js";
 import type { AskWhy } from "../permissions/askWhy.js";
+import { removalsOfCliCall } from "../permissions/cliRemovals.js";
 import { noteCliToolResult } from "../permissions/cliTaint.js";
 import {
   evaluateWithCoreRules,
@@ -81,7 +82,6 @@ import {
   liftAtIdgaf,
   levelOfCliCall,
   ownRulesAreOff,
-  removalsOfCliCall,
   type CoreVerdict,
 } from "../permissions/coreRules.js";
 import { explainAsk } from "../permissions/explainAsk.js";

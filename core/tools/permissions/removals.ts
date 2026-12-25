@@ -52,6 +52,17 @@ export function levelReadsRules(level: string | undefined): boolean {
 }
 
 /**
+ * True where the person's deny, ask and floor rules are not read for a call:
+ * their switch is off, or the call's level leaves them unread.
+ */
+export function rulesUnread(
+  builtin: Partial<Record<BuiltinRuleId, boolean>> | undefined,
+  level: string | undefined,
+): boolean {
+  return !builtinIsOn(builtin, "apply-rules") || !levelReadsRules(level);
+}
+
+/**
  * The sandbox skip (ROADMAP W8c) is not built: `sandboxAutoApproval` has no
  * caller, so no level or preset removes a question that way. Whoever wires it
  * replaces this sentence with a row in the table.
