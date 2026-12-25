@@ -13,6 +13,7 @@ import com.intellij.openapi.wm.WindowManager
 import com.intellij.util.concurrency.AppExecutorUtil
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import javax.swing.SwingUtilities
 
 /**
  * Raises the IDE's balloon for what [AttentionRules] says is due. While
@@ -52,8 +53,16 @@ class AttentionNotifier(private val project: Project) : Disposable {
 
     private fun toolWindow() = ToolWindowManager.getInstance(project).getToolWindow("Continue")
 
-    private fun isAway(): Boolean =
-        toolWindow()?.isVisible != true || WindowManager.getInstance().getFrame(project)?.isActive != true
+    // The window the tool window is in, not ToolWindow.isActive: that one stays
+    // true while the person is in another application
+    private fun isAway(): Boolean {
+        val toolWindow = toolWindow() ?: return true
+        return AttentionRules.isAway(
+            toolWindow.isVisible,
+            SwingUtilities.getWindowAncestor(toolWindow.component)?.isActive == true,
+            WindowManager.getInstance().getFrame(project)?.isActive == true,
+        )
+    }
 
     private fun show(event: AttentionEvent) {
         val text = AttentionRules.text(event) ?: return

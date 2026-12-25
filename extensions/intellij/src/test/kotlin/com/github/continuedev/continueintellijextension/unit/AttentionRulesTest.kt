@@ -68,6 +68,14 @@ class AttentionRulesTest : TestCase() {
         assertEquals(listOf("a", "b"), withdrawn)
     }
 
+    fun `test is away only when neither the tool window's frame nor the project's has focus`() {
+        // A floating or windowed tool window has a frame of its own
+        assertFalse(AttentionRules.isAway(true, toolWindowFrameActive = true, projectFrameActive = false))
+        assertFalse(AttentionRules.isAway(true, toolWindowFrameActive = false, projectFrameActive = true))
+        assertTrue(AttentionRules.isAway(true, toolWindowFrameActive = false, projectFrameActive = false))
+        assertTrue(AttentionRules.isAway(false, toolWindowFrameActive = true, projectFrameActive = true))
+    }
+
     fun `test the text never carries anything from the event`() {
         assertEquals(
             "Continuous is waiting for your approval of an action.",

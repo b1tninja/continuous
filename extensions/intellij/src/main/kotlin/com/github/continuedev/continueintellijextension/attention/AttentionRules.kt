@@ -16,7 +16,7 @@ data class AttentionEvent(
  * The rules of `ui.notifyWhenWaiting`, the same as the VS Code extension's
  * (extensions/vscode/src/util/hostNotifications.ts). No clock and no IDE: the
  * caller says what time it is and whether the person is away, which means the
- * tool window is hidden or the project window is not focused.
+ * tool window is hidden, or neither its frame nor the project's is focused.
  *
  * A waiting item notifies once, after 30 s of being away; coming back starts
  * the 30 s again. An ended turn or loop notifies at once, or never.
@@ -85,6 +85,13 @@ class AttentionRules {
     companion object {
         const val WAIT_MS = 30_000L
         const val REPEAT_WINDOW_MS = 10_000L
+
+        /**
+         * A floating or windowed tool window has a frame of its own, and the
+         * project's is not the focused one while the person types in it.
+         */
+        fun isAway(toolWindowVisible: Boolean, toolWindowFrameActive: Boolean, projectFrameActive: Boolean): Boolean =
+            !toolWindowVisible || !(toolWindowFrameActive || projectFrameActive)
 
         /** Fixed strings only: nothing from the event reaches the text. */
         fun text(event: AttentionEvent): String? = when (event.kind) {
