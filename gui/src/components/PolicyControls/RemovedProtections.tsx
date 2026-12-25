@@ -11,6 +11,7 @@ import {
   SANDBOX_SKIP_TEXT,
   type RemovalArea,
 } from "core/tools/permissions/removals";
+import { levelsInForce } from "core/tools/permissions/webLevel";
 import { useAppSelector } from "../../redux/hooks";
 import { selectApprovalSettings } from "../../redux/selectors/selectAutoApproval";
 import type { RootState } from "../../redux/store";
@@ -30,6 +31,8 @@ const lineList = (lines: string[]) => (
  */
 export function RemovedProtections() {
   const approval = useAppSelector(selectApprovalSettings);
+  const web = useAppSelector((s) => s.config.config.webLevel);
+  const levels = levelsInForce(approval.levels, web);
   return (
     <section
       aria-label="What your settings remove"
@@ -40,9 +43,7 @@ export function RemovedProtections() {
         What your settings remove
       </h5>
       <div data-testid="removed-now">
-        {lineList(
-          removalLines(removedProtections(approval.levels, approval.builtin)),
-        )}
+        {lineList(removalLines(removedProtections(levels, approval.builtin)))}
       </div>
       <details className="mt-1">
         <summary className="cursor-pointer">What each preset removes</summary>
@@ -50,7 +51,7 @@ export function RemovedProtections() {
           <div key={name} data-testid={`removed-preset-${name}`}>
             <strong>{POLICY_PRESETS[name].label}</strong>
             {lineList(
-              removalLines(presetRemovals(name)).filter(
+              removalLines(presetRemovals(name, web)).filter(
                 (line) => line !== SANDBOX_SKIP_TEXT,
               ),
             )}
@@ -75,15 +76,23 @@ export function RemovedNote({
   }[];
 }) {
   const approval = useAppSelector((s: RootState) => selectApprovalSettings(s));
+  const web = useAppSelector((s) => s.config.config.webLevel);
+  const levels = levelsInForce(approval.levels, web);
   const areas = calls.flatMap((c): RemovalArea[] => {
-    const found = levelOfCall(approval, c.toolCall.function.name, c.tool, {
-      parsedArgs: c.parsedArgs,
-    });
+    const found = levelOfCall(
+      { ...approval, levels },
+      c.toolCall.function.name,
+      c.tool,
+      { parsedArgs: c.parsedArgs },
+    );
     return found ? [found.area as RemovalArea] : [];
   });
-  const removals = removedProtections(approval.levels, approval.builtin, [
-    ...new Set(areas),
-  ]);
+  const removals = removedProtections(
+    levels,
+    approval.builtin,
+    [...new Set(areas)],
+    calls.some((c) => c.tool?.uri?.startsWith("mcp:")),
+  );
   const note = removalNote(removals);
   if (!note) return null;
   return (

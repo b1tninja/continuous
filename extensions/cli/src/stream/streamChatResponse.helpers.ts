@@ -829,6 +829,7 @@ function removesFor(
         name: toolCall.name,
         arguments: toolCall.arguments,
         readonly: toolCall.tool?.readonly,
+        mcp: !!toolCall.tool?.mcpServer,
       },
       mode,
     );

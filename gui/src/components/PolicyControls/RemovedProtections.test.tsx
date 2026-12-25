@@ -32,7 +32,7 @@ const waiting = (name: string) =>
     status: "generated",
   }) as any;
 
-async function prompt() {
+async function prompt(tool = "read_file") {
   const { store } = await setup(<PendingToolCallToolbar />);
   await act(async () => {
     store.dispatch(updateConfig({ ...EMPTY_CONFIG }));
@@ -45,7 +45,7 @@ async function prompt() {
           {
             message: { role: "assistant", content: "" },
             contextItems: [],
-            toolCallStates: [waiting("read_file")],
+            toolCallStates: [waiting(tool)],
           },
         ],
       } as any),
@@ -103,17 +103,51 @@ describe("approval prompt: what the settings remove", () => {
     expect(screen.queryByTestId("removed-note")).toBeNull();
   });
 
-  it("names a switched-off check, with the whole list behind it", async () => {
+  it("names a switched-off check of this call, with the whole list behind it", async () => {
     const { store } = await prompt();
     await act(async () => {
       store.dispatch(
-        setPolicyExtras({ builtin: { "ask-large-change": false } }),
+        setPolicyExtras({
+          // An edits-only check says nothing about a read
+          builtin: { "ask-large-change": false, "ask-odd-paths": false },
+        }),
       );
     });
     const note = screen.getByTestId("removed-note");
     expect(note.querySelector("summary")!.textContent).toBe(
-      "Removed by your settings: safety check: Ask before a large change.",
+      "Removed by your settings: safety check: Ask before an oddly spelled file name.",
     );
+    expect(note.textContent).not.toContain("large change");
     expect(note.textContent).toContain(SANDBOX);
+  });
+});
+
+describe("a Web level from the deprecated web.policy", () => {
+  const withWebPolicy = {
+    ...EMPTY_CONFIG,
+    webLevel: { policyAlias: "idgaf" },
+  };
+  const unread = "your Never, Ask and floor rules";
+
+  it("is on the page, and under each preset since none sets levels.web", async () => {
+    const { store } = await setup(<PermissionsSection />);
+    await act(async () => {
+      store.dispatch(updateConfig(withWebPolicy));
+    });
+    for (const id of ["removed-now", "removed-preset-careful"]) {
+      expect(screen.getByTestId(id).textContent).toContain(
+        `Web (IDGAF): ${unread} are not read.`,
+      );
+    }
+  });
+
+  it("is on the prompt for a fetch, and not for a read", async () => {
+    const { store } = await prompt("fetch_url_content");
+    await act(async () => {
+      store.dispatch(updateConfig(withWebPolicy));
+    });
+    expect(
+      screen.getByTestId("removed-note").querySelector("summary")!.textContent,
+    ).toBe(`Removed by your settings: ${unread}.`);
   });
 });

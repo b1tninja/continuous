@@ -6,6 +6,7 @@ import {
 import { isKnownRuleName, canonicalRuleName } from "./names";
 import {
   areaOfTool,
+  BUILTIN_AREAS,
   BUILTIN_RULES,
   DEFAULT_AGENT_DECIDES,
   DEFAULT_MAX_NEW_PLAN_ITEMS,
@@ -24,6 +25,7 @@ import {
   type QuestionType,
 } from "./policy";
 import { levelReadsRules, removedProtections, type Removals } from "./removals";
+import { levelsInForce, type WebLevelOptions } from "./webLevel";
 import {
   isDestinationPattern,
   parseRule,
@@ -189,6 +191,8 @@ export interface RuleSourcesInput extends PolicyInput {
   cliFile?: { allow?: string[]; ask?: string[]; exclude?: string[] };
   /** Deny rules in permissions.yaml that bind at every level below IDGAF */
   floor?: string[];
+  /** `web.enabled` and the deprecated `web.policy`, which can set Web's level */
+  web?: WebLevelOptions;
   /**
    * What an `allow` from the assistant source counts as. Effective until the
    * trust hardening lands (branch rule-trust-hardening): that change sets it
@@ -228,30 +232,6 @@ const CORE_TO_CLI: Record<string, string> = {
   fetchUrl: "Fetch",
   grepSearch: "Search",
   globSearch: "Search",
-};
-
-/** Built-in rules and the areas they act in. */
-const BUILTIN_AREAS: Record<BuiltinRuleId, PolicyArea[]> = {
-  "protect-secrets": ["context", "tools", "edits"],
-  "protect-config": ["tools", "edits"],
-  "protect-network-paths": ["context", "tools"],
-  "refuse-dangerous-commands": ["tools"],
-  "no-fetch-and-run": ["tools"],
-  "check-shell-commands": ["tools"],
-  "steer-repeated-calls": ["context", "tools", "edits"],
-  "ask-destructive-commands": ["tools"],
-  "ask-large-change": ["edits"],
-  "ask-dependency-change": ["tools", "edits"],
-  "ask-unknown-host": ["tools"],
-  "ask-outside-paths": ["context", "edits"],
-  "plan-keeps-checks": ["plan"],
-  "apply-rules": ["context", "tools", "edits"],
-  "protect-policy-files": ["tools", "edits"],
-  "hold-plan-mode": ["tools", "edits"],
-  "ask-odd-paths": ["context", "tools", "edits"],
-  "refuse-unsafe-urls": ["tools"],
-  "approve-mcp-tools": ["tools"],
-  "ask-runtime-writes": ["tools"],
 };
 
 /** The area a rule's tool name belongs to, or undefined for session-only tools. */
@@ -542,11 +522,12 @@ export function listEffectiveRules(
 ): EffectiveRulesReport {
   const levels = input.levels ?? DEFAULT_POLICY_LEVELS;
   const assistantAllow = input.assistantAllow ?? "effective";
+  const inForce = levelsInForce(levels, input.web);
   const rules = gather(input).map((p, i) =>
     toRule(
       p,
       i,
-      levels,
+      inForce,
       assistantAllow,
       builtinIsOn(input.builtin, "apply-rules"),
     ),
@@ -566,7 +547,7 @@ export function listEffectiveRules(
     areas,
     rules: [...POLICY_AREAS.flatMap((a) => areas[a].rules), ...unscoped],
     unscoped,
-    removals: removedProtections(levels, input.builtin),
+    removals: removedProtections(inForce, input.builtin),
     decisionOrder: DECISION_ORDER,
     notices: input.notices ?? [],
     ...(input.userFile ? { userFile: input.userFile } : {}),

@@ -64,9 +64,9 @@ The **Levels** view ends with **What your settings remove**: what the levels and
 | Permissive          | Calls that no rule or safety check stops run without asking you                                     |
 | IDGAF               | The same as Permissive, and your Never, Ask and floor rules are not read                            |
 
-A level never switches a safety check off; a preset can, and the list names each one that is off. No level or preset skips a question because a command is sandboxed: that skip is not built.
+A Web level set by the older `web.policy` key in `config.yaml` is listed as Web's, the same as `levels.web`. A level never switches a safety check off; a preset can, and the list names each one that is off. No level or preset skips a question because a command is sandboxed: that skip is not built.
 
-An approval prompt shows one line when something is removed for that call: your rules not being read, or the number (up to three, the names) of the safety checks that are off. In the extension, open it for the whole list; in the terminal agent, press `r`. With every check on and your rules read, the prompt says nothing extra.
+An approval prompt shows one line when something is removed for that call: your rules not being read, or the number (up to three, the names) of the switched-off safety checks that act on that kind of call. A check's kinds are the areas it is listed under (a web call counts as Tool use); the path checks also act on an MCP tool's arguments, and the network path check on an edit. In the extension, open it for the whole list; in the terminal agent, press `r`. With every check on and your rules read, the prompt says nothing extra.
 
 ## Five areas
 

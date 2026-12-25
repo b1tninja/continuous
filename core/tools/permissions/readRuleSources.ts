@@ -3,12 +3,18 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as YAML from "yaml";
 import { getContinueGlobalPath } from "../../util/paths";
+import {
+  getWebConfig,
+  readUserWebInputs,
+  resolveWebConfig,
+} from "../../util/webConfig";
 import { recordedAssistantAllows, recordedFolderRules } from "./folderRules";
 import type { RuleSourcesInput } from "./effectiveRules";
 import { type PolicyLevels } from "./policy";
 import { readPolicyFile } from "./settingsFile";
 import type { RuleSource, ToolPermissions } from "./rules";
 import { readUserTrustedDomains } from "./userTrustedDomains";
+import { webLevelOptions } from "./webLevel";
 
 function strings(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -266,6 +272,11 @@ export function readRuleSources(
     cliFile: readCliLists(permissionsFile),
     floor: settings.floor,
     levels: options.levels ?? settings.levels,
+    web: webLevelOptions(
+      options.configFile
+        ? resolveWebConfig(readUserWebInputs(options.configFile)).config
+        : getWebConfig(),
+    ),
     builtin: settings.builtin,
     maxNewPlanItems: settings.maxNewPlanItems,
     questions: settings.questions,

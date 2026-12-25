@@ -9,6 +9,7 @@
  * are switches: a level never turns one off, a preset can (safetyDegrees.ts).
  */
 import {
+  BUILTIN_AREAS,
   BUILTIN_RULES,
   builtinIsOn,
   POLICY_AREA_LABELS,
@@ -16,11 +17,13 @@ import {
   policyLevelLabel,
   PRESET_FREE_RULES,
   type BuiltinRuleId,
+  type PolicyArea,
   type PolicyLevel,
   type PolicyLevels,
   type PolicyPresetName,
 } from "./policy";
 import { builtinForPreset } from "./safetyDegrees";
+import { levelsInForce, type WebLevelOptions } from "./webLevel";
 
 export type RemovedProtectionId = "your-answer" | "asking" | "your-rules";
 
@@ -82,6 +85,8 @@ export interface Removals {
   }[];
   /** Safety checks that are switched off */
   checksOff: { id: BuiltinRuleId; label: string }[];
+  /** Set when `checksOff` holds only those that act on a waiting call */
+  forCall?: boolean;
 }
 
 const AREA_LABELS: Record<RemovalArea, string> = {
@@ -92,16 +97,45 @@ const AREA_LABELS: Record<RemovalArea, string> = {
 };
 
 /**
- * What the levels and switches in force remove. `areas` narrows the levels to
- * those of a call that is waiting; the switches apply to every call.
+ * Whether a check acts on a call of these areas. A web call counts as Tool
+ * use. Some checks reach further than the areas the page lists them under: a
+ * network path can be named by an edit, and the path guards also read an MCP
+ * call's arguments, whatever its area.
+ */
+function actsOnCall(
+  id: BuiltinRuleId,
+  areas: readonly RemovalArea[],
+  mcp: boolean,
+): boolean {
+  if (id === "approve-mcp-tools") return mcp;
+  if (
+    mcp &&
+    (id === "ask-outside-paths" ||
+      id === "protect-network-paths" ||
+      id === "protect-policy-files")
+  ) {
+    return true;
+  }
+  const acts: readonly PolicyArea[] =
+    id === "protect-network-paths"
+      ? [...BUILTIN_AREAS[id], "edits"]
+      : BUILTIN_AREAS[id];
+  return areas.some((a) => acts.includes(a === "web" ? "tools" : a));
+}
+
+/**
+ * What the levels and switches in force remove. `areas`, with `mcp` when one
+ * is an MCP call, narrows both to the calls that are waiting. The levels are
+ * those in force (`levelsInForce`).
  */
 export function removedProtections(
   levels: PolicyLevels,
   builtin: Partial<Record<BuiltinRuleId, boolean>> | undefined,
-  areas: readonly RemovalArea[] = ["context", "tools", "edits", "web"],
+  areas?: readonly RemovalArea[],
+  mcp = false,
 ): Removals {
   const removed = new Map<RemovedProtectionId, string[]>();
-  for (const area of areas) {
+  for (const area of areas ?? (Object.keys(AREA_LABELS) as RemovalArea[])) {
     // Web follows Tool use while it has no level of its own
     const level = area === "web" ? levels.web : levels[area];
     if (!level || level === "off" || level === "listed") continue;
@@ -119,15 +153,25 @@ export function removedProtections(
         areas: removed.get(id)!,
       })),
     checksOff: BUILTIN_RULES.filter(
-      (r) => !PRESET_FREE_RULES.has(r.id) && !builtinIsOn(builtin, r.id),
+      (r) =>
+        !PRESET_FREE_RULES.has(r.id) &&
+        !builtinIsOn(builtin, r.id) &&
+        (!areas || actsOnCall(r.id, areas, mcp)),
     ).map((r) => ({ id: r.id, label: r.label })),
+    ...(areas ? { forCall: true } : {}),
   };
 }
 
-/** What choosing a preset removes: its levels and the checks it switches off. */
-export function presetRemovals(name: PolicyPresetName): Removals {
+/**
+ * What choosing a preset removes: its levels and the checks it switches off.
+ * A preset leaves `levels.web` unset, so `web` still applies after it.
+ */
+export function presetRemovals(
+  name: PolicyPresetName,
+  web?: WebLevelOptions,
+): Removals {
   return removedProtections(
-    POLICY_PRESETS[name].levels,
+    levelsInForce(POLICY_PRESETS[name].levels, web),
     builtinForPreset(name),
   );
 }
@@ -135,11 +179,14 @@ export function presetRemovals(name: PolicyPresetName): Removals {
 /** The whole list, one sentence a line: the page and `permissions list`. */
 export function removalLines(removals: Removals): string[] {
   const off = removals.checksOff;
+  const which = removals.forCall ? " that act on this kind of call" : "";
   return [
     ...removals.levels.map((l) => `${l.areas.join(", ")}: ${l.text}.`),
     off.length
-      ? `Safety checks switched off (${off.length}): ${off.map((c) => c.label).join("; ")}.`
-      : "Safety checks: none is switched off.",
+      ? `Safety checks switched off${which} (${off.length}): ${off.map((c) => c.label).join("; ")}.`
+      : removals.forCall
+        ? "Safety checks: none that acts on this kind of call is switched off."
+        : "Safety checks: none is switched off.",
     SANDBOX_SKIP_TEXT,
   ];
 }

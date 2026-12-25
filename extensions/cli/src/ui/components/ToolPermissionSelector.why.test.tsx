@@ -345,14 +345,15 @@ describe("the prompt says which protections the settings remove", () => {
     expect(flat(frameOf(call, why))).not.toContain("Removed by your settings");
   });
 
-  it("names the switched-off checks, and lists everything in the detail", async () => {
-    setPolicyBuiltin({ "ask-large-change": false });
+  it("names the switched-off checks of this call, and lists them in the detail", async () => {
+    // An edits-only check says nothing about a command that reads
+    setPolicyBuiltin({ "ask-large-change": false, "ask-odd-paths": false });
     state.columns = 200;
     const call = bash("cat .env", { evaluateToolCallPolicy: bashCheck });
     const why = await askedWith(allowAll, call);
     const { lastFrame, stdin, unmount } = prompt(call, why, 200);
     expect(flat(lastFrame() ?? "")).toContain(
-      "Removed by your settings: safety check: Ask before a large change.",
+      "Removed by your settings: safety check: Ask before an oddly spelled file name.",
     );
     await new Promise((r) => setTimeout(r, 30));
     stdin.write("r");

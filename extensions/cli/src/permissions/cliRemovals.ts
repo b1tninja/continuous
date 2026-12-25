@@ -4,7 +4,12 @@ import {
   removalNote,
   removedProtections,
 } from "core/tools/permissions/removals.js";
+import {
+  levelsInForce,
+  webLevelOptions,
+} from "core/tools/permissions/webLevel.js";
 import { executionShell } from "core/util/shell.js";
+import { getWebConfig } from "core/util/webConfig.js";
 
 import { toCoreCall } from "./coreRules.js";
 import { approvalExtras, effectiveLevels } from "./policyLevels.js";
@@ -20,10 +25,15 @@ export function removalsOfCliCall(
     name: string;
     arguments: Record<string, unknown>;
     readonly?: boolean;
+    /** An MCP tool that is not named `mcp__server__tool` */
+    mcp?: boolean;
   },
   mode: PermissionMode | undefined,
 ): { note: string; lines: string[] } | undefined {
-  const levels = effectiveLevels(mode ?? "normal");
+  const levels = levelsInForce(
+    effectiveLevels(mode ?? "normal"),
+    webLevelOptions(getWebConfig()),
+  );
   const core = toCoreCall(call.name, call.arguments);
   const area = levelOfCall(
     { levels },
@@ -39,6 +49,7 @@ export function removalsOfCliCall(
     levels,
     approvalExtras(mode).builtin,
     area ? [area] : [],
+    call.mcp || !!core?.mcp,
   );
   const note = removalNote(removals);
   return note ? { note, lines: removalLines(removals) } : undefined;
