@@ -71,7 +71,7 @@ export function protectedCommandHit(
   );
   for (const word of pathWords(list)) {
     const hit = pathKinds.length
-      ? protectedPathHit(word, pathKinds, home, cwd, roots)
+      ? protectedPathHit(word, pathKinds, home, cwd, roots, true)
       : undefined;
     if (hit) return hit;
   }

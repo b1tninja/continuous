@@ -43,7 +43,7 @@ export interface ProtectedHit {
   /** The path as it was matched, for the message. */
   path: string;
   /**
-   * The only reason is an 8.3 short name that could not be expanded to the
+   * The only reason is an 8.3 short name that was not expanded to the
    * name of a file (it does not exist, or there is no file system to ask), so
    * the path may be another spelling of a protected one.
    */
@@ -215,6 +215,24 @@ export function canonicalProtectedPath(
   return inLongForm(normalized, home);
 }
 
+/**
+ * Was the file system asked about this written path in the place it will be
+ * used? A full path (`~`, `/`, a drive) was. A relative one was only when
+ * there is a working directory to join it to and nothing can move it first: a
+ * command can change directory before it uses a name (`cd ~; ...`), and an MCP
+ * server resolves a name against its own directory (`mayMove`). Where it was
+ * not asked, what it said about a short name does not count.
+ */
+export function askedInPlace(
+  raw: string,
+  home: string,
+  cwd: string | undefined,
+  mayMove: boolean | undefined,
+): boolean {
+  if (isAbsolutePosix(normalizeProtectedPath(raw, home))) return true;
+  return !mayMove && isAbsolutePosix(normalizeProtectedPath(raw, home, cwd));
+}
+
 /** Check one path. `kinds` says which lists apply to this kind of access. */
 export function protectedPathHit(
   raw: string | undefined,
@@ -223,6 +241,8 @@ export function protectedPathHit(
   cwd?: string,
   /** The workspace folders the session was opened on; see rootAncestorCount. */
   roots?: readonly string[],
+  /** The path is a word of a command or an MCP argument; see askedInPlace. */
+  mayMove?: boolean,
 ): ProtectedHit | undefined {
   if (!raw) return undefined;
   // `$PROFILE` is a PowerShell profile (D-012), whatever it expands to
@@ -243,11 +263,14 @@ export function protectedPathHit(
   if (kinds.includes("config") && isConfigPath(path, normRoots)) {
     return { kind: "config", path };
   }
-  // A short name that could not be expanded can be another spelling of a
-  // protected file. Judge the path as written: joining a bare revision such as
+  // A short name that could not be expanded where it will be used can be
+  // another spelling of a protected file. Judge the path as written: joining a bare revision such as
   // HEAD~1 to the working directory would make it look like a short name.
   const written = stripWindowsPathAliases(raw.trim().replace(/\\/g, "/"));
-  if (unresolved && hasWindowsShortName(written)) {
+  if (
+    hasWindowsShortName(written) &&
+    (unresolved || !askedInPlace(raw, home, cwd, mayMove))
+  ) {
     if (kinds.includes("secret")) {
       return { kind: "secret", path: written, shortName: true };
     }
@@ -296,7 +319,7 @@ export function protectedReason(hit: ProtectedHit): string {
     return `This reaches ${hit.path}, a place you did not point the agent at, so it always asks first.`;
   }
   if (hit.shortName) {
-    return `This touches ${hit.path}, which holds an 8.3 short name (like PROGRA~1) that matches no existing file, so it could be another spelling of a protected one and always asks first. Write the path with the full name of each folder and file.`;
+    return `This touches ${hit.path}, which holds an 8.3 short name (like PROGRA~1) that was not matched to a full name, so it could be another spelling of a protected file and always asks first. If a folder or file in it has a longer name, write the full path with that name; if that is its real name, it has no other spelling and the person has to approve it.`;
   }
   return hit.kind === "secret"
     ? `This touches ${hit.path}, which can hold credentials, so it always asks first.`
