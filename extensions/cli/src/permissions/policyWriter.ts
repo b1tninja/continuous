@@ -10,6 +10,7 @@ import { logger } from "../util/logger.js";
 
 import { matchesToolPattern, allowCoversCommand } from "./permissionChecker.js";
 import {
+  parseToolPattern,
   PERMISSIONS_YAML_PATH,
   permissionsYamlProblem,
 } from "./permissionsYamlLoader.js";
@@ -40,28 +41,42 @@ export function generatePolicyRule(toolName: string, toolArgs: any): string {
   return normalizedName;
 }
 
+const ONCE = "Press Continue to allow this one call.";
+
 /**
  * Why "always allow" is not offered for this call: the rule it would save
- * could never apply, so it would be saved and then ask again. Undefined when
- * the rule works. Asked of the matcher that reads the rule back.
+ * would allow more than the call, or could never apply, so it would be saved
+ * and then ask again. Undefined when the rule works. Asked of the matcher and
+ * the loader that read the rule back.
  */
 export function deadRuleReason(
   toolName: string,
   toolArgs: any,
 ): string | undefined {
-  if (toolName !== "Bash" || !toolArgs?.command?.trim()) return undefined;
-  const command: string = toolArgs.command.trim();
+  if (toolName !== "Bash") return undefined;
+  const command: string = String(toolArgs?.command ?? "").trim();
+  // The rule would be the bare `Bash`, which is every command
+  if (!command) return `There is no command to allow. ${ONCE}`;
+  // Rules have no escape for these, so there is no exact rule to write
+  if (/[*?]/.test(command)) {
+    return `A rule reads * and ? as wildcards, so saving this command would also allow other commands. ${ONCE} To allow a family of commands, write the pattern you mean under allow: in permissions.yaml.`;
+  }
   const rule = generatePolicyRule(toolName, toolArgs);
   if (
-    matchesToolPattern(toolName, rule, toolArgs) &&
-    allowCoversCommand(command, command)
+    !matchesToolPattern(toolName, rule, toolArgs) ||
+    !allowCoversCommand(command, command)
   ) {
-    return undefined;
+    // The editor's "Always allow" refuses a chain the same way (core suggest.ts)
+    return parseCommand(command).parts.length > 1
+      ? "This command chains several commands (&&, ;, |, & or a new line), and each one is matched on its own, so a rule for the whole line would never apply. Run them one at a time to allow each."
+      : "This command uses a redirect, substitution or unusual quoting, so an allow rule would never apply to it.";
   }
-  // The editor's "Always allow" refuses a chain the same way (core suggest.ts)
-  return parseCommand(command).parts.length > 1
-    ? "This command chains several commands (&&, ;, |, & or a new line), and each one is matched on its own, so a rule for the whole line would never apply. Run them one at a time to allow each."
-    : "This command uses a redirect, substitution or unusual quoting, so an allow rule would never apply to it.";
+  try {
+    parseToolPattern(rule, "allow");
+  } catch {
+    return `The command has a ) in it, which permissions.yaml cannot hold in a rule, so the rule would be skipped. ${ONCE}`;
+  }
+  return undefined;
 }
 
 const NEW_FILE_HEADER = `# Continue CLI Permissions Configuration

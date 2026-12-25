@@ -110,7 +110,8 @@ const getPermissionOptions = (rule: string | undefined): PermissionOption[] => {
       : [
           {
             id: "approve_policy",
-            name: `Continue + always allow ${rule.length > 60 ? `${rule.slice(0, 59)}…` : rule}`,
+            // Whole, never cut: it is what every later session will allow
+            name: `Continue + always allow ${rule}`,
             color: "cyan",
             approved: true,
             createPolicy: true,
@@ -178,7 +179,10 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
   // Named in full, because it is saved for every later session
   // The rule that is saved is the real one; the line that names it is masked
   const host = fetchHost(toolName, toolArgs);
-  const noAlways = host ? undefined : deadRuleReason(toolName, toolArgs);
+  // Withheld on a protected path, and for a rule that would not be the call's
+  const noAlways = host
+    ? undefined
+    : (why?.noAlways ?? deadRuleReason(toolName, toolArgs));
   const alwaysRule =
     host || noAlways
       ? undefined
@@ -382,10 +386,10 @@ export const ToolPermissionSelector: React.FC<ToolPermissionSelectorProps> = ({
               >
                 {isSelected ? "> " : "  "}
                 {option.name}
-              </Text>
-              <Text color="gray" dimColor>
-                {" "}
-                {shortcut}
+                <Text color="gray" bold={false} dimColor>
+                  {" "}
+                  {shortcut}
+                </Text>
               </Text>
             </Box>
           );
