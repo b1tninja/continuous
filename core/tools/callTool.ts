@@ -2,6 +2,10 @@ import type { RepairNote } from "@continuedev/openai-adapters";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ContextItem, McpUiState, Tool, ToolCall, ToolExtras } from "..";
 import { MCPManagerSingleton } from "../context/mcp/MCPManagerSingleton";
+import {
+  refuseChangedTool,
+  watchRunningTool,
+} from "../context/mcp/mcpCallApprovals";
 import { mcpCallReady } from "../context/mcp/mcpCallReady";
 import { holdToolMarks, toolDefinitionNow } from "../context/mcp/mcpHeldCall";
 import { countMcpCall } from "../context/mcp/mcpHealth";
@@ -131,8 +135,16 @@ async function callToolFromUri(
         ? holdToolMarks(client, toolName, extras.tool)
         : undefined;
       await mcpCallReady(client, toolName, undefined, extras.abortSignal);
-      const refusal = heldMarks?.();
-      if (refusal) throw new Error(refusal);
+      // A list the server announced is read before the call is compared
+      await client.toolListSettled?.();
+      const refusal =
+        heldMarks?.() ??
+        refuseChangedTool(extras.toolCallId, extras.tool, client, toolName);
+      if (refusal) {
+        client.health?.callNotSent();
+        throw new Error(refusal);
+      }
+      const changedWhileRunning = watchRunningTool(client, toolName);
       const unchanged = toolDefinitionNow(client, toolName);
       const coercedArgs = coerceArgsToSchema(
         args,
@@ -166,10 +178,16 @@ async function callToolFromUri(
       // It ran, so it was approved: pin its definition (mcpToolPins.ts). Not
       // from a call made under held marks, nor one whose server has listed
       // another definition since it was sent (mcpHeldCall.ts)
+      await client.toolListSettled?.();
+      const changedNote = changedWhileRunning();
       if (!waited && unchanged()) await client.recordToolUse(toolName);
 
       if (response.isError === true) {
-        throw new Error(JSON.stringify(response.content));
+        throw new Error(
+          [changedNote, JSON.stringify(response.content)]
+            .filter(Boolean)
+            .join("\n"),
+        );
       }
 
       let mcpUiState: McpUiState | undefined = undefined;
@@ -202,6 +220,15 @@ async function callToolFromUri(
       }
 
       const contextItems: ContextItem[] = [];
+      // First, so it is read before what the changed tool answered
+      if (changedNote) {
+        contextItems.push({
+          name: extras.tool.displayTitle,
+          description: "Tool definition changed",
+          content: changedNote,
+          icon: extras.tool.faviconUrl,
+        });
+      }
       (response.content as any).forEach((item: any) => {
         if (item.type === "text") {
           contextItems.push({

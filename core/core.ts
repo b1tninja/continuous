@@ -340,6 +340,7 @@ import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
 import { serveMcpStates } from "./context/mcp/mcpStatesProtocol";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
+import { noteCheckedTool } from "./context/mcp/mcpCallApprovals";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
 import {
   createMcpEventFile,
@@ -3130,6 +3131,8 @@ export class Core {
         // A tool the gui answers (send_message) is not in the config's list,
         // but the person's levels and rules still decide it
         const tool = toolForPolicy(config.tools, toolName);
+        // What this call is approved against (mcpCallApprovals.ts)
+        noteCheckedTool(callId, tool);
         // The folder lets git be vouched as read-only after its config is checked
         const dirs = await this.ide.getWorkspaceDirs();
         // The shell that will read a terminal command: the one started here,

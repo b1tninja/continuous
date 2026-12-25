@@ -513,6 +513,8 @@ class MCPConnection {
    * whether the config was reloaded for it.
    */
   public onToolsChanged?: () => boolean | void;
+  /** The latest `tools/list_changed` reload; see toolListSettled. */
+  private toolsReload: Promise<void> | undefined;
   /** Per kind of list: how many refetches started, to drop a stale answer. */
   private listFetches = { prompts: 0, resources: 0 };
   /** The change notices now in `infos`, replaced by the next change. */
@@ -576,28 +578,10 @@ class MCPConnection {
     // seen at connect.
     this.client.setNotificationHandler(
       ToolListChangedNotificationSchema,
-      async () => {
-        if (this.status !== "connected") return;
-        // A reconnect, a disconnect or a server that stopped while the list
-        // loaded owns the state now
-        const superseded = this.watchLive();
-        const over = () => superseded() || this.status !== "connected";
-        try {
-          const { items, warning } = await listToolsPaged(this.client, {
-            signal: this.abortController.signal,
-          });
-          if (over()) return;
-          this.tools = items;
-          if (warning) this.infos.push(warning);
-          await this.refreshPins();
-          if (over()) return;
-          this.health.toolListChanged(this.onToolsChanged?.() === true);
-        } catch (e) {
-          if (over()) return;
-          this.errors.push(
-            `Error reloading tools for MCP Server ${this.options.name}: ${e instanceof Error ? e.message : String(e)}`,
-          );
-        }
+      () => {
+        const reload = this.reloadTools();
+        this.toolsReload = reload;
+        return reload;
       },
     );
     this.client.setNotificationHandler(
@@ -812,6 +796,39 @@ class MCPConnection {
     if (attempt) this.closeOpened(attempt);
     await Promise.allSettled([...this.closing, clientClosed]);
     await this.closeTransport(transport);
+  }
+
+  /** `tools/list_changed`: fetch the list again and compare it with the pins. */
+  private async reloadTools(): Promise<void> {
+    if (this.status !== "connected") return;
+    // A reconnect, a disconnect or a server that stopped while the list
+    // loaded owns the state now
+    const superseded = this.watchLive();
+    const over = () => superseded() || this.status !== "connected";
+    try {
+      const { items, warning } = await listToolsPaged(this.client, {
+        signal: this.abortController.signal,
+      });
+      if (over()) return;
+      this.tools = items;
+      if (warning) this.infos.push(warning);
+      await this.refreshPins();
+      if (over()) return;
+      this.health.toolListChanged(this.onToolsChanged?.() === true);
+    } catch (e) {
+      if (over()) return;
+      this.errors.push(
+        `Error reloading tools for MCP Server ${this.options.name}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+
+  /**
+   * Waits for an announced tool list that is still loading, so that a call is
+   * compared with the list the server says it has now. Never rejects.
+   */
+  async toolListSettled(): Promise<void> {
+    await this.toolsReload;
   }
 
   /** Compare the current tools with the pins and set `changedTools`. */

@@ -2860,6 +2860,11 @@ export interface Tool {
    * `approve-mcp-tools` check off it is offered and its first call pins it.
    */
   mcpPendingApproval?: "new" | "added" | "changed";
+  /**
+   * Hashes of an MCP tool's definition as this config offers it, to tell that
+   * it changed after a call to it was made or approved.
+   */
+  mcpDefinition?: import("./context/mcp/mcpToolPins").ToolParts;
 }
 
 /**
