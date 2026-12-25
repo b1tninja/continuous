@@ -50,7 +50,7 @@ test("a package `test` script runs vitest once, not in watch mode", () => {
   }
 });
 
-// bench/README and bench/src/common.mjs call these two files a guard, which they are only if a
+// These two files guard how the bench counts and prices the CLI's tokens, which they do only if a
 // workflow the merge gate calls runs them (plans/ROADMAP.md row I16).
 test("the CLI checks run the bench token-count guards", () => {
   const workflow = read(".github/workflows/cli-pr-checks.yml");
