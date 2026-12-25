@@ -194,6 +194,134 @@ describe("url-credential (X11c)", () => {
   });
 });
 
+describe("query-credential (X16i)", () => {
+  const RULE = "query-credential";
+  const word = () => rnd("abcdefghijklmnopqrstuvwxyz", 9);
+  /** A base64 signature as a URL carries it: `+`, `/` and `=` percent-encoded. */
+  const encodedSignature = () =>
+    encodeURIComponent(
+      `${rnd(ALNUM, 20)}+${rnd(ALNUM, 10)}/${rnd(ALNUM, 11)}=`,
+    );
+  const found = (text: string, path?: string) =>
+    scanText(text, "at-rest", { salt: SALT, path });
+
+  it("finds a shared access signature, percent-encoded, and stops at the ampersand", () => {
+    const sig = encodedSignature();
+    expect(sig).toMatch(/%2B.*%2F.*%3D$/);
+    const text = `https://acct.blob.internal/c/f.bin?sv=2022-11-02&sr=b&sig=${sig}&se=2030-01-01`;
+    const hits = found(text);
+    expect(hits.map((f) => f.ruleId)).toEqual([RULE]);
+    expect(text.slice(hits[0].start, hits[0].end)).toBe(sig);
+    expect(redact(text, hits)).toContain("&sig=[REDACTED:query-credential:");
+    expect(redact(text, hits)).toContain("&se=2030-01-01");
+  });
+
+  it("finds the signature and session names NAME_WORDS has no word for", () => {
+    const cases: [string, string][] = [
+      ["X-Amz-Signature", rnd(LOWER_HEX, 64)],
+      ["x-goog-signature", rnd(LOWER_HEX, 128)],
+      ["signature", rnd(B64, 43).replace(/[+/]/g, "A")],
+      ["key", rnd(ALNUM, 39)],
+      ["code", rnd(ALNUM, 32)],
+      ["auth", rnd(ALNUM, 32)],
+      ["sessionid", rnd(ALNUM, 32)],
+      ["sid", rnd(ALNUM, 32)],
+    ];
+    for (const [name, value] of cases) {
+      const text = `GET /v1/items?page=2&${name}=${value}&format=json`;
+      const hits = found(text);
+      expect(
+        hits.map((f) => f.ruleId),
+        name,
+      ).toEqual([RULE]);
+      expect(text.slice(hits[0].start, hits[0].end), name).toBe(value);
+    }
+    expect(ids(`/callback?code=${rnd(ALNUM, 40)}`)).toEqual([RULE]);
+  });
+
+  it("ends the value where a URL ends in markdown, JSON and HTML", () => {
+    const sig = encodedSignature();
+    for (const text of [
+      `[blob](https://acct.blob.internal/c/f?sv=1&sig=${sig})`,
+      `{"url":"https://acct.blob.internal/c/f?sig=${sig}${BS}n"}`,
+      `<a href='https://acct.blob.internal/c/f?sv=1&amp;sig=${sig}'>f</a>`,
+    ]) {
+      const hits = found(text);
+      expect(hits.map((f) => f.ruleId)).toEqual([RULE]);
+      expect(text.slice(hits[0].start, hits[0].end)).toBe(sig);
+    }
+  });
+
+  it("rejects values that are not generated", () => {
+    const bad = [
+      `?code=200`,
+      `?key=value`,
+      `?key=name&page=2`,
+      `?sig=${DOLLAR}{${word().toUpperCase()}_SIGNATURE_VALUE}`,
+      `?sig={{ ${word()}_signature_value }}`,
+      `?sid=${uuid()}`,
+      `?key=v12.${rnd("0123456789", 6)}.${rnd("0123456789", 6)}-rc1`,
+      `?code=${word()}_${word()}_${word()}`,
+      `?key=${word()}${word()}${word()}`,
+      `?key=${word()}-${word()}-${rnd("0123456789", 4)}`,
+      `?auth=${rnd("ab", 24)}`,
+    ];
+    for (const text of bad) expect(ids(text), text).toEqual([]);
+  });
+
+  it("applies the shape tests to the decoded value", () => {
+    const objectKey = encodeURIComponent(
+      `${word()}/2026/${word()}-${rnd("0123456789", 4)}.tar.gz`,
+    );
+    const variable = encodeURIComponent(
+      `${DOLLAR}{${word().toUpperCase()}_SIGNATURE_VALUE_1}`,
+    );
+    const json = encodeURIComponent(`{"a":"${rnd(ALNUM, 12)}","b":1}`);
+    for (const value of [objectKey, variable, json]) {
+      expect(ids(`/get?key=${value}&x=1`), value).toEqual([]);
+    }
+    // A malformed escape is not decoded, and does not throw.
+    expect(ids(`?sig=${rnd(ALNUM, 30)}%ZZ`)).toEqual([RULE]);
+  });
+
+  it("needs the whole parameter name, after a ? or an &", () => {
+    const v = () => rnd(ALNUM, 32);
+    expect(ids(`?monkey=${v()}`)).toEqual([]);
+    expect(ids(`?design=${v()}`)).toEqual([]);
+    expect(ids(`barcode=${v()}`)).toEqual([]);
+    expect(ids(`const key=${v()}`)).toEqual([]);
+  });
+
+  it("never runs in the outbound profile", () => {
+    const text = `https://b.internal/o?X-Amz-Signature=${rnd(LOWER_HEX, 64)}&sig=${encodedSignature()}`;
+    expect(ids(text)).toEqual([RULE, RULE]);
+    expect(ids(text, "outbound")).toEqual([]);
+  });
+
+  it("is skipped in test and example paths", () => {
+    const text = `https://b.internal/o?sig=${encodedSignature()}`;
+    expect(found(text, "src/storage/upload.ts")).toHaveLength(1);
+    expect(found(text, "src/storage/upload.test.ts")).toHaveLength(0);
+    expect(found(text, "docs/examples/upload.md")).toHaveLength(0);
+  });
+
+  it("leaves NAME_WORDS parameters to env-secret-assignment: one finding each", () => {
+    for (const name of ["auth_token", "x_amz_token", "api_key"]) {
+      expect(ids(`?${name}=${rnd(ALNUM, 40)}&page=2`), name).toEqual([
+        "env-secret-assignment",
+      ]);
+    }
+    expect(
+      ids(`?token=${rnd(ALNUM, 40)}&X-Amz-Signature=${rnd(LOWER_HEX, 64)}`),
+    ).toEqual(["env-secret-assignment", RULE]);
+  });
+
+  it("gives way to a provider rule on the same value", () => {
+    const text = `https://maps.internal/api?key=AIza${"S"}y${rnd(`${ALNUM}-_`, 33)}`;
+    expect(ids(text)).toEqual(["gcp-api-key"]);
+  });
+});
+
 describe("warn action (X11e)", () => {
   const key = () => `AIza${"S"}y${rnd(`${ALNUM}-_`, 33)}`;
 

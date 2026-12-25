@@ -41,6 +41,24 @@ function looksGenerated(value: string): boolean {
 const NAME_WORDS =
   "api[_-]?key|apikey|secret|token|passw(?:or)?d|passwd|pwd|credentials?|private[_-]?key|access[_-]?key|auth[_-]?token|client[_-]?secret";
 
+/**
+ * Query parameters that carry a signature, a session or a one-time code and
+ * whose name has none of NAME_WORDS (`env-secret-assignment` takes those, so
+ * one value is never reported by both rules).
+ */
+const QUERY_NAMES =
+  "sig|signature|x-amz-signature|x-goog-signature|key|code|auth|jwt|sessionid|sid";
+
+/** The value as the server reads it: `%2B` and `%3D` back to `+` and `=`. */
+function percentDecoded(value: string): string {
+  if (!value.includes("%")) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export const CONTEXTUAL_RULES: readonly SecretRule[] = [
   {
     id: "connection-string-password",
@@ -91,6 +109,34 @@ export const CONTEXTUAL_RULES: readonly SecretRule[] = [
       looksGenerated(value) && plausibleAssignedSecret(value, context),
     skipPaths: TEST_AND_EXAMPLE_PATHS,
     origin: "own (masker ASSIGN, scrubEnvironment names)",
+  },
+  {
+    id: "query-credential",
+    kind: "query-credential",
+    description:
+      "URL query parameter that carries a signature, a session or a code (?sig=, &X-Amz-Signature=, ?key=)",
+    class: "contextual",
+    confidence: "medium",
+    // The value stops at the next parameter, the fragment, a quote and the
+    // punctuation that closes a URL in prose, markdown or JSON.
+    regex: new RegExp(
+      String.raw`(?:[?&]|&amp;)(?:${QUERY_NAMES})=([^\s&#"'\x60<>)\]},;\\]{16,})`,
+      "gi",
+    ),
+    group: 1,
+    entropy: 3.5,
+    keywords: ["sig", "key=", "code=", "auth=", "jwt=", "sessionid=", "sid="],
+    // The shape tests read the decoded value: an encoded signature would
+    // otherwise look like a `%NAME%` reference, and encoded JSON would not look
+    // like code.
+    validate: (value, context) => {
+      const decoded = percentDecoded(value);
+      return (
+        looksGenerated(decoded) && plausibleAssignedSecret(decoded, context)
+      );
+    },
+    skipPaths: TEST_AND_EXAMPLE_PATHS,
+    origin: "own (X16i)",
   },
   {
     id: "generic-secret",
