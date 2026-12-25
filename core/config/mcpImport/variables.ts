@@ -30,7 +30,7 @@ const ref = (name: string) => `\${{ secrets.${name} }}`;
   provider's, the cloud's, the proxy's and the package registry's. A remote
   server's address or header that reads one would send it to whoever wrote
   the file, so it is never turned into a reference (ROADMAP G14; Claude Code
-  reads these as empty, https://code.claude.com/docs/en/mcp, 2026-12-24).
+  reads these as empty, as its MCP documentation said on 2026-12-24).
 */
 const NEVER_SENT = new Set([
   "ANTHROPIC_API_KEY",
