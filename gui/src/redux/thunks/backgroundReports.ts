@@ -10,7 +10,7 @@ import { renderChatMessage } from "core/util/messageContent";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
 import { addBoundaryReport } from "../slices/sessionSlice";
 import type { AppDispatch, RootState } from "../store";
-import { sessionToolCallIds } from "./turnContext";
+import { BuiltInToolNames } from "core/tools/builtIn";
 
 /**
  * The start of a request in the editor: tell the agent of the background
@@ -52,6 +52,31 @@ export function atRequestBoundary(
   return role === "user" || role === "tool";
 }
 
+/**
+ * The tool calls that can have started a command core keeps: only
+ * run_terminal_command does. Synchronous, so a chat that never ran a command
+ * pays nothing (no round trip to core, no extra turn of the event loop).
+ */
+export function commandCallIds(
+  history: readonly ChatHistoryItem[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const item of history) {
+    const m = item.message;
+    if (m.role === "assistant") {
+      for (const call of m.toolCalls ?? []) {
+        if (
+          call.id &&
+          call.function?.name === BuiltInToolNames.RunTerminalCommand
+        ) {
+          ids.add(call.id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
 export async function deliverBackgroundReports(
   getState: () => RootState,
   dispatch: AppDispatch,
@@ -61,7 +86,7 @@ export async function deliverBackgroundReports(
 ): Promise<boolean> {
   const session = getState().session;
   if (!options.idle && !atRequestBoundary(session.history)) return false;
-  const ids = sessionToolCallIds(realHistory(session.history));
+  const ids = commandCallIds(realHistory(session.history));
   if (ids.size === 0) return false;
   let answer;
   try {
