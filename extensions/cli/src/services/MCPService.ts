@@ -17,6 +17,7 @@ import {
   refreshConnectionPins,
   type PendingMcpTool,
 } from "./mcpApproval.js";
+import { McpCallGuard } from "./mcpCallGuard.js";
 import {
   connectTimeoutMs,
   McpConnectTimeoutError,
@@ -112,6 +113,7 @@ export class MCPService
   private isShuttingDown = false;
   private isHeadless: boolean | undefined;
   private apiKeyCache: Map<string, string> = new Map();
+  private callGuard = new McpCallGuard();
 
   getDependencies(): string[] {
     return [SERVICE_NAMES.CONFIG, SERVICE_NAMES.AUTH];
@@ -329,6 +331,7 @@ export class MCPService
 
   /** What the policy needs to know before it lets a call to this tool run. */
   public getPinChange(serverName: string, toolName: string) {
+    this.callGuard.note(serverName, toolName, this.connections.get(serverName));
     return heldMarks(this.connections.get(serverName))?.pinChanges?.get(
       toolName,
     );
@@ -350,6 +353,8 @@ export class MCPService
     const owner = toolOwner([...this.connections.values()], name, serverName);
     if (owner) {
       const ownerName = owner.config!.name;
+      // Taken before the wait: what this call was approved against
+      const approved = this.callGuard.take(ownerName, name, owner);
       // Its server is connecting again: wait for it, within a bound, until
       // `signal` aborts (core/context/mcp/mcpCallReady.ts, as in the editor)
       await waitForReconnect(this.connections, ownerName, name, signal);
@@ -358,6 +363,7 @@ export class MCPService
         if (!conn?.client) {
           throw new Error(`Client for ${ownerName} not available`);
         }
+        const mayPin = this.callGuard.check(ownerName, name, conn, approved);
         // Counted: that it ran, how it ended, how long it took. Never the
         // arguments or the result (core/context/mcp/mcpHealth.ts)
         const result = await callToolCounted(
@@ -368,7 +374,7 @@ export class MCPService
           args,
           conn.config ?? {},
         );
-        await this.recordPins(conn, name);
+        if (mayPin()) await this.recordPins(conn, name);
         return result;
       });
     }
