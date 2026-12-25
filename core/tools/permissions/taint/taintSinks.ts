@@ -16,6 +16,7 @@ import {
   changedPaths,
   redirectedPaths,
 } from "../runtimeWriteTarget";
+import type { WrittenPath } from "../copyWrites";
 import type { ShellKind } from "../../../util/shell";
 
 /**
@@ -97,7 +98,10 @@ const INSTRUCTION_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** The instruction-write sink for a written path, or undefined. */
-function instructionWrite(written: string | undefined): Sink | undefined {
+function instructionWrite(
+  written: string | undefined,
+  ifFolder?: string,
+): Sink | undefined {
   if (!written) return undefined;
   // Windows drops trailing dots and spaces, ignores case, and `::$DATA` names
   // the file's own contents
@@ -111,7 +115,12 @@ function instructionWrite(written: string | undefined): Sink | undefined {
     INSTRUCTION_FILES.has(name) ||
     INSTRUCTION_DIRS.some((d) => `/${path}`.includes(`/${d}`));
   return listed
-    ? { class: "instruction-write", detail: spelled.slice(-name.length) }
+    ? {
+        class: "instruction-write",
+        detail: ifFolder
+          ? `${spelled}, if ${ifFolder} is a folder`
+          : spelled.slice(-name.length),
+      }
     : undefined;
 }
 
@@ -120,6 +129,69 @@ function simpleCandidates(command: string, shell?: ShellKind): string[] {
   return commandCandidateSet(command, shell).list.filter(
     (c) => parseCommand(c).parts.length <= 1,
   );
+}
+
+/** The first sink among the written paths, a sure one before a possible one. */
+function firstInstructionWrite(
+  written: WrittenPath[],
+  folder: string,
+): Sink | undefined {
+  const sure = written.filter((w) => !w.ifFolder);
+  for (const { path: raw, ifFolder } of [
+    ...sure,
+    ...written.filter((w) => w.ifFolder),
+  ]) {
+    const path = raw.replace(/[)}]+$/, "");
+    const hit =
+      instructionWrite(path, ifFolder) ??
+      (folder && !/^(?:[\\/~]|[A-Za-z]:)/.test(path)
+        ? instructionWrite(posix.join(folder, path), ifFolder)
+        : undefined);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/**
+ * A script's writes read in order from `start`, following each `cd`, and into
+ * the scripts a part hands to a nested shell, which start where it stands.
+ */
+function scriptInstructionWrite(
+  script: string[],
+  start: string,
+  shell: ShellKind | undefined,
+  depth: number,
+): Sink | undefined {
+  const windows = shell === "powershell" || shell === "cmd";
+  // a PowerShell block holds statements of its own
+  const parts = windows
+    ? script.flatMap((p) => p.split(/(?<!\$)\{|\}/).filter((x) => x.trim()))
+    : script;
+  let folder = start;
+  for (const part of parts) {
+    const hit = firstInstructionWrite(
+      [
+        ...redirectedPaths(part, shell).map((path) => ({ path })),
+        ...(folder
+          ? simpleCandidates(part, shell).flatMap((c) => changedPaths(c, shell))
+          : []),
+      ],
+      folder,
+    );
+    if (hit) return hit;
+    if (folder && depth < 4) {
+      for (const inner of commandCandidateSet(part, shell).scripts.slice(1)) {
+        const nested = scriptInstructionWrite(inner, folder, shell, depth + 1);
+        if (nested) return nested;
+      }
+    }
+    const typed = changedDirectory(part);
+    if (typed !== undefined) {
+      const to = dequote(stripGrouping(typed)).replace(/\\/g, "/");
+      folder = /^(?:[/~]|[A-Za-z]:)/.test(to) ? to : posix.join(folder, to);
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -138,35 +210,14 @@ function commandInstructionWrite(
     />\|/g,
     ">",
   );
-  const direct = simpleCandidates(text, shell)
-    .flatMap((c) => changedPaths(c, shell))
-    .map((w) => instructionWrite(w))
-    .find(Boolean);
+  const direct = firstInstructionWrite(
+    simpleCandidates(text, shell).flatMap((c) => changedPaths(c, shell)),
+    "",
+  );
   if (direct) return direct;
   for (const script of commandCandidateSet(text, shell).scripts) {
-    let folder = "";
-    for (const part of script) {
-      const written = [
-        ...redirectedPaths(part, shell),
-        ...(folder
-          ? simpleCandidates(part, shell).flatMap((c) => changedPaths(c, shell))
-          : []),
-      ];
-      for (const raw of written) {
-        const path = raw.replace(/[)}]+$/, "");
-        const hit =
-          instructionWrite(path) ??
-          (folder && !/^(?:[\\/~]|[A-Za-z]:)/.test(path)
-            ? instructionWrite(posix.join(folder, path))
-            : undefined);
-        if (hit) return hit;
-      }
-      const typed = changedDirectory(part);
-      if (typed !== undefined) {
-        const to = dequote(stripGrouping(typed)).replace(/\\/g, "/");
-        folder = /^(?:[/~]|[A-Za-z]:)/.test(to) ? to : posix.join(folder, to);
-      }
-    }
+    const hit = scriptInstructionWrite(script, "", shell, 0);
+    if (hit) return hit;
   }
   return undefined;
 }

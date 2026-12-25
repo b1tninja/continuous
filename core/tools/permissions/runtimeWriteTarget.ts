@@ -3,6 +3,7 @@ import * as posix from "node:path/posix";
 import type { ShellKind } from "../../util/shell";
 import { parseCommand } from "./command";
 import { effectsOfCommand } from "./commandSpecs";
+import { copyWrites, matchesParameter, type WrittenPath } from "./copyWrites";
 import { canonicalCmdlet } from "./powershell";
 import { resolveAlias } from "./powershellAliases";
 import { policyFileHit } from "./selfProtect";
@@ -91,16 +92,6 @@ const POSITIONAL_PATHS: Record<string, number> = {
   "move-item": 2,
   "rename-item": 2,
 };
-
-function matchesParameter(
-  word: string,
-  list: readonly [string, number][],
-): boolean {
-  const name = word.replace(/^-/, "").replace(/:.*$/s, "").toLowerCase();
-  return list.some(
-    ([full, min]) => name.length >= min && full.startsWith(name),
-  );
-}
 
 /** The parts of one command part: assignments, wrappers and the call operator skipped. */
 function programWords(part: string): string[] {
@@ -248,7 +239,7 @@ function splitRedirects(
 }
 
 /** Words that open a group or a block before the program: `( cd x`, `then cp`. */
-const OPENERS = /^(?:[({!]+|then|do|else)$/;
+const OPENERS = /^(?:[({!]+|if|elif|while|until|then|do|else)$/;
 
 /** The program and its operands, past a group or block opener. */
 function commandWords(rest: string): string[] {
@@ -261,9 +252,9 @@ function commandWords(rest: string): string[] {
 function operandTargets(
   rest: string,
   shell: ShellKind | undefined,
-): { name: string; cmdlet?: string; args: string[]; targets: string[] } {
+): { targets: string[] } {
   const words = commandWords(rest);
-  const none = { name: "", args: [], targets: [] };
+  const none = { targets: [] };
   if (words.length === 0) return none;
   const name = commandName(dequote(words[0]));
   const effects = effectsOfCommand(name);
@@ -273,9 +264,6 @@ function operandTargets(
   const cmdlet = canonicalCmdlet(name);
   const isCmdlet = !posix && cmdlet?.includes("-");
   return {
-    name,
-    cmdlet: isCmdlet ? cmdlet : undefined,
-    args,
     targets:
       isCmdlet && cmdlet ? cmdletTargets(cmdlet, args) : programTargets(args),
   };
@@ -292,61 +280,21 @@ export function redirectedPaths(part: string, shell?: ShellKind): string[] {
   return splitRedirects(part, shell).targets.map(dequote);
 }
 
-const COPIES = new Set(["cp", "cpi", "copy", "copy-item"]);
-
-/** A destination that may be a folder, so the source keeps its name in it. */
-function mayBeFolder(path: string): boolean {
-  const base = path.replace(/\\/g, "/").split("/").pop() ?? "";
-  return base === "" || base === ".." || /^\.?[^.]*$|^\.$/.test(base);
-}
-
-/** The value of `-t dir`, `--target-directory=dir` or `-Destination dir`. */
-function namedDestination(
-  args: string[],
-  cmdlet: string | undefined,
-): { value: string; folder: boolean } | undefined {
-  for (let i = 0; i < args.length; i++) {
-    const w = args[i];
-    if (cmdlet) {
-      if (!/^-[A-Za-z]/.test(w) || !matchesParameter(w, [["destination", 2]])) {
-        continue;
-      }
-      const attached = w.indexOf(":") > 0 ? w.slice(w.indexOf(":") + 1) : "";
-      const value = attached || args[i + 1];
-      return value ? { value, folder: false } : undefined;
-    }
-    const long = /^--target-directory=(.+)$/.exec(w)?.[1];
-    if (long) return { value: long, folder: true };
-    if (w === "-t" && args[i + 1]) return { value: args[i + 1], folder: true };
-  }
-  return undefined;
-}
-
 /**
  * The files the program of one command part creates, changes or deletes,
- * without their quotes and without its redirects. A copy only reads its
- * sources: it writes the destination, or a file of the source's name in it.
+ * without their quotes and without its redirects. A copy, move or link is read
+ * by `copyWrites`, so a source it only reads is not one of them.
  */
-export function changedPaths(part: string, shell?: ShellKind): string[] {
+export function changedPaths(part: string, shell?: ShellKind): WrittenPath[] {
   const { rest } = splitRedirects(part, shell);
-  const { name, cmdlet, args, targets } = operandTargets(rest, shell);
-  if (!COPIES.has(name) && cmdlet !== "copy-item") return targets.map(dequote);
-  const named = namedDestination(args, cmdlet);
-  const paths = targets.map(dequote);
-  if (!named && paths.length < 2) return paths;
-  const destination = named ? dequote(named.value) : paths[paths.length - 1];
-  const from = paths.indexOf(destination);
-  const sources = paths.filter((_, i) => i !== from);
-  const folder =
-    named?.folder || sources.length > 1 || mayBeFolder(destination);
-  return [
-    destination,
-    ...(folder
-      ? sources.map(
-          (s) => `${destination}/${s.replace(/\\/g, "/").split("/").pop()}`,
-        )
-      : []),
-  ];
+  const words = commandWords(rest);
+  const copied = words.length
+    ? copyWrites(commandName(dequote(words[0])), words.slice(1), shell)
+    : undefined;
+  if (copied) return copied;
+  return operandTargets(rest, shell).targets.map((w) => ({
+    path: dequote(w),
+  }));
 }
 
 /** The folder this part moves to, as typed, or undefined. */

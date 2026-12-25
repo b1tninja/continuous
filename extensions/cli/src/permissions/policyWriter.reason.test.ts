@@ -56,3 +56,14 @@ describe("a wildcard rule reads the command without its outer spaces", () => {
     ).toBe(true);
   });
 });
+
+describe("a wildcard rule ending in a space and a star", () => {
+  it.each(["git push ", "git push  ", " git push origin", "git push origin "])(
+    "matches %j",
+    (command) => {
+      expect(matchesToolPattern("Bash", "Bash(git push *)", { command })).toBe(
+        true,
+      );
+    },
+  );
+});
