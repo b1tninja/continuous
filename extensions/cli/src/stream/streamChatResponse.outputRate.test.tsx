@@ -269,6 +269,17 @@ describe("the status row's rate and silence", () => {
     unmount();
   });
 
+  it("keeps the timer and the hint where they are as the rate comes and goes", () => {
+    const column = (output: OutputReading | undefined) => {
+      const line = render(row(output)).lastFrame()!.split("\n")[0];
+      return [line.indexOf("("), line.indexOf("esc to interrupt")];
+    };
+    const without = column(undefined);
+    expect(without[0]).toBeGreaterThanOrEqual(0);
+    expect(column(reading(400))).toEqual(without);
+    expect(column(reading(100_000))).toEqual(without);
+  });
+
   it("shows a counted rate without about", () => {
     const { lastFrame, unmount } = render(row(reading(4_000, true)));
     expect(lastFrame()).toContain("50 tok/s");

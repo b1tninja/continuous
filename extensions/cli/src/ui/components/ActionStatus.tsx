@@ -90,12 +90,14 @@ const ActionStatus: React.FC<ActionStatusProps> = ({
     <Box paddingX={1} flexDirection="row" gap={1}>
       {showSpinner && <LoadingAnimation color={loadingColor} visible={true} />}
       <Text color={color}>{message}</Text>
-      {output && <OutputRate output={output} />}
       <Text color="dim">(</Text>
       <Timer startTime={startTime} />
       <Text color="dim">• esc to interrupt</Text>
       {additionalHint && <Text color="dim">• {additionalHint}</Text>}
       <Text color="dim">)</Text>
+      {/* Last on the row: it comes, goes and changes width, and nothing
+          after it can move */}
+      {output && <OutputRate output={output} />}
     </Box>
   );
 };
