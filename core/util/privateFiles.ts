@@ -20,21 +20,20 @@ export const PRIVATE_DIR_MODE = 0o700;
 /** Well-known SIDs, so nothing depends on the display language. */
 const SID_SYSTEM = "S-1-5-18";
 const SID_ADMINISTRATORS = "S-1-5-32-544";
-/** SDDL names of the broad groups: Everyone, Authenticated Users, Users, Interactive, Guests, Anonymous, Domain Users. */
-const BROAD_TRUSTEES = new Set([
-  "WD",
-  "AU",
-  "BU",
-  "IU",
-  "BG",
-  "AN",
-  "DU",
-  "S-1-1-0",
-  "S-1-5-11",
-  "S-1-5-32-545",
-  "S-1-5-4",
-  "S-1-5-32-546",
-  "S-1-5-7",
+/**
+ * Who may be named in an ACL without making a file "open to other accounts",
+ * besides the current user: SYSTEM, Administrators, OWNER RIGHTS and CREATOR
+ * OWNER. Each by SDDL alias and by SID.
+ */
+const OWN_TRUSTEES = new Set([
+  "SY",
+  "BA",
+  "OW",
+  "CO",
+  SID_SYSTEM,
+  SID_ADMINISTRATORS,
+  "S-1-3-4",
+  "S-1-3-0",
 ]);
 const ICACLS_TIMEOUT_MS = 10_000;
 
@@ -72,11 +71,31 @@ function icacls(args: string[]): void {
   });
 }
 
-/** The account this process runs as, in the form icacls resolves. */
-function currentWindowsAccount(): string {
-  const name = os.userInfo().username;
-  const domain = process.env.USERDOMAIN;
-  return domain ? `${domain}\\${name}` : name;
+let userSid: string | undefined;
+
+/**
+ * The SID of the account this process runs as, from its token (`whoami`), not
+ * from USERNAME and USERDOMAIN, which a launcher can carry over from another
+ * logon. `undefined` when it cannot be asked.
+ */
+function currentUserSid(): string | undefined {
+  if (userSid) return userSid;
+  try {
+    const csv = execFileSync(
+      path.join(path.dirname(icaclsPath()), "whoami.exe"),
+      ["/user", "/fo", "csv", "/nh"],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: ICACLS_TIMEOUT_MS,
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+    userSid = /"(S-1-[0-9-]+)"/.exec(csv)?.[1];
+  } catch {
+    // asked again next time
+  }
+  return userSid;
 }
 
 /** Folders hardened by this process, with the identity each had at the time. */
@@ -116,12 +135,15 @@ export function hardenPrivateDirWindows(dir: string): boolean {
   try {
     const full = path.resolve(dir);
     if (inheritsHardenedAcl(full)) return true;
+    const sid = currentUserSid();
+    // Cutting inheritance without knowing whom to grant would lock the user out.
+    if (!sid) return false;
     const fullControl = "(OI)(CI)F";
     icacls([
       full,
       "/inheritance:r",
       "/grant:r",
-      `${currentWindowsAccount()}:${fullControl}`,
+      `*${sid}:${fullControl}`,
       `*${SID_SYSTEM}:${fullControl}`,
       `*${SID_ADMINISTRATORS}:${fullControl}`,
     ]);
@@ -133,15 +155,37 @@ export function hardenPrivateDirWindows(dir: string): boolean {
   }
 }
 
+/**
+ * The bodies of the ACEs that start at `from`. A conditional ACE holds
+ * parentheses of its own, and quoted strings that may hold unmatched ones.
+ */
+function aceBodies(sddl: string, from: number): string[] {
+  const bodies: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let quoted = false;
+  for (let i = from; i < sddl.length; i++) {
+    const c = sddl[i];
+    if (depth === 0 && c !== "(") break;
+    if (c === '"') quoted = !quoted;
+    if (quoted) continue;
+    if (c === "(" && depth++ === 0) start = i + 1;
+    else if (c === ")" && --depth === 0) bodies.push(sddl.slice(start, i));
+  }
+  return bodies;
+}
+
 /** Parse the SDDL text of a DACL, for example `D:P(A;OICI;FA;;;SY)`. */
 export function parseSddl(sddl: string): WindowsAcl {
-  const dacl = /D:([A-Z]*)((?:\([^)]*\))*)/.exec(sddl);
+  const dacl = /D:([A-Z]*)/.exec(sddl);
   const entries: WindowsAce[] = [];
-  for (const m of (dacl?.[2] ?? "").matchAll(/\(([^)]*)\)/g)) {
-    const [type, flags = "", rights = "", , , trustee = ""] = m[1].split(";");
+  const bodies = dacl ? aceBodies(sddl, dacl.index + dacl[0].length) : [];
+  for (const body of bodies) {
+    const [type, flags = "", rights = "", , , trustee = ""] = body.split(";");
     const flagSet = new Set(flags.match(/../g) ?? []);
     entries.push({
-      allow: type === "A",
+      // XA is a conditional allow: it grants whenever its condition holds.
+      allow: type === "A" || type === "XA",
       inherited: flagSet.has("ID"),
       inheritOnly: flagSet.has("IO"),
       rights,
@@ -186,9 +230,11 @@ export function readWindowsAcl(target: string): WindowsAcl | undefined {
 
 /**
  * Windows: the ACL of every entry directly inside `dir`, by name, from one
- * icacls run. Empty off Windows, and when the folder cannot be read.
+ * icacls run. Empty off Windows; `undefined` when the folder cannot be read.
  */
-export function readWindowsAclsIn(dir: string): Map<string, WindowsAcl> {
+export function readWindowsAclsIn(
+  dir: string,
+): Map<string, WindowsAcl> | undefined {
   const acls = new Map<string, WindowsAcl>();
   if (process.platform !== "win32") return acls;
   try {
@@ -198,15 +244,30 @@ export function readWindowsAclsIn(dir: string): Map<string, WindowsAcl> {
       acls.set(lines[i].toLowerCase(), parseSddl(lines[i + 1]));
     }
   } catch {
-    // unreadable: report nothing rather than guess
+    return undefined;
   }
   return acls;
 }
 
-/** True when the ACL lets a broad group (Everyone, Authenticated Users, Users and the like) at the object itself. */
-export function aclIsLooselyShared(acl: WindowsAcl): boolean {
+/**
+ * True when the ACL lets an account other than the current user, SYSTEM or
+ * Administrators at the object itself: a broad group, another named user or
+ * group, the network, app packages. `selfSid` defaults to this process's user.
+ */
+export function aclIsLooselyShared(
+  acl: WindowsAcl,
+  selfSid: string | undefined = process.platform === "win32"
+    ? currentUserSid()
+    : undefined,
+): boolean {
   return acl.entries.some(
-    (e) => e.allow && !e.inheritOnly && BROAD_TRUSTEES.has(e.trustee),
+    (e) =>
+      e.allow &&
+      !e.inheritOnly &&
+      !OWN_TRUSTEES.has(e.trustee) &&
+      e.trustee !== selfSid &&
+      // SDDL writes the built-in Administrator account (RID 500) as LA.
+      !(e.trustee === "LA" && selfSid?.endsWith("-500")),
   );
 }
 
@@ -236,28 +297,67 @@ export function isLooselyShared(mode: number): boolean {
   return process.platform !== "win32" && (mode & 0o077) !== 0;
 }
 
+export interface SharingCheck {
+  /** Files other accounts can reach. */
+  loose: string[];
+  /** Files that exist and whose permissions could not be read. */
+  unchecked: string[];
+}
+
 /**
- * Which of `files` other accounts can reach. POSIX: the mode bits. Windows:
- * the ACL, read with one icacls run per folder. A file that cannot be
- * examined is left out.
+ * Which of `files` other accounts can reach, and which could not be examined.
+ * POSIX: the mode bits. Windows: the ACL, read with one icacls run per folder.
+ * A file that no longer exists is in neither list.
  */
-export function looselySharedFiles(files: readonly string[]): string[] {
+export function checkSharing(files: readonly string[]): SharingCheck {
+  const result: SharingCheck = { loose: [], unchecked: [] };
   if (process.platform !== "win32") {
-    return files.filter((f) => {
+    for (const f of files) {
       try {
-        return isLooselyShared(fs.statSync(f).mode);
-      } catch {
-        return false;
+        if (isLooselyShared(fs.statSync(f).mode)) result.loose.push(f);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          result.unchecked.push(f);
+        }
       }
-    });
+    }
+    return result;
   }
-  const byDir = new Map<string, Map<string, WindowsAcl>>();
-  return files.filter((f) => {
+  const selfSid = currentUserSid();
+  const byDir = new Map<string, Map<string, WindowsAcl> | undefined>();
+  for (const f of files) {
     const full = path.resolve(f);
     const dir = path.dirname(full);
-    let acls = byDir.get(dir);
-    if (!acls) byDir.set(dir, (acls = readWindowsAclsIn(dir)));
-    const acl = acls.get(path.basename(full).toLowerCase());
-    return acl !== undefined && aclIsLooselyShared(acl);
-  });
+    if (!byDir.has(dir)) byDir.set(dir, readWindowsAclsIn(dir));
+    const acl = byDir.get(dir)?.get(path.basename(full).toLowerCase());
+    // Without the user's own SID their own entry would count as someone else's.
+    if (acl && selfSid) {
+      if (aclIsLooselyShared(acl, selfSid)) result.loose.push(f);
+    } else if (fs.existsSync(full)) {
+      result.unchecked.push(f);
+    }
+  }
+  return result;
+}
+
+/** The files of `files` that other accounts can reach; see `checkSharing`. */
+export function looselySharedFiles(files: readonly string[]): string[] {
+  return checkSharing(files).loose;
+}
+
+/**
+ * Create `<globalDir>/<name>` owner-only, for a caller that may run before
+ * anything else made the global folder. A new global folder is hardened first,
+ * as `getContinueGlobalPath` does; existing folders are left alone.
+ */
+export function ensureGlobalSubdir(globalDir: string, name: string): string {
+  // resolve: an empty setting means the working directory, as path.join has it
+  const root = path.resolve(globalDir);
+  if (!fs.existsSync(root)) {
+    fs.mkdirSync(root, { recursive: true });
+    hardenPrivateDirWindows(root);
+  }
+  const dir = path.join(root, name);
+  ensurePrivateDir(dir);
+  return dir;
 }

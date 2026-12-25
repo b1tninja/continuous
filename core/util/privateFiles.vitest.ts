@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   aclIsLooselyShared,
   appendPrivate,
+  checkSharing,
   ensurePrivateDir,
   hardenPrivateDirWindows,
   isLooselyShared,
@@ -120,6 +121,35 @@ describe("parseSddl", () => {
       aclIsLooselyShared(parseSddl("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")),
     ).toBe(false);
   });
+
+  it("calls an ACL loose for any account that is not the current user, SYSTEM or Administrators", () => {
+    const self = "S-1-5-21-1-2-3-1001";
+    const loose = (sddl: string) => aclIsLooselyShared(parseSddl(sddl), self);
+    for (const other of ["S-1-5-21-1-2-3-9999", "NU", "AC", "DG", "DC"]) {
+      expect(loose(`D:(A;;FA;;;${other})`), other).toBe(true);
+    }
+    expect(
+      loose(
+        `D:P(A;;FA;;;${self})(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)(A;OICIIO;GA;;;CO)`,
+      ),
+    ).toBe(false);
+    // The built-in Administrator account is written by its alias.
+    expect(
+      aclIsLooselyShared(parseSddl("D:(A;;FA;;;LA)"), "S-1-5-21-1-2-3-500"),
+    ).toBe(false);
+  });
+
+  it("reads conditional entries, whose parentheses nest, and the entries after them", () => {
+    const acl = parseSddl(
+      'D:AI(XA;;FA;;;WD;(@User.x=="a)b" && (@User.y==1)))(A;ID;FA;;;AU)(A;;FA;;;SY)S:(ML;;NW;;;ME)',
+    );
+    expect(acl.entries.map((e) => [e.trustee, e.allow])).toEqual([
+      ["WD", true],
+      ["AU", true],
+      ["SY", true],
+    ]);
+    expect(aclIsLooselyShared(acl)).toBe(true);
+  });
 });
 
 describe.skipIf(WIN)("owner-only modes (POSIX)", () => {
@@ -161,7 +191,7 @@ describe.skipIf(WIN)("owner-only modes (POSIX)", () => {
     const base = tempBase();
     expect(hardenPrivateDirWindows(base)).toBe(false);
     expect(readWindowsAcl(base)).toBeUndefined();
-    expect(readWindowsAclsIn(base).size).toBe(0);
+    expect(readWindowsAclsIn(base)!.size).toBe(0);
   });
 });
 
@@ -264,7 +294,7 @@ describe.runIf(WIN)("owner-only ACLs (Windows)", () => {
       expect(
         looselySharedFiles([tight, loose, path.join(parent, "gone")]),
       ).toEqual([loose]);
-      expect([...readWindowsAclsIn(parent).keys()].sort()).toEqual([
+      expect([...readWindowsAclsIn(parent)!.keys()].sort()).toEqual([
         "loose file.txt",
         "store",
       ]);
@@ -300,6 +330,54 @@ describe.runIf(WIN)("owner-only ACLs (Windows)", () => {
   );
 
   it(
+    "grants the account the process runs as, whatever USERDOMAIN says",
+    () => {
+      const parent = tempBase();
+      grantUsers(parent);
+      const saved = process.env.USERDOMAIN;
+      process.env.USERDOMAIN = "NO-SUCH-DOMAIN";
+      try {
+        const dir = path.join(parent, "store");
+        fs.mkdirSync(dir);
+        expect(hardenPrivateDirWindows(dir)).toBe(true);
+        const trustees = aclOf(dir).entries.map((e) => e.trustee);
+        expect(new Set(trustees)).toEqual(
+          new Set([currentUserSid(), "SY", "BA"]),
+        );
+      } finally {
+        if (saved === undefined) delete process.env.USERDOMAIN;
+        else process.env.USERDOMAIN = saved;
+      }
+    },
+    SLOW,
+  );
+
+  it(
+    "hardens the global folder that the one-time ~/.continue copy makes",
+    async () => {
+      const parent = tempBase();
+      grantUsers(parent);
+      const legacy = path.join(parent, ".continue");
+      fs.mkdirSync(path.join(legacy, "sessions"), { recursive: true });
+      fs.writeFileSync(path.join(legacy, "sessions", "s.json"), "{}");
+      const dir = path.join(parent, ".continuous");
+      const { migrateLegacyGlobalDir } = await import("./paths");
+
+      expect(migrateLegacyGlobalDir(legacy, dir)).toBe(dir);
+
+      expect(aclOf(dir).isProtected).toBe(true);
+      for (const target of [
+        dir,
+        path.join(dir, "sessions"),
+        path.join(dir, "sessions", "s.json"),
+      ]) {
+        expect(aclIsLooselyShared(aclOf(target)), target).toBe(false);
+      }
+    },
+    SLOW,
+  );
+
+  it(
     "does not throw when icacls is missing or fails, and the folder is still made",
     () => {
       const parent = tempBase();
@@ -314,8 +392,8 @@ describe.runIf(WIN)("owner-only ACLs (Windows)", () => {
         expect(fs.statSync(dir).isDirectory()).toBe(true);
         expect(hardenPrivateDirWindows(dir)).toBe(false);
         expect(readWindowsAcl(dir)).toBeUndefined();
-        expect(readWindowsAclsIn(dir).size).toBe(0);
-        expect(looselySharedFiles([dir])).toEqual([]);
+        expect(readWindowsAclsIn(dir)).toBeUndefined();
+        expect(checkSharing([dir])).toEqual({ loose: [], unchecked: [dir] });
       } finally {
         process.env.SystemRoot = saved.SystemRoot;
         if (saved.windir === undefined) delete process.env.windir;

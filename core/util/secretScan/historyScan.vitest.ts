@@ -28,8 +28,39 @@ describe("secrets scan --history", () => {
     expect(win).toContain("icacls");
     expect(win).toContain("/inheritance:r");
     expect(win).not.toContain("chmod");
+    // /inheritance:r leaves an entry made on the file itself.
+    expect(win).toContain("/remove:g");
     expect(win).toMatch(/: a$/);
   });
+
+  it.runIf(process.platform === "win32")(
+    "says which files it could not check when the access lists cannot be read",
+    () => {
+      const base = fs.mkdtempSync(path.join(os.tmpdir(), "hist-"));
+      dirs.push(base);
+      const global = path.join(base, "g");
+      fs.mkdirSync(path.join(global, "logs"), { recursive: true });
+      fs.writeFileSync(path.join(global, "logs", "cn.log"), "nothing\n");
+      const saved = process.env.SystemRoot;
+      process.env.SystemRoot = path.join(base, "no-windows-here");
+      const lines: string[] = [];
+      try {
+        runSecretsScan(
+          [],
+          { history: true, globalDir: global, home: base, known: false },
+          { out: (l) => lines.push(l), err: (l) => lines.push(l) },
+        );
+      } finally {
+        process.env.SystemRoot = saved;
+      }
+      const text = lines.join("\n");
+      expect(text).toContain(
+        "1 file(s) in 1 folder(s) could not be checked for access by other accounts",
+      );
+      expect(text).toContain(`icacls "${path.join(global, "logs")}\\*"`);
+    },
+    HISTORY_TIMEOUT,
+  );
 
   it(
     "finds a canary in our stores, reads Claude Code only on request, never prints the value",

@@ -157,6 +157,13 @@ export function migrateLegacyGlobalDir(legacyDir: string, dir: string): string {
   if (fs.existsSync(dir) || !fs.existsSync(legacyDir)) return dir;
   const partial = `${dir}.partial-${process.pid}`;
   try {
+    // Windows: harden the folder before anything is copied into it (X15e); the
+    // rename keeps its access list. Elsewhere cpSync makes it, with the mode of
+    // the old folder.
+    if (process.platform === "win32") {
+      fs.mkdirSync(partial);
+      hardenPrivateDirWindows(partial);
+    }
     fs.cpSync(legacyDir, partial, {
       recursive: true,
       // Copy the file a symlink points at. Leaving the link would keep
