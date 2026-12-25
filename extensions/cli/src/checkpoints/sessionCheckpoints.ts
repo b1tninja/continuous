@@ -17,6 +17,7 @@ import { getCurrentSession } from "../session.js";
 import { logger } from "../util/logger.js";
 import { userNotice } from "../util/userNotice.js";
 
+import { isLink } from "./links.js";
 import { messageText, promptHash, promptLabel, type TurnRef } from "./model.js";
 import { pruneOrphanedCheckpoints } from "./prune.js";
 import {
@@ -24,7 +25,7 @@ import {
   checkpointSkipNotice,
   checkpointWriteNotRecordedNotice,
 } from "./skipNotice.js";
-import { CheckpointStore, isLink } from "./store.js";
+import { CheckpointStore } from "./store.js";
 
 /** `CONTINUOUS_CHECKPOINTS=off` turns snapshots off for the process. */
 export function checkpointsEnabled(): boolean {
