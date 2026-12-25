@@ -161,6 +161,7 @@ import {
   toChatBody,
   toCompleteBody,
   toFimBody,
+  usageFromCompletionUsage,
 } from "./openaiTypeConverters.js";
 import { reasoningLogFields } from "./reasoningLog.js";
 import { fitRequestMaxTokens } from "./requestBudget.js";
@@ -1620,6 +1621,18 @@ export abstract class BaseLLM implements ILLM {
           }
           yield chatChunk;
         }
+        // The adapter explained a stop on a chunk with no token counts: the
+        // account goes on its own message, which has no usage
+        if (
+          (chunk as any).stopDetail &&
+          !usageFromCompletionUsage((chunk as any).usage)
+        ) {
+          yield {
+            role: "assistant",
+            content: "",
+            response: { stopReason: finishReason, stopDetail },
+          };
+        }
         if (
           (chunk as any).citations &&
           Array.isArray((chunk as any).citations)
@@ -1656,6 +1669,11 @@ export abstract class BaseLLM implements ILLM {
           stopReason: finishReason,
           stopDetail: (response as any).stopDetail,
         });
+      } else if (msg.role === "assistant" && (response as any).stopDetail) {
+        msg.response = {
+          stopReason: finishReason,
+          stopDetail: (response as any).stopDetail,
+        };
       }
       yield msg;
     }

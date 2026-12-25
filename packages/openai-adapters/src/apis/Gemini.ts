@@ -628,15 +628,7 @@ export class GeminiApi implements BaseLlmApi {
         model,
         delta: {},
         finish_reason: reason,
-        // Core keeps the stop's detail on the usage, so a stop that carries
-        // one always sends it
-        usage:
-          usage ??
-          (problem && {
-            prompt_tokens: 0,
-            completion_tokens: 0,
-            total_tokens: 0,
-          }),
+        usage,
       });
       yield problem
         ? Object.assign(last, { stopDetail: problem.message })

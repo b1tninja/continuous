@@ -1671,6 +1671,11 @@ export interface AssistantChatMessage {
   toolCalls?: ToolCallDelta[];
   usage?: Usage;
   /**
+   * What the provider said about a stop it sent no token counts for. It is
+   * `usage.response` without a usage, so that no counts have to be made up.
+   */
+  response?: Usage["response"];
+  /**
    * Set only on the progress updates a local server sends while it reads a
    * long prompt; such a message has no content and is not part of the reply.
    */

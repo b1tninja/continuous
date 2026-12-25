@@ -672,12 +672,14 @@ export const streamNormalInput = createAsyncThunk<
         // size so the cache button can say what throwing the cache away costs,
         // and check that a cache that should have been warm was read.
         for (const message of next.value) {
-          if (
-            message.role === "assistant" &&
-            message.usage?.response?.stopReason
-          ) {
-            lastStopReason = message.usage.response.stopReason;
-            lastStopDetail = message.usage.response.stopDetail;
+          // Without token counts the account comes on the message itself
+          const response =
+            message.role === "assistant"
+              ? (message.usage?.response ?? message.response)
+              : undefined;
+          if (response?.stopReason) {
+            lastStopReason = response.stopReason;
+            lastStopDetail = response.stopDetail;
           }
           if (message.role === "assistant" && message.usage) {
             lastUsage = message.usage;

@@ -79,7 +79,8 @@ describe("a Gemini reply that did not end normally", () => {
     expect(last.choices[0].finish_reason).toBe("content_filter");
     expect(last.stopDetail).toContain("existing published text");
     expect(last.stopDetail).toContain("(finishReason RECITATION)");
-    expect(last.usage).toBeDefined();
+    // no token counts were sent, so none are reported
+    expect(last.usage).toBeUndefined();
   });
 
   it("reports a blocked prompt as filtered, with its reason", async () => {
