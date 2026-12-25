@@ -15,9 +15,6 @@ import {
   answerLoopQuestion,
   getSessionLoop,
   requestLoopStop,
-  goOnWithLoopDefaults,
-  rejectLoopPlan,
-  resumeLoopWithRounds,
   resumeStoppedLoop,
   runLoopItemAgain,
   setRunningLoopAutonomy,
@@ -27,6 +24,11 @@ import {
   setRunningLoopStrategy,
   startLoopFromPlan,
 } from "../loop/loopSession.js";
+import {
+  goOnWithLoopDefaults,
+  rejectLoopPlan,
+  resumeLoopWithRounds,
+} from "../loop/loopWaitingSession.js";
 
 /**
  * Loop mode in `cn serve`: what `GET /state` adds, and the Loop mode fields

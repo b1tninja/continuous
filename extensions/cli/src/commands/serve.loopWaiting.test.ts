@@ -1,5 +1,5 @@
-import { createLoop, enterWait, stopLoop } from "core/util/loopMode.js";
 import type { TaskPlan } from "core/index.js";
+import { createLoop, enterWait, stopLoop } from "core/util/loopMode.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { resetLoopMemory } from "../loop/loopSession.js";

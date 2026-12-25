@@ -3,6 +3,7 @@ import os from "os";
 import path from "path";
 import { pathToFileURL } from "url";
 
+import type { LoopState, TaskPlan } from "core/index.js";
 import {
   createLoop,
   endReplan,
@@ -10,7 +11,6 @@ import {
   startReplan,
   stopLoop,
 } from "core/util/loopMode.js";
-import type { LoopState, TaskPlan } from "core/index.js";
 import { render } from "ink-testing-library";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,12 +1,6 @@
-import type {
-  LoopQuestion,
-  LoopState,
-  TaskItem,
-  TaskPlan,
-} from "core/index.js";
+import type { LoopQuestion, LoopState } from "core/index.js";
 import {
   formatLoopStatus,
-  taskPlanWithLoop,
   LOOP_AUTONOMY,
   LOOP_AUTONOMY_LEVELS,
   LOOP_STRATEGIES,
@@ -14,26 +8,14 @@ import {
   loopStrategy,
   standingInstructions,
 } from "core/util/loopMode.js";
-import {
-  describeLoopDefault,
-  formatWaited,
-  loopDefaults,
-  loopWaitingFor,
-  replanRejection,
-  roundsAtMaximum,
-  roundsRaise,
-} from "core/util/loopWaiting.js";
-import { TASK_STATUS_MARKERS } from "core/util/taskPlan.js";
+import { loopWaitingFor } from "core/util/loopWaiting.js";
 import { Box, Text, useInput } from "ink";
 import React, { useEffect, useState } from "react";
 
 import {
   acceptLoopPlan,
   answerLoopQuestion,
-  goOnWithLoopDefaults,
-  rejectLoopPlan,
   requestLoopStop,
-  resumeLoopWithRounds,
   resumeStoppedLoop,
   setRunningLoopAutonomy,
   setRunningLoopParallel,
@@ -48,15 +30,27 @@ import { defaultBoxStyles } from "../styles.js";
 
 import { AutoAnswerTally } from "./AutoAnswerTally.js";
 import { ChecklistDisplay } from "./ChecklistDisplay.js";
+import { loopChecklist } from "./loopChecklist.js";
 import {
   applyLimitsText,
   limitsDraft,
-  loopControlActions,
-  loopControlLabel,
   runLoopControl,
-  type LoopControlAction,
 } from "./loopControls.js";
+import {
+  actionLabel,
+  inboxActions,
+  type InboxAction,
+} from "./loopInboxActions.js";
+import {
+  LoopWaitingLine,
+  LoopWaitingNotes,
+  roundsPrompt,
+  runWaitingAction,
+  WaitClock,
+} from "./loopWaiting.js";
 import { useTaskPlan } from "./TaskProgressStrip.js";
+
+export { LOOP_CHECKLIST_LINES, loopChecklist } from "./loopChecklist.js";
 
 /** The session's loop, re-rendering when it changes. */
 export function useLoopState(): LoopState | undefined {
@@ -70,21 +64,6 @@ export function useLoopState(): LoopState | undefined {
   useEffect(() => onLoopChange(setLoop), []);
   return loop;
 }
-
-/**
- * How long the loop has waited. Its own clock, so that a passing second
- * changes this text only.
- */
-const WaitClock: React.FC<{ since: string }> = ({ since }) => {
-  const [text, setText] = useState(() => formatWaited(since, new Date()));
-  useEffect(() => {
-    const tick = () => setText(formatWaited(since, new Date()));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [since]);
-  return <>{text}</>;
-};
 
 /**
  * One line above the prompt while the session has a loop: its state, and
@@ -127,67 +106,6 @@ export const LoopStrip: React.FC = () => {
   );
 };
 
-/** How many lines the checklist above the prompt shows before folding. */
-export const LOOP_CHECKLIST_LINES = 8;
-
-/**
- * The loop's items as a checklist (the task list's markers): what the TUI
- * shows above the prompt while a loop runs, and in full in the inbox.
- * Compact folds the finished items but the last into a count and shows the
- * next open items up to LOOP_CHECKLIST_LINES, with notes only for items
- * that wait on the person or failed. In full, every item has its note (what
- * its run reported, or the questions it waits on) and the model its to-do
- * names (TaskItem.model).
- */
-export function loopChecklist(
-  loop: LoopState,
-  plan: TaskPlan,
-  { compact = false }: { compact?: boolean } = {},
-): string {
-  const items: TaskItem[] = taskPlanWithLoop(plan, loop).items;
-  const line = (item: TaskItem) => {
-    const showNote = !!item.note && (!compact || item.status === "blocked");
-    const model = !compact && item.model ? ` [model: ${item.model}]` : "";
-    return `- ${TASK_STATUS_MARKERS[item.status]} ${item.text}${model}${showNote ? ` (${item.note})` : ""}`;
-  };
-  if (!compact) return items.map(line).join("\n");
-
-  const finished = items.filter(
-    (i) => i.status === "completed" || i.status === "cancelled",
-  );
-  const folded = new Set(finished.slice(0, -1).map((i) => i.id));
-  const shown = items.filter((i) => !folded.has(i.id));
-  const lines: string[] = [];
-  if (folded.size > 0) {
-    lines.push(
-      `${folded.size} earlier item${folded.size === 1 ? "" : "s"} done`,
-    );
-  }
-  const room = Math.max(1, LOOP_CHECKLIST_LINES - lines.length);
-  for (const item of shown.slice(0, room)) lines.push(line(item));
-  if (shown.length > room) lines.push(`… ${shown.length - room} more`);
-  return lines.join("\n");
-}
-
-type InboxAction =
-  | { kind: "answer"; question: LoopQuestion }
-  | { kind: "choose"; question: LoopQuestion; option: string }
-  | { kind: "confirm"; question: LoopQuestion }
-  | { kind: "approve"; question: LoopQuestion; approve: boolean }
-  | { kind: "note" }
-  | { kind: "continue" }
-  | { kind: "resume" }
-  | { kind: "defaults" }
-  | { kind: "reject" }
-  | { kind: "raise"; from: number; to: number }
-  | { kind: "rounds"; from: number; to: number }
-  | { kind: "level" }
-  | { kind: "strategy" }
-  | { kind: "parallel" }
-  | { kind: "stop" }
-  | { kind: "control"; control: LoopControlAction }
-  | { kind: "close" };
-
 type InboxMode =
   | { kind: "menu" }
   | {
@@ -208,95 +126,6 @@ const PLAN_ROUTES = [
 function itemText(itemId: string | undefined): string | undefined {
   if (!itemId) return undefined;
   return getSessionTaskPlan()?.items.find((i) => i.id === itemId)?.text;
-}
-
-function actionLabel(action: InboxAction, loop: LoopState): string {
-  switch (action.kind) {
-    case "choose":
-      return `Choose "${action.option}" (${action.question.id})`;
-    case "answer":
-      return action.question.options?.length
-        ? `Other: answer ${action.question.id} in your own words`
-        : `Answer ${action.question.id}`;
-    case "confirm":
-      return `Keep the default (${action.question.id})`;
-    case "approve":
-      return action.approve
-        ? `Allow once (${action.question.id})`
-        : `Don't allow (${action.question.id})`;
-    case "note":
-      return "Write a note about the plan";
-    case "continue":
-      return "Continue the loop with the new plan";
-    case "resume":
-      return "Resume the loop";
-    case "defaults":
-      return "Go on with defaults";
-    case "reject":
-      return "Reject the new plan";
-    case "raise":
-      return `Resume with the rounds limit raised from ${action.from} to ${action.to}`;
-    case "rounds":
-      return `Resume with another rounds limit (now ${action.from})`;
-    case "level":
-      return `Level: ${LOOP_AUTONOMY[loop.autonomy ?? "auto"].label} (Enter to change)`;
-    case "strategy":
-      return `Strategy: ${LOOP_STRATEGIES[loopStrategy(loop)].label} (Enter to change)`;
-    case "parallel":
-      return `Parallel waves: ${loop.parallelOn ? "on" : "off"} (Enter to change)`;
-    case "stop":
-      return "Stop after this item";
-    case "control":
-      return loopControlLabel(action.control, loop, getSessionTaskPlan());
-    case "close":
-      return "Close";
-  }
-}
-
-function inboxActions(loop: LoopState): InboxAction[] {
-  const actions: InboxAction[] = [];
-  if (loopDefaults(loop).length > 0) actions.push({ kind: "defaults" });
-  for (const question of loop.questions.filter((q) => !q.answerId)) {
-    if (question.kind === "approval") {
-      actions.push({ kind: "approve", question, approve: true });
-      actions.push({ kind: "approve", question, approve: false });
-    } else if (question.kind === "assumption") {
-      actions.push({ kind: "confirm", question });
-    }
-    // The choices the agent offered come first, then "Other"
-    if (question.kind !== "approval") {
-      for (const option of question.options ?? []) {
-        actions.push({ kind: "choose", question, option });
-      }
-    }
-    actions.push({ kind: "answer", question });
-  }
-  actions.push({ kind: "note" });
-  if (loop.status === "awaiting_plan") actions.push({ kind: "continue" });
-  if (replanRejection(loop)) actions.push({ kind: "reject" });
-  // A rounds stop would repeat on a plain resume: the limit is raised with it
-  const raise = roundsRaise(loop);
-  if (raise && raise.used < raise.max) {
-    const limits = { from: raise.current, to: raise.proposed };
-    actions.push({ kind: "raise", ...limits });
-    actions.push({ kind: "rounds", ...limits });
-  } else if (loop.status === "stopped" && !raise) {
-    actions.push({ kind: "resume" });
-  }
-  actions.push({ kind: "level" });
-  actions.push({ kind: "strategy" });
-  actions.push({ kind: "parallel" });
-  const controls = loopControlActions(loop, getSessionTaskPlan()).map(
-    (control) => ({ kind: "control" as const, control }),
-  );
-  const stopNow = controls.filter((c) => c.control.kind === "stopNow");
-  actions.push(...controls.filter((c) => c.control.kind !== "stopNow"));
-  if (loop.status !== "stopped" && !loop.stopRequested) {
-    actions.push({ kind: "stop" });
-  }
-  actions.push(...stopNow);
-  actions.push({ kind: "close" });
-  return actions;
 }
 
 const KIND_LABEL: Record<LoopQuestion["kind"], string> = {
@@ -379,31 +208,16 @@ export const LoopInbox: React.FC<{
       case "resume":
         setFeedback(resumeStoppedLoop() ? "Resumed." : "Nothing to resume.");
         return;
-      case "defaults": {
-        const result = goOnWithLoopDefaults();
-        setFeedback(result.ok ? "Going on with the defaults." : result.error);
+      case "defaults":
+      case "reject":
+      case "raise":
+        setFeedback(runWaitingAction(action));
         return;
-      }
-      case "reject": {
-        const result = rejectLoopPlan();
-        setFeedback(
-          result.ok ? "Kept the previous plan." : (result.error ?? ""),
-        );
-        return;
-      }
-      case "raise": {
-        const result = resumeLoopWithRounds(action.to);
-        setFeedback(result.ok ? "Resumed." : result.error);
-        return;
-      }
       case "rounds": {
-        const raise = loop && roundsRaise(loop);
-        if (!raise) return;
-        setText(String(raise.proposed));
-        setMode({
-          kind: "text",
-          rounds: `Rounds limit: ${raise.current}, all used. New limit (${raise.used + 1} to ${raise.max}):`,
-        });
+        const prompt = loop && roundsPrompt(loop);
+        if (!prompt) return;
+        setText(prompt.value);
+        setMode({ kind: "text", rounds: prompt.label });
         return;
       }
       case "level": {
@@ -465,8 +279,7 @@ export const LoopInbox: React.FC<{
         const answer = text.trim();
         if (!answer) return;
         if (mode.rounds) {
-          const result = resumeLoopWithRounds(Number(answer));
-          setFeedback(result.ok ? "Resumed." : result.error);
+          setFeedback(runWaitingAction({ kind: "raise", to: Number(answer) }));
           setMode({ kind: "menu" });
         } else if (mode.limits) {
           setFeedback(applyLimitsText(text));
@@ -529,25 +342,11 @@ export const LoopInbox: React.FC<{
 
   const open = loop.questions.filter((q) => !q.answerId);
   const standing = standingInstructions(loop);
-  const waiting = loopWaitingFor(loop);
-  const defaults = loopDefaults(loop);
-  const rejection = replanRejection(loop);
-  const raise = roundsRaise(loop);
 
   return (
     <Box {...defaultBoxStyles("cyan")} flexDirection="column" marginBottom={1}>
       <Text bold>Loop · {formatLoopStatus(loop)}</Text>
-      {waiting && (
-        <Text color="yellow">
-          {waiting.text}
-          {waiting.since && (
-            <>
-              {" · "}
-              <WaitClock since={waiting.since} />
-            </>
-          )}
-        </Text>
-      )}
+      <LoopWaitingLine loop={loop} />
       {loop.status === "awaiting_plan" && loop.replanReason && (
         <Text color="yellow">
           A new plan waits for you: {loop.replanReason}
@@ -606,30 +405,7 @@ export const LoopInbox: React.FC<{
         </Box>
       )}
 
-      {mode.kind === "menu" && (
-        <Box flexDirection="column">
-          {defaults.length > 0 && (
-            <>
-              <Text color="dim">Go on with defaults answers:</Text>
-              {defaults.map((d) => (
-                <Text key={d.questionId} color="dim">
-                  {"  "}
-                  {describeLoopDefault(d)}
-                </Text>
-              ))}
-            </>
-          )}
-          {rejection && (
-            <Text color="dim">
-              Reject {rejection.description[0].toLowerCase()}
-              {rejection.description.slice(1)}
-            </Text>
-          )}
-          {raise && raise.used >= raise.max && (
-            <Text color="yellow">{roundsAtMaximum(raise)}</Text>
-          )}
-        </Box>
-      )}
+      {mode.kind === "menu" && <LoopWaitingNotes loop={loop} />}
 
       {mode.kind === "text" && (
         <Box flexDirection="column">
