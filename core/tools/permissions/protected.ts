@@ -289,6 +289,9 @@ export const TOO_LARGE_REASON =
 export const TOO_LARGE_REFUSED_REASON =
   "This command is too large to check against what refuses commands, so it is refused. Split it into smaller commands so that each one can be checked.";
 
+export const TOO_LARGE_AUTOMATIC_REASON =
+  "This command is too large to check in full, and Automatic has nobody to ask, so it is refused. Split it into smaller commands so that each one can be checked.";
+
 /** One line for the prompt. */
 export function protectedReason(hit: ProtectedHit): string {
   if (hit.tooLarge) return TOO_LARGE_REASON;

@@ -24,6 +24,19 @@ export const CANDIDATE_LIMITS = {
   openers: 20_000,
 };
 
+let passedSize = false;
+
+/** Some check could not read all of a command since the last call of this. */
+export function takePassedSize(): boolean {
+  const was = passedSize;
+  passedSize = false;
+  return was;
+}
+
+export function notePassedSize(): void {
+  passedSize = true;
+}
+
 /** The reason a check gives when it could not read the whole command. */
 export const TOO_LARGE = "a command too large to check";
 

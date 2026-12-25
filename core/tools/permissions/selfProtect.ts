@@ -5,6 +5,7 @@ import {
   LEGACY_GLOBAL_DIR_NAME,
 } from "../../util/productPaths";
 import { commandCandidateSet } from "./candidates";
+import { parseCommand } from "./command";
 import { programGate, TOO_LARGE } from "./candidateStore";
 import { isLockedProductPath } from "./lockedPaths";
 import {
@@ -206,12 +207,159 @@ function terminalHit(
   const considered =
     searched.length * list.length > MAX_SEARCH
       ? list
-      : list.filter((c) => !searched.includes(c.toLowerCase()));
-  for (const word of pathWords([...considered, ...heads])) {
-    const hit = match(word, home, cwd, roots, true);
-    if (hit) return hit;
+      : list.filter((c) => {
+          const low = c.toLowerCase();
+          // One holding the separator could match across two entries
+          return low.includes("\u0001")
+            ? !readingLow.some((r) => r.includes(low))
+            : !searched.includes(low);
+        });
+  const firstHit = (words: string[]) => {
+    for (const word of words) {
+      const hit = match(word, home, cwd, roots, true);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  const hit = firstHit(pathWords([...considered, ...heads]));
+  if (hit) return hit;
+  // The text test above also drops a write that happens to read like part of a
+  // reading command (the whole of `git status && truncate x` starts with
+  // `git status`). So the parts that are not reads are read again by
+  // themselves, and nothing of theirs is dropped.
+  const rest = besideReads(command, shell, readers);
+  if (!rest) return undefined;
+  const own = commandCandidateSet(
+    rest.command,
+    shell,
+    programGate((program) => program === "git" || readers.has(program)),
+  );
+  if (own.tooLarge) return { path: TOO_LARGE, capped: true, tooLarge: true };
+  return firstHit([
+    ...pathWords([...own.list, ...own.heads]),
+    ...rest.redirects,
+  ]);
+}
+
+const CAT_MESSAGE = /\$\(cat[ \t]+<<-?[ \t]*(['"])(\w+)\1[ \t]*$/;
+const COMMIT_MESSAGE =
+  /^([ \t]*git commit\b[^|;&<]*)<<-?[ \t]*(['"])(\w+)\2[ \t]*$/;
+
+/**
+ * The command without a commit message given as a quoted heredoc, which is
+ * text that nothing runs. Read line by line, in time that grows with the size.
+ */
+function withoutMessageHeredocs(command: string): string {
+  if (!command.includes("<<")) return command;
+  const lines = command.split(/\r?\n/);
+  const out: string[] = [];
+  /** The next line goes on from the last one, after the `)` of `$(cat` */
+  let joining = false;
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    if (joining) {
+      line = out.pop()! + line.replace(/^[ \t]*\)/, "");
+      joining = false;
+    }
+    const cat = CAT_MESSAGE.exec(line);
+    const commit = cat ? undefined : COMMIT_MESSAGE.exec(line);
+    const tag = cat?.[2] ?? commit?.[3];
+    if (!tag) {
+      out.push(line);
+      continue;
+    }
+    let end = i + 1;
+    while (end < lines.length && lines[end].trim() !== tag) end++;
+    const closes = !cat || /^[ \t]*\)/.test(lines[end + 1] ?? "");
+    // Unfinished: everything from here stays as it is
+    if (end === lines.length || !closes) {
+      return [...out, line, ...lines.slice(i + 1)].join("\n");
+    }
+    out.push(cat ? line.slice(0, cat.index) : commit![1]);
+    joining = !!cat;
+    i = end;
   }
-  return undefined;
+  return out.join("\n");
+}
+
+/** Flags with which a git command that reads writes a file or runs a program. */
+const GIT_WRITING_FLAG =
+  /(^|\s)(--output\b|--open-files-in-pager|-O|--ext-diff)/;
+
+/** Quoted text blanked, keeping every index; `$(` and a backtick stay live in `"`. */
+function unquotedText(part: string): string {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i];
+    if (!quote) {
+      if (c === "'" || c === '"') quote = c;
+      out += c;
+    } else if (c === quote) {
+      quote = "";
+      out += c;
+    } else if (quote === '"' && c === "`") {
+      out += c;
+    } else if (quote === '"' && c === "$" && part[i + 1] === "(") {
+      out += "$(";
+      i++;
+    } else {
+      out += " ";
+    }
+  }
+  return out;
+}
+
+/** The files a part redirects its output to. */
+function redirectTargets(part: string, bare: string): string[] {
+  const out: string[] = [];
+  for (const m of bare.matchAll(/>+\|?[ \t]*/g)) {
+    const at = m.index! + m[0].length;
+    const target = /^("[^"]*"|'[^']*'|[^\s;&|<>]+)/.exec(part.slice(at))?.[0];
+    if (target && !target.startsWith("&")) {
+      out.push(target.replace(/^["']|["']$/g, ""));
+    }
+  }
+  return out;
+}
+
+/**
+ * The command without the parts that only read, by the part's place and not by
+ * its text, and the files those parts redirect into. Undefined when no part
+ * starts as a read, so nothing was dropped.
+ */
+function besideReads(
+  command: string,
+  shell: ShellKind | undefined,
+  readers: ReadonlySet<string>,
+): { command: string; redirects: string[] } | undefined {
+  const parts = parseCommand(withoutMessageHeredocs(command)).parts;
+  const words = wordsOf(parts);
+  const kept: string[] = [];
+  const redirects: string[] = [];
+  let someRead = false;
+  parts.forEach((part, i) => {
+    const w = words[i];
+    const reads =
+      (w[0] === "git" &&
+        GIT_NOT_WRITING.has(w[1] ?? "") &&
+        !GIT_WRITING_FLAG.test(part)) ||
+      readers.has((w[0] ?? "").toLowerCase());
+    if (!reads) {
+      kept.push(part);
+      return;
+    }
+    someRead = true;
+    const bare = unquotedText(part);
+    // A substitution, a group or a script block can run anything
+    if (/[`({]/.test(bare)) {
+      kept.push(part);
+      return;
+    }
+    redirects.push(...redirectTargets(part, bare));
+  });
+  if (!someRead) return undefined;
+  return { command: kept.join("\n"), redirects };
 }
 
 const MCP_MAX_DEPTH = 12;

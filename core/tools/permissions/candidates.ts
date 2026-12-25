@@ -3,6 +3,7 @@ import {
   CANDIDATE_LIMITS,
   type Entry,
   type SuffixGate,
+  notePassedSize,
   tooNestedToRead,
   type WordRun,
   wordRun,
@@ -624,6 +625,7 @@ export function commandCandidateSet(
   const read = readCandidates(command, shell);
   const written = writeCandidates(read.entries, gate);
   const tooLarge = read.tooLarge || written.tooLarge;
+  if (tooLarge) notePassedSize();
   return {
     list: written.list,
     heads: written.heads,

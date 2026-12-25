@@ -39,10 +39,11 @@ import { builtinRuleOn } from "./policy";
 import {
   type ProtectedHit,
   type ProtectedKind,
+  TOO_LARGE_AUTOMATIC_REASON,
   TOO_LARGE_REASON,
   TOO_LARGE_REFUSED_REASON,
 } from "./protected";
-import { tooNestedToRead } from "./candidateStore";
+import { takePassedSize, tooNestedToRead } from "./candidateStore";
 import { findProtected } from "./protectedCall";
 import type { RuleSource, ToolPermissions } from "./rules";
 import { runtimeWriteTarget } from "./runtimeWriteTarget";
@@ -256,8 +257,9 @@ export interface EvaluateInput extends TaintedSessionInput, WebEvaluateInput {
 export function evaluateToolPolicyWithRules(
   input: EvaluateInput,
 ): ToolPolicyResult {
+  takePassedSize();
   const unread = tooNestedToCheck(input);
-  if (unread) return unread;
+  if (unread) return refuseTooLargeAtAutomatic(input, unread);
   const result = applyWebArea(
     input,
     applyTaintedSessionRule(
@@ -274,20 +276,47 @@ export function evaluateToolPolicyWithRules(
       ),
     ),
   );
-  return holdInPlanMode(
+  return refuseTooLargeAtAutomatic(
     input,
-    applyShellHints(
+    holdInPlanMode(
       input,
-      annotateExemptions(input, applySecretEgressRule(input, result)),
+      applyShellHints(
+        input,
+        annotateExemptions(input, applySecretEgressRule(input, result)),
+      ),
     ),
   );
 }
 
 /**
+ * At Automatic nobody is there to answer, so a command some check could not
+ * read in full is refused rather than asked about: what was not read may be
+ * something that check refuses.
+ */
+function refuseTooLargeAtAutomatic(
+  input: EvaluateInput,
+  result: ToolPolicyResult,
+): ToolPolicyResult {
+  // Read and cleared for every call, so that one never sees another's
+  const passed = takePassedSize() || result.reason === TOO_LARGE_REASON;
+  if (!passed || result.policy === "disabled") return result;
+  if (input.toolName !== "run_terminal_command") return result;
+  if (callLevel(input) !== "automatic") return result;
+  const { rule: _rule, idgafOverride: _override, ...rest } = result;
+  return {
+    ...rest,
+    policy: "disabled",
+    source: "floor",
+    reason: TOO_LARGE_AUTOMATIC_REASON,
+  };
+}
+
+/**
  * A command the scanners cannot read in bounded time (`tooNestedToRead`) asks
- * the person, at every level. It is refused where something here would have
- * refused without reading it all: the tool is off, the floor's own brace
- * check, or a deny rule on commands, which may be what it breaks.
+ * the person. It is refused where something here would have refused: the tool
+ * is off, the floor (the tool's own check reads the whole command in linear
+ * time, so no cap stands in front of it), or a deny rule on commands, which
+ * may be what it breaks. Automatic refuses it whatever it holds.
  */
 function tooNestedToCheck(input: EvaluateInput): ToolPolicyResult | undefined {
   const command = input.parsedArgs.command;
@@ -298,16 +327,23 @@ function tooNestedToCheck(input: EvaluateInput): ToolPolicyResult | undefined {
     ...Object.values(input.permissionSources ?? {}),
     { deny: input.approval?.floor },
   ].some((p) => p?.deny?.some((r) => r.startsWith("runTerminalCommand")));
+  const floorRefuses =
+    builtinRuleOn(input.approval, "refuse-dangerous-commands") &&
+    (floorMustRefuse(command, input.shell) ||
+      input.tool.evaluateToolCallPolicy?.(
+        input.basePolicy,
+        input.parsedArgs,
+        input.processedArgs,
+      ) === "disabled");
   const refused =
     input.basePolicy === "disabled" ||
-    (builtinRuleOn(input.approval, "refuse-dangerous-commands") &&
-      floorMustRefuse(command, input.shell)) ||
+    floorRefuses ||
     (builtinRuleOn(input.approval, "apply-rules") && denies);
-  return {
+  return applyShellHints(input, {
     policy: refused ? "disabled" : "allowedWithPermission",
     source: "floor",
     reason: refused ? TOO_LARGE_REFUSED_REASON : TOO_LARGE_REASON,
-  };
+  });
 }
 
 /**
