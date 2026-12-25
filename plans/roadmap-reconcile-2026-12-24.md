@@ -4,7 +4,7 @@
 
 ## Counts
 
-Checked means a row whose latest status on 2026-12-04 did not already read as built or dropped. Track EV (replaced by Track ENV), the Shipped, In progress and critical path tables and "How to use this file" were not checked row by row, and rows that already read as built were not rechecked.
+Checked rows are those whose latest status did not plainly begin with built or dropped; some turned out to say built further into the text. Track EV (replaced by Track ENV), the Shipped, In progress and critical path tables and "How to use this file" were not checked row by row, and rows whose status plainly began with built or dropped were not rechecked.
 
 | Track          | Checked | Changed to Built | Built, already said or no note needed | Partly | Still open | Moot | Unknown | Rows edited |
 | -------------- | ------- | ---------------- | ------------------------------------- | ------ | ---------- | ---- | ------- | ----------- |
