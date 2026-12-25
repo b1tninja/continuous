@@ -3,17 +3,19 @@
  * machine and folder this server acts on, so a client that drives it can show
  * that beside the conversation.
  *
- * It is the session's own disclosure, the same object `continuous doctor env
- * --json` prints: the three texts the model is told and the field report.
+ * It is the session's own disclosure: the fields `continuous doctor env
+ * --json` prints, without `placements` and with `gathered`. With the
+ * disclosure off it holds `disclosure` only.
  * The facts are read from those rendered texts and never from the raw
  * snapshot, because the renderer has already masked the home folder and the
  * account, withheld the never-send values and applied the detail level. A
  * client is told what the model is told and no more.
  *
- * Nothing is gathered here: the session's snapshot is the saved or cached
- * one, or, until the first request has gathered it, the one without git
- * (`gathered: false`). `GET /state` never waits for git or starts it.
+ * The session's snapshot is the saved or cached one, or, until the first
+ * request has gathered it, the one without git (`gathered: false`), read
+ * once and kept. `GET /state` never waits for git or starts it.
  */
+import { DISCLOSURE_ENV } from "core/util/environmentDetail.js";
 import type {
   Detail,
   FieldReportRow,
@@ -34,9 +36,14 @@ export interface EnvironmentStateSnapshot {
     mode: "renderer" | "legacy";
     /** `minimal`, `standard` or `full`; `off` when the mode is `legacy`. */
     level: string;
+    /** A flag or setting, `default`, or `CONTINUOUS_ENV_DISCLOSURE`. */
     source: string;
-    /** A value of CONTINUOUS_ENV_DISCLOSURE that was not understood. */
+    /** `legacy` or `off`, when `source` is the variable. */
+    sourceValue?: string;
+    /** `CONTINUOUS_ENV_DISCLOSURE`, when its value was not understood. */
     ignored?: string;
+    /** That value. */
+    ignoredValue?: string;
   };
   /**
    * Everything below is absent when the disclosure is off (`mode: legacy`):
@@ -66,14 +73,35 @@ export interface EnvironmentStateSnapshot {
   withheld?: number;
 }
 
-export function getEnvironmentStateSnapshot(): EnvironmentStateSnapshot {
-  const decision = environmentDisclosureDecision();
-  const disclosure = {
+/**
+ * The resolver names the variable as `NAME=value`, which the supervisor mask
+ * reads as an assignment of a `CONTINUOUS_*` variable and hides. The name and
+ * the value are sent apart, and the value is still scanned for secrets.
+ */
+function nameAndValue(text: string): [string, string | undefined] {
+  const prefix = `${DISCLOSURE_ENV}=`;
+  if (!text.startsWith(prefix)) return [text, undefined];
+  return [DISCLOSURE_ENV, text.slice(prefix.length)];
+}
+
+function disclosureOf(
+  decision: ReturnType<typeof environmentDisclosureDecision>,
+): EnvironmentStateSnapshot["disclosure"] {
+  const [source, sourceValue] = nameAndValue(decision.source);
+  const [ignored, ignoredValue] = nameAndValue(decision.ignored ?? "");
+  return {
     mode: decision.mode,
     level: decision.level,
-    source: decision.source,
-    ...(decision.ignored ? { ignored: decision.ignored } : {}),
+    source,
+    // A recognised value: `legacy` or `off`, in whatever case it was set
+    ...(sourceValue ? { sourceValue: sourceValue.toLowerCase() } : {}),
+    ...(ignored ? { ignored, ignoredValue } : {}),
   };
+}
+
+export function getEnvironmentStateSnapshot(): EnvironmentStateSnapshot {
+  const decision = environmentDisclosureDecision();
+  const disclosure = disclosureOf(decision);
   if (decision.mode === "legacy") return { disclosure };
   const env = sessionEnvironment();
   const d = environmentReport(env);

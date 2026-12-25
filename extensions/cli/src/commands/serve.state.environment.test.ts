@@ -137,18 +137,57 @@ describe("GET /state reports the environment disclosure (ENV31)", () => {
     vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", "legacy");
     fake.session = sessionWith(SNAPSHOT);
     const { environment } = getServeStateSnapshot(state());
-    // The supervisor mask reads `NAME=value` in the source as an assignment
-    // and hides the value; the variable's name, the mode and the level stay
     expect(Object.keys(environment)).toEqual(["disclosure"]);
-    expect(environment.disclosure).toMatchObject({
+    expect(environment.disclosure).toEqual({
       mode: "legacy",
       level: "off",
+      source: "CONTINUOUS_ENV_DISCLOSURE",
+      sourceValue: "legacy",
     });
-    expect(environment.disclosure.source).toContain(
-      "CONTINUOUS_ENV_DISCLOSURE=",
-    );
     expect(fake.gather).not.toHaveBeenCalled();
     expect(fake.base).not.toHaveBeenCalled();
+  });
+
+  it("names the variable and its value apart, so the mask keeps both", () => {
+    fake.session = sessionWith(SNAPSHOT);
+    vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", "OFF");
+    expect(getServeStateSnapshot(state()).environment.disclosure).toMatchObject(
+      {
+        source: "CONTINUOUS_ENV_DISCLOSURE",
+        sourceValue: "off",
+      },
+    );
+
+    vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", "verbose");
+    expect(getServeStateSnapshot(state()).environment.disclosure).toMatchObject(
+      {
+        source: "default",
+        ignored: "CONTINUOUS_ENV_DISCLOSURE",
+        ignoredValue: "verbose",
+      },
+    );
+
+    // The value still passes the secret scanner
+    vi.stubEnv("CONTINUOUS_ENV_DISCLOSURE", CANARY);
+    expect(JSON.stringify(getServeStateSnapshot(state()))).not.toContain(
+      CANARY,
+    );
+  });
+
+  it("reads the machine once while nothing is gathered, not on every poll", () => {
+    fake.session = sessionWith(undefined);
+    const first = getServeStateSnapshot(state()).environment;
+    const second = getServeStateSnapshot(state()).environment;
+    expect(second.hash).toBe(first.hash);
+    expect(fake.base).toHaveBeenCalledTimes(1);
+
+    // Another session, or another level, is read for itself
+    fake.session = { ...sessionWith(undefined), sessionId: "s2" };
+    getServeStateSnapshot(state());
+    expect(fake.base).toHaveBeenCalledTimes(2);
+    setEnvironmentDetail("minimal");
+    expect(getServeStateSnapshot(state()).environment.detail).toBe("minimal");
+    expect(fake.base).toHaveBeenCalledTimes(3);
   });
 
   it("masks the home folder and a credential in the remote or the branch", () => {
