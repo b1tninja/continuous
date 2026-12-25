@@ -59,6 +59,12 @@ function FunctionSpecificToolCallDiv({
           relativeFilepath={text(args?.filepath)}
           fileContents={text(args?.contents)}
           historyIndex={historyIndex}
+          patchable={
+            toolCallState.status !== "generating" &&
+            toolCallState.status !== "errored" &&
+            String(args?.overwrite) !== "true" &&
+            String(args?.append) !== "true"
+          }
         />
       );
     case BuiltInToolNames.EditExistingFile:
