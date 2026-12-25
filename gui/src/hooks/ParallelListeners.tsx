@@ -192,7 +192,7 @@ function ParallelListeners() {
   // first load of the config and the saved session, so that what was held acts
   // on the chat as it will be shown.
   const announcedReady = useRef(false);
-  const readyDeadline = useRef<ReturnType<typeof setTimeout>>();
+  const readyDeadline = useRef<ReturnType<typeof setTimeout>>(undefined);
   const announceReady = useCallback(() => {
     clearTimeout(readyDeadline.current);
     if (announcedReady.current) return;
