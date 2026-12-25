@@ -11,6 +11,7 @@ import { getUriPathBasename } from "core/util/uri";
 import * as vscode from "vscode";
 
 import { VerticalDiffManager } from "../diff/vertical/manager";
+import { retryOnStaleEditor } from "../diff/vertical/staleEditor";
 import { VsCodeIde } from "../VsCodeIde";
 import { VsCodeWebviewProtocol } from "../webviewProtocol";
 
@@ -200,8 +201,17 @@ export class ApplyManager {
     streamId: string,
     toolCallId?: string,
   ) {
-    const fileWritten = await editor.edit((builder) =>
-      builder.insert(new vscode.Position(0, 0), text),
+    let live = editor;
+    const fileWritten = await retryOnStaleEditor(
+      () =>
+        live.edit((builder) => builder.insert(new vscode.Position(0, 0), text)),
+      async () => {
+        const uri = editor.document.uri.toString();
+        live =
+          vscode.window.visibleTextEditors.find(
+            (e) => e.document.uri.toString() === uri,
+          ) ?? live;
+      },
     );
 
     await this.webviewProtocol.request("updateApplyState", {

@@ -13,7 +13,7 @@ import {
   belowIndexDecorationType,
   indexDecorationType,
 } from "./decorations";
-import { isStaleEditorError } from "./staleEditor";
+import { retryOnStaleEditor } from "./staleEditor";
 import { getFirstChangedLine } from "./util";
 
 import type { ApplyState, DiffLine } from "core";
@@ -139,13 +139,10 @@ export class VerticalDiffHandler implements vscode.Disposable {
     callback: (builder: vscode.TextEditorEdit) => void,
     options?: { undoStopBefore: boolean; undoStopAfter: boolean },
   ): Promise<boolean> {
-    try {
-      return await this.editor.edit(callback, options);
-    } catch (error) {
-      if (!isStaleEditorError(error)) throw error;
-      await this.ensureCurrentFileIsFocused();
-      return this.editor.edit(callback, options);
-    }
+    return retryOnStaleEditor(
+      () => this.editor.edit(callback, options),
+      () => this.ensureCurrentFileIsFocused(),
+    );
   }
 
   public get range(): vscode.Range {

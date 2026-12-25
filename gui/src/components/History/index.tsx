@@ -68,6 +68,12 @@ export function History() {
 
   const [searchTerm, setSearchTerm] = useState("");
 
+  // Opening History is usually to find a session: the cursor starts in the
+  // search box, so typing searches at once
+  useEffect(() => {
+    searchInputRef.current?.focus();
+  }, []);
+
   const minisearch = useRef<MiniSearch>(
     new MiniSearch({
       fields: ["title"],
