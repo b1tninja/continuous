@@ -1,6 +1,6 @@
 import { destinationsOf } from "../destinations";
 import { effectsOfCommand } from "../commandSpecs";
-import { areaLabelOf } from "../approval";
+import { areaLabelOf, type LevelOfCall } from "../approval";
 import type { RuleSourcesInput } from "../effectiveRules";
 import { classifyReadOnly } from "../readOnlyCommand";
 import { readUserEnvNames } from "../userEnvNames";
@@ -159,7 +159,7 @@ export function withRule(
 
 /** An area whose level does not read the rule, so the person must raise it. */
 export interface RaiseLevel {
-  area: NonNullable<ToolCallTestResult["area"]>;
+  area: LevelOfCall["area"];
   label: string;
   /** The first level up from there that reads allow rules */
   to: "cautious";
@@ -203,11 +203,13 @@ export function judgeRule(
   if (!after) return { ok: false, reason: "the tester could not read it" };
   const wanted = decision === "allow" ? "allow-rule" : "deny-rule";
   if (decision === "allow" && after.source === "manual" && after.area) {
-    const label = areaLabelOf(after.area);
+    // A tool call is never in the Plan edits or Questions area
+    const area = after.area as LevelOfCall["area"];
+    const label = areaLabelOf(area);
     return {
       ok: false,
       reason: `${label} is at Manual, where allow rules are not read. Raise ${label} to Cautious, then run this again.`,
-      raise: { area: after.area, label, to: "cautious" },
+      raise: { area, label, to: "cautious" },
     };
   }
   if (after.decision !== decision || after.source !== wanted) {
