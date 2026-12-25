@@ -458,12 +458,7 @@ describe("false positives", () => {
 });
 
 describe("checksums in the formats that carry one (X16n)", () => {
-  const CHECKED = [
-    "github-pat",
-    "github-oauth",
-    "github-app-token",
-    "npm-access-token",
-  ];
+  const CHECKED = ["github-pat"];
   /** The same token with its last character changed, so the checksum is wrong. */
   const broken = (token: string) =>
     token.slice(0, -1) + (token.endsWith("0") ? "1" : "0");
@@ -501,7 +496,7 @@ describe("checksums in the formats that carry one (X16n)", () => {
       }
     });
 
-    it(`${id}: a wrong checksum is still found, medium at rest and warn-only outbound`, () => {
+    it(`${id}: a wrong checksum is medium, and still redacted under both profiles`, () => {
       const c = cases.find((x) => x.ruleId === id)!;
       const fake = broken(c.value);
       const text = c.wrap(fake);
@@ -516,18 +511,28 @@ describe("checksums in the formats that carry one (X16n)", () => {
       expect(outbound).toMatchObject({
         ruleId: id,
         confidence: "medium",
-        action: "warn",
+        action: "redact",
       });
       expect(text.slice(outbound.start, outbound.end)).toBe(fake);
-      expect(redact(text, [outbound])).toBe(text);
+      expect(redact(text, [outbound])).not.toContain(fake);
     });
   }
 
-  it("checks ghu_ tokens the same way as ghs_", () => {
-    const body = randomFrom(seeded(21), ALNUM, 36);
-    const good = withValidChecksum(["gh", "u_"].join(""), body);
-    expect(only(good, "outbound").action).toBe("redact");
-    expect(only(broken(good), "outbound").action).toBe("warn");
+  it("does not down-rank a prefix that has no independent checksum vector", () => {
+    const r = seeded(21);
+    for (const tail of ["o_", "u_", "s_"]) {
+      const token = ["gh", tail, randomFrom(r, ALNUM, 36)].join("");
+      expect(only(token, "outbound"), tail).toMatchObject({
+        confidence: "high",
+        action: "redact",
+      });
+    }
+    const npm = ["np", "m_", randomFrom(r, ALNUM, 36)].join("");
+    expect(only(npm, "outbound")).toMatchObject({
+      ruleId: "npm-access-token",
+      confidence: "high",
+      action: "redact",
+    });
   });
 
   it("leaves the formats with no published checksum as they were", () => {

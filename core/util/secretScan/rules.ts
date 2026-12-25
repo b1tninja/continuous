@@ -27,8 +27,10 @@ const END = String.raw`(?=[\x60'"\s;]|\\[nr]|$)`;
 const START = String.raw`(?<![A-Za-z0-9_])`;
 
 /**
- * For `ghp_`, `gho_`, `ghu_`, `ghs_` and `npm_` tokens of 36 characters: the
- * last six are the checksum of the thirty before them (see `checksum.ts`).
+ * For `ghp_` tokens of 36 characters: the last six are the checksum of the
+ * thirty before them (see `checksum.ts`). Other prefixes are said to use the
+ * same layout, but no example token from outside this code confirms it, so
+ * their rules do not check it.
  */
 const crc32AfterPrefix = (value: string): boolean =>
   hasValidCrc32Suffix(value.slice(value.indexOf("_") + 1));
@@ -102,7 +104,6 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     "gho_[0-9a-zA-Z]{36}(?![0-9a-zA-Z])",
     "GitHub OAuth access token",
     "gitleaks:github-oauth",
-    crc32AfterPrefix,
   ),
   github(
     "github-app-token",
@@ -110,7 +111,6 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     "(?:ghu|ghs)_[0-9a-zA-Z]{36}(?![0-9a-zA-Z])",
     "GitHub user-to-server or server-to-server token",
     "gitleaks:github-app-token",
-    crc32AfterPrefix,
   ),
   github(
     "github-refresh-token",
@@ -288,7 +288,6 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     group: 1,
     entropy: 3,
     keywords: ["npm_"],
-    checksum: crc32AfterPrefix,
     origin: "gitleaks:npm-access-token",
   },
   {

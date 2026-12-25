@@ -35,7 +35,7 @@ const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS = "0123456789";
 
 /**
- * `prefix` and 36 characters as GitHub and npm issue them: the last six of
+ * `prefix` and 36 characters as GitHub issues them: the last six of
  * `body` are replaced by the checksum of the thirty before them, so the scanner
  * reports the token with high confidence. No real credential is involved.
  */
@@ -108,8 +108,8 @@ export function secretCases(seed = 1): SecretCase[] {
     ),
     mk("github-pat", withValidChecksum(j("gh", "p_"), rnd(ALNUM, 36))),
     mk("github-fine-grained-pat", j("github", "_pat_", rnd(ALNUM + "_", 82))),
-    mk("github-oauth", withValidChecksum(j("gh", "o_"), rnd(ALNUM, 36))),
-    mk("github-app-token", withValidChecksum(j("gh", "s_"), rnd(ALNUM, 36))),
+    mk("github-oauth", j("gh", "o_", rnd(ALNUM, 36))),
+    mk("github-app-token", j("gh", "s_", rnd(ALNUM, 36))),
     mk("github-refresh-token", j("gh", "r_", rnd(ALNUM, 36))),
     mk("anthropic-api-key", j("sk", "-ant-api03-", rnd(B64URL, 93), "AA")),
     mk(
@@ -182,7 +182,7 @@ export function secretCases(seed = 1): SecretCase[] {
     ),
     mk("stripe-live-key", j("sk", "_live_", rnd(ALNUM, 24))),
     mk("stripe-test-key", j("sk", "_test_", rnd(ALNUM, 24)), false),
-    mk("npm-access-token", withValidChecksum(j("np", "m_"), rnd(ALNUM, 36))),
+    mk("npm-access-token", j("np", "m_", rnd(ALNUM, 36))),
     mk("pypi-upload-token", j("pypi-", "AgEIcHlwaS5vcmc", rnd(B64URL, 120))),
     mk("huggingface-access-token", j("hf", "_", rnd(LETTERS, 34))),
     mk("gitlab-pat", j("glp", "at-", rnd(B64URL, 20))),

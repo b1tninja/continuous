@@ -6,10 +6,8 @@
  *   trail: places where a false positive costs a review and a miss costs a
  *   leak.
  * - `outbound`: precision first. Only `high` confidence rules and known values
- *   run; no contextual or entropy rule. A value whose format carries a checksum
- *   and fails it is reported (`warn`) and left in the text. For prompts and tool results on their
- *   way to a provider, where a false alarm teaches people to switch the
- *   feature off.
+ *   run; no contextual or entropy rule. For prompts and tool results on their way to a provider,
+ *   where a false alarm teaches people to switch the feature off.
  *
  * A finding holds a position and a salted fingerprint, never the value. The
  * scanner does not log, throw or return the text it matched.
@@ -154,7 +152,8 @@ function runRule(
     const fingerprint = fingerprintOf(value, ctx.salt);
     if (ctx.options.allowFingerprints?.has(fingerprint)) continue;
     if (isMarked(ctx, span[0])) continue;
-    // A wrong checksum never drops the finding: it is reported one step down.
+    // A wrong checksum only lowers the confidence. It is redacted like any other:
+    // the callers that rewrite text report nothing, so a skip would be silent.
     const demoted = rule.checksum !== undefined && !rule.checksum(value);
     out.push({
       ruleId: rule.id,
@@ -164,7 +163,7 @@ function runRule(
       end: span[1],
       confidence:
         demoted && rule.confidence === "high" ? "medium" : rule.confidence,
-      action: demoted && profile === "outbound" ? "warn" : action,
+      action,
       fingerprint,
     });
   }

@@ -3,11 +3,11 @@
  * X16n). Pure and dependency free, like the rest of this directory: it also
  * runs in the GUI webview.
  *
- * GitHub's 2021 token format (`ghp_`, `gho_`, `ghu_`, `ghs_` and 36
- * characters) and npm's `npm_` tokens end in six characters that are the
- * CRC-32 of the 30 characters before them, written in base 62 and padded with
- * zeros on the left. The prefix is not part of the sum. The example token in
- * the base62-token project's notes on this format agrees with this code.
+ * A `ghp_` token of GitHub's 2021 format (36 characters after the prefix) ends
+ * in six characters that are the CRC-32 of the 30 characters before them,
+ * written in base 62 and padded with zeros on the left. The prefix is not part
+ * of the sum. The example token in the base62-token project's notes on this
+ * format agrees with this code. It is applied to `ghp_` only.
  *
  * A checksum says "this was issued by the provider's generator", not "this is
  * live": a random string passes one time in 2^32, and a made-up token in a

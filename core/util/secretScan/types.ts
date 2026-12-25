@@ -62,9 +62,8 @@ export interface SecretRule {
   /**
    * For a format that carries a checksum in its own text: whether the value's
    * checksum is right. A value that fails is still a finding, because a wrong
-   * implementation here must never let a real key through unseen, but it is
-   * reported one step down: `medium` instead of `high`, and under the outbound
-   * profile with the action `warn` instead of `redact`.
+   * implementation here must never let a real key through unseen, so it only
+   * lowers the confidence from `high` to `medium`. The action is unchanged.
    */
   checksum?: (value: string) => boolean;
   /**
