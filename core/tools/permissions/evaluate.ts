@@ -35,6 +35,7 @@ import { parsePermissions, uriToPath } from "./names";
 import { outsideTargetReason } from "./outsideEdits";
 import { onlyReads, planModeVerdict } from "./planMode";
 import { builtinRuleOn } from "./policy";
+import { levelReadsRules } from "./removals";
 import type { ProtectedHit, ProtectedKind } from "./protected";
 import { findProtected } from "./protectedCall";
 import type { RuleSource, ToolPermissions } from "./rules";
@@ -717,7 +718,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
   // The floor: deny rules the person wrote that bind at every other level
   const rulesOn =
     builtinRuleOn(input.approval, "apply-rules") &&
-    callLevel(input) !== "idgaf";
+    levelReadsRules(callLevel(input));
   const floorRules = rulesOn
     ? parsePermissions({ deny: input.approval?.floor }, "floor")
     : [];
