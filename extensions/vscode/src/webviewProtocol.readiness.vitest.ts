@@ -30,6 +30,10 @@ function panel() {
     webview: webview as any,
     seen,
     types: () => seen.map((m) => m.messageType),
+    /** The page's listeners are registered; it has not said so yet */
+    mount: () => {
+      loaded = true;
+    },
     /** The page's listeners are registered, and it says so */
     load: () => {
       loaded = true;
@@ -118,17 +122,79 @@ describe("a message for a chat page that is still loading", () => {
     expect(page.types()).toEqual(["exitEditMode"]);
   });
 
-  it("answers a question about what is on screen at once, without holding it", async () => {
+  it("asks a page that has not said it listens what is on screen", async () => {
+    const protocol = new VsCodeWebviewProtocol();
+    const page = panel();
+    protocol.webview = page.webview;
+    page.mount();
+
+    const answer = protocol.request("isContinueInputFocused", undefined, false);
+
+    expect(page.types()).toEqual(["isContinueInputFocused"]);
+    page.reply(page.seen[0].messageId, true);
+    await expect(answer).resolves.toBe(true);
+  });
+
+  it("does not hold a question a loading page cannot hear, and soon answers undefined", async () => {
     const protocol = new VsCodeWebviewProtocol();
     const page = panel();
     protocol.webview = page.webview;
 
-    await expect(
-      protocol.request("isContinueInputFocused", undefined, false),
-    ).resolves.toBeUndefined();
-    page.load();
+    const answer = protocol.request(
+      "getWebviewHistoryLength",
+      undefined,
+      false,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
 
+    await expect(answer).resolves.toBeUndefined();
+    page.load();
     expect(page.types()).toEqual([]);
+  });
+
+  it("answers at once when there is no panel to ask", async () => {
+    const protocol = new VsCodeWebviewProtocol();
+
+    await expect(
+      protocol.request("isContinueInputFocused", undefined),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not keep everyone waiting on messages a stream has replaced", async () => {
+    const protocol = new VsCodeWebviewProtocol();
+    let released = 0;
+
+    for (let i = 0; i < 1000; i++) {
+      void protocol
+        .request("indexProgress", { progress: i } as any)
+        .then(() => released++);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(released).toBeGreaterThanOrEqual(990);
+  });
+
+  it("gives no advice about a command for a background message", async () => {
+    const protocol = new VsCodeWebviewProtocol();
+    const info = vi.mocked(console.log);
+
+    void protocol.request("didCloseFiles", { uris: [] });
+    await vi.advanceTimersByTimeAsync(7_500);
+
+    const lines = [...log.mock.calls, ...info.mock.calls]
+      .map((c: unknown[]) => String(c[0]))
+      .join("\n");
+    expect(lines).toContain('"didCloseFiles" was not delivered');
+    expect(lines).not.toContain("run the command");
+  });
+
+  it("says to run the command again for a message a command sent", async () => {
+    const protocol = new VsCodeWebviewProtocol();
+
+    void protocol.request("newSession", undefined);
+    await vi.advanceTimersByTimeAsync(7_500);
+
+    expect(logged()).toContain("run the command once it shows");
   });
 
   it("is given up after a minute, with a log line naming it", async () => {

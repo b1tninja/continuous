@@ -13,12 +13,17 @@ export const NO_WEBVIEW_MS = 7_500;
 /** How long it waits for a panel that exists to finish loading. */
 export const NOT_READY_MS = 60_000;
 export const MAX_HELD = 50;
+/**
+ * How many wait on one held message. A stream replaces its message faster than
+ * any of them times out, so the oldest are told it was not delivered.
+ */
+export const MAX_WAITERS = 8;
 
 export interface HeldMessage {
   messageType: string;
   data: any;
   messageId: string;
-  /** Everyone waiting for the answer, those of replaced messages included */
+  /** Those waiting for the answer, the latest of replaced messages included */
   resolvers: ((value: any) => void)[];
 }
 
@@ -48,6 +53,26 @@ const LATEST_WINS = new Set([
   "setTheme",
   "setupApiKey",
   "setupLocalConfig",
+]);
+
+/**
+ * Messages a command of the person's sends. Only for these is there something
+ * to run again; the others come from the core or the editor on their own.
+ */
+const FROM_COMMANDS = new Set([
+  "addModel",
+  "addToChat",
+  "focusContinueInput",
+  "focusContinueInputWithNewSession",
+  "focusContinueInputWithoutClear",
+  "focusContinueSessionId",
+  "focusEdit",
+  "highlightedCode",
+  "navigateTo",
+  "newSession",
+  "setupApiKey",
+  "setupLocalConfig",
+  "userInput",
 ]);
 
 /** What a message replaces when it is held: the same key, or nothing. */
@@ -84,7 +109,10 @@ export class WebviewOutbox {
     if (replaced >= 0) {
       const [old] = this.held.splice(replaced, 1);
       clearTimeout(old.timer);
-      entry.resolvers.push(...old.resolvers);
+      entry.resolvers.unshift(...old.resolvers);
+      entry.resolvers
+        .splice(0, entry.resolvers.length - MAX_WAITERS)
+        .forEach((resolve) => resolve(undefined));
     }
     this.held.push(entry);
     this.arm(entry, hasWebview ? NOT_READY_MS : NO_WEBVIEW_MS);
@@ -127,9 +155,14 @@ export class WebviewOutbox {
     if (index < 0) return;
     this.held.splice(index, 1);
     clearTimeout(entry.timer);
-    console.warn(
-      `"${entry.messageType}" was not delivered to the chat: ${why}. Open the Continuous view and run the command once it shows.`,
-    );
+    const line = `"${entry.messageType}" was not delivered to the chat: ${why}.`;
+    if (FROM_COMMANDS.has(entry.messageType)) {
+      console.warn(
+        `${line} Open the Continuous view and run the command once it shows.`,
+      );
+    } else {
+      console.log(line);
+    }
     // Core's clock for a server's question starts only if it was delivered
     const answer =
       entry.messageType === "mcp/elicit" ? "undelivered" : undefined;
