@@ -62,3 +62,23 @@ describe("ToolArgsDetail", () => {
     expect(out).toContain("https://example.com/a/very/specific/path");
   });
 });
+
+describe("ToolArgsDetail: secrets under common names", () => {
+  it("hides them, whatever their type or depth", () => {
+    const out = frameOf(
+      <ToolArgsDetail
+        toolArgs={{
+          headers: { Authorization: "Bearer zq7opaqueTok3n" },
+          clientSecret: "zq7client",
+          password: 90817263,
+          credentials: { value: "zq7child" },
+          tokenCount: 12,
+        }}
+      />,
+    );
+    expect(out).not.toContain("zq7");
+    expect(out).not.toContain("90817263");
+    expect(out).toContain("Authorization");
+    expect(out).toContain("12");
+  });
+});

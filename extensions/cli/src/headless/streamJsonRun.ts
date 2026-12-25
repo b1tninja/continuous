@@ -3,7 +3,7 @@ import type { PriceSource } from "core/llm/utils/calculateRequestCost.js";
 import { distinctPriceSources } from "core/llm/utils/priceSourceText.js";
 import { clipMasked } from "core/tools/permissions/audit/mask.js";
 import {
-  maskArgsForDisplay,
+  maskNamedForDisplay,
   maskCommandForDisplay,
 } from "core/tools/permissions/displayMask.js";
 
@@ -136,7 +136,7 @@ function clipStrings(value: unknown): unknown {
 
 /** Masks every string of a call's arguments and cuts the long ones. */
 function maskArgs(value: unknown): Record<string, unknown> {
-  const masked = clipStrings(maskArgsForDisplay(value));
+  const masked = clipStrings(maskNamedForDisplay(value));
   return masked && typeof masked === "object" && !Array.isArray(masked)
     ? (masked as Record<string, unknown>)
     : { value: masked };

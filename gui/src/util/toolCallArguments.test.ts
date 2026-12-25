@@ -309,3 +309,55 @@ describe("a call bound to another tool with other arguments", () => {
     expect(view.used?.map((e) => e.name)).toEqual(["filepath"]);
   });
 });
+
+describe("secrets under common names", () => {
+  // Made up values; "zq7" marks what must not be shown anywhere in the view
+  const cases: [string, unknown][] = [
+    ["headers", { headers: { Authorization: "Bearer zq7opaqueTok3n" } }],
+    ["camelCase", { clientSecret: "zq7a", refreshToken: "zq7b" }],
+    ["PascalCase", { apiSecret: "zq7c", SecretAccessKey: "zq7d" }],
+    ["auth words", { authorization: "Basic zq7e", passphrase: "zq7f" }],
+    ["a number", { password: 90817263 }],
+    ["a child of a secret", { credentials: { value: "zq7g" } }],
+    ["a header record", { h: [{ name: "Authorization", value: "zq7h" }] }],
+  ];
+
+  const everything = (raw: string, status: ToolCallState["status"]) => {
+    const view = describeArguments(call(raw, status));
+    return [
+      argumentsCopyText(view, false),
+      argumentsCopyText(view, true),
+      JSON.stringify(view),
+    ].join("\n");
+  };
+
+  it.each(cases)("are hidden: %s", (_name, args) => {
+    const shown = everything(JSON.stringify(args), "done");
+    expect(shown).not.toContain("zq7");
+    expect(shown).not.toContain("90817263");
+  });
+
+  it.each(cases)(
+    "are hidden at every point of the stream: %s",
+    (_name, args) => {
+      const raw = JSON.stringify(args);
+      for (let end = 1; end <= raw.length; end++) {
+        for (const status of ["generating", "errored"] as const) {
+          const shown = everything(raw.slice(0, end), status);
+          expect(shown, raw.slice(0, end)).not.toContain("zq7");
+          expect(shown, raw.slice(0, end)).not.toContain("908");
+        }
+      }
+    },
+  );
+
+  it("are hidden in Raw when nested and still arriving or cut off", () => {
+    for (const status of ["generating", "errored"] as const) {
+      const view = describeArguments(
+        call('{"env": {"DB_PASSWORD": "zq7sup', status),
+      );
+      expect(view.raw).not.toContain("zq7");
+      expect(view.raw).toContain('"DB_PASSWORD"');
+    }
+  });
+});

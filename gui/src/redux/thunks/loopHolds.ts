@@ -1,4 +1,7 @@
-import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
+import {
+  maskCommandForDisplay,
+  maskNamedForDisplay,
+} from "core/tools/permissions/displayMask";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import {
   itemBudgetNoteDue,
@@ -338,7 +341,8 @@ export function applyLoopHolds(
     // Shown to the person in the inbox: the masked text is what is stored
     const summary = heldCallSummary(
       maskCommandForDisplay(
-        p.displayValue || describeHeldCall(name, toolCallState.parsedArgs),
+        p.displayValue ||
+          describeHeldCall(name, maskNamedForDisplay(toolCallState.parsedArgs)),
       ),
     );
     const held = holdQuestion(

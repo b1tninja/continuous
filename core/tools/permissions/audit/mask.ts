@@ -1,6 +1,7 @@
 import { scanText } from "../../../util/secretScan";
 import { sha256Hex } from "../../../util/secretScan/sha256";
 import { looksSecret } from "../secretCommands";
+import { isSecretFieldName } from "../secretFields";
 
 /**
  * Masking for the audit trail (plans/reviewer-audit.md, section 6). Text is
@@ -26,6 +27,11 @@ export interface MaskResult {
 
 const mark = (kind: string) => `«masked:${kind}»`;
 const MASK_PREFIX = "«masked:";
+
+/** The words that stop a command, and the names a field is shown by. */
+function namesSecret(name: string, value: string): boolean {
+  return looksSecret(name) || isSecretFieldName(name, unquoted(value).v);
+}
 
 /** Credential shapes that are recognisable on their own */
 const SHAPES: [kind: string, re: RegExp][] = [
@@ -53,12 +59,15 @@ const HEADER =
 /** `scheme://user:password@host` */
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"']+:)([^\s/@"']+)(@)/gi;
 
-/** `"api_key": "value"` in a JSON argument */
-const JSON_PAIR = /("([^"\\]{1,60})"\s*:\s*)"((?:[^"\\]|\\.)*)"/g;
+/** `"api_key": "value"` in a JSON argument, its closing quote arrived or not */
+const JSON_PAIR = /("([^"\\]{1,60})"\s*:\s*)"((?:[^"\\]|\\.)*)(?:"|\\?$)/g;
 
-/** `NAME=value`, with the value quoted or bare */
+/**
+ * `NAME=value`, with the value quoted or bare. A quoted value whose closing
+ * quote has not arrived (a command still streaming) runs to the end.
+ */
 const ASSIGN =
-  /(\b[A-Za-z_][A-Za-z0-9_.-]*=)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s;&|"'`)]+)/g;
+  /(\b[A-Za-z_][A-Za-z0-9_.-]*=)("(?:[^"\\]|\\.)*(?:"|\\?$)|'[^']*(?:'|$)|[^\s;&|"'`)]+)/g;
 
 /** `$env:NAME = 'value'` and `${env:NAME} += "value"` (PowerShell) */
 export const PS_ENV_ASSIGN =
@@ -74,7 +83,14 @@ export const SETX =
 
 /** `--password hunter2`, `--api-key=x`, `-H` is handled by HEADER */
 const FLAG =
-  /(--[A-Za-z][A-Za-z0-9-]*)([= ]+)("[^"]*"|'[^']*'|[^\s"';&|-][^\s"';&|]*)/g;
+  /(--[A-Za-z][A-Za-z0-9-]*)([= ]+)("[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"';&|-][^\s"';&|]*)/g;
+
+/** `https://token@host`: a web address has no user name worth showing */
+const WEB_USERINFO = /(\bhttps?:\/\/)([^\s/?#:@"'«»*]+)(@)/gi;
+
+/** `curl -u user:password` */
+const CURL_USER =
+  /(\bcurl(?:\.exe)?\b[^\n|;&]*?\s(?:-u|--user|--proxy-user)(?:\s+|=)?["']?[^\s:"']+:)([^\s"'«]+)/g;
 
 /** `?token=abc&x=1` */
 const QUERY = /([?&])([A-Za-z0-9_.-]{1,40})=([^&\s"'#]+)/g;
@@ -122,15 +138,26 @@ export function maskText(text: string): MaskResult {
   );
 
   out = out.replace(URL_USERINFO, (m, head: string, pw: string, at: string) => {
-    if (alreadyMasked(pw)) return m;
+    // A user name that is itself a mask (`WEB_USERINFO`) ends in no password
+    if (alreadyMasked(pw) || head.includes(MASK_PREFIX)) return m;
     seen("url-password");
     return `${head}${mark("url-password")}${at}`;
+  });
+
+  out = out.replace(WEB_USERINFO, (_m, head: string, _u, at: string) => {
+    seen("url-password");
+    return `${head}${mark("url-password")}${at}`;
+  });
+
+  out = out.replace(CURL_USER, (_m, head: string) => {
+    seen("url-password");
+    return `${head}${mark("url-password")}`;
   });
 
   out = out.replace(
     JSON_PAIR,
     (m, head: string, key: string, value: string) => {
-      if (!looksSecret(key) || alreadyMasked(value)) return m;
+      if (!namesSecret(key, value) || alreadyMasked(value)) return m;
       seen("secret-field");
       return `${head}"${mark("secret-field")}"`;
     },
@@ -138,14 +165,14 @@ export function maskText(text: string): MaskResult {
 
   out = out.replace(ASSIGN, (m, head: string, value: string) => {
     const name = head.slice(0, -1);
-    if (!looksSecret(name) || alreadyMasked(value)) return m;
+    if (!namesSecret(name, value) || alreadyMasked(value)) return m;
     seen("secret-variable");
     const { q } = unquoted(value);
     return `${head}${q}${mark("secret-variable")}${q}`;
   });
 
   const maskNamed = (m: string, head: string, name: string, value: string) => {
-    if (!looksSecret(name) || alreadyMasked(value)) return m;
+    if (!namesSecret(name, value) || alreadyMasked(value)) return m;
     seen("secret-variable");
     const { q } = unquoted(value);
     return `${head}${q}${mark("secret-variable")}${q}`;
@@ -164,14 +191,14 @@ export function maskText(text: string): MaskResult {
   out = out.replace(SETX, maskNamed);
 
   out = out.replace(FLAG, (m, flag: string, sep: string, value: string) => {
-    if (!looksSecret(flag.slice(2)) || alreadyMasked(value)) return m;
+    if (!namesSecret(flag.slice(2), value) || alreadyMasked(value)) return m;
     seen("secret-flag");
     const { q } = unquoted(value);
     return `${flag}${sep}${q}${mark("secret-flag")}${q}`;
   });
 
   out = out.replace(QUERY, (m, lead: string, name: string, value: string) => {
-    if (!looksSecret(name) || alreadyMasked(value)) return m;
+    if (!namesSecret(name, value) || alreadyMasked(value)) return m;
     seen("secret-query");
     return `${lead}${name}=${mark("secret-query")}`;
   });

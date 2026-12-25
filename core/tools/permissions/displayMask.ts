@@ -1,6 +1,6 @@
 import { maskText } from "./audit/mask";
 import { maskAssignmentValues } from "./envMask";
-import { looksSecret } from "./secretCommands";
+import { secretItems, secretMembers, isSecretFieldName } from "./secretFields";
 
 /**
  * What a person is shown of a command or of a tool call's arguments, in an
@@ -55,26 +55,39 @@ export function maskArgsForDisplay<T>(value: T): T {
 /** What stands for the value of an argument whose name says it is a secret. */
 export const MASKED_FIELD = "«masked:secret-field»";
 
-/**
- * `maskArgsForDisplay`, also hiding a string under a name that says it is a
- * secret (`password`, `api_key`). The JSON text of the same arguments already
- * hides it, but a value shown on its own, without its name, does not.
- */
-export function maskNamedForDisplay<T>(value: T, name = ""): T {
-  if (typeof value === "string") {
-    return (value && name && looksSecret(name)
-      ? MASKED_FIELD
-      : maskArgsForDisplay(value)) as unknown as T;
-  }
+/** A leaf of a secret field: hidden whatever it is; nothing to show stays. */
+function hidden(value: unknown): unknown {
+  if (value === null || value === undefined || value === "") return value;
+  if (typeof value === "string" && value.startsWith("\u00abmasked:"))
+    return value;
+  return MASKED_FIELD;
+}
+
+function walk(value: unknown, secret: boolean): unknown {
   if (Array.isArray(value)) {
-    return value.map((v) => maskNamedForDisplay(v, name)) as unknown as T;
+    const flags = secretItems(value);
+    return value.map((v, i) => walk(v, secret || flags[i]));
   }
   if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = maskNamedForDisplay(v, k);
-    }
-    return out as T;
+    const members = Object.entries(value as Record<string, unknown>);
+    const flags = secretMembers(members);
+    // fromEntries defines the property, so a field named __proto__ stays one
+    return Object.fromEntries(
+      members.map(([k, v], i) => [k, walk(v, secret || flags[i])]),
+    );
   }
-  return value;
+  if (secret) return hidden(value);
+  return typeof value === "string" ? cached(value) : value;
+}
+
+/**
+ * What a person is shown of a tool call's arguments: `maskArgsForDisplay`,
+ * also hiding everything under a name that says it is a secret
+ * (`secretFields.ts`): strings, numbers, booleans, and every leaf of an object
+ * or a list. The shape and the names are kept. Every surface that shows
+ * arguments goes through this one, or through `maskJsonTextForDisplay` for
+ * their text.
+ */
+export function maskNamedForDisplay<T>(value: T, name = ""): T {
+  return walk(value, isSecretFieldName(name, value)) as T;
 }
