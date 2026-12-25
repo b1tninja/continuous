@@ -8,17 +8,16 @@ import { safeStderr, safeStdout } from "../init.js";
 import { services } from "../services/index.js";
 import { effortOfModel, onModelInUse } from "../services/modelInUse.js";
 import { getSessionUsage } from "../session.js";
-import { refusalCapReached } from "../stream/refusalCap.js";
-import type { StreamChatResponseOptions } from "../stream/streamChatResponse.js";
-import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
-import { hadUnhandledError } from "../util/errorState.js";
-import { getVersion } from "../version.js";
-
 import {
   TEXT_CALL_ASKED_MESSAGE,
   textCallTurn,
   unrunTextCallMessage,
 } from "../stream/leakedCallNudge.js";
+import { refusalCapReached } from "../stream/refusalCap.js";
+import type { StreamChatResponseOptions } from "../stream/streamChatResponse.js";
+import type { StreamCallbacks } from "../stream/streamChatResponse.types.js";
+import { hadUnhandledError } from "../util/errorState.js";
+import { getVersion } from "../version.js";
 
 import { classifyHeadlessFailure, HEADLESS_EXIT_CODES } from "./exitCodes.js";
 import {
