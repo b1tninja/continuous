@@ -13,6 +13,7 @@ const SKIP_LABELS: Record<string, string> = {
   duplicate: "already configured",
   disabled: "disabled in the source",
   invalid: "invalid entry",
+  "needs-attention": "needs attention",
   "unsupported-transport": "unsupported transport",
 };
 
@@ -23,7 +24,10 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
   const [sourcePath, setSourcePath] = useState(sources[0].path);
   const source = sources.find((s) => s.path === sourcePath) ?? sources[0];
   const importable = source.servers.filter((s) => s.status === "new");
-  const skipped = source.servers.filter((s) => s.status !== "new");
+  const stuck = source.servers.filter((s) => s.status === "needs-attention");
+  const skipped = source.servers.filter(
+    (s) => s.status !== "new" && s.status !== "needs-attention",
+  );
 
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [storeSecrets, setStoreSecrets] = useState(true);
@@ -46,6 +50,9 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
 
   const chosen = importable.filter((s) => !unchecked.has(s.name));
   const secretNames = chosen.flatMap((s) => s.secretNames);
+  const moves = chosen.flatMap((s) =>
+    s.moved.map((m) => `${s.name}: ${m.where} to ${m.secretName}`),
+  );
 
   function close() {
     dispatch(setShowDialog(false));
@@ -92,11 +99,19 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
           </p>
         )}
         {result.secretsStored.length > 0 && (
-          <p className="text-sm">
+          <p className="text-sm break-words">
             Stored {result.secretsStored.length} credential
-            {result.secretsStored.length === 1 ? "" : "s"}.
+            {result.secretsStored.length === 1 ? "" : "s"}:{" "}
+            {result.secretsStored.join(", ")}.
           </p>
         )}
+        {result.skipped
+          .filter((s) => s.reason === "needs-attention")
+          .map((s) => (
+            <p key={s.name} className="text-sm break-words text-warning">
+              Not imported, {s.name}: {s.detail}.
+            </p>
+          ))}
         {result.secretsPending.length > 0 && (
           <p className="text-sm text-warning">
             Still needs a value: {result.secretsPending.join(", ")}. Add them in
@@ -175,6 +190,12 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
         </p>
       )}
 
+      {stuck.map((s) => (
+        <p key={s.name} className="mt-2 text-xs break-words text-warning">
+          {s.name}: {s.detail}.
+        </p>
+      ))}
+
       {secretNames.length > 0 && (
         <div className="mt-3 text-sm">
           <p className="mb-1">
@@ -182,6 +203,11 @@ function ImportDialog({ sources }: { sources: McpImportPreviewSource[] }) {
             config.yaml. It will refer to them as{" "}
             <code>{"${{ secrets.NAME }}"}</code>.
           </p>
+          <ul className="mb-1 pl-4 text-xs break-words text-description">
+            {moves.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
           <label className="flex items-center gap-2">
             <input
               type="checkbox"

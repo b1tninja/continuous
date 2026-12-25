@@ -11,15 +11,20 @@ import { getConfigYamlPath } from "../util/paths";
 import { envFileHasValue, ensureSecretPlaceholder } from "../util/secretsFile";
 import { isValidSecretName } from "../util/unresolvedSecrets";
 
+import {
+  foreignVariablesIn,
+  looksLikeSecretValue,
+} from "./mcpWizard/valueHints";
 import { SecretStorageKind, storeSecret } from "./secretStorage";
 
 /*
   Import MCP servers from Cline (and Roo Code, which keeps the same format) into
   config.yaml, so servers do not have to be configured twice.
 
-  Secret values (env vars and headers that look like credentials) are never
-  written to config.yaml. They become `${{ secrets.NAME }}` references and the
-  values go to the secret store. The values also never reach the webview: the
+  Secret values (in env vars, headers and the address) are never written to
+  config.yaml. They become `${{ secrets.NAME }}` references and the values go
+  to the secret store; a server with a credential that cannot be moved is not
+  imported and says where it is. The values also never reach the webview: the
   preview lists only names, and the import re-reads the file in core.
 */
 
@@ -142,18 +147,29 @@ export interface PendingSecret {
   value: string;
 }
 
+/** A value taken out of the entry into the secret store, by place and name. */
+export interface MovedSecret {
+  where: string;
+  secretName: string;
+}
+
 export interface ConvertedServer {
   name: string;
   transport: McpTransport;
   /** Entry for `mcpServers`, with secrets already replaced by references. */
   yaml: Record<string, unknown>;
   secrets: PendingSecret[];
+  moved: MovedSecret[];
   /** `toolPermissions.allow` rules from Cline's alwaysAllow / autoApprove. */
   allowRules: string[];
 }
 
 export type SkipReason =
-  "duplicate" | "disabled" | "invalid" | "unsupported-transport";
+  | "duplicate"
+  | "disabled"
+  | "invalid"
+  | "needs-attention"
+  | "unsupported-transport";
 
 export interface SkippedServer {
   name: string;
@@ -193,6 +209,45 @@ function secretNameFor(server: string, key: string, taken: Set<string>) {
 }
 
 const ref = (name: string) => `\${{ secrets.${name} }}`;
+
+const URL_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*:[^/?#]*@/i;
+/** A query parameter named like a credential, whatever its value looks like. */
+const CREDENTIAL_PARAM = /key|token|secret|auth|passw/i;
+const SCHEME = /^(Bearer|Basic|Token)\s+(\S.*)$/i;
+
+function decoded(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * What in a url or its headers can be neither moved to a secret nor written
+ * as it stands. Names places and variables, never a value.
+ */
+function unmovable(url: string, headers: Record<string, string>): string[] {
+  const out: string[] = [];
+  if (URL_PASSWORD.test(url)) {
+    out.push(
+      "Could not move the user name and password in the address: a connection cannot use a password in the address. Add the server with Add MCP server and send it as an Authorization header",
+    );
+  }
+  for (const [where, text] of [
+    ["url", url],
+    ...Object.entries(headers).map(([k, v]) => [`header ${k}`, v]),
+  ]) {
+    for (const variable of foreignVariablesIn(text)) {
+      // A `:-default` can itself be a credential: only the name is shown
+      const name = variable.split(":-")[0];
+      out.push(
+        `Could not move ${where}: it reads \${${name}}, which this product does not fill in. Add the server with Add MCP server and enter the value there`,
+      );
+    }
+  }
+  return out;
+}
 
 function stringRecord(v: unknown): Record<string, string> | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
@@ -241,9 +296,11 @@ export function convertServer(
   }
 
   const secrets: PendingSecret[] = [];
-  const addSecret = (key: string, value: string) => {
+  const moved: MovedSecret[] = [];
+  const addSecret = (key: string, value: string, where: string) => {
     const secretName = secretNameFor(name, key, takenSecretNames);
     secrets.push({ name: secretName, value });
+    moved.push({ where, secretName });
     return secretName;
   };
 
@@ -263,7 +320,7 @@ export function convertServer(
       yaml.env = Object.fromEntries(
         Object.entries(env).map(([k, v]) => [
           k,
-          isSecretLike(k, v) ? ref(addSecret(k, v)) : v,
+          isSecretLike(k, v) ? ref(addSecret(k, v, `env ${k}`)) : v,
         ]),
       );
     }
@@ -272,26 +329,56 @@ export function convertServer(
     if (typeof e.url !== "string" || !e.url.trim()) {
       return { name, reason: "invalid", detail: "missing url" };
     }
+    const headers = stringRecord(e.headers) ?? {};
+    const attention = unmovable(e.url, headers);
+    if (attention.length) {
+      return {
+        name,
+        reason: "needs-attention",
+        detail: [...new Set(attention)].join("; "),
+      };
+    }
     // Credentials in the query string, such as ?api_key=...
-    yaml.url = e.url.replace(
-      /([?&])([^=&#]*(?:key|token|secret|auth|passw)[^=&#]*)=([^&#]+)/gi,
+    let url = e.url.replace(
+      /([?&])([^=&#]+)=([^&#]+)/g,
       (m, sep: string, key: string, value: string) =>
-        TEMPLATE.test(value) ? m : `${sep}${key}=${ref(addSecret(key, value))}`,
+        !TEMPLATE.test(value) &&
+        (CREDENTIAL_PARAM.test(key) ||
+          looksLikeSecretValue(key, decoded(value)))
+          ? `${sep}${key}=${ref(addSecret(key, value, `url parameter ${key}`))}`
+          : m,
     );
+    // A token that is a part of the path, such as a webhook address
+    url = url.replace(
+      /^([a-z]+:\/\/[^/?#]*)([^?#]*)/i,
+      (_m, origin: string, pathPart: string) =>
+        origin +
+        pathPart
+          .split("/")
+          .map((part) =>
+            !TEMPLATE.test(part) && looksLikeSecretValue("url", part)
+              ? ref(addSecret("url_token", part, "url path"))
+              : part,
+          )
+          .join("/"),
+    );
+    yaml.url = url;
     yaml.type = transport;
-    const headers = stringRecord(e.headers);
-    if (headers) {
+    if (Object.keys(headers).length) {
       const converted: Record<string, string> = {};
       for (const [k, v] of Object.entries(headers)) {
-        if (!isSecretLike(k, v)) {
+        // Keep the scheme (Bearer, Basic) in the file; only the token is secret
+        const scheme = SCHEME.exec(v);
+        const token = scheme ? scheme[2] : v;
+        const secret =
+          isSecretLike(k, v) ||
+          (!TEMPLATE.test(v) && looksLikeSecretValue(k, token));
+        if (!secret) {
           converted[k] = v;
           continue;
         }
-        // Keep the scheme (Bearer, Basic) in the file; only the token is secret
-        const scheme = /^(Bearer|Basic|Token)\s+(\S.*)$/i.exec(v);
-        converted[k] = scheme
-          ? `${scheme[1]} ${ref(addSecret(k, scheme[2]))}`
-          : ref(addSecret(k, v));
+        const moveTo = ref(addSecret(k, token, `header ${k}`));
+        converted[k] = scheme ? `${scheme[1]} ${moveTo}` : moveTo;
       }
       yaml.requestOptions = { headers: converted };
     }
@@ -310,7 +397,7 @@ export function convertServer(
     mcpRuleName(name, tool),
   );
 
-  return { name, transport, yaml, secrets, allowRules };
+  return { name, transport, yaml, secrets, moved, allowRules };
 }
 
 export function isSkipped(
@@ -365,6 +452,8 @@ export interface McpImportPreviewServer {
   detail?: string;
   /** Names of the secrets that would be created */
   secretNames: string[];
+  /** Where each of them is taken from */
+  moved: MovedSecret[];
   allowedToolCount: number;
 }
 
@@ -418,6 +507,7 @@ export function previewImport(
             transport: s.transport,
             status: "new",
             secretNames: s.secrets.map((x) => x.name),
+            moved: s.moved,
             allowedToolCount: s.allowRules.length,
           })),
           ...skipped.map((s): McpImportPreviewServer => ({
@@ -425,6 +515,7 @@ export function previewImport(
             status: s.reason,
             detail: s.detail,
             secretNames: [],
+            moved: [],
             allowedToolCount: 0,
           })),
         ],

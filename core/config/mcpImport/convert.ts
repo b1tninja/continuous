@@ -34,7 +34,7 @@ export function convertNeutral(
     if (n.attention.length > 0) {
       skipped.push({
         name: n.name,
-        reason: "invalid",
+        reason: "needs-attention",
         detail: n.attention.join("; "),
       });
       continue;
