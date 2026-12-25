@@ -1503,6 +1503,11 @@ export interface Usage {
   response?: {
     /** Why generation stopped: `tool_use`, `end_turn`, `max_tokens`, ... */
     stopReason?: string;
+    /**
+     * What happened and what to do about it, when the provider stopped the
+     * reply for a reason its stop reason does not say (Gemini's filters)
+     */
+    stopDetail?: string;
     /** The provider's own timing for the request (Bedrock `metrics.latencyMs`). */
     latencyMs?: number;
     /** An ID that identifies this call in the provider's logs and billing. */

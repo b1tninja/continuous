@@ -91,3 +91,34 @@ describe("the finish reason of an OpenAI-format reply", () => {
     expect(usage.response?.stopReason).toBe("content_filter");
   });
 });
+
+describe("an adapter's account of a stop", () => {
+  const usage = { prompt_tokens: 0, completion_tokens: 0 };
+  const choices = [{ index: 0, delta: {}, finish_reason: "content_filter" }];
+
+  it("is kept on the usage, streamed or not", async () => {
+    const streamed = await lastUsage([
+      chunk({ choices, usage, stopDetail: "why" }),
+    ]);
+    expect(streamed.response?.stopDetail).toBe("why");
+
+    const whole = await lastUsage(
+      [
+        {
+          id: "r1",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "content_filter",
+              message: { role: "assistant", content: "" },
+            },
+          ],
+          usage,
+          stopDetail: "why",
+        },
+      ],
+      false,
+    );
+    expect(whole.response?.stopDetail).toBe("why");
+  });
+});
