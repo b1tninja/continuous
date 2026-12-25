@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Usage } from "../..";
+import { llmToSerializedModelDescription } from "../../config/load";
 import { costOf } from "../../util/costOf";
 import { costMarkOf, costSince } from "../../util/loopCost";
+import Bedrock from "../llms/Bedrock";
 import { applyCrossRegionInference } from "../llms/bedrockHelpers";
 import { setBedrockPriceList } from "./bedrockPriceListPricing";
 import {
@@ -220,6 +222,77 @@ describe("a Bedrock request is priced by the ID that was sent", () => {
       ).toEqual(findModelPricing(model, undefined, sent));
     },
   );
+
+  it.each([
+    ["auto", "us-gov-west-1"],
+    ["auto", "us-east-1"],
+    ["us-gov", "us-gov-west-1"],
+  ])(
+    "expects the price of what %s sends from %s",
+    (crossRegionInference, region) => {
+      const model = "anthropic.claude-sonnet-4-6";
+      expect(
+        findModelPricing(
+          model,
+          undefined,
+          bedrockExpectedModelId({
+            provider: "bedrock",
+            model,
+            crossRegionInference,
+            region,
+          }),
+        ),
+      ).toEqual(
+        findModelPricing(
+          model,
+          undefined,
+          applyCrossRegionInference(model, crossRegionInference, region),
+        ),
+      );
+    },
+  );
+
+  it("gives the chat window the region the estimate needs", async () => {
+    const described = llmToSerializedModelDescription(
+      new Bedrock({
+        model: "anthropic.claude-sonnet-4-6",
+        region: "us-gov-west-1",
+      }),
+    );
+    expect(described.region).toBe("us-gov-west-1");
+  });
+
+  it("adds the premium to the built-in cache prices a downloaded list lacks", () => {
+    const model = "openai.gpt-daybreak-blue-5.6-sol";
+    const row = (kind: "input" | "output", usdPerMTok: number) => ({
+      model: "openai.gpt-daybreak-blue-5.6-sol",
+      kind,
+      tier: "standard" as const,
+      route: "in-region" as const,
+      usdPerMTok,
+      usagetype: `USE1-${kind}`,
+    });
+    setBedrockPriceList({
+      schemaVersion: 1,
+      region: "us-east-1",
+      source: "test",
+      fetchedAt: "2026-12-20T00:00:00Z",
+      rows: [row("input", 4.4), row("output", 22)],
+    });
+    const cost = calculateRequestCost(
+      "bedrock",
+      model,
+      {
+        promptTokens: 0,
+        completionTokens: 0,
+        promptTokensDetails: { cachedTokens: 100_000 },
+        response: { sentModelId: model },
+      },
+      { community: false },
+    );
+    expect(cost?.breakdown).toContain("cache prices from the built-in table");
+    expect(cost?.cost).toBeCloseTo(0.044, 8);
+  });
 
   it("expects no Bedrock ID for another provider", () => {
     expect(

@@ -14,13 +14,16 @@ import { handleLLMError } from "./util/errorHandling";
 import { HeldMessage, WebviewOutbox } from "./webviewOutbox";
 
 /**
- * Questions about what is on screen. A page that is still loading shows
- * nothing, so they are answered at once rather than held.
+ * Questions about what is on screen. They are never held: a later answer would
+ * describe another moment. A page is on screen before it says `gui/ready` (it
+ * loads the config first), so one that has not is still asked, briefly.
  */
 const ON_SCREEN_QUERIES: string[] = [
   "isContinueInputFocused",
   "getWebviewHistoryLength",
 ];
+/** How long a page that has not said it listens gets to answer one. */
+const ON_SCREEN_ANSWER_MS = 1_000;
 
 export class VsCodeWebviewProtocol implements IMessenger<
   FromWebviewProtocol,
@@ -94,6 +97,26 @@ export class VsCodeWebviewProtocol implements IMessenger<
         disposable?.dispose();
       }
     });
+    return disposable;
+  }
+
+  /** Posts a question now; undefined when the page does not answer soon. */
+  private askUnready(message: HeldMessage): void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const [resolve] = message.resolvers;
+    const disposable = this.deliver({
+      ...message,
+      resolvers: [
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+      ],
+    });
+    timer = setTimeout(() => {
+      disposable?.dispose();
+      resolve(undefined);
+    }, ON_SCREEN_ANSWER_MS);
   }
 
   get webview(): vscode.Webview | undefined {
@@ -235,9 +258,11 @@ export class VsCodeWebviewProtocol implements IMessenger<
       const webview = this.webview;
       if (webview && this.readyWebviews.has(webview)) {
         this.deliver(message);
+      } else if (webview && ON_SCREEN_QUERIES.includes(messageType)) {
+        this.askUnready(message);
       } else if (
-        (!webview && !retry) ||
-        ON_SCREEN_QUERIES.includes(messageType)
+        !webview &&
+        (!retry || ON_SCREEN_QUERIES.includes(messageType))
       ) {
         resolve(undefined as ToWebviewProtocol[T][1]);
       } else {
