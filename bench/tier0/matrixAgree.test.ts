@@ -43,6 +43,21 @@ const PRICED_BY_I39 = [
   "gemma3-27b",
 ];
 
+/**
+ * The measured rows priced from BEDROCK_PRICING before rows carried their own
+ * date: the date in matrix.yaml's header is theirs. Closed list: any other row
+ * priced from the table says when the price was read in its `source`.
+ */
+const DATED_BY_HEADER = new Set<string>([
+  "qwen3-32b",
+  "qwen3-coder-30b",
+  "qwen3-coder-next",
+  "mistral-large-3",
+  "deepseek-v32",
+  "gpt-oss-120b",
+  "kimi-k25",
+]);
+
 /** Rows whose model id no preset pattern matches today. A new unmatched row fails the test. */
 const NO_PRESET = new Set<string>([]);
 
@@ -106,13 +121,13 @@ describe("the model matrix", () => {
     }
   });
 
-  it("says when the price was read on every row priced after the table's first reading", () => {
-    for (const id of PRICED_BY_I39) {
-      const row = rows.find((r) => r.id === id);
-      expect(String(row?.price?.source ?? ""), id).toMatch(
-        /read \d{4}-\d{2}-\d{2}/,
-      );
-    }
+  it("says when the price was read on every table-priced row the header's date does not cover", () => {
+    const undated = rows
+      .filter((r) => String(r.price?.source ?? "").includes("BEDROCK_PRICING"))
+      .filter((r) => !DATED_BY_HEADER.has(r.id))
+      .filter((r) => !/read \d{4}-\d{2}-\d{2}/.test(r.price.source))
+      .map((r) => r.id);
+    expect(undated).toEqual([]);
   });
 
   it("keeps the unpriced list to rows that exist", () => {

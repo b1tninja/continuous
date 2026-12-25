@@ -296,7 +296,7 @@ models:
       {
         input: 0.15,
         output: 0.6,
-        source: calculateRequestCost.ts (BEDROCK_PRICING),
+        source: "calculateRequestCost.ts (BEDROCK_PRICING), AWS Price List read 2026-11-08",
       }
     efforts: [low, medium, high]
     effort: openai-effort
