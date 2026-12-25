@@ -148,8 +148,13 @@ function runs(sub: string[], ...want: string[]): boolean {
  * and `C:\\Program Files\\GitHub CLI\\gh.exe auth token` are seen too.
  */
 export function credentialCommandLabel(words: string[]): string | undefined {
+  // The first place a program is named is followed by every word a later one
+  // is, so reading it again finds nothing and costs the whole command again
+  const read = new Set<string>();
   for (let i = 0; i < words.length; i++) {
     const program = programOf(words[i]);
+    if (read.has(program)) continue;
+    read.add(program);
     const args = words.slice(i + 1);
     const sub = subcommands(args);
     let what: string | undefined;

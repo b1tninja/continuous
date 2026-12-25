@@ -27,11 +27,15 @@ type ParsedToken = string | ShellOperator | GlobPattern | CommentToken;
  *
  * @param basePolicy The base policy configured for the tool
  * @param command The command string to evaluate
+ * @param followSubstitutions False for a command taken out of a substitution:
+ * the list it came from already holds every substitution nested in it, and
+ * following them again doubles the work at each level
  * @returns The security policy to apply: 'disabled', 'allowedWithPermission', or 'allowedWithoutPermission'
  */
 export function evaluateTerminalCommandSecurity(
   basePolicy: ToolPolicy,
   command: string | null | undefined,
+  followSubstitutions = true,
 ): ToolPolicy {
   // If tool is already disabled, keep it disabled
   if (basePolicy === "disabled") {
@@ -72,6 +76,7 @@ export function evaluateTerminalCommandSecurity(
           tokens,
           basePolicy,
           trimmedLine,
+          followSubstitutions,
         );
 
         // Track the most restrictive policy
@@ -93,7 +98,12 @@ export function evaluateTerminalCommandSecurity(
     const tokens = parse(normalizedCommand);
 
     // Evaluate security of the parsed tokens
-    return evaluateTokensSecurity(tokens, basePolicy, normalizedCommand);
+    return evaluateTokensSecurity(
+      tokens,
+      basePolicy,
+      normalizedCommand,
+      followSubstitutions,
+    );
   } catch (error) {
     // If parsing fails, be conservative and require permission
     console.error("Failed to parse command:", error);
@@ -129,6 +139,7 @@ function evaluateTokensSecurity(
   tokens: ParsedToken[],
   basePolicy: ToolPolicy,
   originalCommand: string,
+  followSubstitutions: boolean,
 ): ToolPolicy {
   // Check for empty strings that might indicate variable expansion
   const hasEmptyStrings = tokens.some((t) => typeof t === "string" && t === "");
@@ -148,13 +159,19 @@ function evaluateTokensSecurity(
         tokens,
         basePolicy,
         originalCommand,
+        followSubstitutions,
       );
 
       // 2. Evaluate without empty strings
       const tokensWithoutEmpty = tokens.filter((t) => t !== "");
       const policyWithoutEmpty =
         tokensWithoutEmpty.length > 0
-          ? evaluateTokens(tokensWithoutEmpty, basePolicy, originalCommand)
+          ? evaluateTokens(
+              tokensWithoutEmpty,
+              basePolicy,
+              originalCommand,
+              followSubstitutions,
+            )
           : basePolicy;
 
       // Variable expansion always requires at least permission
@@ -167,7 +184,12 @@ function evaluateTokensSecurity(
   }
 
   // Normal evaluation for commands without variable expansion
-  return evaluateTokens(tokens, basePolicy, originalCommand);
+  return evaluateTokens(
+    tokens,
+    basePolicy,
+    originalCommand,
+    followSubstitutions,
+  );
 }
 
 /**
@@ -177,6 +199,7 @@ function evaluateTokens(
   tokens: ParsedToken[],
   basePolicy: ToolPolicy,
   originalCommand: string,
+  followSubstitutions: boolean,
 ): ToolPolicy {
   let mostRestrictivePolicy = basePolicy;
   let currentCommand: string[] = [];
@@ -245,9 +268,15 @@ function evaluateTokens(
   // Also check for command substitution in the original command
   // (shell-quote doesn't parse these as separate tokens)
   if (hasCommandSubstitution(originalCommand)) {
-    const substitutedCommands = extractSubstitutedCommands(originalCommand);
+    const substitutedCommands = followSubstitutions
+      ? extractSubstitutedCommands(originalCommand)
+      : [];
     for (const subCmd of substitutedCommands) {
-      const nestedPolicy = evaluateTerminalCommandSecurity(basePolicy, subCmd);
+      const nestedPolicy = evaluateTerminalCommandSecurity(
+        basePolicy,
+        subCmd,
+        false,
+      );
       mostRestrictivePolicy = getMostRestrictive(
         mostRestrictivePolicy,
         nestedPolicy,
