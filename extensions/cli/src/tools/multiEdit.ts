@@ -20,7 +20,7 @@ import {
 } from "../telemetry/utils.js";
 
 import { validateAndResolveFilePath } from "./edit.js";
-import { readFileTool } from "./readFile.js";
+import { noteFileEdited, readFileTool } from "./readFile.js";
 import { Tool } from "./types.js";
 import { wroteOutsideResult } from "./workspaceBoundary.js";
 import { generateDiff } from "./writeFile.js";
@@ -46,7 +46,7 @@ export const multiEditTool: Tool = {
     read: readFileTool.name,
     create: "Write",
   })}
-- The call fails if you have not read the file with ${readFileTool.name} in this session. The file must already exist. An empty old_string in the first edit inserts at the beginning of the file.
+- The call fails if you have neither read the file with ${readFileTool.name} nor written it with Write in this session. The file must already exist. An empty old_string in the first edit inserts at the beginning of the file.
 - file_path is absolute (preferred) or relative to the working directory.`,
   parameters: {
     type: "object",
@@ -113,6 +113,7 @@ export const multiEditTool: Tool = {
       checkpointBeforeWrite(args.file_path);
       writeFileAtomicSync(args.file_path, args.newContent);
       checkpointAfterWrite(args.file_path, args.newContent);
+      noteFileEdited(args.file_path, args.newContent);
 
       // Get lines for telemetry
       const { added, removed } = calculateLinesOfCodeDiff(
