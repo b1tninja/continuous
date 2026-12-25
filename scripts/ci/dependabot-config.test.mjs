@@ -87,3 +87,19 @@ test("every ignore entry names a dependency", () => {
     }
   }
 });
+
+// The job that runs this file installs the root package only, so a package that is there
+// just because some other dependency lists it can disappear with that dependency's next release.
+test("every package this file imports is declared in the root package.json", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const { devDependencies } = JSON.parse(read("../../package.json"));
+  const imported = [
+    ...read(import.meta.url).matchAll(/^import .* from "([^"]+)";$/gm),
+  ]
+    .map((match) => match[1])
+    .filter((name) => !name.startsWith("node:"));
+  assert.ok(imported.includes("yaml"));
+  for (const name of imported) {
+    assert.ok(name in devDependencies, `${name} is not a root devDependency`);
+  }
+});
