@@ -12,7 +12,7 @@ import { logger } from "../util/logger.js";
 import { userNotice } from "../util/userNotice.js";
 
 import { projectHooksChangedSinceLoad } from "./hookConfig.js";
-import { BLOCKING_EVENTS } from "./types.js";
+import { BLOCKING_EVENTS, HOOKS_NOT_RUN } from "./types.js";
 import type {
   HookEventResult,
   HookInput,
@@ -92,6 +92,17 @@ function isHookServiceReady(): boolean {
 let syncedGeneration: number | undefined;
 /** The last reload left the project's hooks out because they had changed. */
 let projectHooksDropped = false;
+/** The changed content the person was last told about, until it is settled. */
+let noticedContent: string | undefined;
+let noticeCount = 0;
+
+/** For tests. */
+export function resetProjectHooksSync(): void {
+  syncedGeneration = undefined;
+  projectHooksDropped = false;
+  noticedContent = undefined;
+  noticeCount = 0;
+}
 
 /** The folder the hook service loaded its settings for. */
 function hookServiceCwd(): string {
@@ -141,10 +152,12 @@ async function fireChecked(input: HookInput): Promise<HookEventResult> {
       // The service may still hold hooks that are no longer trusted.
       logger.warn("Could not reload hooks after a change:", error);
       const detail = error instanceof Error ? error.message : String(error);
+      const lead =
+        input.hook_event_name === "UserPromptSubmit" ? `${HOOKS_NOT_RUN} ` : "";
       return canBlock
         ? {
             blocked: true,
-            blockReason: `Hooks changed and could not be reloaded (${detail}). The action was blocked because hooks fail closed. Fix the hook settings files, or start with --safe to run without hooks.`,
+            blockReason: `${lead}Hooks changed and could not be reloaded (${detail}). The action was blocked because hooks fail closed. Fix the hook settings files, or start with --safe to run without hooks.`,
             results: [],
           }
         : NOOP_RESULT;
@@ -153,23 +166,33 @@ async function fireChecked(input: HookInput): Promise<HookEventResult> {
     syncedGeneration = check.generation;
     projectHooksDropped = check.changed;
   }
-  if (!check.changed) return services.hooks.fireEvent(input);
+  if (!check.changed) {
+    noticedContent = undefined;
+    return services.hooks.fireEvent(input);
+  }
 
   const where = check.files.length
     ? ` (${check.files.join(", ")}, or a script run from there)`
     : "";
-  userNotice(
-    `This project's hooks changed after they were trusted${where}, so they are not running, and tool calls and prompts are blocked until that is settled. Put the trusted content back, or review the change with \`continuous hooks\` and accept it with \`continuous hooks trust\`. If the hooks were removed on purpose, start a new session.`,
-    `project-hooks-changed:${cwd}`,
-  );
-  if (canBlock) {
-    return {
-      blocked: true,
-      blockReason: `This project's hooks changed since they were trusted${where}. They were not run, and the action was blocked because hooks fail closed. Calling again will not help: the person has to put the trusted content back, or review the change and run \`continuous hooks trust\`.`,
-      results: [],
-    };
+  const scripts = check.scripts.length
+    ? ` Changed script files: ${check.scripts.join(", ")}. If a hook writes one of them itself, have it write outside the project instead.`
+    : "";
+  const settle =
+    "put the trusted content back, or review the change with `continuous hooks` and accept it with `continuous hooks trust`";
+  if (noticedContent !== check.content) {
+    noticedContent = check.content;
+    userNotice(
+      `This project's hooks changed after they were trusted${where}, so they are not running, and tool calls and prompts are blocked until that is settled. To settle it, ${settle}. If the hooks were removed on purpose, start a new session.${scripts}`,
+      `project-hooks-changed:${cwd}:${++noticeCount}`,
+    );
   }
-  return services.hooks.fireEvent(input);
+  if (!canBlock) return services.hooks.fireEvent(input);
+  // A prompt's reason is read by the person, any other by the model.
+  const blockReason =
+    input.hook_event_name === "UserPromptSubmit"
+      ? `${HOOKS_NOT_RUN} This project's hooks changed since they were trusted${where}, and prompts are held because hooks fail closed. To go on, ${settle} (from another terminal), then send your message. If the hooks were removed on purpose, start a new session.${scripts}`
+      : `This project's hooks changed since they were trusted${where}. They were not run, and the action was blocked because hooks fail closed. Calling again will not help: the person has to ${settle}.${scripts}`;
+  return { blocked: true, blockReason, results: [] };
 }
 
 // ---------------------------------------------------------------------------

@@ -33,6 +33,7 @@ import {
   listProjectHandlers,
   projectKey,
   realPath,
+  scriptDigests,
 } from "./hookTrust.js";
 import type { ProjectHookFile } from "./hookTrust.js";
 import { READ_CLAUDE_SETTINGS_KEY } from "./types.js";
@@ -263,6 +264,7 @@ interface ProjectHooksLock {
   homeDir: string | undefined;
   fingerprint: string;
   files: Map<string, string>;
+  scripts: Map<string, string>;
 }
 
 const projectHookLocks = new Map<string, ProjectHooksLock>();
@@ -284,6 +286,16 @@ function fileFingerprints(
   );
 }
 
+/** Keys whose value is not the same on both sides. */
+function differing(
+  before: Map<string, string>,
+  now: Map<string, string>,
+): string[] {
+  return [...new Set([...before.keys(), ...now.keys()])].filter(
+    (key) => before.get(key) !== now.get(key),
+  );
+}
+
 function lockProjectHooks(
   cwd: string,
   homeDir: string | undefined,
@@ -297,6 +309,7 @@ function lockProjectHooks(
     homeDir,
     fingerprint,
     files: fileFingerprints(cwd, files),
+    scripts: scriptDigests(cwd, files),
   });
   lockGeneration++;
 }
@@ -313,6 +326,10 @@ export interface ProjectHooksChange {
    * away. A file is also listed when a script one of its commands runs changed.
    */
   files: string[];
+  /** Script files, relative to the project, that changed, appeared or went away. */
+  scripts: string[];
+  /** The content as it is now, when it differs: one value per distinct change. */
+  content?: string;
   /** Differs from an earlier answer when a load applied other content since. */
   generation: number;
 }
@@ -328,17 +345,24 @@ export function projectHooksChangedSinceLoad(
   homeDir?: string,
 ): ProjectHooksChange {
   const lock = projectHookLocks.get(lockKey(cwd, homeDir));
-  if (!lock) return { changed: false, files: [], generation: lockGeneration };
+  const unchanged = () => ({
+    changed: false,
+    files: [],
+    scripts: [],
+    generation: lockGeneration,
+  });
+  if (!lock) return unchanged();
   // A file that no longer parses is left out here, so it counts as changed.
   const current = getProjectHookFiles(lock.cwd, lock.homeDir);
-  if (fingerprintProjectHooks(lock.cwd, current) === lock.fingerprint) {
-    return { changed: false, files: [], generation: lockGeneration };
-  }
-  const now = fileFingerprints(lock.cwd, current);
-  const files = [...new Set([...lock.files.keys(), ...now.keys()])].filter(
-    (file) => lock.files.get(file) !== now.get(file),
-  );
-  return { changed: true, files, generation: lockGeneration };
+  const content = fingerprintProjectHooks(lock.cwd, current);
+  if (content === lock.fingerprint) return unchanged();
+  return {
+    changed: true,
+    files: differing(lock.files, fileFingerprints(lock.cwd, current)),
+    scripts: differing(lock.scripts, scriptDigests(lock.cwd, current)),
+    content,
+    generation: lockGeneration,
+  };
 }
 
 /** For tests. */

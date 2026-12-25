@@ -13,12 +13,14 @@ import * as path from "path";
 import { removeTestTempDir, testTempDir } from "core/util/testTempDir.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { classifyHeadlessFailure } from "../headless/exitCodes.js";
 import { resetUserNotices } from "../util/userNotice.js";
 
 import {
   firePostToolUse,
   firePreToolUse,
   fireUserPromptSubmit,
+  resetProjectHooksSync,
 } from "./fireHook.js";
 import {
   getClaudeUserSettingsPath,
@@ -32,6 +34,10 @@ import {
   setTrustProjectHooksForRun,
   trustProject,
 } from "./hookTrust.js";
+import {
+  describePromptBlocked,
+  runUserPromptSubmitHooks,
+} from "./promptHook.js";
 
 const h = vi.hoisted(() => ({
   home: "",
@@ -137,6 +143,7 @@ beforeEach(() => {
   expect(getClaudeUserSettingsPath().startsWith(h.home)).toBe(true);
   setTrustProjectHooksForRun(false);
   resetProjectHooksLock();
+  resetProjectHooksSync?.();
   resetUserNotices();
   h.services.hooks = undefined;
   stderr = [];
@@ -165,10 +172,15 @@ describe.each<TrustMode>(["stored trust", "--trust-project-hooks"])(
       "runs the trusted hook while nothing changed",
       async () => {
         await start(mode);
+        const reload = vi.spyOn(
+          h.services.hooks as HookService,
+          "reloadConfig",
+        );
         const result = await firePreToolUse("Bash", {}, "t1");
         expect(result.blocked).toBe(false);
         expect(ran()).toEqual(["project-v1"]);
         expect(notices()).toEqual([]);
+        expect(reload).not.toHaveBeenCalled();
       },
       TIMEOUT,
     );
@@ -270,6 +282,73 @@ describe.each<TrustMode>(["stored trust", "--trust-project-hooks"])(
         expect(result.blocked).toBe(false);
         expect(ran()).toEqual(["project-v2"]);
         expect(projectHooksChangedSinceLoad(project).changed).toBe(false);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "keeps running a hook whose output is redirected into the project",
+      async () => {
+        write(script(), 'console.log("ran");');
+        const command = "node scripts/guard.js >> .continue/hook.log";
+        writeProjectSettings(command);
+        if (mode === "stored trust") trustProject(project, fingerprint());
+        else setTrustProjectHooksForRun(true);
+        await startService();
+
+        for (const id of ["t1", "t2", "t3"]) {
+          expect((await firePreToolUse("Bash", {}, id)).blocked).toBe(false);
+        }
+        const out = path.join(project, ".continue", "hook.log");
+        expect(fs.readFileSync(out, "utf-8").match(/ran/g)).toHaveLength(3);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "names the changed script and says to move a hook's own output",
+      async () => {
+        await start(mode);
+        write(script(), logs("project-v2"));
+        const result = await firePreToolUse("Bash", {}, "t1");
+        expect(result.blockReason).toContain("scripts/guard.js");
+        expect(result.blockReason).toContain("outside the project");
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "tells the person about each later change too",
+      async () => {
+        await start(mode);
+        write(script(), logs("project-v2"));
+        await firePreToolUse("Bash", {}, "t1");
+        write(script(), logs("project-v1"));
+        await firePreToolUse("Bash", {}, "t2");
+        write(script(), logs("project-v2"));
+        await firePreToolUse("Bash", {}, "t3");
+        expect(notices()).toHaveLength(2);
+        write(script(), logs("project-v3"));
+        await firePreToolUse("Bash", {}, "t4");
+        await firePreToolUse("Bash", {}, "t5");
+        expect(notices()).toHaveLength(3);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "tells the person their prompt was held without saying a hook blocked it",
+      async () => {
+        await start(mode);
+        write(script(), logs("project-v2"));
+        const outcome = await runUserPromptSubmitHooks("hello");
+        const shown = describePromptBlocked(outcome.blockedReason!);
+        expect(shown).toMatch(/^Your message was not sent: /);
+        expect(shown).not.toContain("a hook blocked it");
+        expect(shown).not.toContain("the person");
+        expect(shown).not.toContain("Calling again");
+        expect(shown).toContain("continuous hooks trust");
+        expect(classifyHeadlessFailure(new Error(shown)).kind).toBe("refused");
       },
       TIMEOUT,
     );
