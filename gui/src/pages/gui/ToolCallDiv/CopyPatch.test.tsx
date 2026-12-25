@@ -32,6 +32,20 @@ const PATCH =
 const patchButton = () =>
   screen.queryByRole("button", { name: "Copy as patch" });
 
+const edit = {
+  relativeFilePath: "src/a.ts",
+  changes: "// ... existing code ...\n2",
+  toolCallId: "call-1",
+  historyIndex: 0,
+};
+
+const applied = {
+  streamId: "s",
+  toolCallId: "call-1",
+  filepath: `${ROOT}/src/a.ts`,
+  originalFileContent: "one\r\ntwo\r\n",
+};
+
 describe("Copy as patch", () => {
   beforeEach(() => clearKeptOpenState());
 
@@ -180,5 +194,73 @@ describe("Copy as patch", () => {
     });
     expect(patchButton()).toBeNull();
     expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+  });
+
+  // VS Code's vertical diff keeps the removed lines in the document until
+  // the person accepts, and "done" carries that text
+  it("is not offered while the diff waits to be accepted or rejected", async () => {
+    const { store } = await renderWithProviders(<EditFile {...edit} />, {
+      mockIdeMessenger: messenger(),
+    });
+    await act(async () => {
+      store.dispatch(
+        updateApplyState({
+          ...applied,
+          status: "done",
+          fileContent: "one\r\ntwo\r\n2\r\n",
+        }),
+      );
+    });
+    expect(patchButton()).toBeNull();
+    // Accepting one block of several keeps "done" with a half-resolved text
+    await act(async () => {
+      store.dispatch(
+        updateApplyState({ streamId: "s", fileContent: "one\r\n2\r\n3" }),
+      );
+    });
+    expect(patchButton()).toBeNull();
+  });
+
+  it("copies a file edit_existing_file created as a new file", async () => {
+    const { user, store } = await renderWithProviders(<EditFile {...edit} />, {
+      mockIdeMessenger: messenger(),
+    });
+    const created = { ...applied, originalFileContent: "" };
+    await act(async () => {
+      store.dispatch(
+        updateApplyState({
+          ...created,
+          status: "streaming",
+          createsFile: true,
+          fileContent: "sketch",
+        }),
+      );
+      // Later updates do not repeat the flag
+      store.dispatch(
+        updateApplyState({
+          streamId: "s",
+          status: "closed",
+          fileContent: "a\n",
+        }),
+      );
+    });
+    await user.click(patchButton()!);
+    await screen.findByRole("button", { name: "Copied" });
+    expect(await navigator.clipboard.readText()).toBe(
+      "diff --git a/src/a.ts b/src/a.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/a.ts\n@@ -0,0 +1,1 @@\n+a\n",
+    );
+
+    // Rejected: nothing was created, so there is nothing to copy
+    await act(async () => {
+      store.dispatch(
+        updateApplyState({
+          streamId: "s",
+          status: "closed",
+          rejected: true,
+          fileContent: "",
+        }),
+      );
+    });
+    expect(patchButton()).toBeNull();
   });
 });

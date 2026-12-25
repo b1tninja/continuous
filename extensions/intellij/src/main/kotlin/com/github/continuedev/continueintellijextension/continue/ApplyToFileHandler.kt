@@ -23,7 +23,8 @@ class ApplyToFileHandler(
     private val ide: IDE,
     private val params: ApplyToFileParams,
     private val editorUtils: EditorUtils?,
-    private val diffStreamService: DiffStreamService
+    private val diffStreamService: DiffStreamService,
+    private val createsFile: Boolean = false
 ) {
 
     // Store the original file content before applying changes
@@ -101,9 +102,11 @@ class ApplyToFileHandler(
             status = status.status,
             numDiffs = numDiffs,
             filepath = params.filepath,
-            fileContent = params.text,
+            // A closed edit reports the file as it is, not the text that was asked for
+            fileContent = if (status == ApplyStateStatus.CLOSED) editorUtils?.getDocumentText() ?: params.text else params.text,
             originalFileContent = originalFileContent,
-            toolCallId = params.toolCallId.toString()
+            toolCallId = params.toolCallId.toString(),
+            createsFile = createsFile.takeIf { it }
         )
 
         project.getBrowser()?.sendToWebview("updateApplyState", payload)
@@ -166,6 +169,9 @@ class ApplyToFileHandler(
         suspend fun apply(
             project: Project, continuePluginService: ContinuePluginService, ide: IDE, params: ApplyToFileParams
         ) {
+            // Asked before the editor is opened, which creates a missing file
+            val createsFile = !params.filepath.isNullOrEmpty() && !ide.fileExists(params.filepath)
+
             // The agent is applying an edit: show the file, never take the keyboard
             val editorUtils =
                 if (EditorUtils.editorFileExist(params.filepath)) EditorUtils.getOrOpenEditor(project, params.filepath, focus = false)
@@ -174,7 +180,7 @@ class ApplyToFileHandler(
             val diffStreamService = project.service<DiffStreamService>()
 
             val handler = ApplyToFileHandler(
-                project, continuePluginService, ide, params, editorUtils, diffStreamService
+                project, continuePluginService, ide, params, editorUtils, diffStreamService, createsFile
             )
 
             handler.handleApplyToFile()

@@ -3302,6 +3302,11 @@ export interface ApplyState {
   filepath?: string;
   fileContent?: string;
   originalFileContent?: string;
+  /**
+   * The edit is of a file that did not exist: its empty originalFileContent
+   * is not that of an empty file. Sent with the first update only.
+   */
+  createsFile?: boolean;
   toolCallId?: string;
   autoFormattingDiff?: string;
   /** With status "closed": the person rejected the diff, so the file is as it was. */

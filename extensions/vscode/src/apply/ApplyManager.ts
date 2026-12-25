@@ -71,18 +71,20 @@ export class ApplyManager {
       text: originalFileContent,
     };
 
+    const isNewFile = pendingFilepathForEditor(stamp.uri) !== undefined;
+
     await this.webviewProtocol.request("updateApplyState", {
       streamId,
       status: "streaming",
       fileContent: text,
       originalFileContent,
       toolCallId,
+      ...(isNewFile ? { createsFile: true } : {}),
     });
 
     this.throwIfStale(editor, stamp);
 
     const hasExistingDocument = !!originalFileContent.trim();
-    const isNewFile = pendingFilepathForEditor(stamp.uri) !== undefined;
     if (!hasExistingDocument && !isNewFile) {
       await this.handleEmptyDocument(editor, text, streamId, toolCallId);
     } else if (isSearchAndReplace || isNewFile) {

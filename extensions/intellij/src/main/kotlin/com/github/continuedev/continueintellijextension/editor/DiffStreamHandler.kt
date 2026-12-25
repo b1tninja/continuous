@@ -62,7 +62,8 @@ class DiffStreamHandler(
             status = status.status,
             numDiffs = diffBlocks.size,
             filepath = virtualFile?.url,
-            fileContent = "not implemented",
+            // Only a closed diff has a file to report: the GUI keeps what it had otherwise
+            fileContent = if (status == ApplyStateStatus.CLOSED) editor.document.immutableCharSequence.toString() else null,
             toolCallId = toolCallId
         )
 

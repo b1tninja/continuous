@@ -1818,6 +1818,7 @@ export const sessionSlice = createSlice({
         applyState.fileContent = payload.fileContent ?? applyState.fileContent;
         applyState.originalFileContent =
           payload.originalFileContent ?? applyState.originalFileContent;
+        applyState.createsFile = payload.createsFile ?? applyState.createsFile;
       }
 
       if (payload.status === "done") {

@@ -295,7 +295,8 @@ data class ApplyState(
     val filepath: String? = null,
     val fileContent: String? = null,
     val originalFileContent: String? = null,
-    val toolCallId: String? = null
+    val toolCallId: String? = null,
+    val createsFile: Boolean? = null
 )
 
 data class HighlightedCodePayload(
