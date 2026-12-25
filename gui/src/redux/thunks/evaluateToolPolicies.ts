@@ -639,16 +639,20 @@ export async function evaluateToolPolicies(
         },
       }),
     );
+    // A call refused for a secret is listed without its own text, which holds it
+    const holdsSecret = blockedSource === "web-secret";
     dispatch(
       addBlockedCall({
         id: toolCallState.toolCallId,
         toolName: toolCallState.toolCall.function.name,
-        summary: displayValue || toolCallState.toolCall.function.name,
+        summary:
+          (!holdsSecret && displayValue) ||
+          toolCallState.toolCall.function.name,
         source: blockedSource,
         ...(reason ? { reason } : {}),
         ...(category ? { category } : {}),
         ...(protection ? { protection } : {}),
-        parsedArgs: toolCallState.parsedArgs ?? {},
+        parsedArgs: holdsSecret ? {} : (toolCallState.parsedArgs ?? {}),
         at: Date.now(),
       }),
     );

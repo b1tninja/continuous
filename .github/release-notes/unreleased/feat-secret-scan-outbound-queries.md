@@ -5,3 +5,4 @@
 ## Behaviour changes
 
 - The IDGAF preset turns the new switch off, so it now also sends a fetch URL that carries a key, which was refused before. Turn the switch back on to keep that refusal.
+- The new switch is on after upgrading, also if you picked IDGAF earlier: the permissions then show as custom until you pick IDGAF again or turn the switch off.

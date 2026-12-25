@@ -49,6 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -99,6 +100,39 @@ describe("search_web", () => {
   });
 });
 
+describe("search_web and this machine's environment", () => {
+  const search = (query: string) =>
+    searchWebImpl({ query }, extras("search_web"));
+
+  it("sends ordinary terms that are the value of a setting or a plain word", async () => {
+    vi.stubEnv("ANTHROPIC_MODEL", "claude-sonnet-4-5");
+    vi.stubEnv("OPENAI_MODEL", "gpt-4o-mini");
+    vi.stubEnv("AZURE_OPENAI_DEPLOYMENT", "gpt-4o-prod");
+    vi.stubEnv("POSTGRES_PASSWORD", "postgres");
+    await search("claude-sonnet-4-5 context window");
+    await search("gpt-4o-mini vs gpt-4o-prod pricing");
+    await search("postgres jsonb index");
+    expect(fetchSearchResults).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ["MY_SERVICE_API_KEY", "q8Rk2mZp4Lx9"],
+    ["AWS_BEARER_TOKEN_BEDROCK", "ZmFrZS1iZWFyZXItdmFsdWU9"],
+    ["ANTHROPIC_CUSTOM_HEADERS", "x-gateway: 7hQ2pLm9"],
+    ["POSTGRES_PASSWORD", "s3cret-Pg-pass"],
+  ])("refuses the value of %s and names the variable", async (name, value) => {
+    vi.stubEnv(name, value);
+    const error = await search(`is ${value} valid`).then(
+      () => undefined,
+      (e: Error) => e,
+    );
+    expect(fetchSearchResults).not.toHaveBeenCalled();
+    expect(error?.message).toContain(`environment variable ${name}`);
+    expect(error?.message).toContain("Remove the credential from the query");
+    expect(error?.message).not.toContain(value);
+  });
+});
+
 describe("fetch_url_content", () => {
   const url = `https://example.com/search?q=docs&token=${key}`;
 
@@ -112,7 +146,8 @@ describe("fetch_url_content", () => {
     expect(item.content).toContain("fetch_url_content");
     expect(item.content).toContain("github-token");
     expect(item.content).toContain("Remove the credential");
-    expect(JSON.stringify([item.content, item.name])).not.toContain(key);
+    expect(JSON.stringify(item)).not.toContain(key);
+    expect(item.uri?.value).toBe("https://example.com");
   });
 
   it("fetches a URL without one", async () => {

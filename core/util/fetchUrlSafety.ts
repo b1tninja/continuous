@@ -4,6 +4,7 @@ import {
   secretValuesFromEnv,
   shannonEntropy,
 } from "./secretScan";
+import { envCredentialsIn } from "./secretScan/queryEnvValues";
 import { classifyHost } from "./networkAddress";
 import { isPublicTld } from "./publicTlds";
 import {
@@ -42,6 +43,11 @@ function decoded(value: string): string {
   }
 }
 
+/** A percent-encoded key is still the key. */
+function bothSpellings(sent: string): string {
+  return `${sent}\n${decoded(sent)}`;
+}
+
 /**
  * Rule kinds of secret-shaped values in text that is about to be sent to
  * another server. The kinds never hold the value. The `secretscan:allow`
@@ -52,8 +58,7 @@ export function secretKindsInText(
   sent: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string[] {
-  // Scan both spellings: a percent-encoded key is still the key
-  const text = `${sent}\n${decoded(sent)}`;
+  const text = bothSpellings(sent);
   const known = knownValueMatcher(secretValuesFromEnv(env));
   const kinds = scanText(text, "outbound", { known, allowMarker: "" }).map(
     (f) =>
@@ -80,9 +85,20 @@ export function searchQuerySecretRefusal(
   query: unknown,
 ): string | undefined {
   if (typeof query !== "string") return undefined;
-  const kinds = secretKindsInText(query);
+  const text = bothSpellings(query);
+  // Key shapes, and the environment's values under the narrower rule for prose
+  const names = envCredentialsIn(text, process.env);
+  const kinds = [
+    ...new Set(
+      scanText(text, "outbound", { allowMarker: "" }).map((f) => f.kind),
+    ),
+    ...names.map((n) => `the value of the environment variable ${n}`),
+  ];
   if (!kinds.length) return undefined;
-  return `Refused: the query given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not sent. Remove the credential from the query and describe what you are looking for without its value.`;
+  const ordinary = names.length
+    ? " If that value is an ordinary word and not a secret, tell the person: they can turn off the Never send a secret in a web search or URL switch."
+    : "";
+  return `Refused: the query given to ${toolName} contains what looks like a credential (${kinds.join(", ")}). It was not sent. Remove the credential from the query and describe what you are looking for without its value.${ordinary}`;
 }
 
 /** The same for the URL given to a fetch tool, its query string included. */

@@ -150,6 +150,7 @@ export async function getUrlContextItems(
     deadlineMs,
     guard: {
       classify: classifyFetchTarget,
+      allowSecretInUrl: options.allowSecretInUrl,
       ...(options.allowRedirectHost
         ? { allowRedirectHost: options.allowRedirectHost }
         : {}),

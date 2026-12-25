@@ -33,7 +33,11 @@ export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
     ? fetchUrlSecretRefusal(extras.tool?.function.name ?? "Fetch", url)
     : undefined;
   if (refusal) {
-    return [outcomeItem(refusedOutcome({ message: refusal }), undefined, url)];
+    // The origin only: the item is kept with the session and shows its URL
+    const { origin } = new URL(url.trim());
+    return [
+      outcomeItem(refusedOutcome({ message: refusal }), undefined, origin),
+    ];
   }
 
   // TODO(WB42): the repeat guard answers a repeated call from the session's
