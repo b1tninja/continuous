@@ -964,6 +964,10 @@ export function ProviderSetupFlow({
         <>
           <StartScreen
             detection={detection}
+            setUpModels={(setup?.connections ?? []).reduce(
+              (n, c) => n + c.models.length,
+              0,
+            )}
             onApiKey={() =>
               // Coming back from a server: a key is for a provider again
               chooseProvider(

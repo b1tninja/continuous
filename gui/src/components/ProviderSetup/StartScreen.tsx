@@ -1,9 +1,16 @@
 import type { DetectedLocalServer } from "core/llm/localServers";
 import type { ReactNode } from "react";
-import { foundLine, LocalServerDetection } from "./useLocalServerDetection";
+import {
+  foundLine,
+  LocalServerDetection,
+  lookedAt,
+  NO_ANSWER,
+} from "./useLocalServerDetection";
 
 interface StartScreenProps {
   detection: LocalServerDetection;
+  /** Models the config already has; they are not part of the search. */
+  setUpModels: number;
   onApiKey: () => void;
   /** A found server was chosen. */
   onServer: (server: DetectedLocalServer) => void;
@@ -61,13 +68,19 @@ function Door({
  */
 export function StartScreen({
   detection,
+  setUpModels,
   onApiKey,
   onServer,
   onLocalAddress,
   onNetwork,
   onNothing,
 }: StartScreenProps) {
-  const { status, servers, error } = detection;
+  const { status, servers, error, timedOut } = detection;
+  const nothing = error
+    ? `Could not look: ${error}. Enter the server's address, or look again.`
+    : timedOut
+      ? `${NO_ANSWER}, so it is not known whether a server is running. A late answer shows here. Look again, or enter the address.`
+      : `None found. Looked for a model list at ${lookedAt()}. For a server on another port or machine, enter its address.`;
   return (
     <div
       className="@container flex min-w-0 flex-col gap-3"
@@ -111,10 +124,15 @@ export function StartScreen({
             {status === "done" && servers.length === 0 && (
               <>
                 <span className="break-words text-description-muted">
-                  {error
-                    ? `Could not look: ${error}`
-                    : "None found. Nothing answered on the usual ports of this computer."}
+                  {nothing}
                 </span>
+                {setUpModels > 0 && (
+                  <span className="break-words text-description-muted">
+                    {setUpModels === 1
+                      ? "1 model in your config is already set up and is not listed here. Pick it in the chat's model selector."
+                      : `${setUpModels} models in your config are already set up and are not listed here. Pick one in the chat's model selector.`}
+                  </span>
+                )}
                 <span className="flex flex-wrap gap-x-3">
                   <button
                     type="button"
