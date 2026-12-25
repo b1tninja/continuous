@@ -307,7 +307,11 @@ function expandBraces(part: string): string | undefined {
 }
 
 /** Set once a command is too large to expand in full. Callers must fail closed. */
-type CandidateCap = { truncated: boolean };
+type CandidateCap = {
+  truncated: boolean;
+  /** Each script read, as its parts in order with known variables replaced */
+  scripts: string[][];
+};
 
 function overCap(out: Set<string>, cap: CandidateCap): boolean {
   if (out.size <= MAX_CANDIDATES) return false;
@@ -374,8 +378,11 @@ function addCommand(
   if (overCap(out, cap)) return;
   const parts = parseCommand(command).parts;
   const vars: Record<string, string> = {};
+  const script: string[] = [];
+  cap.scripts.push(script);
 
   for (const p of parts) {
+    script.push(p.includes("$") ? expandKnown(p, vars) : p);
     addPart(p, depth, out, cap, shell);
     const assign = assignmentOf(p) ?? printfAssignment(p);
     if (assign) vars[assign[0]] = expandKnown(assign[1], vars);
@@ -433,6 +440,12 @@ function addCommand(
 
 export interface CommandCandidateSet {
   list: string[];
+  /**
+   * The command and every script found in it, each as its own parts in the
+   * order they run, quotes kept. For a reader that needs what was typed (a
+   * redirect, a `cd` before a write), which `list` rewrites or splits up.
+   */
+  scripts: string[][];
   /**
    * True when the command was too large to expand in full. A later part may
    * be missing, so a deny, ask, effect or protected-path check must fail
@@ -492,7 +505,7 @@ export function commandCandidateSet(
   shell?: ShellKind,
 ): CommandCandidateSet {
   const out = new Set<string>([command]);
-  const cap: CandidateCap = { truncated: false };
+  const cap: CandidateCap = { truncated: false, scripts: [] };
   for (const g of grammarsToRead(command, shell)) {
     addCommand(command, 0, out, cap, g);
   }
@@ -503,7 +516,7 @@ export function commandCandidateSet(
       addCommand(ascii, 0, out, cap, g);
     }
   }
-  return { list: [...out], truncated: cap.truncated };
+  return { list: [...out], scripts: cap.scripts, truncated: cap.truncated };
 }
 
 /** Every string a deny or ask rule should be tried against for a whole command. */

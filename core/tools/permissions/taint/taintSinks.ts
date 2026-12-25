@@ -1,14 +1,21 @@
+import * as posix from "node:path/posix";
 import { BuiltInToolNames } from "../../builtIn";
 import { hostTrusted } from "../askProtections";
 import { commandCandidateSet } from "../candidates";
 import { destinationsOf, programName } from "../destinations";
 import { canonicalRuleName } from "../names";
+import { dequote, stripGrouping } from "../shellWords";
 import {
   credentialCommandLabel,
   jqEnvironmentLabel,
   secretWordLabel,
 } from "../secretCommands";
-import { writtenPaths } from "../runtimeWriteTarget";
+import { parseCommand } from "../command";
+import {
+  changedDirectory,
+  changedPaths,
+  redirectedPaths,
+} from "../runtimeWriteTarget";
 import type { ShellKind } from "../../../util/shell";
 
 /**
@@ -102,6 +109,62 @@ function instructionWrite(written: string | undefined): Sink | undefined {
   return listed
     ? { class: "instruction-write", detail: spelled.slice(-name.length) }
     : undefined;
+}
+
+/** The candidates that are one simple command each. */
+function simpleCandidates(command: string, shell?: ShellKind): string[] {
+  return commandCandidateSet(command, shell).list.filter(
+    (c) => parseCommand(c).parts.length <= 1,
+  );
+}
+
+/**
+ * The instruction-write sink of a command. Program operands are read one
+ * simple command at a time, so a later part's words are never credited to the
+ * first program; redirects only from the text as typed, so a quoted `>` is not
+ * one; and a relative path is also read from the folder a `cd` moved to.
+ */
+function commandInstructionWrite(
+  command: string,
+  shell?: ShellKind,
+): Sink | undefined {
+  const windows = shell === "powershell" || shell === "cmd";
+  // PowerShell and cmd separate folders with `\`, which quote removal would eat
+  const text = (windows ? command.replace(/\\/g, "/") : command).replace(
+    />\|/g,
+    ">",
+  );
+  const direct = simpleCandidates(text, shell)
+    .flatMap((c) => changedPaths(c, shell))
+    .map((w) => instructionWrite(w))
+    .find(Boolean);
+  if (direct) return direct;
+  for (const script of commandCandidateSet(text, shell).scripts) {
+    let folder = "";
+    for (const part of script) {
+      const written = [
+        ...redirectedPaths(part, shell),
+        ...(folder
+          ? simpleCandidates(part, shell).flatMap((c) => changedPaths(c, shell))
+          : []),
+      ];
+      for (const raw of written) {
+        const path = raw.replace(/[)}]+$/, "");
+        const hit =
+          instructionWrite(path) ??
+          (folder && !/^(?:[\\/~]|[A-Za-z]:)/.test(path)
+            ? instructionWrite(posix.join(folder, path))
+            : undefined);
+        if (hit) return hit;
+      }
+      const typed = changedDirectory(part);
+      if (typed !== undefined) {
+        const to = dequote(stripGrouping(typed)).replace(/\\/g, "/");
+        folder = /^(?:[/~]|[A-Za-z]:)/.test(to) ? to : posix.join(folder, to);
+      }
+    }
+  }
+  return undefined;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -231,10 +294,7 @@ function commandSink(call: SinkCall, command: string): Sink | undefined {
   }
   // Last, so it never stands in for a send: a session that holds only a secret
   // asks on the sends alone
-  return candidates
-    .flatMap((c) => writtenPaths(c, call.shell))
-    .map(instructionWrite)
-    .find(Boolean);
+  return commandInstructionWrite(command, call.shell);
 }
 
 function hostOf(raw: unknown): string | undefined {
