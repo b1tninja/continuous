@@ -5,7 +5,7 @@ import { useKeptOpenState } from "../../../hooks/useKeptOpenState";
 
 export const RECOVERED_TEXT = {
   badge: "Recovered",
-  title: "This call was changed before it ran",
+  title: "This call was changed before it was checked",
 };
 
 /** What was changed, one sentence for each. */

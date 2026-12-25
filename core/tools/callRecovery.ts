@@ -90,12 +90,25 @@ export function argumentTypeRecoveries(
   }));
 }
 
+/** Whether two values are the same, whatever order their keys are in. */
+function sameValue(a: unknown, b: unknown): boolean {
+  const text = (value: unknown) =>
+    JSON.stringify(value, (_key, v) =>
+      v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(
+            Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)),
+          )
+        : v,
+    );
+  return text(a) === text(b);
+}
+
 /** Arguments moved or renamed into the shape the tool takes. */
 export function argumentShapeRecoveries(
   before: unknown,
   after: unknown,
 ): ToolCallRecovery[] {
-  if (JSON.stringify(before) === JSON.stringify(after)) return [];
+  if (sameValue(before, after)) return [];
   return [
     {
       kind: "argument-shape",
@@ -105,16 +118,19 @@ export function argumentShapeRecoveries(
   ];
 }
 
-/** Arguments a PreToolUse hook replaced. */
+/** Arguments a PreToolUse hook replaced; nothing when it sent them back. */
 export function hookRecovery(
   before: unknown,
   after: unknown,
-): ToolCallRecovery {
-  return {
-    kind: "hook",
-    before: shownArguments(before),
-    after: shownArguments(after),
-  };
+): ToolCallRecovery[] {
+  if (sameValue(before, after)) return [];
+  return [
+    {
+      kind: "hook",
+      before: shownArguments(before),
+      after: shownArguments(after),
+    },
+  ];
 }
 
 /** `existing` with each of `more` that is not already there. */
@@ -148,9 +164,9 @@ export function describeRecovery({
     case "text-call":
       return `The model wrote this call as text. It was made into ${after}.`;
     case "tool-name":
-      return `The model asked for ${before}, which is not a tool here. It ran as ${after}.`;
+      return `The model asked for ${before}, which is not a tool here. It was taken as ${after}.`;
     case "json":
-      return `The arguments were not valid JSON: ${before} was read as ${after}. Anything left out of the second was not used.`;
+      return `The arguments were not valid JSON: ${before} was read as ${after}.`;
     case "argument-type":
       return `An argument was changed to the type the tool takes: ${before} became ${after}.`;
     case "argument-shape":
@@ -174,7 +190,7 @@ export function recoveryLine(recoveries: readonly ToolCallRecovery[]): string {
   if (recoveries.length === 1) {
     const [{ kind, before, after }] = recoveries;
     return kind === "text-call"
-      ? "Recovered: written as text, run as a call"
+      ? "Recovered: written as text, read as a call"
       : `Recovered (${SHORT[kind]}): ${before} -> ${after}`;
   }
   const kinds = [...new Set(recoveries.map((r) => SHORT[r.kind]))];

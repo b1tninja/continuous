@@ -2,7 +2,7 @@ import { ToolCallDelta, ToolCallRecovery, ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import { jsonRecovery, textCallRecovery } from "core/tools/callRecovery";
 import { incrementalParseJson } from "core/util/incrementalParseJson";
-import { isTruncatedJson } from "core/util/truncatedJson";
+import { losslessJsonObject } from "core/util/truncatedJson";
 
 // Merge streamed tool calls
 // See example of data coming in here:
@@ -81,35 +81,27 @@ export function addToolCallDeltaToState(
 
 /**
  * What to change in a call that has arrived whole, before anything checks it.
- * Argument text that is not valid JSON is replaced by what the parser read
- * from it, so that the permission check, the card and the tool all get the
- * same arguments (core reads the text again when it runs the call, and read
- * nothing from broken text). Text that stops part-way is left alone: that call
- * is refused, not repaired. A call made from text is noted as one.
+ * Argument text that is not valid JSON only for a trailing comma or a raw line
+ * break in a string is rewritten as JSON, so that the permission check, the
+ * card and the tool all get the same arguments (core reads the text again when
+ * it runs the call, and reads nothing from broken text). Any other broken text
+ * is left alone: that call is refused, not repaired, since the parser would
+ * drop part of it. A call made from text is noted as one.
  */
-export function arrivalRepair({
-  toolCallId,
-  toolCall,
-  parsedArgs,
-}: ToolCallState): {
+export function arrivalRepair({ toolCallId, toolCall }: ToolCallState): {
   recoveries: ToolCallRecovery[];
-  argumentsText?: string;
+  repaired?: { argumentsText: string; args: Record<string, unknown> };
 } {
   const raw = toolCall.function.arguments ?? "";
   const recoveries = textCallRecovery(toolCallId, toolCall.function.name);
   const [valid] = incrementalParseJson(raw);
-  if (
-    valid ||
-    raw.trim() === "" ||
-    isTruncatedJson(raw) ||
-    !parsedArgs ||
-    typeof parsedArgs !== "object" ||
-    Array.isArray(parsedArgs)
-  ) {
-    return { recoveries };
-  }
-  recoveries.push(jsonRecovery(raw, parsedArgs));
-  return { recoveries, argumentsText: JSON.stringify(parsedArgs) };
+  const args = valid ? undefined : losslessJsonObject(raw);
+  if (!args) return { recoveries };
+  recoveries.push(jsonRecovery(raw, args));
+  return {
+    recoveries,
+    repaired: { argumentsText: JSON.stringify(args), args },
+  };
 }
 
 const editToolNames: string[] = [

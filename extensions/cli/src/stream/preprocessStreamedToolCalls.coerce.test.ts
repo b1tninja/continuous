@@ -164,4 +164,45 @@ describe("preprocessStreamedToolCalls reads strings as the schema's type", () =>
       ],
     ]);
   });
+
+  it("leaves a MultiEdit unmarked whose edit keys are in another order", async () => {
+    const file = path.join(dir, "a.txt");
+    fs.writeFileSync(file, "one two\n");
+    markFileAsRead(file);
+    offered.tools = [multiEditTool];
+
+    const { preprocessedCalls, errorChatEntries } =
+      await preprocessStreamedToolCalls(true, [
+        call("MultiEdit", {
+          file_path: file,
+          edits: [{ new_string: "three", old_string: "one" }],
+        }),
+      ]);
+
+    expect(errorChatEntries).toEqual([]);
+    expect(preprocessedCalls[0].recoveries).toBeUndefined();
+  });
+
+  it("turns an object sent for a text argument into text before the check", async () => {
+    offered.tools = [
+      convertMcpToolToContinueTool({
+        name: "note",
+        inputSchema: {
+          type: "object",
+          properties: { contents: { type: "string" } },
+        },
+      }),
+    ];
+
+    const { preprocessedCalls } = await preprocessStreamedToolCalls(true, [
+      call("note", { contents: ["rm", "-rf"] }),
+    ]);
+
+    expect(preprocessedCalls[0].arguments).toEqual({
+      contents: '["rm","-rf"]',
+    });
+    expect(preprocessedCalls[0].recoveries?.map((r) => r.kind)).toEqual([
+      "argument-type",
+    ]);
+  });
 });

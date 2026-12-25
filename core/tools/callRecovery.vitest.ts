@@ -5,6 +5,7 @@ import {
   argumentShapeRecoveries,
   argumentTypeRecoveries,
   describeRecovery,
+  hookRecovery,
   jsonRecovery,
   RECOVERED_ID_PREFIX,
   RECOVERY_SUMMARY_CHARS,
@@ -61,10 +62,34 @@ describe("callRecovery", () => {
     expect(withRecoveries([rename], [rename])).toEqual([rename]);
   });
 
+  it("does not count the order of keys as a change of shape", () => {
+    expect(
+      argumentShapeRecoveries(
+        { edits: [{ new_string: "b", old_string: "a" }] },
+        { edits: [{ old_string: "a", new_string: "b" }] },
+      ),
+    ).toEqual([]);
+  });
+
+  it("records a hook only when it changed the arguments", () => {
+    expect(hookRecovery({ a: 1, b: 2 }, { b: 2, a: 1 })).toEqual([]);
+    expect(hookRecovery({ a: 1 }, { a: 2 })).toEqual([
+      { kind: "hook", before: '{"a":1}', after: '{"a":2}' },
+    ]);
+  });
+
+  it("does not say a call ran, since it may be refused", () => {
+    const lines = [
+      recoveryLine(textCallRecovery("recovered_0", "ls")),
+      describeRecovery(toolNameRecovery("Read", "read_file")),
+    ];
+    for (const line of lines) expect(line).not.toMatch(/\b(ran|run)\b/);
+  });
+
   it("says what changed in plain words and in one terminal line", () => {
     const rename = toolNameRecovery("Read", "read_file");
     expect(describeRecovery(rename)).toBe(
-      "The model asked for Read, which is not a tool here. It ran as read_file.",
+      "The model asked for Read, which is not a tool here. It was taken as read_file.",
     );
     expect(recoveryLine([rename])).toBe(
       "Recovered (tool name): Read -> read_file",

@@ -29,7 +29,7 @@ const show = (state: ToolCallState) =>
   );
 
 const SENTENCE =
-  "The model asked for Read, which is not a tool here. It ran as read_file.";
+  "The model asked for Read, which is not a tool here. It was taken as read_file.";
 
 describe("the Recovered badge", () => {
   afterEach(() => clearKeptOpenState());

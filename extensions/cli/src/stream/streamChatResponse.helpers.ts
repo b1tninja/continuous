@@ -14,7 +14,13 @@ import {
   calculateRequestCost,
   type CostBreakdown,
 } from "core/llm/utils/calculateRequestCost.js";
-import { coerceStringArgsToSchema } from "core/tools/parseArgs.js";
+import {
+  argumentShapeRecoveries,
+  argumentTypeRecoveries,
+  textCallRecovery,
+  toolNameRecovery,
+} from "core/tools/callRecovery.js";
+import { readArgsForTool } from "core/tools/parseArgs.js";
 import {
   modelNote,
   type Proposal,
@@ -38,14 +44,6 @@ import {
   isPhantomToolCall,
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls.js";
-import {
-  argumentShapeRecoveries,
-  argumentTypeRecoveries,
-  hookRecovery,
-  textCallRecovery,
-  toolNameRecovery,
-  withRecoveries,
-} from "core/tools/callRecovery.js";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { getWebConfig } from "core/util/webConfig.js";
@@ -131,6 +129,7 @@ import { recordCacheTally } from "../util/cacheTally.js";
 import { logger } from "../util/logger.js";
 
 import { StreamCallbacks } from "./streamChatResponse.types.js";
+import { noteHookRewrite } from "./toolCallRecoveries.js";
 import {
   runPostToolUseFailureHooks,
   runPostToolUseHooks,
@@ -1559,11 +1558,9 @@ export async function preprocessStreamedToolCalls(
         );
       }
 
-      // Some models send an array, boolean or number as a string
-      const coerced = coerceStringArgsToSchema(
-        toolCall.arguments,
-        tool.parameters,
-      );
+      // Some models send an array, boolean or number as a string, or an
+      // object where text is taken: the check is given what the tool gets
+      const coerced = readArgsForTool(toolCall.arguments, tool.parameters);
       const { repairs } = coerced;
       // A near shape with one meaning (MultiEdit's one edit at the top level,
       // or an edit key spelled as another tool spells it) is read as that
@@ -1757,14 +1754,7 @@ export async function executeStreamedToolCalls(
         continue;
       }
       if (hookOutcome.call !== call) {
-        const recoveries = withRecoveries(call.recoveries, [
-          hookRecovery(call.arguments, hookOutcome.call.arguments),
-        ]);
-        call = { ...hookOutcome.call, recoveries };
-        // Before the permission prompt, which is for the changed arguments
-        try {
-          services.chatHistory.recordToolCallRecoveries(call.id, recoveries);
-        } catch {}
+        call = noteHookRewrite(originalCall, hookOutcome.call);
       }
 
       // Check tool permissions using helper

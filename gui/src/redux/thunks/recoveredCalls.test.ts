@@ -4,7 +4,6 @@ import { grepSearchTool } from "core/tools/definitions";
 import { RECOVERED_ID_PREFIX } from "core/tools/callRecovery";
 import { describe, expect, it, vi } from "vitest";
 import { createMockStore, getEmptyRootState } from "../../util/test/mockStore";
-import { renameToolCall } from "../slices/sessionSlice";
 import { RootState } from "../store";
 import { streamNormalInput } from "./streamNormalInput";
 
@@ -16,7 +15,7 @@ const grepTool = serializeTool(grepSearchTool);
 const grepName = grepTool.function.name;
 
 /** One reply with one call, then a reply that only says it is done. */
-async function run(id: string, argumentText: string) {
+async function run(id: string, argumentText: string, name = grepName) {
   const state = getEmptyRootState();
   state.config.config.selectedModelByRole.chat = {
     title: "Claude",
@@ -62,7 +61,7 @@ async function run(id: string, argumentText: string) {
                 {
                   id,
                   type: "function",
-                  function: { name: grepName, arguments: argumentText },
+                  function: { name, arguments: argumentText },
                 },
               ],
             }
@@ -114,19 +113,42 @@ describe("a call that was repaired before it ran", () => {
   });
 
   it("records the name a call was asked for when it is run as another tool", async () => {
-    const { call, store } = await run("call-1", '{"query":"needle"}');
-    store.dispatch(
-      renameToolCall({
-        toolCallId: call.toolCallId,
-        name: "other",
-        args: { query: "needle" },
-      }),
-    );
-    const renamed = (store.getState() as RootState).session.history.flatMap(
-      (i) => i.toolCallStates ?? [],
-    )[0];
-    expect(renamed.recoveries).toEqual([
-      { kind: "tool-name", before: grepName, after: "other" },
+    const { call } = await run("call-1", '{"pattern":"needle"}', "Search");
+    expect(call.recoveries).toEqual([
+      { kind: "tool-name", before: "Search", after: grepName },
     ]);
+  });
+
+  it("repairs a raw line break inside a string without losing what follows", async () => {
+    const { call, sent } = await run("call-1", '{"query":"a\nb","x":[1,2,],}');
+    expect(JSON.parse(sent("tools/call").toolCall.function.arguments)).toEqual({
+      query: "a\nb",
+      x: [1, 2],
+    });
+    expect(call.recoveries?.map((r) => r.kind)).toEqual(["json"]);
+  });
+
+  // The lenient parser reads each of these as less than the model wrote
+  it.each([
+    '{"query":"needle","dry_run":True}',
+    '{"query":"needle", "path": /tmp}',
+    '{"query":"needle"}{"path":"src"}',
+    '{"query":"needle","l":[1,False,3]}',
+  ])("does not run %s, and tells the model to send JSON", async (text) => {
+    const { call, sent } = await run("call-1", text);
+    expect(sent("tools/call")).toBeUndefined();
+    expect(sent("tools/evaluatePolicy")).toBeUndefined();
+    expect(call.status).toBe("errored");
+    expect(call.output?.[0].content).toContain("were not valid JSON");
+    expect(call.output?.[0].content).toContain("true, false and null");
+    expect(call.sentArguments).toBe(text);
+    expect(call.recoveries).toBeUndefined();
+  });
+
+  it("does not repair or run text that stops part-way", async () => {
+    const { call, sent } = await run("call-1", '{"query":"nee');
+    expect(sent("tools/call")).toBeUndefined();
+    expect(call.recoveries).toBeUndefined();
+    expect(call.output?.[0].name).toBe("Cut off");
   });
 });

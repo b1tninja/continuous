@@ -2065,11 +2065,13 @@ export const sessionSlice = createSlice({
           (tc) => tc.toolCallId === payload.toolCallId,
         );
         if (!toolCallState) continue;
-        const { recoveries, argumentsText } = arrivalRepair(toolCallState);
-        if (argumentsText !== undefined) {
+        const { recoveries, repaired } = arrivalRepair(toolCallState);
+        if (repaired) {
+          const { argumentsText, args } = repaired;
           const call = toolCallState.toolCall;
           toolCallState.sentArguments ??= call.function.arguments;
           call.function.arguments = argumentsText;
+          toolCallState.parsedArgs = args;
           if (item.message.role === "assistant") {
             for (const sent of item.message.toolCalls ?? []) {
               if (sent.id === payload.toolCallId && sent.function) {
