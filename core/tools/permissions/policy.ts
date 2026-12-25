@@ -131,7 +131,8 @@ export type BuiltinRuleId =
   | "ask-odd-paths"
   | "refuse-unsafe-urls"
   | "approve-mcp-tools"
-  | "ask-runtime-writes";
+  | "ask-runtime-writes"
+  | "show-whole-command";
 
 export const BUILTIN_RULES: readonly {
   id: BuiltinRuleId;
@@ -254,6 +255,12 @@ export const BUILTIN_RULES: readonly {
     label: "Ask before a command writes to a path built when it runs",
     description:
       "Off unless you turn it on. On, a command that writes or deletes at a path only known when it runs (`$dir`, a wildcard, a path after `cd` into the home folder) asks, because the path guards cannot read it. Off, it runs as the level allows.",
+  },
+  {
+    id: "show-whole-command",
+    label: "Never hide part of a command in an approval",
+    description:
+      "On, every command is shown, so a secret that contains a character such as `;`, `&` or `|` may be partly visible. Off, secrets are masked whole, so part of a command can be hidden from you. Either way, masking can miss a case where quoting is unusual.",
   },
 ];
 
@@ -594,12 +601,13 @@ export const OPT_IN_RULES: ReadonlySet<BuiltinRuleId> = new Set([
 
 /**
  * Rules no preset sets: they are the person's own choice, so Careful, IDGAF and
- * the others leave them as they are. The opt-in rules, and the rule that only
- * adds a note to a result.
+ * the others leave them as they are. The opt-in rules, the rule that only adds
+ * a note to a result, and the one that sets how a command is shown.
  */
 export const PRESET_FREE_RULES: ReadonlySet<BuiltinRuleId> = new Set([
   ...OPT_IN_RULES,
   "steer-repeated-calls",
+  "show-whole-command",
 ]);
 
 /** Whether a rule is on, given the `builtin` map as the person has it. */

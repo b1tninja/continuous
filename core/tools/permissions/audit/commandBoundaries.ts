@@ -8,6 +8,22 @@
  * Pure, so the GUI bundles it.
  */
 
+/**
+ * The person's `show-whole-command` switch. Pure code cannot read it, so each
+ * process says where it is: the chat page from its store, Node processes from
+ * permissions.yaml (`secretSwitch.ts`). Until then it is on, its default.
+ */
+let showWhole: () => boolean = () => true;
+
+export function setShowWholeCommandSource(source: () => boolean): void {
+  showWhole = source;
+}
+
+/** On: a mask stops at a command boundary. Off: the whole value is masked. */
+export function showsWholeCommand(): boolean {
+  return showWhole();
+}
+
 /** POSIX: `'` is literal, `\` escapes, and `$(` and backticks run inside `"` */
 function posix(text: string, out: Set<number>): void {
   let quote = "";
@@ -117,7 +133,9 @@ export function replaceValues(
     const start = m.index + head.length;
     const end = start + value.length;
     const quote = value[0] === '"' || value[0] === "'" ? value[0] : "";
-    const stop = boundaries(text).find((s) => s >= start && s < end);
+    const stop = showWhole()
+      ? boundaries(text).find((s) => s >= start && s < end)
+      : undefined;
     if (stop === undefined) {
       const masked = mask();
       if (masked === undefined) continue;
@@ -141,5 +159,6 @@ export function replaceValues(
 
 /** How much of `text[start, end)` may be masked: up to the first boundary. */
 export function maskableEnd(text: string, start: number, end: number): number {
+  if (!showWhole()) return end;
   return boundaries(text).find((s) => s >= start && s < end) ?? end;
 }

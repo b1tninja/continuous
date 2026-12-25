@@ -1,3 +1,5 @@
+import { setShowWholeCommandSource } from "core/tools/permissions/audit/commandBoundaries";
+import { builtinIsOn } from "core/tools/permissions/policy";
 import {
   combineReducers,
   configureStore,
@@ -169,7 +171,7 @@ export function setupStore(options: { ideMessenger?: IIdeMessenger }) {
     diff: true, // Show diff between states
   });
 
-  return configureStore({
+  const created = configureStore({
     // persistedReducer causes type errors with async thunks
     reducer: persistedReducer as unknown as typeof rootReducer,
     // reducer: rootReducer,
@@ -189,6 +191,14 @@ export function setupStore(options: { ideMessenger?: IIdeMessenger }) {
     // This can be uncommented to get detailed Redux logs
     // .concat(logger),
   });
+  // What the masker does is the person's `show-whole-command` switch
+  setShowWholeCommandSource(() =>
+    builtinIsOn(
+      created.getState().ui.policyExtras?.builtin,
+      "show-whole-command",
+    ),
+  );
+  return created;
 }
 
 export type ThunkExtrasType = {

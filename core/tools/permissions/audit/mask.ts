@@ -2,7 +2,11 @@ import { scanText } from "../../../util/secretScan";
 import { sha256Hex } from "../../../util/secretScan/sha256";
 import { looksSecret } from "../secretCommands";
 import { isSecretFieldName } from "../secretFields";
-import { maskableEnd, replaceValues } from "./commandBoundaries";
+import {
+  maskableEnd,
+  replaceValues,
+  showsWholeCommand,
+} from "./commandBoundaries";
 
 /**
  * Masking for the audit trail (plans/reviewer-audit.md, section 6). Text is
@@ -21,7 +25,9 @@ import { maskableEnd, replaceValues } from "./commandBoundaries";
  * output changes nothing.
  *
  * A mask never reaches past a command boundary (`commandBoundaries.ts`): the
- * same text is what a person reads before approving a command.
+ * same text is what a person reads before approving a command. The person can
+ * turn that off (`show-whole-command`): the patterns marked GREEDY then apply
+ * and a value is masked whole.
  */
 export interface MaskResult {
   text: string;
@@ -48,10 +54,14 @@ const PEM_BREAK = String.raw`(?:[ \t]*(?:(?:\\+r)?\\+n|\r?\n)[ \t]*|[ \t]+(?![ \
 const PEM_HEADERS = String.raw`(?:${PEM_BREAK}(?:(?:Proc-Type|DEK-Info|Version|Comment|Charset|MessageID|Hash):[^\r\n"'\\;&|$\x60]*|(?=${PEM_BREAK})))*`;
 const PEM_LINES = String.raw`(?:${PEM_BREAK}[A-Za-z0-9+/=]{16,}(?![A-Za-z0-9+/=]))*`;
 const PEM_FOOTER = String.raw`(?:${PEM_BREAK}[A-Za-z0-9+/=]+)?(?:${PEM_BREAK})?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----`;
+// A key written on one line, with nothing between the header and the body
+const PEM_INLINE = String.raw`(?:[A-Za-z0-9+/=]{16,}(?![A-Za-z0-9+/=])|[A-Za-z0-9+/=]+(?=-----END ))?`;
 const PRIVATE_KEY = new RegExp(
-  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----${PEM_HEADERS}${PEM_LINES}(?:${PEM_FOOTER})?`,
+  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----${PEM_INLINE}${PEM_HEADERS}${PEM_LINES}(?:${PEM_FOOTER})?`,
   "g",
 );
+const GREEDY_PRIVATE_KEY =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 
 /** Credential shapes that are recognisable on their own */
 const SHAPES: [kind: string, re: RegExp][] = [
@@ -72,6 +82,9 @@ const SHAPES: [kind: string, re: RegExp][] = [
 /** `Authorization: Bearer x`, `Cookie: a=b`, `X-Api-Key: x` */
 const HEADER =
   /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)(\s*:\s*)((?:bearer|basic|token|digest)\s+)?([^\s"'\\;]+(?:[ \t]*;[ \t]*[^\s"'\\;]+)*)/gi;
+
+const GREEDY_HEADER =
+  /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)(\s*:\s*)((?:bearer|basic|token|digest)\s+)?([^\s"'\\]+(?:[ \t]*;[ \t]*[^\s"'\\;]+)*)/gi;
 
 /** `scheme://user:password@host` */
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"']+:)([^\s/@"']+)(@)/gi;
@@ -160,8 +173,10 @@ export function maskText(
   };
   let out = text;
 
+  const whole = showsWholeCommand();
   for (const [kind, re] of SHAPES) {
-    out = out.replace(re, () => {
+    const shape = !whole && kind === "private-key" ? GREEDY_PRIVATE_KEY : re;
+    out = out.replace(shape, () => {
       seen(kind);
       return mark(kind);
     });
@@ -180,11 +195,15 @@ export function maskText(
     mask: masked(kind, namesSecret(name, value) && !alreadyMasked(value)),
   });
 
-  out = replaceValues(out, HEADER, ([, name, sep, scheme, value]) => ({
-    head: `${name}${sep}${scheme}`,
-    value,
-    mask: masked("header", !alreadyMasked(value)),
-  }));
+  out = replaceValues(
+    out,
+    whole ? HEADER : GREEDY_HEADER,
+    ([, name, sep, scheme, value]) => ({
+      head: `${name}${sep}${scheme}`,
+      value,
+      mask: masked("header", !alreadyMasked(value)),
+    }),
+  );
 
   out = replaceValues(out, URL_USERINFO, ([, head, pw]) => ({
     head,
@@ -292,12 +311,13 @@ const DEEP_CACHE = new Map<string, string>();
 const DEEP_CACHE_MAX = 4000;
 
 function maskCached(text: string): string {
-  const hit = DEEP_CACHE.get(text);
+  const key = `${showsWholeCommand() ? 1 : 0}${text}`;
+  const hit = DEEP_CACHE.get(key);
   if (hit !== undefined) return hit;
   const out = maskText(text).text;
   if (text.length <= 20000) {
     if (DEEP_CACHE.size >= DEEP_CACHE_MAX) DEEP_CACHE.clear();
-    DEEP_CACHE.set(text, out);
+    DEEP_CACHE.set(key, out);
   }
   return out;
 }
