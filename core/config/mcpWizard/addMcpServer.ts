@@ -167,7 +167,9 @@ export function planMcpServerEntry(
         secrets.push({
           name: secretName,
           usedBy: `url.${key}`,
-          value: decodeURIComponent(value),
+          // As typed: the reference is put back into the address as is, so
+          // decoding here would change what is sent
+          value,
         });
         return `${sep}${key}=${ref(secretName)}`;
       },

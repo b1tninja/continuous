@@ -435,9 +435,8 @@ function webviewUrl(url: string, held: HeldValues): string {
   return url.replace(
     QUERY_CREDENTIAL,
     (m, sep: string, key: string, value: string) =>
-      referenceIn(value)
-        ? m
-        : `${sep}${key}=${held.hold(decodeURIComponent(value))}`,
+      // Held as written, so the address that is saved and sent is the pasted one
+      referenceIn(value) ? m : `${sep}${key}=${held.hold(value)}`,
   );
 }
 
@@ -613,9 +612,19 @@ export function resolveHeld(draft: McpServerDraft, held: HeldValues): Resolved {
   return { draft: out, expired, secrets };
 }
 
+function decodedForm(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /** A copy of `value` with every secret replaced by the mask, in every string. */
 export function scrubSecrets<T>(value: T, secrets: string[]): T {
-  const list = [...new Set(secrets.filter((s) => s.length >= 4))].sort(
+  // A server may echo a value from an address in its decoded form
+  const forms = secrets.flatMap((s) => [s, decodedForm(s)]);
+  const list = [...new Set(forms.filter((s) => s.length >= 4))].sort(
     (a, b) => b.length - a.length,
   );
   if (!list.length) return value;
