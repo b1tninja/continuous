@@ -29,6 +29,12 @@ export type ToIdeFromWebviewProtocol = ToIdeFromWebviewOrCoreProtocol & {
    * The page cannot answer for the person: the editor asks.
    */
   "projectTrust/ask": [undefined, { shown: "config" | "workspace" | "none" }];
+  /**
+   * The page's listeners are registered and its first load has settled: the
+   * host may send now. Sent once per load; anything posted to the page before
+   * it listens is lost.
+   */
+  "gui/ready": [undefined, void];
   openUrl: [string, void];
   /** A folder the person picks in the editor's dialog; undefined if closed. */
   pickFolder: [undefined, string | undefined];
