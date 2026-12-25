@@ -21,6 +21,7 @@ import { processedTokens, uncachedInputTokens } from "../src/runFacts.mjs";
  * and later for Claude; this file fails if any family's count drifts again.
  *
  * Run from extensions/cli: npx vitest run --dir ../../bench/tier0
+ * CI runs this file in the CLI test job (.github/workflows/cli-pr-checks.yml).
  */
 const request = (
   promptTokens: number,
