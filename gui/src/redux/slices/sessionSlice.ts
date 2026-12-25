@@ -1843,6 +1843,8 @@ export const sessionSlice = createSlice({
         applyState.fileContent = payload.fileContent ?? applyState.fileContent;
         applyState.originalFileContent =
           payload.originalFileContent ?? applyState.originalFileContent;
+        // Said of one close: a later status (a retry's diff) is not failed
+        if (payload.status) applyState.failed = payload.failed;
       }
 
       if (payload.status === "done") {
