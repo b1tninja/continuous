@@ -173,7 +173,7 @@ export function matchesToolPattern(
 
       // Handle command patterns with wildcards
       if (commandPattern.includes("*") || commandPattern.includes("?")) {
-        return wildcardRegex(commandPattern).test(command);
+        return wildcardRegex(commandPattern).test(command.trim());
       }
 
       // Exact command match; the saved rule holds the trimmed command
