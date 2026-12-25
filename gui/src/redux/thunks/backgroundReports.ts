@@ -1,0 +1,94 @@
+import type { ChatHistoryItem } from "core";
+import { wasRunningAtClose } from "core/util/backgroundNotice";
+import {
+  commandReports,
+  reportMessage,
+  toldKeys,
+  untold,
+} from "core/util/boundaryReports";
+import { renderChatMessage } from "core/util/messageContent";
+import type { IIdeMessenger } from "../../context/IdeMessenger";
+import { addBoundaryReport } from "../slices/sessionSlice";
+import type { AppDispatch, RootState } from "../store";
+import { sessionToolCallIds } from "./turnContext";
+
+/**
+ * The start of a request in the editor: tell the agent of the background
+ * commands that ended since its last request. It is a new message
+ * (core/util/boundaryReports.ts); no earlier message is touched. Which
+ * endings the history already told is read from the history, so each is
+ * told once, per session, across a resume. Several are one message. A
+ * command that ended while the reply was streaming is simply here at the next
+ * request. Nothing is added when the history is not at a boundary.
+ */
+
+/** The messages a request would end with, ignoring the reply placeholder. */
+function realHistory(history: readonly ChatHistoryItem[]) {
+  return history.slice(0, boundaryReportIndexOf(history));
+}
+
+function boundaryReportIndexOf(history: readonly ChatHistoryItem[]): number {
+  let end = history.length;
+  while (end > 0) {
+    const item = history[end - 1];
+    const m = item.message;
+    if (
+      m.role === "assistant" &&
+      !m.toolCalls?.length &&
+      !item.toolCallStates?.length &&
+      renderChatMessage(m).trim() === ""
+    ) {
+      end--;
+    } else break;
+  }
+  return end;
+}
+
+/** Whether a request built now would start after the person's message or tool results. */
+export function atRequestBoundary(
+  history: readonly ChatHistoryItem[],
+): boolean {
+  const role = history[boundaryReportIndexOf(history) - 1]?.message.role;
+  return role === "user" || role === "tool";
+}
+
+export async function deliverBackgroundReports(
+  getState: () => RootState,
+  dispatch: AppDispatch,
+  ideMessenger: IIdeMessenger,
+  /** The agent is idle and a turn is about to be started on the report itself. */
+  options: { idle?: boolean } = {},
+): Promise<boolean> {
+  const session = getState().session;
+  if (!options.idle && !atRequestBoundary(session.history)) return false;
+  const ids = sessionToolCallIds(realHistory(session.history));
+  if (ids.size === 0) return false;
+  let answer;
+  try {
+    const result = await ideMessenger.request("commands/endNotices", {
+      toolCallIds: [...ids],
+    });
+    if (result.status !== "success") return false;
+    answer = result.content;
+  } catch {
+    return false;
+  }
+  // The person may have switched sessions while core answered
+  const latest = getState().session;
+  if (latest.id !== session.id) return false;
+  const history = latest.history;
+  if (!options.idle && !atRequestBoundary(history)) return false;
+  const known = new Set(answer.known);
+  const gone = wasRunningAtClose(
+    realHistory(history),
+    (id) => known.has(id),
+    toldKeys(history),
+  );
+  const reports = untold(commandReports([...gone, ...answer.ended]), history);
+  if (reports.length === 0) return false;
+  const message = reportMessage(reports);
+  dispatch(
+    addBoundaryReport({ content: message.content, metadata: message.metadata }),
+  );
+  return true;
+}

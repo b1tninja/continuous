@@ -233,7 +233,12 @@ export function wasRunningAtClose(
 }
 
 /** One line for the person when the agent is idle: "npm test finished (exit 1)". */
-export function idleLine(ended: readonly EndedCommand[]): string {
+export function idleLine(
+  ended: readonly Pick<
+    EndedCommand,
+    "command" | "kind" | "exitCode" | "signal"
+  >[],
+): string {
   const first = ended[0];
   if (!first) return "";
   const name = shownCommand(first.command, 40);
