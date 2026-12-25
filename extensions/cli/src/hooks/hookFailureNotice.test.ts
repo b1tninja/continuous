@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resetUserNotices, setUserNoticeSink } from "../util/userNotice.js";
 
+import { noticeHookFailure } from "./failureNotice.js";
 import { HookService } from "./HookService.js";
 import type { CommandHookHandler, HookInput } from "./types.js";
 
@@ -187,6 +188,63 @@ describe("a failed hook is told to the person", () => {
     await hooks.fireEvent(postToolUse);
     expect(notices).toHaveLength(2);
   }, 60_000);
+
+  it("names the tool in the test command when the hook is not about Bash", async () => {
+    const file = script("boom.js", "process.exit(1);");
+    const hooks = await service("PreToolUse", { args: [file] });
+    await hooks.fireEvent({ ...preToolUse, tool_name: "Edit" } as HookInput);
+    expect(notices[0]).toContain(
+      "`continuous hooks test PreToolUse --tool Edit`",
+    );
+  }, 60_000);
+
+  const failed = {
+    failed: true,
+    failureKind: "error",
+    failureSummary: "exited with code 1",
+  } as Parameters<typeof noticeHookFailure>[2];
+  const noticeFor = (input: Record<string, unknown>) => {
+    noticeHookFailure(
+      { type: "command", command: JSON.stringify(input) },
+      input.hook_event_name as HookInput["hook_event_name"],
+      failed,
+      "blocking",
+      { ...common, ...input } as HookInput,
+    );
+    return notices.at(-1);
+  };
+
+  it("names the MCP server, and quotes a name with a space", () => {
+    expect(
+      noticeFor({
+        hook_event_name: "PostToolUse",
+        tool_name: "search",
+        server: "My Docs",
+      }),
+    ).toContain(
+      '`continuous hooks test PostToolUse --tool search --server "My Docs"`',
+    );
+  });
+
+  it("does not put a name a shell would read into the command", () => {
+    const text = noticeFor({
+      hook_event_name: "PreToolUse",
+      tool_name: "x$(boom)",
+    });
+    expect(text).toContain("--tool <name>");
+    expect(text).not.toContain("--tool x");
+  });
+
+  it("says which --input field to set when the sample would not match", () => {
+    expect(
+      noticeFor({ hook_event_name: "SessionStart", source: "resume" }),
+    ).toContain(
+      'run `continuous hooks test SessionStart` with `--input` JSON that sets "source" to "resume"',
+    );
+    expect(
+      noticeFor({ hook_event_name: "SessionStart", source: "startup" }),
+    ).not.toContain("--input");
+  });
 
   it("says nothing for a hook that succeeds", async () => {
     const file = script("ok.js", "");

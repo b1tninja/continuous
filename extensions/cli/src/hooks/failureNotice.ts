@@ -11,11 +11,13 @@ import { scrubForDisk } from "core/util/secretScan/scrubForDisk.js";
 import { userNotice } from "../util/userNotice.js";
 
 import { commandLine, effectiveHandler } from "./commandInvocation.js";
-import { BLOCKING_EVENTS } from "./types.js";
+import { buildSampleInput } from "./hooksTest.js";
+import { BLOCKING_EVENTS, MATCHER_FIELD_MAP } from "./types.js";
 import type {
   HookEventName,
   HookExecutionResult,
   HookHandler,
+  HookInput,
 } from "./types.js";
 
 /** How much of a hook's stderr a notice can show, from its end. */
@@ -69,8 +71,43 @@ function nameOf(handler: HookHandler): string {
     : clean;
 }
 
-function whatToDo(kind: string, event: string): string {
-  const test = `run \`continuous hooks test ${event}\``;
+/** A name as one word of the suggested command, or what to put in its place. */
+function argument(name: string): string {
+  if (/^[\w.:-]+$/.test(name)) return name;
+  return /^[\w .:-]+$/.test(name) ? `"${name}"` : "<name>";
+}
+
+/**
+ * How to run `hooks test` so that the hook that failed is among those that
+ * match: its sample is a Bash call, a session starting up, and so on.
+ */
+function testAdvice(event: HookEventName, input: HookInput): string {
+  const field = MATCHER_FIELD_MAP[event];
+  const fields = input as unknown as Record<string, unknown>;
+  const value = field ? fields[field] : undefined;
+  const sample = buildSampleInput(event, "", {}) as unknown as Record<
+    string,
+    unknown
+  >;
+  const differs = typeof value === "string" && value !== sample[field!];
+  let command = `continuous hooks test ${event}`;
+  if (field !== "tool_name") {
+    // JSON is quoted differently by each shell, so it is described instead.
+    return differs
+      ? `run \`${command}\` with \`--input\` JSON that sets "${field}" to "${oneLine(value)}"`
+      : `run \`${command}\``;
+  }
+  const server = typeof fields.server === "string" ? fields.server : "";
+  if (differs || server) command += ` --tool ${argument(String(value))}`;
+  if (server) command += ` --server ${argument(server)}`;
+  return `run \`${command}\``;
+}
+
+function whatToDo(
+  kind: string,
+  event: HookEventName,
+  input: HookInput,
+): string {
   if (kind === "timeout") {
     return `Raise its "timeout" in the hook settings, or make it finish sooner.`;
   }
@@ -86,7 +123,7 @@ function whatToDo(kind: string, event: string): string {
   }
   if (kind === "type") return 'Replace it with a "command" or "http" hook.';
   if (kind === "output") return "Make the hook print less.";
-  return `To see its output, ${test}, then fix the hook.`;
+  return `To see its output, ${testAdvice(event, input)}, then fix the hook.`;
 }
 
 /**
@@ -98,6 +135,7 @@ export function noticeHookFailure(
   event: HookEventName,
   result: HookExecutionResult,
   ran: "blocking" | "background",
+  input: HookInput,
 ): void {
   if (!result.failed) return;
   const kind = result.failureKind ?? "error";
@@ -113,7 +151,7 @@ export function noticeHookFailure(
   const text = [
     `Hook failed (${event}): "${name}" ${result.failureSummary}.`,
     effect,
-    whatToDo(kind, event),
+    whatToDo(kind, event, input),
     ...(tail ? [`Its error output ends: ${tail}`] : []),
   ].join(" ");
   const key =

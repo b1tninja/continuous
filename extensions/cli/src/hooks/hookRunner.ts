@@ -497,7 +497,7 @@ export async function runHooks(
         logger.warn(
           `Async hook "${describeHandler(handler)}" ${result.failureReason}`,
         );
-        onFailed?.(handler, eventName, result, "background");
+        onFailed?.(handler, eventName, result, "background", input);
       })
       .catch((err) => {
         logger.warn("Async hook failed:", err);
@@ -513,7 +513,7 @@ export async function runHooks(
   results.forEach((result, i) => {
     if (syncHandlers[i].origin === "project") result.fromProject = true;
     applyFailurePolicy(syncHandlers[i], result, eventName);
-    onFailed?.(syncHandlers[i], eventName, result, "blocking");
+    onFailed?.(syncHandlers[i], eventName, result, "blocking", input);
   });
 
   // Aggregate results
