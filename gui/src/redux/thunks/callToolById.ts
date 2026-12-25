@@ -355,16 +355,19 @@ async function snapshotBeforeEdit(
       ideMessenger.ide,
       { allowOutside },
     );
+    const sessionId = getState().session.id;
     for (const uri of uris) {
       dispatch(
         addCheckpointSnapshot({
           turnId,
-          file: await snapshotForEditor(ideMessenger, uri),
+          file: await snapshotForEditor(ideMessenger, uri, sessionId),
         }),
       );
     }
-    announceEvictedCheckpoints(getState().session.checkpoints, (text) =>
-      ideMessenger.post("showToast", ["warning", text]),
+    announceEvictedCheckpoints(
+      getState().session.checkpoints,
+      (text) => ideMessenger.post("showToast", ["warning", text]),
+      sessionId,
     );
   } catch (e) {
     console.warn("Failed to snapshot file before edit", e);

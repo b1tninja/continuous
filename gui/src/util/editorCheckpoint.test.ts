@@ -3,6 +3,7 @@ import { MockIdeMessenger } from "../context/MockIdeMessenger";
 import {
   announceEvictedCheckpoints,
   forgetCheckpointNotices,
+  MAX_ANNOUNCED,
   snapshotForEditor,
 } from "./editorCheckpoint";
 
@@ -37,7 +38,7 @@ describe("snapshotForEditor", () => {
       asked.push(uri);
       return { secret: false };
     };
-    expect(await snapshotForEditor(messenger, SHORT)).toEqual({
+    expect(await snapshotForEditor(messenger, SHORT, "chat-1")).toEqual({
       uri: SHORT,
       existed: true,
       content: "const a = 1;",
@@ -53,7 +54,9 @@ describe("snapshotForEditor", () => {
       secret: true,
     });
     for (let i = 0; i < 3; i++) {
-      expect((await snapshotForEditor(messenger, uri)).skipped).toBe("secret");
+      expect((await snapshotForEditor(messenger, uri, "chat-1")).skipped).toBe(
+        "secret",
+      );
     }
     expect(post).toHaveBeenCalledTimes(1);
     const [type, [level, text]] = post.mock.calls[0] as any;
@@ -65,13 +68,33 @@ describe("snapshotForEditor", () => {
     expect(text.toLowerCase()).not.toContain("try again");
   });
 
+  it("says it again in another chat, and keeps only so many", async () => {
+    const uri = "file:///w/.env";
+    const { messenger, post } = setup({ [uri]: "TOKEN=1" });
+    messenger.responseHandlers["checkpoints/judgeFile"] = async () => ({
+      secret: true,
+    });
+    await snapshotForEditor(messenger, uri, "chat-1");
+    await snapshotForEditor(messenger, uri, "chat-2");
+    await snapshotForEditor(messenger, uri, "chat-2");
+    expect(post).toHaveBeenCalledTimes(2);
+
+    // The oldest notice gives way to the newest ones
+    for (let i = 0; i < MAX_ANNOUNCED; i++) {
+      await snapshotForEditor(messenger, uri, `later-${i}`);
+    }
+    post.mockClear();
+    await snapshotForEditor(messenger, uri, "chat-1");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it("explains a short name that matches no file", async () => {
     const { messenger, post } = setup({ [SHORT]: "x" });
     messenger.responseHandlers["checkpoints/judgeFile"] = async () => ({
       secret: true,
       shortName: true,
     });
-    await snapshotForEditor(messenger, SHORT);
+    await snapshotForEditor(messenger, SHORT, "chat-1");
     expect((post.mock.calls[0] as any)[1][1]).toContain("8.3 short name");
   });
 
@@ -81,7 +104,9 @@ describe("snapshotForEditor", () => {
     messenger.responseHandlers["checkpoints/judgeFile"] = async () => ({
       secret: false,
     });
-    expect((await snapshotForEditor(messenger, uri)).skipped).toBe("too_large");
+    expect((await snapshotForEditor(messenger, uri, "chat-1")).skipped).toBe(
+      "too_large",
+    );
     expect((post.mock.calls[0] as any)[1][1]).toContain("bytes");
   });
 
@@ -90,7 +115,9 @@ describe("snapshotForEditor", () => {
     messenger.responseHandlers["checkpoints/judgeFile"] = async () => ({
       secret: false,
     });
-    expect(await snapshotForEditor(messenger, "file:///w/new.ts")).toEqual({
+    expect(
+      await snapshotForEditor(messenger, "file:///w/new.ts", "chat-1"),
+    ).toEqual({
       uri: "file:///w/new.ts",
       existed: false,
     });
@@ -103,7 +130,9 @@ describe("snapshotForEditor", () => {
     messenger.responseHandlers["checkpoints/judgeFile"] = async () => {
       throw new Error("core is not there");
     };
-    expect((await snapshotForEditor(messenger, uri)).skipped).toBe("secret");
+    expect((await snapshotForEditor(messenger, uri, "chat-1")).skipped).toBe(
+      "secret",
+    );
     expect((post.mock.calls[0] as any)[1][1]).toContain("8.3 short name");
   });
 });
@@ -121,8 +150,8 @@ describe("announceEvictedCheckpoints", () => {
         ],
       },
     ];
-    announceEvictedCheckpoints(turns, post);
-    announceEvictedCheckpoints(turns, post);
+    announceEvictedCheckpoints(turns, post, "chat-1");
+    announceEvictedCheckpoints(turns, post, "chat-1");
     expect(post).toHaveBeenCalledTimes(1);
     expect(post.mock.calls[0][0]).toContain("file:///w/a.ts");
   });

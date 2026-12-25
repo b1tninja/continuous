@@ -15,11 +15,25 @@ import type { IIdeMessenger } from "../context/IdeMessenger";
  *   file is asked of core (`checkpoints/judgeFile`); the page's own guess
  *   (never an expansion, so a short name is always "secret") is used only when
  *   core cannot be reached, which errs toward not copying.
- * - A file that gets no checkpoint is said once, as the editor's own toast,
- *   with the reason and what to do, before the change it cannot undo.
+ * - A file that gets no checkpoint is said once in each chat, as the editor's
+ *   own toast, with the reason and what to do, before the change it cannot
+ *   undo.
  */
 
 const announced = new Set<string>();
+/** The oldest notices are forgotten past this; one may then be said again. */
+export const MAX_ANNOUNCED = 500;
+
+/** True when this notice of this chat has not been said; remembers it. */
+function firstTime(sessionId: string, key: string): boolean {
+  const id = `${sessionId}|${key}`;
+  if (announced.has(id)) return false;
+  announced.add(id);
+  if (announced.size > MAX_ANNOUNCED) {
+    announced.delete(announced.values().next().value!);
+  }
+  return true;
+}
 
 /** For tests: forget which files were already announced. */
 export function forgetCheckpointNotices(): void {
@@ -28,11 +42,11 @@ export function forgetCheckpointNotices(): void {
 
 function announce(
   ideMessenger: Pick<IIdeMessenger, "post">,
+  sessionId: string,
   key: string,
   text: string | undefined,
 ): void {
-  if (!text || announced.has(key)) return;
-  announced.add(key);
+  if (!text || !firstTime(sessionId, key)) return;
   ideMessenger.post("showToast", ["warning", text]);
 }
 
@@ -40,6 +54,7 @@ function announce(
 export async function snapshotForEditor(
   ideMessenger: Pick<IIdeMessenger, "ide" | "request" | "post">,
   uri: string,
+  sessionId: string,
 ): Promise<FileCheckpoint> {
   let judged: CheckpointJudgement | undefined;
   const judge = async (u: string): Promise<CheckpointJudgement> => {
@@ -56,6 +71,7 @@ export async function snapshotForEditor(
   const file = await snapshotFile(ideMessenger.ide, uri, judge);
   announce(
     ideMessenger,
+    sessionId,
     `${file.uri}|${file.skipped}`,
     checkpointSkipNotice(file, { shortName: judged?.shortName === true }),
   );
@@ -69,13 +85,12 @@ export async function snapshotForEditor(
 export function announceEvictedCheckpoints(
   turns: readonly TurnCheckpoint[],
   say: (text: string) => void,
+  sessionId: string,
 ): void {
   for (const turn of turns) {
     for (const file of turn.files) {
       if (file.skipped !== "evicted") continue;
-      const key = `${file.uri}|evicted`;
-      if (announced.has(key)) continue;
-      announced.add(key);
+      if (!firstTime(sessionId, `${file.uri}|evicted`)) continue;
       say(checkpointSkipNotice(file)!);
     }
   }
