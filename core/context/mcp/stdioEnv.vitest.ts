@@ -226,6 +226,27 @@ describe("stdioServerEnv", () => {
       );
     });
 
+    it("reads `~\\` as the home folder when the context says Windows", () => {
+      fs.writeFileSync(path.join(home, "server.env"), "FROM_HOME=yes\n");
+      const env = stdioServerEnv(
+        {
+          envFile: "~\\server.env",
+          requestOptions: { caBundlePath: "~\\corp.pem" },
+        },
+        { ...context, cwd },
+      );
+      expect(env.FROM_HOME).toBe("yes");
+      expect(env.SSL_CERT_FILE).toBe(path.join(os.homedir(), "corp.pem"));
+    });
+
+    it("reads `~\\` as a file name when the context says otherwise", () => {
+      const env = stdioServerEnv(
+        { requestOptions: { caBundlePath: "~\\corp.pem" } },
+        { ...context, platform: "linux", cwd },
+      );
+      expect(env.SSL_CERT_FILE).toBe(path.resolve(cwd, "~\\corp.pem"));
+    });
+
     it("leaves a name that only starts with `~` under the working directory", () => {
       expect(envFilePath("~server.env", cwd)).toBe(
         path.resolve(cwd, "~server.env"),

@@ -71,11 +71,15 @@ function setNamed(
  * A path a person wrote for a server: a leading `~` is the home folder, and a
  * relative one is under the server's working directory.
  */
-function serverFilePath(file: string, cwd: string | undefined): string {
+function serverFilePath(
+  file: string,
+  cwd: string | undefined,
+  platform: NodeJS.Platform,
+): string {
   const tilde =
     file === "~" ||
     file.startsWith("~/") ||
-    (process.platform === "win32" && file.startsWith("~\\"));
+    (platform === "win32" && file.startsWith("~\\"));
   const expanded = tilde ? join(homedir(), file.slice(2)) : file;
   return isAbsolute(expanded)
     ? expanded
@@ -83,8 +87,12 @@ function serverFilePath(file: string, cwd: string | undefined): string {
 }
 
 /** Where an `envFile` is read from: `~` is the home folder, a relative one is under the working directory. */
-export function envFilePath(file: string, cwd: string | undefined): string {
-  return serverFilePath(file, cwd);
+export function envFilePath(
+  file: string,
+  cwd: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return serverFilePath(file, cwd, platform);
 }
 
 /**
@@ -94,6 +102,7 @@ export function envFilePath(file: string, cwd: string | undefined): string {
 function caBundleFile(
   caBundlePath: string | string[] | undefined,
   cwd: string | undefined,
+  platform: NodeJS.Platform,
 ): string | undefined {
   const listed = [caBundlePath ?? []].flat().filter((entry) => entry);
   if (listed.length > 1) {
@@ -101,7 +110,7 @@ function caBundleFile(
       `A local MCP server takes one CA bundle file, and caBundlePath lists ${listed.length}. Put the certificates in one PEM file and name that file.`,
     );
   }
-  return listed.length ? serverFilePath(listed[0], cwd) : undefined;
+  return listed.length ? serverFilePath(listed[0], cwd, platform) : undefined;
 }
 
 /**
@@ -120,8 +129,9 @@ export function envFileStamp(full: string): string {
 function readEnvFile(
   file: string,
   cwd: string | undefined,
+  platform: NodeJS.Platform,
 ): Record<string, string> {
-  const full = envFilePath(file, cwd);
+  const full = envFilePath(file, cwd, platform);
   try {
     return dotenv.parse(readFileSync(full));
   } catch (error) {
@@ -192,7 +202,7 @@ export function stdioServerEnv(
     if (value !== undefined) chosen[name] = value;
   }
   if (options.envFile) {
-    Object.assign(chosen, readEnvFile(options.envFile, context.cwd));
+    Object.assign(chosen, readEnvFile(options.envFile, context.cwd, platform));
   }
   Object.assign(chosen, options.env ?? {});
   for (const [name, value] of Object.entries(chosen)) {
@@ -202,6 +212,7 @@ export function stdioServerEnv(
   const bundle = caBundleFile(
     options.requestOptions?.caBundlePath,
     context.cwd,
+    platform,
   );
   if (bundle) {
     // The folder of certificates is not the bundle's: only the person's own stays
