@@ -631,11 +631,14 @@ export const HELD_SUMMARY_LENGTH = 300;
  */
 export type HeldCallRest = "unseen" | "below" | "too-long";
 
+/**
+ * The mark is stored in the question, which is also quoted where no box
+ * follows it (the model's prompts), so it says nothing about where to read.
+ */
 const HELD_CUT_MARK: Record<HeldCallRest, string> = {
   unseen: "more characters not shown; Allow covers the whole call",
-  below: "more characters; the whole call is shown below",
-  "too-long":
-    "more characters; too long to show in full, so it cannot be allowed here",
+  below: "more characters",
+  "too-long": "more characters; too long to show in full",
 };
 
 /**
@@ -706,9 +709,32 @@ export const LOOP_GRANT_SENTENCE: Record<LoopGrantScope, string> = {
   call: "Allow once runs this call with exactly these arguments, once.",
 };
 
-/** Why a held call whose text was cut at the cap has no "Allow once". */
-export function heldCallTooLong(): string {
-  return `This call is longer than ${LOOP_LIMITS.maxHeldDetailLength.toLocaleString("en-US")} characters, too long to show in full, so it cannot be allowed here. Choose "Don't allow": the item can then do the same with a shorter call, such as a script file it writes first.`;
+const HELD_CAP_TEXT = `${LOOP_LIMITS.maxHeldDetailLength.toLocaleString("en-US")} characters`;
+
+/**
+ * Why a held call whose text was cut at the cap has no "Allow once". A loop
+ * check is the plan's command, not a call the item chose, so what to change is
+ * the check.
+ */
+export function heldCallTooLong(check?: boolean): string {
+  return check
+    ? `This check command is longer than ${HELD_CAP_TEXT}, too long to show in full, so it cannot be allowed here. Choose "Don't allow", then shorten the item's check in the plan, such as by moving its commands into a script file.`
+    : `This call is longer than ${HELD_CAP_TEXT}, too long to show in full, so it cannot be allowed here. Choose "Don't allow": the item can then do the same with a shorter call, such as a script file it writes first.`;
+}
+
+/** The answer for "Don't allow", with no words, on a call nobody could read. */
+const HELD_TOO_LONG_DENIED = `Not allowed: the call was longer than ${HELD_CAP_TEXT}, too long to show in full. A shorter call that does the same, such as running a script file you write first, can be asked for.`;
+
+/** The recorded output of a check refused because nobody could read it. */
+const HELD_TOO_LONG_CHECK_REFUSED = `Not allowed: the command is longer than ${HELD_CAP_TEXT}, too long to show in full. Shorten the item's check in the plan, such as by moving its commands into a script file.`;
+
+/** An approval once answered: nothing shows its `detail` again, so it is dropped. */
+function withoutDetail(
+  approval: LoopQuestion["approval"],
+): LoopQuestion["approval"] {
+  if (!approval) return approval;
+  const { detail: _detail, ...kept } = approval;
+  return kept;
 }
 
 /** An approval as it is stored: its detail never longer than the cap. */
@@ -2769,7 +2795,7 @@ function refuseWithoutAsking(
     decidedAlone: true,
     answerId: "self",
     autoAnswer: { text, by: "system", source },
-    ...(input.approval ? { approval: input.approval } : {}),
+    ...(input.approval ? { approval: withoutDetail(input.approval) } : {}),
   };
   const kept =
     loop.questions.length < LOOP_LIMITS.maxQuestions
@@ -2966,7 +2992,9 @@ function answerText(
     return `Keep the assumption: ${question.assumption}`;
   }
   if (question?.kind === "approval" && input.approve !== undefined) {
-    return input.approve ? "Allowed." : "Not allowed.";
+    if (input.approve) return "Allowed.";
+    const { detailCut, check } = question.approval ?? {};
+    return detailCut && !check ? HELD_TOO_LONG_DENIED : "Not allowed.";
   }
   return "";
 }
@@ -3045,7 +3073,7 @@ export function answerLoop(
   // A grant covers only what was shown: a call nobody could read in full
   // is not allowed from here
   if (input.approve && question?.approval?.detailCut) {
-    return { ok: false, error: heldCallTooLong() };
+    return { ok: false, error: heldCallTooLong(question.approval.check) };
   }
   const text = answerText(question, input);
   if (!text) return { ok: false, error: "The answer is empty" };
@@ -3084,7 +3112,13 @@ export function answerLoop(
     ...loop,
     answers: [...loop.answers, answer],
     questions: loop.questions.map((q) =>
-      q.id === question?.id ? { ...q, answerId: answer.id } : q,
+      q.id !== question?.id
+        ? q
+        : {
+            ...q,
+            answerId: answer.id,
+            ...(q.approval ? { approval: withoutDetail(q.approval) } : {}),
+          },
     ),
   };
   if (itemId && itemChange) next = withItem(next, itemId, itemChange);
@@ -3094,7 +3128,9 @@ export function answerLoop(
       {
         status: "refused",
         command: question?.approval?.summary ?? "",
-        output: "Not allowed.",
+        output: question?.approval?.detailCut
+          ? HELD_TOO_LONG_CHECK_REFUSED
+          : "Not allowed.",
       },
       now,
       itemId,
@@ -4161,6 +4197,11 @@ export function approvalHeldResult(
 ): string {
   if (question.decidedAlone) {
     return `This call was not run, and nobody was asked: Questions is Delegate, so a call that would need approval is refused. Do not report "waiting", and do not try to reach the same result another way; do what you can without it and say so in your summary.`;
+  }
+  // What "Don't allow" will mean for a call nobody can read; a check is the
+  // plan's command, and the model did not choose it
+  if (question.approval?.detailCut && !question.approval.check) {
+    return `This call needs the person's approval, so it was not run. It is held as question ${question.id} in their inbox. It is longer than ${HELD_CAP_TEXT}, too long to show in full, so they cannot allow it as it is. Do not try to reach the same result another way until they answer; if they do not allow it, a shorter call that does the same can be asked for, such as running a script file you write first. Do what you can without it, then call ${names.finishItem} with outcome "waiting"; the item will run again once they answer.`;
   }
   return `This call needs the person's approval, so it was not run. It is held as question ${question.id} in their inbox. Do not try to reach the same result another way. Do what you can without it, then call ${names.finishItem} with outcome "waiting"; the item will run again once they answer.`;
 }

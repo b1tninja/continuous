@@ -97,6 +97,11 @@ export function LoopQuestionRow({
       {/* The whole held call, when the question had to cut it: it scrolls
           inside its own box, so the row stays short */}
       {question.kind === "approval" && question.approval?.detail && (
+        <div aria-hidden className="mt-1 text-2xs text-description-muted">
+          {tooLong ? "The start of the call:" : "The whole call:"}
+        </div>
+      )}
+      {question.kind === "approval" && question.approval?.detail && (
         <pre
           data-testid="loop-held-call"
           tabIndex={0}
@@ -138,7 +143,7 @@ export function LoopQuestionRow({
                 data-testid="loop-held-too-long"
                 className="mt-0.5 text-2xs break-words text-description"
               >
-                {heldCallTooLong()}
+                {heldCallTooLong(question.approval?.check)}
               </div>
             ) : (
               question.approval?.scope && (

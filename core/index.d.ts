@@ -836,6 +836,8 @@ export interface LoopQuestion {
     detail?: string;
     /** `detail` is only the start of the call: it cannot be allowed from the inbox */
     detailCut?: boolean;
+    /** The call is the item's check (TaskItem.check), not one the item chose */
+    check?: boolean;
     /** What "Allow once" is keyed on (loopGrantScope): the command, the file, or every argument */
     scope?: "command" | "file" | "call";
   };

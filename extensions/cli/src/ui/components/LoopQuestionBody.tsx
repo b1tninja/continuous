@@ -26,7 +26,7 @@ export const LoopHeldCall: React.FC<{ question: LoopQuestion }> = ({
         </Box>
       )}
       {approval.detailCut ? (
-        <Text color="yellow">{heldCallTooLong()}</Text>
+        <Text color="yellow">{heldCallTooLong(approval.check)}</Text>
       ) : (
         approval.scope && (
           <Text color="dim">{LOOP_GRANT_SENTENCE[approval.scope]}</Text>

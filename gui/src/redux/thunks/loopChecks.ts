@@ -258,6 +258,7 @@ export async function runLoopCheck(
             toolName: BuiltInToolNames.RunTerminalCommand,
             // The command as it is, for the check's record (answerLoop)
             summary: command,
+            check: true,
             grantKey: key,
             scope: "command",
           },

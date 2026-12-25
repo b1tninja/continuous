@@ -65,6 +65,19 @@ describe("a held call in the CLI's loop inbox", () => {
     expect(text).not.toContain(LOOP_GRANT_SENTENCE.command.replace(/\s+/g, ""));
   });
 
+  it("says a check over the cap is shortened in the plan", () => {
+    const question = approvalOf(
+      "b".repeat(LOOP_LIMITS.maxHeldDetailLength + 1),
+      "command",
+    );
+    question.approval!.check = true;
+    expect(heldCallTooLong(true)).not.toBe(heldCallTooLong());
+    const { lastFrame } = render(<LoopHeldCall question={question} />);
+    expect(shownText(lastFrame())).toContain(
+      heldCallTooLong(true).replace(/\s+/g, ""),
+    );
+  });
+
   it("keeps the question, its assumption and its choices as they were", () => {
     const { lastFrame } = render(
       <Box flexDirection="column">

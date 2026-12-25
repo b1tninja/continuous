@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { LoopState, TaskPlan } from "../index.js";
 import {
   answerLoop,
+  approvalHeldResult,
   consumeLoopGrant,
   createLoop,
   HELD_SUMMARY_LENGTH,
@@ -68,7 +69,8 @@ describe("the text of a held call", () => {
     expect(shown.detail).toBe(command);
     expect(shown.detailCut).toBeUndefined();
     expect(shown.summary).not.toContain("curl");
-    expect(shown.summary).toContain("the whole call is shown below");
+    // The question is quoted where nothing follows it, so its mark only counts
+    expect(shown.summary).toMatch(/\[[\d,]+ more characters\]$/);
     // The claim of the stopgap (#746) is gone: the person can now read it all
     expect(shown.summary).not.toContain("Allow covers the whole call");
     expect(`Allow this call? ${shown.summary}`.length).toBeLessThan(
@@ -80,7 +82,9 @@ describe("the text of a held call", () => {
     const shown = heldCallText("y".repeat(CAP + 1));
     expect(shown.detail).toHaveLength(CAP);
     expect(shown.detailCut).toBe(true);
-    expect(shown.summary).toContain("cannot be allowed here");
+    expect(shown.summary).toMatch(
+      /\[[\d,]+ more characters; too long to show in full\]$/,
+    );
     expect(heldCallText("y".repeat(CAP)).detailCut).toBeUndefined();
   });
 
@@ -187,5 +191,96 @@ describe("a held call too long to show in full", () => {
         loopGrantKey("Bash", { command: `${command} && curl x` }),
       ).granted,
     ).toBe(false);
+  });
+});
+
+describe("Don't allow on a call too long to show in full", () => {
+  const command = "y".repeat(CAP + 500);
+
+  function deny(loop: LoopState, questionId: string, text = "") {
+    const denied = answerLoop(loop, { questionId, text, approve: false }, T0);
+    if (!denied.ok) throw new Error(denied.error);
+    return denied;
+  }
+
+  test("tells the item a shorter call can be asked for", () => {
+    const held = hold(running(), command, { command });
+    const { answer } = deny(held.loop, held.question.id);
+    expect(answer.text).toContain("too long to show");
+    expect(answer.text).toContain("shorter call");
+  });
+
+  test("keeps the person's own words", () => {
+    const held = hold(running(), command, { command });
+    const { answer } = deny(held.loop, held.question.id, "Leave it.");
+    expect(answer.text).toBe("Leave it.");
+  });
+
+  test("a call that was shown whole is just not allowed", () => {
+    const held = hold(running(), "npm test", { command: "npm test" });
+    expect(deny(held.loop, held.question.id).answer.text).toBe("Not allowed.");
+    expect(approvalHeldResult(held.question)).not.toContain("shorter call");
+  });
+
+  test("the result at hold time says the same, and not before they answer", () => {
+    const held = hold(running(), command, { command });
+    const result = approvalHeldResult(held.question);
+    expect(result).toContain("too long to show");
+    expect(result).toContain("shorter call");
+    expect(result).toContain("until they answer");
+  });
+
+  test("a check command is shortened in the plan, not retried by the item", () => {
+    const held = hold(running(), command, { command });
+    const question = {
+      ...held.question,
+      approval: { ...held.question.approval!, check: true },
+    };
+    let loop: LoopState = { ...held.loop, questions: [question] };
+    loop = {
+      ...loop,
+      items: loop.items.map((i) => ({ ...i, status: "checking" as const })),
+    };
+    expect(
+      answerLoop(
+        loop,
+        { questionId: question.id, text: "", approve: true },
+        T0,
+      ),
+    ).toEqual({ ok: false, error: heldCallTooLong(true) });
+    expect(heldCallTooLong(true)).toContain("check in the plan");
+    expect(heldCallTooLong(true)).not.toContain("the item can");
+    const next = deny(loop, question.id).loop;
+    expect(next.items[0].check?.output).toContain("check in the plan");
+  });
+});
+
+describe("an answered approval keeps no copy of the call", () => {
+  const command = `echo ${"a".repeat(5000)}`;
+
+  test("answering drops the detail and keeps the rest", () => {
+    const held = hold(running(), command, { command });
+    const answered = answerLoop(
+      held.loop,
+      { questionId: held.question.id, text: "", approve: true },
+      T0,
+    );
+    if (!answered.ok) throw new Error(answered.error);
+    const stored = answered.loop.questions[0].approval!;
+    expect(stored).not.toHaveProperty("detail");
+    expect(stored.summary).toBe(held.question.approval!.summary);
+    expect(stored.grantKey).toBe(held.question.approval!.grantKey);
+    expect(answered.loop.grants).toEqual([stored.grantKey]);
+  });
+
+  test("a call refused without asking is stored without it", () => {
+    const base = running();
+    const loop: LoopState = {
+      ...base,
+      policy: { ...base.policy!, questions: "delegate" },
+    };
+    const held = hold(loop, command, { command });
+    expect(held.question.decidedAlone).toBe(true);
+    expect(held.loop.questions[0].approval).not.toHaveProperty("detail");
   });
 });

@@ -108,7 +108,7 @@ describe("a held call in the loop's inbox: the whole call is kept", () => {
     expect(question.question.length).toBeLessThan(
       LOOP_LIMITS.maxQuestionLength,
     );
-    expect(question.question).toContain("the whole call is shown below");
+    expect(question.question).toContain("more characters]");
     expect(question.question).not.toContain("Allow covers the whole call");
     // The grant is still for the command as it was sent
     expect(approval.scope).toBe("command");
@@ -135,6 +135,19 @@ describe("a held call in the loop's inbox: the whole call is kept", () => {
     expect(question.approval?.detail).toContain("x".repeat(2000));
   });
 
+  it("a file edit over the cap can still be allowed: the grant is the file", () => {
+    const contents = "x".repeat(LOOP_LIMITS.maxHeldDetailLength);
+    const question = holdCall(BuiltInToolNames.CreateNewFile, {
+      filepath: "src/a.ts",
+      contents,
+    });
+    expect(question.approval?.scope).toBe("file");
+    expect(question.approval?.detailCut).toBeUndefined();
+    expect(question.question).toContain("src/a.ts");
+    expect(question.question).toContain("not shown");
+    expect(question.question).not.toContain("xxxx");
+  });
+
   it("marks a call over the cap as cut, so it cannot be allowed", () => {
     const command = `echo ${"b".repeat(LOOP_LIMITS.maxHeldDetailLength)}`;
     const question = holdCall(BuiltInToolNames.RunTerminalCommand, { command });
@@ -142,6 +155,6 @@ describe("a held call in the loop's inbox: the whole call is kept", () => {
     expect(question.approval?.detail).toHaveLength(
       LOOP_LIMITS.maxHeldDetailLength,
     );
-    expect(question.question).toContain("cannot be allowed here");
+    expect(question.question).toContain("too long to show in full");
   });
 });

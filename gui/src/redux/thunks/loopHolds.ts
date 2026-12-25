@@ -25,6 +25,7 @@ import {
   holdQuestion,
   loopBudgetStop,
   loopTokensFromUsage,
+  LOOP_LIMITS,
   LOOP_REPEAT_LIMIT,
   loopGrantKey,
   REPLAN_HOLD_RESULT,
@@ -63,6 +64,30 @@ function refuse(
         },
       ],
     }),
+  );
+}
+
+/**
+ * The text of a held call, secrets masked: the command, or every argument. A
+ * file's grant is keyed on the tool and the path, whatever is written, so
+ * arguments too long to show leave the path alone rather than a call that
+ * cannot be allowed (`cn` shows only the path: loopCallText).
+ */
+function heldDisplayText(
+  name: string,
+  args: Record<string, unknown> | undefined,
+  displayValue: string | undefined,
+): string {
+  const text = maskCommandForDisplay(
+    displayValue || describeHeldCall(name, maskNamedForDisplay(args)),
+  );
+  const over = text.length - LOOP_LIMITS.maxHeldDetailLength;
+  if (over <= 0 || loopGrantScope(args) !== "file") return text;
+  const file = [args?.filepath, args?.file_path, args?.path].find(
+    (value): value is string => typeof value === "string" && !!value.trim(),
+  )!;
+  return maskCommandForDisplay(
+    `${name}: ${file.trim()} (the rest of the call, ${text.length.toLocaleString("en-US")} characters in all, is not shown)`,
   );
 }
 
@@ -329,10 +354,7 @@ export function applyLoopHolds(
     // Shown to the person in the inbox: the masked text is what is stored,
     // in full when the question has to cut it
     const shown = heldCallText(
-      maskCommandForDisplay(
-        p.displayValue ||
-          describeHeldCall(name, maskNamedForDisplay(toolCallState.parsedArgs)),
-      ),
+      heldDisplayText(name, toolCallState.parsedArgs, p.displayValue),
     );
     const { summary } = shown;
     const held = holdQuestion(

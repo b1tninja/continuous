@@ -53,7 +53,7 @@ describe("the text of a held call in the CLI", () => {
     expect(summary).toContain(
       `${(whole.length - HELD_SUMMARY_LENGTH).toLocaleString("en-US")} more characters`,
     );
-    expect(summary).toContain("the whole call is shown below");
+    expect(summary).toMatch(/more characters\]$/);
   });
 
   it("leaves a short call as it was", () => {
@@ -149,6 +149,15 @@ describe("a long call held in the CLI's loop", () => {
       arguments: { filepath: path.join(cwd, "a.ts"), content: "x" },
     });
     expect(loopNow().questions[0].approval?.scope).toBe("file");
+  });
+
+  it("says a held check is the plan's check", () => {
+    updateSessionLoop({
+      ...loopNow(),
+      current: { ...loopNow().current!, kind: "check" },
+    });
+    holdLoopCall({ name: "Bash", arguments: { command: "npm test" } });
+    expect(loopNow().questions[0].approval?.check).toBe(true);
   });
 
   it("does not let a call over the cap be allowed, and says what to do", () => {

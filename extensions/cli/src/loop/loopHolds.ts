@@ -136,6 +136,7 @@ export function holdLoopCall(
         toolName: call.name,
         grantKey: key,
         scope: loopGrantScope(call.arguments),
+        ...(current.kind === "check" ? { check: true } : {}),
         ...shown,
       },
       toolNames: CLI_LOOP_TOOL_NAMES,

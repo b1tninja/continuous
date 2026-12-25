@@ -146,6 +146,17 @@ describe("a held call in the Questions panel", () => {
     expect(store.getState().session.loop?.grants).toEqual([]);
   });
 
+  it("says a check too long to show is shortened in the plan", async () => {
+    const command = `echo ${"b".repeat(LOOP_LIMITS.maxHeldDetailLength)}`;
+    const loop = heldLoop("run_terminal_command", command, { command });
+    loop.questions[0].approval!.check = true;
+    expect(heldCallTooLong(true)).not.toBe(heldCallTooLong());
+    await setup(loop);
+    expect(screen.getByTestId("loop-held-too-long").textContent).toBe(
+      heldCallTooLong(true),
+    );
+  });
+
   it("leaves a short call as it was: no box, and the sentence under the buttons", async () => {
     await setup(
       heldLoop("run_terminal_command", "npm test", { command: "npm test" }),
