@@ -214,6 +214,8 @@ export interface EvaluateInput extends TaintedSessionInput, WebEvaluateInput {
   trustedDomains?: readonly string[];
   /** The person's own `largeChangeLines` (default 300); `ask-large-change` asks above it */
   largeChangeLines?: number;
+  /** As AskProtectionInput.sentLines */
+  sentLines?: number;
   /**
    * Environment variable names the person added to or took off the lists of
    * names that change what a command does (envNames.ts), from their own
@@ -534,6 +536,7 @@ function firstProtectedHit(
       approval: input.approval,
       trustedDomains: input.trustedDomains,
       largeChangeLines: input.largeChangeLines,
+      sentLines: input.sentLines,
       cwd: input.cwd,
       exempt: exemptionsFor(input),
     }),
