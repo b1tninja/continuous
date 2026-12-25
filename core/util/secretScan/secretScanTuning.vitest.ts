@@ -9,7 +9,7 @@ import {
   randomFrom,
   seeded,
 } from "./fixtures";
-import { redact, scanText } from "./scan";
+import { redact, REUSED_TEXT_RULES, scanText } from "./scan";
 import {
   characterClasses,
   looksLikePath,
@@ -314,6 +314,77 @@ describe("query-credential (X16i)", () => {
     expect(
       ids(`?token=${rnd(ALNUM, 40)}&X-Amz-Signature=${rnd(LOWER_HEX, 64)}`),
     ).toEqual(["env-secret-assignment", RULE]);
+  });
+
+  it("finds base64url signatures and tokens, with - and _ in them", () => {
+    const b64url = `${ALNUM}-_`;
+    const values: [string, string][] = [];
+    for (let i = 0; i < 100; i++) {
+      values.push(["signature", rnd(b64url, 43)], ["sig", rnd(b64url, 86)]);
+      values.push([
+        "jwt",
+        `${rnd(b64url, 20)}.${rnd(b64url, 40)}.${rnd(b64url, 43)}`,
+      ]);
+    }
+    const missed = values.filter(
+      ([name, v]) => ids(`/o?${name}=${v}&x=1`).join() !== RULE,
+    );
+    expect(missed.length).toBeLessThanOrEqual(3);
+    // Two separators between random parts: the shape the slug test took.
+    const fixed = `${rnd(ALNUM, 12)}-Q7${rnd(ALNUM, 12)}_Zk${rnd(ALNUM, 12)}`;
+    expect(ids(`?sig=${fixed}`)).toEqual([RULE]);
+  });
+
+  it("still rejects slugs of words, versions and dates", () => {
+    for (const value of [
+      "Quarterly-Report-Final-2026",
+      "user-guide_ProjectAtlas.v2rc1",
+      "2026-10-01-release-notes",
+      "EU-WEST-1-BACKUP-SET-07",
+    ]) {
+      expect(ids(`?key=${value}`), value).toEqual([]);
+    }
+  });
+
+  it("takes a parameter after a semicolon or a JSON-escaped ampersand", () => {
+    const sig = rnd(ALNUM, 43);
+    for (const text of [
+      `https://h.internal/o?sv=1;sig=${sig}`,
+      `{"u":"https://h.internal/o?sv=1${BS}u0026sig=${sig}${BS}u0026se=2"}`,
+    ]) {
+      const hits = found(text);
+      expect(
+        hits.map((f) => f.ruleId),
+        text,
+      ).toEqual([RULE]);
+      expect(text.slice(hits[0].start, hits[0].end)).toBe(sig);
+    }
+    expect(ids("for (;key=nextGeneratedKeyValue2;) {}")).toEqual([]);
+  });
+
+  it("leaves the punctuation that ends a sentence out of the value", () => {
+    const sig = rnd(ALNUM, 43);
+    const [plain] = found(`?sig=${sig} `);
+    for (const after of [".", "!", "?", ":", "**", "..."]) {
+      const text = `see https://h.internal/x?sig=${sig}${after}`;
+      const [hit] = found(text);
+      expect(text.slice(hit.start, hit.end), after).toBe(sig);
+      expect(hit.fingerprint, after).toBe(plain.fingerprint);
+    }
+  });
+
+  it("is not one of the rules for text that is used again", () => {
+    const text = `https://b.internal/o?sig=${encodedSignature()}`;
+    expect(
+      scanText(text, "at-rest", { salt: SALT, rules: REUSED_TEXT_RULES }),
+    ).toEqual([]);
+    const key = `AIza${"S"}y${rnd(`${ALNUM}-_`, 33)}`;
+    expect(
+      scanText(`?key=${key}`, "at-rest", {
+        salt: SALT,
+        rules: REUSED_TEXT_RULES,
+      }).map((f) => f.ruleId),
+    ).toEqual(["gcp-api-key"]);
   });
 
   it("gives way to a provider rule on the same value", () => {

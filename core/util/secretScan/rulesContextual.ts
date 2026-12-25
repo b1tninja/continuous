@@ -49,6 +49,9 @@ const NAME_WORDS =
 const QUERY_NAMES =
   "sig|signature|x-amz-signature|x-goog-signature|key|code|auth|jwt|sessionid|sid";
 
+/** A character a query value can hold, as written in prose, markdown or JSON. */
+const QUERY_CHAR = String.raw`[^\s&#"'\x60<>)\]},;\\]`;
+
 /** The value as the server reads it: `%2B` and `%3D` back to `+` and `=`. */
 function percentDecoded(value: string): string {
   if (!value.includes("%")) return value;
@@ -117,10 +120,12 @@ export const CONTEXTUAL_RULES: readonly SecretRule[] = [
       "URL query parameter that carries a signature, a session or a code (?sig=, &X-Amz-Signature=, ?key=)",
     class: "contextual",
     confidence: "medium",
-    // The value stops at the next parameter, the fragment, a quote and the
-    // punctuation that closes a URL in prose, markdown or JSON.
+    // A parameter starts after `?`, `&`, `;` or the `&` that JSON writes as an
+    // escape. The value stops at the next parameter, the fragment, a quote and
+    // the punctuation that closes a URL in prose, markdown or JSON; it never
+    // ends in the punctuation that ends a sentence.
     regex: new RegExp(
-      String.raw`(?:[?&]|&amp;)(?:${QUERY_NAMES})=([^\s&#"'\x60<>)\]},;\\]{16,})`,
+      String.raw`(?:[?&;]|&amp;|\\u0026)(?:${QUERY_NAMES})=(${QUERY_CHAR}{15,}(?![.!?:*])${QUERY_CHAR})`,
       "gi",
     ),
     group: 1,
@@ -128,13 +133,17 @@ export const CONTEXTUAL_RULES: readonly SecretRule[] = [
     keywords: ["sig", "key=", "code=", "auth=", "jwt=", "sessionid=", "sid="],
     // The shape tests read the decoded value: an encoded signature would
     // otherwise look like a `%NAME%` reference, and encoded JSON would not look
-    // like code.
+    // like code. A base64url value has `-` and `_` and is not a slug.
     validate: (value, context) => {
       const decoded = percentDecoded(value);
       return (
-        looksGenerated(decoded) && plausibleAssignedSecret(decoded, context)
+        looksGenerated(decoded) &&
+        plausibleAssignedSecret(decoded, context, { wordSlugsOnly: true })
       );
     },
+    // `key`, `code` and `sid` also name documents and pages: text that is used
+    // again keeps its links until the false-positive rate is measured.
+    recordsOnly: true,
     skipPaths: TEST_AND_EXAMPLE_PATHS,
     origin: "own (X16i)",
   },
