@@ -165,7 +165,8 @@ describe("repeatedEditResult", () => {
       firstFailure:
         "edit_existing_file did not change src/a.ts: the apply step failed.",
     });
-    expect(text).toContain("Make the change with single_find_and_replace");
+    expect(text).toContain("make the change with it");
+    expect(text).toContain("single_find_and_replace");
   });
 
   it("from the 3rd it says to stop and tell the person", () => {

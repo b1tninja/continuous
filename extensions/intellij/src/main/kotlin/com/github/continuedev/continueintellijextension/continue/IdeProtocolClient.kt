@@ -462,13 +462,13 @@ class IdeProtocolClient(
                             ApplyToFileParams::class.java
                         )
 
-                        ApplyToFileHandler.apply(
+                        val notApplied = ApplyToFileHandler.apply(
                             project,
                             continuePluginService,
                             ide,
                             params
                         )
-                        respond(null)
+                        respond(notApplied?.let { mapOf("notApplied" to it) })
                     }
 
                     else -> {

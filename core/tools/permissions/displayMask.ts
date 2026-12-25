@@ -1,4 +1,5 @@
 import { maskText, type MaskOptions } from "./audit/mask";
+import { showsWholeCommand } from "./audit/commandBoundaries";
 import { maskAssignmentValues } from "./envMask";
 import {
   genericSecretName,
@@ -32,12 +33,13 @@ const CACHE = new Map<string, string>();
 const CACHE_MAX = 2000;
 
 function cached(text: string): string {
-  const hit = CACHE.get(text);
+  const key = `${showsWholeCommand() ? 1 : 0}${text}`;
+  const hit = CACHE.get(key);
   if (hit !== undefined) return hit;
   const out = maskCommandForDisplay(text);
   if (text.length <= 20000) {
     if (CACHE.size >= CACHE_MAX) CACHE.clear();
-    CACHE.set(text, out);
+    CACHE.set(key, out);
   }
   return out;
 }

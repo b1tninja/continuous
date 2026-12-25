@@ -60,10 +60,13 @@ vi.mock("../../extension/EditOutcomeTracker", () => ({
 }));
 
 import * as vscode from "vscode";
+import { handleLLMError } from "../../util/errorHandling";
 import { VerticalDiffManager } from "./manager";
 
 function fakeEditor(initial: string) {
   let text = initial;
+  // An editor edit is a round trip in VS Code; a test can make it one
+  let slow = false;
   const offset = (p: { line: number; character: number }) => {
     const lines = text.split("\n");
     if (p.line >= lines.length) return text.length;
@@ -85,6 +88,9 @@ function fakeEditor(initial: string) {
     document.version++;
   };
   return {
+    slowEdits: () => {
+      slow = true;
+    },
     document,
     selection: new vscode.Selection(
       new vscode.Position(0, 0),
@@ -93,6 +99,7 @@ function fakeEditor(initial: string) {
     setDecorations() {},
     revealRange() {},
     async edit(callback: (builder: any) => void) {
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 5));
       callback({
         insert: (p: any, value: string) => splice(offset(p), offset(p), value),
         delete: (r: any) => splice(offset(r.start), offset(r.end), ""),
@@ -131,6 +138,7 @@ const apply = (
 describe("a diff stream that throws part-way", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.mocked(vscode.window.showErrorMessage).mockClear();
   });
 
   it("says the diff failed, with the file as left, before the error", async () => {
@@ -150,17 +158,87 @@ describe("a diff stream that throws part-way", () => {
     expect(sent[0].rejected).toBeUndefined();
   });
 
-  it("reports the file as it is when the revert cannot restore it", async () => {
+  it.each<[string, DiffLine[]]>([
+    ["a removed line not yet drawn back", [{ type: "old", line: "a" }]],
+    [
+      "a drawn block and a pending one",
+      [
+        { type: "old", line: "a" },
+        { type: "new", line: "x" },
+        { type: "same", line: "b" },
+        { type: "old", line: "c" },
+      ],
+    ],
+  ])("restores the file as it was: %s", async (_name, lines) => {
     const { manager, sent } = setup();
 
-    // A removed line not yet drawn back as red is not restored by the clear
-    await expect(
-      apply(manager, stops([{ type: "old", line: "a" }])),
-    ).rejects.toThrow();
+    await expect(apply(manager, stops(lines))).rejects.toThrow(
+      "socket hang up",
+    );
 
-    expect(sent[0]).toMatchObject({ status: "closed", failed: true });
-    expect(sent[0].fileContent).toBe(state.editor.document.getText());
-    expect(sent[0].fileContent).not.toBe(ORIGINAL);
+    expect(state.editor.document.getText()).toBe(ORIGINAL);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      status: "closed",
+      failed: true,
+      fileContent: ORIGINAL,
+    });
+  });
+
+  it("keeps what the person typed meanwhile, and says the file differs", async () => {
+    const { manager, sent } = setup();
+    async function* typedInto(): AsyncGenerator<DiffLine> {
+      yield { type: "old", line: "a" };
+      await state.editor.edit((builder: any) =>
+        builder.insert(new vscode.Position(9, 0), "\ntyped"),
+      );
+      throw new Error("socket hang up");
+    }
+
+    await expect(apply(manager, typedInto())).rejects.toThrow("socket hang up");
+
+    expect(state.editor.document.getText()).toBe(`${ORIGINAL}\ntyped`);
+    expect(sent[0]).toMatchObject({
+      status: "closed",
+      failed: true,
+      fileContent: `${ORIGINAL}\ntyped`,
+    });
+  });
+
+  it("is the person's rejection when they rejected it and the provider threw on abort", async () => {
+    const { manager, sent } = setup();
+    state.editor.slowEdits();
+    async function* aborted(): AsyncGenerator<DiffLine> {
+      yield { type: "new", line: "x" };
+      void manager.clearForfileUri("file:///w/a.ts", false, true);
+      throw new Error("Request was aborted.");
+    }
+
+    await expect(apply(manager, aborted())).rejects.toThrow("aborted");
+
+    // Sent before the error reaches the chat, so the call is cancelled first
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      status: "closed",
+      rejected: true,
+      fileContent: ORIGINAL,
+    });
+    expect(sent[0].failed).toBeUndefined();
+  });
+
+  it("shows a Lemonade error once and keeps its reason", async () => {
+    const { manager } = setup();
+
+    const thrown = await apply(
+      manager,
+      stops([], "Could not reach Lemonade at localhost:8000"),
+    ).catch((e) => e);
+
+    expect(thrown.message).toContain("Could not reach Lemonade");
+    // What the webview protocol does with it next: not a second notification,
+    // and not a reply without the reason
+    expect(await handleLLMError(thrown)).toBe(false);
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledTimes(1);
   });
 
   it("does not swallow an error it showed as a notification", async () => {
@@ -195,5 +273,54 @@ describe("rejecting one block at a time", () => {
 
     expect(sent[0].status).toBe("closed");
     expect(sent[0].rejected).toBeUndefined();
+  });
+});
+
+describe("a diff the person accepted part of", () => {
+  const URI = "file:///w/a.ts";
+
+  async function twoBlocks() {
+    const { manager, sent } = setup();
+    await manager.instantApplyDiff(ORIGINAL, "A\nb\nC", "stream", "call");
+    sent.length = 0;
+    return { manager, sent };
+  }
+
+  const closes = (sent: any[]) => sent.filter((s) => s.status === "closed");
+
+  it.each([
+    ["accept one, then Reject All", true, false],
+    ["accept one, reject the last", true, "block"],
+    ["reject one, then Accept All", false, true],
+    ["reject one, accept the last", false, "block"],
+  ] as const)("%s", async (_name, first, then) => {
+    const { manager, sent } = await twoBlocks();
+
+    await manager.acceptRejectVerticalDiffBlock(first, URI, 0);
+    if (then === "block") {
+      await manager.acceptRejectVerticalDiffBlock(!first, URI, 0);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } else {
+      await manager.clearForfileUri(URI, then, !then);
+    }
+
+    expect(closes(sent).length).toBeGreaterThan(0);
+    for (const close of closes(sent)) {
+      expect(close.partlyRejected).toBe(true);
+      expect(close.rejected).toBeUndefined();
+    }
+  });
+
+  it("is not said when every block went the same way", async () => {
+    const { manager, sent } = await twoBlocks();
+
+    await manager.acceptRejectVerticalDiffBlock(false, URI, 0);
+    await manager.acceptRejectVerticalDiffBlock(false, URI, 0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(closes(sent)[0].rejected).toBe(true);
+    for (const close of closes(sent)) {
+      expect(close.partlyRejected).toBeUndefined();
+    }
   });
 });
