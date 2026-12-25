@@ -96,7 +96,7 @@ export const editTool: Tool = {
     read: readFileTool.name,
     create: "Write",
   })}
-- The call fails if you have neither read the file with ${readFileTool.name} nor written it with Write in this session. Prefer editing existing files; write a new file only when the task needs one.
+- The call fails if you have not read the file with ${readFileTool.name} in this session. Prefer editing existing files; write a new file only when the task needs one.
 - Only use emojis if the user explicitly requests it.`,
   parameters: {
     type: "object",

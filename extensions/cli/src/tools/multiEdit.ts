@@ -46,7 +46,7 @@ export const multiEditTool: Tool = {
     read: readFileTool.name,
     create: "Write",
   })}
-- The call fails if you have neither read the file with ${readFileTool.name} nor written it with Write in this session. The file must already exist. An empty old_string in the first edit inserts at the beginning of the file.
+- The call fails if you have not read the file with ${readFileTool.name} in this session. The file must already exist. An empty old_string in the first edit inserts at the beginning of the file.
 - file_path is absolute (preferred) or relative to the working directory.`,
   parameters: {
     type: "object",
