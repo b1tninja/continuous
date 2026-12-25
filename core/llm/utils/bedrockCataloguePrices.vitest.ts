@@ -205,13 +205,19 @@ describe("Bedrock catalogue prices", () => {
     }
   });
 
-  it("prices a bare Grok, Ergo or Kimi K3 ID at the in-region rows, and a global profile at the global rows", () => {
+  it("prices a Grok, Ergo or Kimi K3 ID sent bare at the in-region rows, and a global profile at the global rows", () => {
     // `-mantle-...-standard` is 1.1 times `-mantle-...-global-standard`:
     // grok-4.6 $2.20 / $6.60 against $2 / $6; ergo $1.10 / $3.30 against
     // $1 / $3; kimi-k3 $3.30 / $16.50 against $3 / $15
     const usage = { promptTokens: 1_000_000, completionTokens: 1_000_000 };
+    // Each ID as it was sent
     const cost = (model: string) =>
-      calculateRequestCost("bedrock", model, usage, { community: false })?.cost;
+      calculateRequestCost(
+        "bedrock",
+        model,
+        { ...usage, response: { sentModelId: model } },
+        { community: false },
+      )?.cost;
     expect(cost("xai.grok-4.6")).toBeCloseTo(2.2 + 6.6, 6);
     expect(cost("xai.grok-4.7")).toBeCloseTo(2.2 + 6.6, 6);
     expect(cost("us.xai.grok-4.6")).toBeCloseTo(2.2 + 6.6, 6);

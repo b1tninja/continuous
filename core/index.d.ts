@@ -352,6 +352,8 @@ export interface ModelUsage {
    * (`flex`, `priority`, ...). The cost is then the standard-tier price.
    */
   servedTier?: string;
+  /** The latest `Usage.response.sentModelId`, to price these totals again. */
+  sentModelId?: string;
 }
 
 export interface SessionUsage extends Usage {
@@ -1012,6 +1014,7 @@ export type LoopCostMark = Record<
     output: number;
     cacheRead: number;
     cacheWrite: number;
+    sentModelId?: string;
   }
 >;
 
@@ -1513,6 +1516,12 @@ export interface Usage {
      * `reserved`). Prices in the tables are standard-tier prices.
      */
     serviceTier?: string;
+    /**
+     * The model ID the request carried, where it can differ from the
+     * configured one: Bedrock, after `crossRegionInference` added a profile
+     * prefix or its `auto` fallback dropped it. It decides the price.
+     */
+    sentModelId?: string;
   };
   promptTokensDetails?: {
     cachedTokens?: number;
@@ -2969,6 +2978,8 @@ export interface ModelDescription {
   capabilities?: ModelCapability;
   roles?: ModelRole[];
   configurationStatus?: LLMConfigurationStatuses;
+  /** Bedrock's inference profile setting, which an estimate's price follows. */
+  crossRegionInference?: string;
 
   sourceFile?: string;
   isFromAutoDetect?: boolean;

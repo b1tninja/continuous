@@ -1286,6 +1286,8 @@ class Bedrock extends BaseLLM {
             latencyMs,
             requestId: response.$metadata?.requestId,
             serviceTier,
+            // Set by the send: the bare ID when `auto` fell back to it
+            sentModelId: input.modelId,
           }),
         };
       }
@@ -1419,6 +1421,7 @@ class Bedrock extends BaseLLM {
           latencyMs: response.metrics?.latencyMs,
           requestId: response.$metadata?.requestId,
           serviceTier: response.serviceTier?.type,
+          sentModelId: input.modelId,
         }),
       };
     }
