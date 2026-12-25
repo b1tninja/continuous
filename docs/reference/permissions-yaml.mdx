@@ -16,7 +16,7 @@ levels:
 plan:
   maxNewItems: 5
 questions:
-  youDecide: [scope, irreversible, security, cost]
+  youDecide: [access, scope, irreversible, security, cost]
   agentDecides: [detail]
 builtin:
   ask-large-change: off
@@ -47,7 +47,7 @@ Most of this is written for you: the toolbar and **Settings, Permissions, Levels
 | `plan.mcpTools`          | list of `server/tool`, `server/*` or `server` | none                              | by hand, extension (Custom policy) |
 | `background.mcpTools`    | list of `server/tool`, `server/*` or `server` | none                              | by hand                            |
 | `questions.delivery`     | `inbox` or `wait`                      | `inbox`                                  | extension (Custom policy) |
-| `questions.youDecide`    | list of question types                 | `scope`, `irreversible`, `security`, `cost` | extension                                 |
+| `questions.youDecide`    | list of question types                 | `access`, `scope`, `irreversible`, `security`, `cost` | extension                                 |
 | `questions.agentDecides` | list of question types                 | `detail`                                 | extension                                    |
 | `builtin.<id>`           | `on` / `off` (or `true` / `false`)     | every rule on                            | extension (written only when `off`)          |
 | `floor`                  | list of rules                          | none                                     | by hand, extension (Custom policy) |
@@ -119,7 +119,7 @@ background:
 
 ### `questions`
 
-`youDecide` and `agentDecides` take the question types `scope`, `irreversible`, `security`, `cost`, `design` and `detail`. How they apply depends on the Questions level; see [Loop mode](/ide-extensions/agent/loop-mode#questions). At Automatic and Permissive only your own `youDecide` list still reaches you, not the default one.
+`youDecide` and `agentDecides` take the question types `access`, `irreversible`, `security`, `cost`, `scope`, `design` and `detail`. `access` is yours whether or not it is listed, and cannot be in `agentDecides`. An unknown name is ignored and reported with the valid names. How they apply depends on the Questions level; see [Loop mode](/ide-extensions/agent/loop-mode#questions). At Automatic and Permissive only your own `youDecide` list still reaches you, not the default one.
 
 `delivery` is `inbox` (work goes on while a question waits) or `wait`.
 

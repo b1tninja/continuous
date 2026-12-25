@@ -219,7 +219,7 @@ describe("what moved from Tools to Permissions", () => {
       expect(screen.queryByTestId(id), id).toBeNull();
     }
     expect(summary("plans-questions")).toBe(
-      "Not set: 5 new to-dos; you decide 4 of 6 kinds",
+      "Not set: 5 new to-dos; you decide 5 of 7 kinds",
     );
     await act(async () =>
       fireEvent.click(screen.getByTestId("view-protections")),
