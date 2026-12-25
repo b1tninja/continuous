@@ -1,109 +1,227 @@
-import type { ChildProcess, SpawnOptions } from "child_process";
-
-import { killProcessTree } from "core/util/killProcessTree.js";
+import { spawn, spawnSync, type ChildProcess } from "child_process";
+import fs from "fs";
 
 /*
  * Ending a command the turn started, with everything it started.
  *
- * POSIX: the command is started as the leader of its own process group, and
- * the group is signalled. Windows: taskkill /T /F walks the tree
- * (core/util/killProcessTree.ts).
+ * The command stays in the CLI's own process group and session: the terminal's
+ * Ctrl+C reaches it and it can prompt on /dev/tty. Node can only give a child
+ * a group of its own together with a new session, so at stop time the tree is
+ * found by parent pid instead. Windows: taskkill /T /F walks the tree.
  */
 
-/** How long a process group gets after SIGTERM before SIGKILL. */
+/** How long the processes get after SIGTERM before SIGKILL. */
 const KILL_GRACE_MS = 2000;
 /** The longest a stop is waited for. */
 const STOP_WAIT_MS = 5000;
-const POLL_MS = 50;
+const POLL_MS = 100;
 
-const isWindows = () => process.platform === "win32";
-
-/** Added to the spawn options of a command that Stop may have to end. */
-export function stoppableSpawnOptions(): SpawnOptions {
-  return isWindows() ? {} : { detached: true };
+/** Where the command's shell runs (core/util/commandExecutor.ts). */
+export interface CommandPlace {
+  kind: "local" | "wsl" | "container";
+  executable: string;
 }
 
-// A group of its own no longer gets the terminal's signals, so the CLI ends
-// the groups of the commands still running when it goes
-const groups = new Set<number>();
-let exitHooked = false;
-
-function killGroups(): void {
-  for (const pid of groups) signalGroup(pid, "SIGKILL");
-  groups.clear();
+export interface StopOutcome {
+  /** True only when the processes are known to be gone */
+  confirmed: boolean;
+  /** Process ids still seen running */
+  survivors: number[];
 }
 
-function onEndSignal(signal: NodeJS.Signals): void {
-  killGroups();
-  process.removeListener(signal, onEndSignal);
-  // With no other handler the signal did not end the process: send it again
-  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+const hasExited = (child: ChildProcess) =>
+  child.exitCode !== null || child.signalCode !== null;
+
+interface ProcessRow {
+  pid: number;
+  ppid: number;
+  dead: boolean;
 }
 
-/** Remembers a running command's group until its shell has exited. */
-export function trackCommand(child: ChildProcess): void {
-  const pid = child.pid;
-  if (isWindows() || !pid) return;
-  if (!exitHooked) {
-    exitHooked = true;
-    process.on("exit", killGroups);
-    process.on("SIGHUP", onEndSignal);
-    process.on("SIGTERM", onEndSignal);
+function procTable(): ProcessRow[] {
+  const rows: ProcessRow[] = [];
+  for (const name of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const stat = fs.readFileSync(`/proc/${name}/stat`, "utf8");
+      // "pid (name) state ppid ...": the name may itself hold ")" and spaces
+      const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      rows.push({ pid: Number(name), ppid: Number(ppid), dead: state === "Z" });
+    } catch {
+      // ended while we were reading
+    }
   }
-  groups.add(pid);
-  // A process left behind by a command that finished keeps running
-  child.once("exit", () => groups.delete(pid));
+  return rows;
 }
 
-/** False when the group is gone. */
-function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
+/** Undefined when the processes cannot be listed. */
+function processTable(): ProcessRow[] | undefined {
   try {
-    process.kill(-pid, signal);
-    return true;
+    if (process.platform === "linux") return procTable();
+    const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,stat="], {
+      encoding: "utf8",
+      timeout: 2000,
+    });
+    if (ps.status !== 0) return undefined;
+    return ps.stdout
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const [pid, ppid, stat] = line.trim().split(/\s+/);
+        return {
+          pid: Number(pid),
+          ppid: Number(ppid),
+          dead: !!stat?.startsWith("Z"),
+        };
+      });
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-/** Resolves once the processes are gone, or after a bounded wait. */
-export function stopCommandTree(child: ChildProcess): Promise<void> {
-  const pid = child.pid;
+/**
+ * Brings `tracked` up to date: adds the children of the processes in it and
+ * drops those that have gone, so a pid is never signalled after it was seen
+ * to end. False when the processes cannot be listed.
+ */
+function rescan(child: ChildProcess, tracked: Set<number>): boolean {
+  const root = child.pid!;
+  const table = processTable();
+  if (table) {
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const row of table) {
+        if (tracked.has(row.ppid) && !tracked.has(row.pid)) {
+          tracked.add(row.pid);
+          grew = true;
+        }
+      }
+    }
+    const live = new Set(table.filter((r) => !r.dead).map((r) => r.pid));
+    for (const pid of tracked) if (!live.has(pid)) tracked.delete(pid);
+  }
+  if (hasExited(child)) tracked.delete(root);
+  return !!table;
+}
+
+function signalAll(pids: Set<number>, signal: NodeJS.Signals): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // gone, or not ours to signal: the next scan tells which
+    }
+  }
+}
+
+function stopPosixTree(
+  child: ChildProcess,
+  closed: () => boolean,
+): Promise<StopOutcome> {
   return new Promise((resolve) => {
-    if (isWindows() || !pid) {
-      const timer = setTimeout(resolve, STOP_WAIT_MS);
-      // "close": nothing holds the output pipes any more
-      child.once("close", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      killProcessTree(child, "SIGTERM");
-      return;
-    }
-    if (!signalGroup(pid, "SIGTERM")) {
-      child.kill("SIGTERM");
-      resolve();
-      return;
-    }
+    const tracked = new Set<number>(hasExited(child) ? [] : [child.pid!]);
+    let listed = rescan(child, tracked);
+    signalAll(tracked, "SIGTERM");
+    // Without a list only the shell is known, and what it started is not
+    if (!listed && !hasExited(child)) child.kill("SIGTERM");
     const started = Date.now();
     const poll = setInterval(() => {
       const waited = Date.now() - started;
-      if (waited >= KILL_GRACE_MS) signalGroup(pid, "SIGKILL");
-      if (!signalGroup(pid, 0) || waited >= STOP_WAIT_MS) {
+      listed = rescan(child, tracked) && listed;
+      if (waited >= KILL_GRACE_MS) signalAll(tracked, "SIGKILL");
+      // Open output pipes mean something the tree walk lost still runs
+      const gone = listed && tracked.size === 0 && hasExited(child) && closed();
+      if (gone || waited >= STOP_WAIT_MS) {
         clearInterval(poll);
-        resolve();
+        resolve({ confirmed: gone, survivors: [...tracked] });
       }
     }, POLL_MS);
   });
+}
+
+function stopWindowsTree(
+  child: ChildProcess,
+  closed: () => boolean,
+): Promise<StopOutcome> {
+  return new Promise((resolve) => {
+    let killed = false;
+    const killShell = () => {
+      if (!hasExited(child)) child.kill("SIGTERM");
+    };
+    const done = (confirmed: boolean) => {
+      clearTimeout(timer);
+      clearInterval(poll);
+      const survivors = confirmed || hasExited(child) ? [] : [child.pid!];
+      resolve({ confirmed, survivors });
+    };
+    const timer = setTimeout(() => done(false), STOP_WAIT_MS);
+    // "close": nothing holds the output pipes any more
+    const poll = setInterval(() => {
+      if (killed && closed()) done(true);
+    }, POLL_MS);
+    const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    killer.on("error", killShell);
+    killer.on("exit", (code) => {
+      killed = code === 0;
+      if (!killed) killShell();
+    });
+  });
+}
+
+/**
+ * Ends the command's processes and says whether they are known to be gone.
+ * For WSL and a container only the client on this side can be signalled, so
+ * their end is never confirmed. The caller must not pass a command whose
+ * shell has already exited.
+ */
+export async function stopCommandTree(
+  child: ChildProcess,
+  kind: CommandPlace["kind"] = "local",
+): Promise<StopOutcome> {
+  if (!child.pid) return { confirmed: false, survivors: [] };
+  let isClosed = false;
+  child.once("close", () => (isClosed = true));
+  const stopTree =
+    process.platform === "win32" ? stopWindowsTree : stopPosixTree;
+  const outcome = await stopTree(child, () => isClosed);
+  return kind === "local" ? outcome : { confirmed: false, survivors: [] };
 }
 
 /** What the model reads for a command that Stop kept from starting. */
 export const NOT_RUN_STOPPED =
   "Not run: the person stopped the turn before this command started. Do not run it unless they ask for it.";
 
-/** What the model reads for a command Stop ended. */
-export function stoppedResult(outputSoFar: string): string {
-  const head =
-    "Stopped by the person before the command finished. It did not complete; do not run it again unless they ask for it.";
+function howToEnd(place: CommandPlace, survivors: number[]): string {
+  if (place.kind === "container") {
+    const runtime = place.executable;
+    return `Its container may still be running. Ask the person to find it with \`${runtime} ps\` on the host and end it with \`${runtime} kill <id>\`.`;
+  }
+  if (place.kind === "wsl") {
+    return "Its processes in WSL may still be running. Find them with `ps -ef` and end them with `kill <pid>`.";
+  }
+  const [list, end] =
+    process.platform === "win32"
+      ? ["Get-Process", "Stop-Process -Id <pid>"]
+      : ["ps -ef", "kill -9 <pid>"];
+  const seen = survivors.length
+    ? ` Still seen running: ${survivors.join(", ")}.`
+    : "";
+  return `Find what is left with \`${list}\` and end it with \`${end}\`.${seen}`;
+}
+
+/** What the model reads for a command Stop was asked to end. */
+export function stoppedResult(
+  outputSoFar: string,
+  outcome: StopOutcome,
+  place: CommandPlace,
+): string {
+  const head = outcome.confirmed
+    ? "Stopped by the person before the command finished. It did not complete; do not run it again unless they ask for it."
+    : `The person asked to stop this command, but it could not be confirmed that it ended: it may still be running and changing files. Do not start it again. Before going on, check: ${howToEnd(place, outcome.survivors)}`;
   const body = outputSoFar.replace(/^\n/, "");
   return body
     ? `${head}\nOutput so far:\n${body}`
