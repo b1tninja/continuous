@@ -237,15 +237,19 @@ function matchesEffectRule(pattern: string, candidates: string[]): boolean {
 
 /**
  * Text the splitter (`parseCommand`) reads one way and a shell another, so an
- * allow rule must not cover it. Each hides a second command inside what the
- * splitter takes for one quoted part:
+ * allow rule must not cover it. In each the splitter and the shell do not
+ * read the same words or commands:
  * - a carriage return on its own, which PowerShell reads as a line end;
+ * - a NUL, where the command handed to a process is cut off;
+ * - a vertical tab, form feed, non-breaking or other Unicode space outside
+ *   quotes, which the splitter folds into a blank and the shell keeps as part
+ *   of a word: `git<NBSP>push` runs no `git`;
  * - `$'...'`, where `\'` does not close the string in bash and zsh;
  * - a comment followed by another line: `echo a #'` then `rm x #'` is two
  *   commands, and the splitter reads the two quotes as one string.
  */
 function splitterMisreads(command: string): boolean {
-  if (/\r(?!\n)/.test(command)) return true;
+  if (/\r(?!\n)|\0/.test(command)) return true;
   let quote: "'" | '"' | null = null;
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
@@ -258,6 +262,7 @@ function splitterMisreads(command: string): boolean {
       i++;
       continue;
     }
+    if (/\s/.test(c) && !" \t\r\n".includes(c)) return true;
     if (c === "$" && command[i + 1] === "'") return true;
     if (
       c === "#" &&

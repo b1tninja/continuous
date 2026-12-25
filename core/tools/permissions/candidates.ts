@@ -306,8 +306,12 @@ function expandBraces(part: string): string | undefined {
   return changed ? expanded.map(unquoteWord).join(" ") : undefined;
 }
 
-/** Set once a command is too large to expand in full. Callers must fail closed. */
-type CandidateCap = { truncated: boolean };
+type CandidateCap = {
+  /** Set once a command is too large to expand in full. Callers must fail closed. */
+  truncated: boolean;
+  /** The shallowest depth each command was read at, per shell */
+  read: Map<string, number>;
+};
 
 function overCap(out: Set<string>, cap: CandidateCap): boolean {
   if (out.size <= MAX_CANDIDATES) return false;
@@ -372,6 +376,11 @@ function addCommand(
   shell?: ShellKind,
 ): void {
   if (overCap(out, cap)) return;
+  // Every nested substitution is also listed by the command around it, so the
+  // same text comes back many times. Read again no deeper, it adds nothing.
+  const key = `${shell}\0${command}`;
+  if ((cap.read.get(key) ?? Infinity) <= depth) return;
+  cap.read.set(key, depth);
   const parts = parseCommand(command).parts;
   const vars: Record<string, string> = {};
 
@@ -492,7 +501,7 @@ export function commandCandidateSet(
   shell?: ShellKind,
 ): CommandCandidateSet {
   const out = new Set<string>([command]);
-  const cap: CandidateCap = { truncated: false };
+  const cap: CandidateCap = { truncated: false, read: new Map() };
   for (const g of grammarsToRead(command, shell)) {
     addCommand(command, 0, out, cap, g);
   }
