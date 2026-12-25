@@ -26,8 +26,8 @@ export interface RewindSelectorProps {
   ) => void;
   onRedo: (confirmChanged: boolean) => void;
   /**
-   * "Fork from here": carry on in a new session that holds the conversation
-   * before this entry. The choice is offered only when `canFork` says so.
+   * "Fork from before this prompt": carry on in a new session that holds the
+   * conversation before this entry. The choice is offered only when `canFork` says so.
    */
   onFork?: (entry: RewindEntry) => void;
   canFork?: (entry: RewindEntry) => boolean;
@@ -43,7 +43,7 @@ export interface RewindSelectorProps {
 type RewindAction = RewindMode | "fork";
 
 export const FORK_LABEL =
-  "Fork from here: carry on in a new session from before this prompt (this one and the files stay as they are)";
+  "Fork from before this prompt: carry on in a new session (this one and the files stay as they are)";
 
 const ACTION_LABELS: Record<RewindAction, string> = {
   ...MODE_LABELS,

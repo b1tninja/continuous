@@ -1133,8 +1133,8 @@ export function startNewSession(history: ChatHistoryItem[] = []): Session {
  * starts with the same bytes and can read the parent's cache. The parent's
  * file is not touched. Permission levels are the process's, not the
  * session's, so a fork keeps them (an IDGAF set for this run stays set).
- * `upTo` is the last history item the fork keeps ("Fork from here" in the
- * /rewind picker); absent, it keeps them all.
+ * `upTo` is the last history item the fork keeps ("Fork from before this
+ * prompt" in the /rewind picker); absent, it keeps them all.
  */
 export function forkIntoNewSession(parent: Session, upTo?: number): Session {
   const manager = SessionManager.getInstance();

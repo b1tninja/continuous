@@ -30,9 +30,9 @@ const item = (
   contextItems: [],
 });
 
-// "Fork from here" in the /rewind picker (C100), on a real checkpoint store in
+// "Fork from before this prompt" in the /rewind picker (C100), on a real checkpoint store in
 // a temp folder and real session files in the worker's own global folder.
-describe("RewindScreen: Fork from here", () => {
+describe("RewindScreen: Fork from before this prompt", () => {
   let tmp: string;
   let file: string;
   let store: CheckpointStore;
@@ -100,7 +100,9 @@ describe("RewindScreen: Fork from here", () => {
     await tick();
     const frame = ui.lastFrame()!;
     expect(frame).toContain("3. Restore files and rewind the conversation");
-    expect(frame).toContain("4. Fork from here");
+    expect(frame).toContain("4. Fork from before this prompt");
+    // Not the editor's name: its "Fork from here" keeps the turn, this cuts it
+    expect(frame).not.toContain("Fork from here");
     expect(frame).toContain("1-4 to choose");
 
     ui.stdin.write("4");
@@ -144,7 +146,7 @@ describe("RewindScreen: Fork from here", () => {
     await tick();
     const frame = ui.lastFrame()!;
     expect(frame).toContain("1. Rewind the conversation");
-    expect(frame).toContain("2. Fork from here");
+    expect(frame).toContain("2. Fork from before this prompt");
     expect(frame).toContain("1-2 to choose");
     // 3 and 4 name nothing here
     ui.stdin.write("4");
@@ -168,7 +170,7 @@ describe("RewindScreen: Fork from here", () => {
     const frame = ui.lastFrame()!;
     expect(frame).toContain("Rewind to before: first prompt");
     expect(frame).toContain("1. Rewind the conversation");
-    expect(frame).not.toContain("Fork from here");
+    expect(frame).not.toContain("Fork from");
     ui.stdin.write("2");
     await tick();
     expect(onDone).not.toHaveBeenCalled();
@@ -184,7 +186,7 @@ describe("RewindScreen: Fork from here", () => {
     const frame = ui.lastFrame()!;
     expect(frame).toContain("Rewind to before: a prompt compacted away");
     expect(frame).toContain("1. Restore files");
-    expect(frame).not.toContain("Fork from here");
+    expect(frame).not.toContain("Fork from");
     expect(frame).toContain("or 1 to choose");
   });
 

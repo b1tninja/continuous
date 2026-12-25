@@ -73,8 +73,9 @@ export function RewindScreen({
       .some((item) => item.message.role !== "system");
 
   /**
-   * "Fork from here": a new session with the conversation before the prompt
-   * (the cut "Rewind the conversation" makes), and the CLI carries on in it.
+   * "Fork from before this prompt": a new session with the conversation before
+   * the prompt (the cut "Rewind the conversation" makes, unlike the editor's
+   * "Fork from here", which keeps the turn), and the CLI carries on in it.
    * The original keeps every message and no file is restored. The fork is
    * made current and adopted before `onHistory`, which saves the shorter
    * history to whichever session is current.
