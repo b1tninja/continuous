@@ -281,13 +281,12 @@ export class VsCodeExtension {
     resolveWebviewProtocol(this.sidebar.webviewProtocol);
 
     // `ui.notifyWhenWaiting`: the chat reports what waits, this tells the person
-    const sidebar = this.sidebar;
     context.subscriptions.push(
       registerHostNotifications({
-        isChatVisible: () => isChatVisible(sidebar),
+        isChatVisible: () => isChatVisible(this.sidebar),
         reveal: ({ sessionId, kind }) => {
           focusGUI();
-          void sidebar.webviewProtocol.request("focusWaitingPrompt", {
+          void this.sidebar.webviewProtocol.request("focusWaitingPrompt", {
             sessionId,
             kind,
           });
