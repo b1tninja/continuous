@@ -99,8 +99,12 @@ const INSTRUCTION_TOOLS: ReadonlySet<string> = new Set([
 /** The instruction-write sink for a written path, or undefined. */
 function instructionWrite(written: string | undefined): Sink | undefined {
   if (!written) return undefined;
-  // Windows drops trailing dots and spaces, and ignores case
-  const spelled = written.replace(/\\/g, "/").replace(/[. ]+$/, "");
+  // Windows drops trailing dots and spaces, ignores case, and `::$DATA` names
+  // the file's own contents
+  const spelled = written
+    .replace(/\\/g, "/")
+    .replace(/::\$data$/i, "")
+    .replace(/[. ]+$/, "");
   const path = spelled.toLowerCase();
   const name = path.slice(path.lastIndexOf("/") + 1);
   const listed =
