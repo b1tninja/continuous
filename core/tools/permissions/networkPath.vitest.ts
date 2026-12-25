@@ -55,6 +55,57 @@ describe("a network path in a command", () => {
     expect(hit("tool --src=//host/share/d", "bash")?.kind).toBe("network");
   });
 
+  it.each([
+    "msbuild /p:OutDir=\\\\host\\share\\o",
+    "cmake -DCMAKE_INSTALL_PREFIX=//host/share/p",
+    "make DESTDIR=//host/share/d",
+  ])("is seen after the equals sign of an option or assignment: %j", (c) => {
+    expect(hit(c, "powershell")?.kind).toBe("network");
+  });
+
+  it.each<[string, ShellKind | undefined]>([
+    [`Get-Content -Path:${UNC}`, "powershell"],
+    [`Get-Content -Path:${UNC}`, undefined],
+    [`Get-Content -Path:"${UNC}"`, "powershell"],
+    [`Get-Content -Path:${LDQ}${UNC}${RDQ}`, "powershell"],
+  ])("is seen attached to a parameter with a colon: %j (%s)", (c, shell) => {
+    expect(hit(c, shell)).toEqual({ kind: "network", path: UNC });
+  });
+
+  it.each<[string, ShellKind | undefined]>(
+    [
+      "sed 's/=//g;s/,/ /g' f",
+      "sed 's/a=//;s/b//' f",
+      "echo 'x' | sed 's|=//|/|'",
+      "find . -exec sed -i s/a=//\\;s/b// {} +",
+      // As typed: four backslashes, which bash reads as two
+      String.raw`grep "\\\\d+\\." f`,
+      String.raw`grep "\\\\s*\\(" f`,
+      String.raw`grep "\\\\(\\d" f`,
+    ].flatMap((c): [string, ShellKind | undefined][] => [
+      [c, "bash"],
+      [c, "powershell"],
+      [c, undefined],
+    ]),
+  )("does not take sed or regex text for a network path: %j (%s)", (c, s) => {
+    expect(hit(c, s)?.kind).not.toBe("network");
+  });
+
+  // A dequoted word of this shape cannot be told from host `n`, share `t`
+  it("still asks where a regex reads exactly as a UNC path", () => {
+    const command = String.raw`printf "\\\\n\\t"`;
+    expect(hit(command, "bash")?.kind).toBe("network");
+  });
+
+  it.each([
+    "\\\\?\\UNC\\host\\share\\f",
+    "\\\\host@SSL@443\\DavWWWRoot\\f",
+    "\\\\$env:SERVER\\share",
+    "\\\\${SERVER}\\share",
+  ])("is seen with an unusual host in curly quotes: %j", (path) => {
+    expect(hit(`dir ${LDQ}${path}${RDQ}`, "powershell")?.kind).toBe("network");
+  });
+
   it("is seen where bash escapes each backslash", () => {
     // bash hands the program \\host\share\f
     expect(hit("cat \\\\\\\\host\\\\share\\\\f", "bash")?.kind).toBe("network");
