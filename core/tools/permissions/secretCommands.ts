@@ -60,6 +60,26 @@ const DUMP_COMMANDS = new Set([
 /** Commands that print one variable when given its bare name. */
 const PRINT_VARIABLE = new Set(["printenv", "echo", "printf", "write-output"]);
 
+/** The programs `credentialCommandLabel` has a case for. */
+const CREDENTIAL_PROGRAMS = new Set(
+  "gh aws gcloud az kubectl security git pass op convertfrom-securestring".split(
+    " ",
+  ),
+);
+
+/** The programs a check here judges by name, wherever a command starts. */
+const NAMED_PROGRAMS = new Set([
+  ...DUMP_COMMANDS,
+  ...PRINT_VARIABLE,
+  ...CREDENTIAL_PROGRAMS,
+  "jq",
+]);
+
+/** Whether a command starting with `program` can be one this file names. */
+export function mayPrintSecret(program: string): boolean {
+  return NAMED_PROGRAMS.has(program);
+}
+
 /**
  * A short label for what makes this word sensitive, or undefined.
  * `isFirstWord` is true for the command name, which matters for bare `env`.
@@ -139,20 +159,6 @@ function runs(sub: string[], ...want: string[]): boolean {
   return false;
 }
 
-/** Each program with a case below, and no other: only these cost a read */
-const CREDENTIAL_PROGRAMS = new Set([
-  "gh",
-  "aws",
-  "gcloud",
-  "az",
-  "kubectl",
-  "security",
-  "git",
-  "pass",
-  "op",
-  "convertfrom-securestring",
-]);
-
 /**
  * What a command prints when it is a credential helper: the token a login
  * tool holds, a cloud key read back, a keychain entry. Each rule names the one
@@ -167,6 +173,8 @@ export function credentialCommandLabel(words: string[]): string | undefined {
   const read = new Set<string>();
   for (let i = 0; i < words.length; i++) {
     const program = programOf(words[i]);
+    // Reading the words after it costs the whole command: only for a program
+    // there is a rule for
     if (!CREDENTIAL_PROGRAMS.has(program) || read.has(program)) continue;
     read.add(program);
     const args = words.slice(i + 1);

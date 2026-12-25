@@ -1,11 +1,17 @@
 import { BuiltInToolNames } from "../../builtIn";
 import { hostTrusted } from "../askProtections";
 import { commandCandidateSet } from "../candidates";
-import { destinationsOf, programName } from "../destinations";
+import { programGate, TOO_LARGE } from "../candidateStore";
+import {
+  destinationsOf,
+  programName,
+  readsDestinations,
+} from "../destinations";
 import { canonicalRuleName } from "../names";
 import {
   credentialCommandLabel,
   jqEnvironmentLabel,
+  mayPrintSecret,
   secretWordLabel,
 } from "../secretCommands";
 import type { ShellKind } from "../../../util/shell";
@@ -145,9 +151,27 @@ function publishOf(program: string, words: string[]): Sink | undefined {
   return undefined;
 }
 
+/** The first words `commandSink` can name a sink for. */
+const SINK_GATE = programGate((program) => {
+  const name = programName(program);
+  return (
+    Object.hasOwn(PUBLISH, name) ||
+    FREE_EGRESS.has(name) ||
+    name === "gh" ||
+    name === "git" ||
+    readsDestinations(name) ||
+    mayPrintSecret(program)
+  );
+});
+
 function commandSink(call: SinkCall, command: string): Sink | undefined {
   const trusted = call.trustedDomains ?? [];
-  for (const c of commandCandidateSet(command, call.shell).list) {
+  const { list, tooLarge } = commandCandidateSet(
+    command,
+    call.shell,
+    SINK_GATE,
+  );
+  for (const c of list) {
     const words = c.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) continue;
     const program = programName(words[0]);
@@ -179,7 +203,8 @@ function commandSink(call: SinkCall, command: string): Sink | undefined {
       return { class: "network-egress", detail: program };
     }
   }
-  return undefined;
+  // What was not read may send: it asks
+  return tooLarge ? { class: "network-egress", detail: TOO_LARGE } : undefined;
 }
 
 function hostOf(raw: unknown): string | undefined {

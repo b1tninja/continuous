@@ -109,7 +109,6 @@ describe.each(SHELLS)("limits (%s)", (shell) => {
     });
   });
 
-  // Many short words in 1 MB are not here: that still takes far too long
   it("does not allow past a command of 1 MB", SLOW, () => {
     const command = `echo ${"a".repeat(1_000_000)}${sep} git push`;
     expect(policy(command, shell, ALLOW_ECHO)).not.toBe(
