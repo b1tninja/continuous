@@ -38,6 +38,14 @@ import {
   isPhantomToolCall,
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls.js";
+import {
+  argumentShapeRecoveries,
+  argumentTypeRecoveries,
+  hookRecovery,
+  textCallRecovery,
+  toolNameRecovery,
+  withRecoveries,
+} from "core/tools/callRecovery.js";
 import { resolveToolAlias, unknownToolResult } from "core/tools/unknownTool.js";
 import { ContinueError, ContinueErrorReason } from "core/util/errors.js";
 import { getWebConfig } from "core/util/webConfig.js";
@@ -1482,6 +1490,7 @@ export async function preprocessStreamedToolCalls(
   for (const sentCall of toolCalls) {
     const startTime = Date.now();
     let toolCall = sentCall;
+    const recoveries = textCallRecovery(sentCall.id, sentCall.name);
     try {
       // No name: nothing to run it as. Answered with what came, keys only
       if (!toolCall.name.trim()) {
@@ -1515,6 +1524,7 @@ export async function preprocessStreamedToolCalls(
         );
         if (alias) {
           tool = availableTools.find((t) => t.name === alias.name);
+          recoveries.push(toolNameRecovery(toolCall.name, alias.name));
           toolCall = {
             ...toolCall,
             name: alias.name,
@@ -1561,12 +1571,17 @@ export async function preprocessStreamedToolCalls(
       const args = tool.normalizeArgs
         ? tool.normalizeArgs(coerced.args ?? {})
         : coerced.args;
+      recoveries.push(
+        ...argumentTypeRecoveries(repairs),
+        ...argumentShapeRecoveries(coerced.args, args),
+      );
       validateToolCallArgsPresent({ ...toolCall, arguments: args }, tool);
 
       const preprocessedCall: PreprocessedToolCall = {
         ...toolCall,
         arguments: args,
         ...(repairs.length > 0 ? { argRepairs: repairs } : {}),
+        ...(recoveries.length > 0 ? { recoveries } : {}),
         tool,
       };
 
@@ -1741,7 +1756,16 @@ export async function executeStreamedToolCalls(
         } catch {}
         continue;
       }
-      call = hookOutcome.call;
+      if (hookOutcome.call !== call) {
+        const recoveries = withRecoveries(call.recoveries, [
+          hookRecovery(call.arguments, hookOutcome.call.arguments),
+        ]);
+        call = { ...hookOutcome.call, recoveries };
+        // Before the permission prompt, which is for the changed arguments
+        try {
+          services.chatHistory.recordToolCallRecoveries(call.id, recoveries);
+        } catch {}
+      }
 
       // Check tool permissions using helper
       const permissionState =

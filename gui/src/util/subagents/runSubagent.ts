@@ -61,6 +61,7 @@ import {
   clearToolCallArguments,
   errorToolCall,
   INITIAL_SESSION_STATE,
+  noteArrivedToolCall,
   renameToolCall,
   sessionSlice,
   setProcessedToolCallArgs,
@@ -723,7 +724,9 @@ async function driveSubagentTurns(
     const unreadable = textToolCallProblem(
       given.parsedArgs ?? given.toolCall.function.arguments,
     );
-    const call = unreadable ? given : aliasedCall(given);
+    reduce(noteArrivedToolCall({ toolCallId: given.toolCallId }));
+    const noted = findLocalCall(given.toolCallId) ?? given;
+    const call = unreadable ? noted : aliasedCall(noted);
     const name = call.toolCall.function.name;
     const summary: SubagentToolCallSummary = {
       name,

@@ -436,6 +436,19 @@ export async function handleToolCalls(
 
   repeatEndsTurn ||= noteInvalidRound(errorChatEntries, toRun);
 
+  // What was repaired, kept on each call's state for the line under it
+  for (const { id, recoveries } of preprocessedCalls) {
+    if (!recoveries) continue;
+    if (useService) {
+      chatHistorySvc.recordToolCallRecoveries(id, recoveries);
+    } else {
+      const state = chatHistory
+        .flatMap((item) => item.toolCallStates ?? [])
+        .find((ts) => ts.toolCallId === id);
+      if (state) state.recoveries = recoveries;
+    }
+  }
+
   // Add any preprocessing errors to the toolCallStates on the assistant message
   // (NOT as separate history items, which would cause duplicate tool_result messages)
   errorChatEntries.forEach((errorEntry) => {

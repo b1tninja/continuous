@@ -1,6 +1,8 @@
-import { ToolCallDelta, ToolCallState } from "core";
+import { ToolCallDelta, ToolCallRecovery, ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
+import { jsonRecovery, textCallRecovery } from "core/tools/callRecovery";
 import { incrementalParseJson } from "core/util/incrementalParseJson";
+import { isTruncatedJson } from "core/util/truncatedJson";
 
 // Merge streamed tool calls
 // See example of data coming in here:
@@ -75,6 +77,39 @@ export function addToolCallDeltaToState(
     parsedArgs,
     ...(index !== undefined ? { index } : {}),
   };
+}
+
+/**
+ * What to change in a call that has arrived whole, before anything checks it.
+ * Argument text that is not valid JSON is replaced by what the parser read
+ * from it, so that the permission check, the card and the tool all get the
+ * same arguments (core reads the text again when it runs the call, and read
+ * nothing from broken text). Text that stops part-way is left alone: that call
+ * is refused, not repaired. A call made from text is noted as one.
+ */
+export function arrivalRepair({
+  toolCallId,
+  toolCall,
+  parsedArgs,
+}: ToolCallState): {
+  recoveries: ToolCallRecovery[];
+  argumentsText?: string;
+} {
+  const raw = toolCall.function.arguments ?? "";
+  const recoveries = textCallRecovery(toolCallId, toolCall.function.name);
+  const [valid] = incrementalParseJson(raw);
+  if (
+    valid ||
+    raw.trim() === "" ||
+    isTruncatedJson(raw) ||
+    !parsedArgs ||
+    typeof parsedArgs !== "object" ||
+    Array.isArray(parsedArgs)
+  ) {
+    return { recoveries };
+  }
+  recoveries.push(jsonRecovery(raw, parsedArgs));
+  return { recoveries, argumentsText: JSON.stringify(parsedArgs) };
 }
 
 const editToolNames: string[] = [

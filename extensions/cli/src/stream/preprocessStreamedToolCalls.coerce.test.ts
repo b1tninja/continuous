@@ -129,4 +129,39 @@ describe("preprocessStreamedToolCalls reads strings as the schema's type", () =>
     expect(preprocessedCalls[0].arguments).toEqual({ enabled: false });
     expect(preprocessedCalls[0].argRepairs).toBeUndefined();
   });
+
+  it("records the tool name and the argument type it changed", async () => {
+    const tool: Tool = {
+      ...convertMcpToolToContinueTool({
+        name: "Read",
+        inputSchema: {
+          type: "object",
+          properties: {
+            filepath: { type: "string" },
+            limit: { type: "number" },
+          },
+        },
+      }),
+      run: async () => "ok",
+    };
+    offered.tools = [tool];
+
+    const { preprocessedCalls } = await preprocessStreamedToolCalls(true, [
+      call("read_file", { filepath: "a.ts" }),
+      call("Read", { limit: "3" }),
+      { ...call("Read", {}), id: "recovered_0_abc" },
+    ]);
+
+    expect(preprocessedCalls.map((c) => c.recoveries)).toEqual([
+      [{ kind: "tool-name", before: "read_file", after: "Read" }],
+      [{ kind: "argument-type", before: 'limit: "3"', after: "limit: 3" }],
+      [
+        {
+          kind: "text-call",
+          before: "text in the reply",
+          after: "a call to Read",
+        },
+      ],
+    ]);
+  });
 });

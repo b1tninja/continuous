@@ -258,7 +258,8 @@ export async function preprocessToolCalls(
           isIdeEditTool(toolName) &&
           editArgumentsMissing(errorReason) &&
           editArgumentsAreFragment(
-            tcState.toolCall.function.arguments,
+            // What the model sent: broken text has been repaired by now
+            tcState.sentArguments ?? tcState.toolCall.function.arguments,
             tcState.parsedArgs,
           )
         ) {
