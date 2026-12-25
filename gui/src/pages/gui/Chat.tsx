@@ -49,7 +49,10 @@ import { LargeMessageNotice } from "../../components/mainInput/LargeMessageNotic
 import { PendingToolChangesNotice } from "../../components/mainInput/PendingToolChangesNotice";
 import { QueuedMessages } from "../../components/mainInput/QueuedMessages";
 import { useMainEditor } from "../../components/mainInput/TipTapEditor";
-import { mergeQueuedMessages } from "../../components/mainInput/util/queuedMessages";
+import {
+  mergeQueuedMessages,
+  queuedMessagesToSend,
+} from "../../components/mainInput/util/queuedMessages";
 import { useOnboardingCard } from "../../components/OnboardingCard";
 import StepContainer from "../../components/StepContainer";
 import { TabBar } from "../../components/TabBar/TabBar";
@@ -66,6 +69,7 @@ import {
 import {
   cancelToolCall,
   ChatHistoryItemWithMessageId,
+  clearQueuedMessagesSendRequest,
   enqueueMessage,
   newSession,
   QueuedMessage,
@@ -351,12 +355,10 @@ export function Chat() {
   const sendQueuedMessages = useCallback(
     async (ids?: string[]) => {
       // Loop answers are steered into the item's run (or kept for its next
-      // one by the loop), never sent as a turn of their own
+      // one by the loop), never sent as a turn of their own. Without ids one
+      // message goes and the rest wait for the end of its turn.
       const all = reduxStore.getState().session.queuedMessages;
-      const queuedMessages = all.filter((m) => !m.loopAnswerId);
-      const chosen = ids
-        ? queuedMessages.filter((m) => ids.includes(m.id))
-        : queuedMessages;
+      const chosen = queuedMessagesToSend(all, ids);
       const merged = mergeQueuedMessages(chosen);
       if (!merged) return;
 
@@ -364,6 +366,8 @@ export function Chat() {
         dispatch(takeQueuedMessages());
       } else {
         chosen.forEach((m) => dispatch(removeQueuedMessage(m.id)));
+        // This request is answered; the end of the turn it starts asks again
+        dispatch(clearQueuedMessagesSendRequest());
       }
       sendInput(merged.editorState, merged.modifiers);
     },

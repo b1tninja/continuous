@@ -10,6 +10,54 @@ import { Button } from "../../../components/ui";
   rendered as HTML: a server chooses what it prints.
 */
 
+/** What the panel shows: the server's own output, or what happened to it over time. */
+export enum McpPanelKind {
+  Log = "log",
+  History = "history",
+}
+
+interface PanelText {
+  method: "mcp/getLog" | "mcp/getEvents";
+  testId: string;
+  textTestId: string;
+  show: string;
+  hide: string;
+  loading: string;
+  empty: string;
+  readError: string;
+  aria: string;
+  dropped: (lines: number) => string;
+}
+
+const PANELS: Record<McpPanelKind, PanelText> = {
+  [McpPanelKind.Log]: {
+    method: "mcp/getLog",
+    testId: "mcp-server-log",
+    textTestId: "mcp-log-text",
+    show: "Show log",
+    hide: "Hide log",
+    loading: "Loading the log…",
+    empty: "This server has written nothing yet",
+    readError: "Could not read the log.",
+    aria: "Server log",
+    dropped: (lines) =>
+      `Older output was dropped. Showing the most recent ${lines} lines.`,
+  },
+  [McpPanelKind.History]: {
+    method: "mcp/getEvents",
+    testId: "mcp-server-history",
+    textTestId: "mcp-history-text",
+    show: "Show history",
+    hide: "Hide history",
+    loading: "Loading the history…",
+    empty: "Nothing has happened to this server yet",
+    readError: "Could not read the history.",
+    aria: "Server history",
+    dropped: (lines) =>
+      `Older events were dropped. Showing the most recent ${lines}.`,
+  },
+};
+
 interface ServerLog {
   text: string;
   truncated: boolean;
@@ -22,7 +70,14 @@ type LogState =
   | { kind: "ready"; log: ServerLog }
   | { kind: "error"; message: string };
 
-export function McpServerLog({ serverId }: { serverId: string }) {
+export function McpServerLog({
+  serverId,
+  kind = McpPanelKind.Log,
+}: {
+  serverId: string;
+  kind?: McpPanelKind;
+}) {
+  const panel = PANELS[kind];
   const ideMessenger = useContext(IdeMessengerContext);
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<LogState>({ kind: "idle" });
@@ -34,13 +89,13 @@ export function McpServerLog({ serverId }: { serverId: string }) {
     setState((prev) => (prev.kind === "ready" ? prev : { kind: "loading" }));
     let next: LogState;
     try {
-      const res = await ideMessenger.request("mcp/getLog", { id: serverId });
+      const res = await ideMessenger.request(panel.method, { id: serverId });
       next =
         res.status === "success"
           ? { kind: "ready", log: res.content }
-          : { kind: "error", message: "Could not read the log." };
+          : { kind: "error", message: panel.readError };
     } catch {
-      next = { kind: "error", message: "Could not read the log." };
+      next = { kind: "error", message: panel.readError };
     }
     if (mine === latest.current) setState(next);
   }, [ideMessenger, serverId]);
@@ -54,10 +109,10 @@ export function McpServerLog({ serverId }: { serverId: string }) {
 
   const text = state.kind === "ready" ? state.log.text : "";
   const { copyText, copied } = useCopy(text);
-  const panelId = `mcp-log-${serverId}`;
+  const panelId = `mcp-${kind}-${serverId}`;
 
   return (
-    <div className="mx-2 mt-2" data-testid="mcp-server-log">
+    <div className="mx-2 mt-2" data-testid={panel.testId}>
       <button
         type="button"
         className="flex cursor-pointer items-center gap-x-1 border-none bg-transparent p-0 text-xs text-description"
@@ -70,7 +125,7 @@ export function McpServerLog({ serverId }: { serverId: string }) {
         ) : (
           <ChevronRightIcon className="h-3 w-3" />
         )}
-        {open ? "Hide log" : "Show log"}
+        {open ? panel.hide : panel.show}
       </button>
       {open && (
         <div id={panelId} className="mt-1 space-y-1">
@@ -95,7 +150,7 @@ export function McpServerLog({ serverId }: { serverId: string }) {
             </Button>
           </div>
           {state.kind === "loading" && (
-            <div className="text-xs text-description">Loading the log…</div>
+            <div className="text-xs text-description">{panel.loading}</div>
           )}
           {state.kind === "error" && (
             <div className="text-xs text-error" role="alert">
@@ -104,22 +159,19 @@ export function McpServerLog({ serverId }: { serverId: string }) {
           )}
           {state.kind === "ready" &&
             (state.log.text === "" ? (
-              <div className="text-xs text-description">
-                This server has written nothing yet
-              </div>
+              <div className="text-xs text-description">{panel.empty}</div>
             ) : (
               <>
                 {state.log.truncated && (
                   <div className="text-xs text-description">
-                    Older output was dropped. Showing the most recent{" "}
-                    {state.log.lines} lines.
+                    {panel.dropped(state.log.lines)}
                   </div>
                 )}
                 <pre
                   className="m-0 max-h-60 overflow-auto rounded-sm bg-input p-2 font-mono text-xs break-words whitespace-pre-wrap"
-                  data-testid="mcp-log-text"
+                  data-testid={panel.textTestId}
                   tabIndex={0}
-                  aria-label="Server log"
+                  aria-label={panel.aria}
                 >
                   {state.log.text}
                 </pre>

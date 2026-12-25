@@ -2161,6 +2161,12 @@ export interface ModelContextManagement {
    */
   plannedCompaction?: boolean;
   /**
+   * Compact once the prompt reaches this many tokens (the context pressure
+   * slider). The IDE moves its force and prepare marks down to it
+   * (core/llm/compactionTarget.ts); it never raises them.
+   */
+  autoCompactTokens?: number;
+  /**
    * Pre-warm the compacted prompt once its summary is ready (C106):
    * experimental, "off" by default until the Strata live check; "local" on
    * Strata and llama.cpp servers. "always"
@@ -3213,6 +3219,14 @@ export type MCPServerStatus = InternalMcpOptions & {
   errors: string[];
   infos: string[];
   isProtectedResource: boolean;
+  /**
+   * When `status` last changed (ms since the epoch), for a status other than
+   * "connected": how long a server has been down. Undefined while connected
+   * (so a server that drops and returns reads the same), and for one whose
+   * status has not changed since core started; the page then says nothing
+   * about how long.
+   */
+  statusSince?: number;
   prompts: MCPPrompt[];
   tools: MCPTool[];
   resources: MCPResource[];

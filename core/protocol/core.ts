@@ -637,6 +637,15 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     { id: string },
     { text: string; truncated: boolean; lines: number },
   ];
+  /**
+   * What happened to a server over time (connected, did not start, stopped,
+   * started again, its tools left the model's list), one line each, kept across
+   * attempts. For the History panel; empty for an unknown server.
+   */
+  "mcp/getEvents": [
+    { id: string },
+    { text: string; truncated: boolean; lines: number },
+  ];
   "mcp/getPrompt": [
     {
       serverName: string;
@@ -1168,6 +1177,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "process/markAsBackgrounded": [{ toolCallId: string }, void];
   "process/isBackgrounded": [{ toolCallId: string }, boolean];
   "process/killTerminalProcess": [{ toolCallId: string }, void];
+  /**
+   * Ends a running `tools/call` by the call's id: the tool's abort signal
+   * fires. A tool that does not take the signal runs to its end.
+   */
+  "tools/cancel": [{ toolCallId: string }, void];
   "mdm/setLicenseKey": [{ licenseKey: string }, boolean];
   /**
    * The dated local copy of OpenRouter's public model list. `status` and

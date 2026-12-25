@@ -30,6 +30,7 @@ import {
   countingSafetyBuffer,
   MIN_RESPONSE_TOKENS,
 } from "./contextThresholds.js";
+import { countBounded, memoFor } from "./boundedTokenCount.js";
 import { getAdjustedTokenCountFromModel } from "./getAdjustedTokenCount.js";
 import llamaTokenizer from "./llamaTokenizer.js";
 interface Encoding {
@@ -121,6 +122,29 @@ async function countTokensAsync(
   return (await encoding.encode(content ?? "")).length;
 }
 
+/**
+ * The tokens of one piece of text. Counted in bounded slices (one unbroken
+ * run of text cost up to 10 s in the tokenizer, on the one thread that runs
+ * every extension and MCP server), and remembered when it is long: a
+ * conversation is counted again on every request and most of it has not
+ * changed. See boundedTokenCount.ts.
+ */
+function countText(
+  encoding: Encoding,
+  modelName: string,
+  text: string,
+): number {
+  const memo = memoFor(modelName);
+  const known = memo.get(text);
+  if (known !== undefined) return known;
+  const tokens = countBounded(
+    (piece) => encoding.encode(piece, "all", []).length,
+    text,
+  );
+  memo.set(text, tokens);
+  return tokens;
+}
+
 function countTokens(
   content: MessageContent,
   // defaults to llama2 because the tokenizer tends to produce more tokens
@@ -133,20 +157,21 @@ function countTokens(
       return (
         acc +
         (part.type === "text"
-          ? encoding.encode(part.text ?? "", "all", []).length
+          ? countText(encoding, modelName, part.text ?? "")
           : countImageTokens(part))
       );
     }, 0);
   } else {
-    baseTokens = encoding.encode(content ?? "", "all", []).length;
+    baseTokens = countText(encoding, modelName, content ?? "");
   }
   return getAdjustedTokenCountFromModel(baseTokens, modelName);
 }
 
 // https://community.openai.com/t/how-to-calculate-the-tokens-when-using-function-call/266573/10
 function countToolsTokens(tools: Tool[], modelName: string): number {
+  const encoding = encodingForModel(modelName);
   const count = (value: string) =>
-    encodingForModel(modelName).encode(value).length;
+    countBounded((piece) => encoding.encode(piece).length, value);
 
   let numTokens = 12;
 

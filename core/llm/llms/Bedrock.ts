@@ -67,6 +67,7 @@ import { BaseLLM } from "../index.js";
 import { bedrockSupportsTools } from "../toolSupport.js";
 import { withResponseInfo } from "../utils/cacheStats.js";
 import { createBedrockRequestHandler } from "./bedrockHttp.js";
+import { unofferedToolCallNote } from "../unofferedToolCall.js";
 
 import {
   modelCatalogDir,
@@ -1717,7 +1718,10 @@ class Bedrock extends BaseLLM {
                   });
                   hasAddedToolCallIds.add(toolCall.id);
                 } else {
-                  const toolCallText = `Assistant tool call:\nTool name: ${toolCall.function.name}\nTool Call ID: ${toolCall.id}\nArguments: ${toolCall.function?.arguments ?? "{}"}`;
+                  const toolCallText = unofferedToolCallNote(
+                    toolCall.function.name,
+                    toolCall.function?.arguments,
+                  );
                   currentBlocks.push({
                     text: toolCallText,
                   });

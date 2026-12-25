@@ -649,10 +649,14 @@ export function llmToSerializedModelDescription(llm: ILLM): ModelDescription {
       crossRegionInference: llm.crossRegionInference,
     }),
     ...((llm.contextManagement?.plannedCompaction !== undefined ||
+      llm.contextManagement?.autoCompactTokens !== undefined ||
       llm.contextManagement?.prewarm !== undefined) && {
       contextManagement: {
         ...(llm.contextManagement.plannedCompaction !== undefined && {
           plannedCompaction: llm.contextManagement.plannedCompaction,
+        }),
+        ...(llm.contextManagement.autoCompactTokens !== undefined && {
+          autoCompactTokens: llm.contextManagement.autoCompactTokens,
         }),
         ...(llm.contextManagement.prewarm !== undefined && {
           prewarm: llm.contextManagement.prewarm,

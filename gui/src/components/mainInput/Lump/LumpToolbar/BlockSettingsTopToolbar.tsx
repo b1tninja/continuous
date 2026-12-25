@@ -26,6 +26,12 @@ import {
   missingSecretSummary,
   otherErrors,
 } from "../../../../util/missingSecrets";
+import { configErrorDestination } from "../../../../util/configErrorDestination";
+import {
+  serversDown,
+  withoutErrorsOfServersDown,
+} from "../../../../util/serversDown";
+import { ServersDownButton } from "./ServersDownButton";
 
 export function BlockSettingsTopToolbar() {
   const navigate = useNavigate();
@@ -34,7 +40,14 @@ export function BlockSettingsTopToolbar() {
   const dispatch = useAppDispatch();
   const { selectedProfile } = useAuth();
 
-  const configError = useAppSelector((store) => store.config.configError);
+  const rawConfigError = useAppSelector((store) => store.config.configError);
+  const mcpStatuses = useAppSelector(
+    (store) => store.config.config.mcpServerStatuses,
+  );
+  const down = serversDown(mcpStatuses);
+  // A server that is down is shown by its own indicator; the triangle is for
+  // the rest (a config problem, a missing key, a notice about a running server)
+  const configError = withoutErrorsOfServersDown(rawConfigError, down);
   const ideMessenger = useContext(IdeMessengerContext);
 
   const pendingToolCalls = useAppSelector(selectPendingToolCalls);
@@ -48,6 +61,13 @@ export function BlockSettingsTopToolbar() {
 
   const missingSecrets = missingSecretsFromErrors(configError);
   const otherConfigErrors = otherErrors(configError);
+  // An error about an MCP server leads to the servers page, not the config file
+  const errorDestination = configErrorDestination(
+    otherConfigErrors,
+    missingSecrets.length > 0
+      ? missingSecretSummary(missingSecrets)
+      : undefined,
+  );
   // Only a missing key is wrong: say which one, and offer the fix right here.
   // Any other error keeps today's behaviour (open the Configs tab).
   const onlyMissingSecrets =
@@ -92,6 +112,7 @@ export function BlockSettingsTopToolbar() {
   return (
     <div className="flex flex-1 flex-wrap items-center justify-between gap-1 md:gap-3">
       <div className="flex items-center gap-1">
+        {down.length > 0 && <ServersDownButton down={down} />}
         {shouldShowError && onlyMissingSecrets && (
           <ToolTip
             delayShow={700}
@@ -114,22 +135,15 @@ export function BlockSettingsTopToolbar() {
         )}
 
         {shouldShowError && !onlyMissingSecrets && (
-          <ToolTip
-            delayShow={700}
-            content={
-              missingSecrets.length > 0
-                ? `${missingSecretSummary(missingSecrets)}. View configuration errors`
-                : "View configuration errors"
-            }
-          >
+          <ToolTip delayShow={700} content={errorDestination.tooltip}>
             <div
               role="button"
               tabIndex={0}
-              onClick={() => navigate(CONFIG_ROUTES.CONFIGS)}
+              onClick={() => navigate(errorDestination.route)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  navigate(CONFIG_ROUTES.CONFIGS);
+                  navigate(errorDestination.route);
                 }
               }}
               data-testid="block-settings-toolbar-icon-error"
