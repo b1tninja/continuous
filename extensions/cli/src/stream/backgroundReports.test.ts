@@ -1,0 +1,192 @@
+import type { ChatHistoryItem } from "core/index.js";
+import { isBoundaryReport } from "core/util/boundaryReports.js";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  BackgroundJob,
+  BackgroundJobService,
+} from "../services/BackgroundJobService.js";
+
+import { endedCommandOfJob, withJobReports } from "./backgroundReports.js";
+
+const user = (content: string): ChatHistoryItem =>
+  ({ message: { role: "user", content }, contextItems: [] }) as ChatHistoryItem;
+const assistantCall = (): ChatHistoryItem =>
+  ({
+    message: { role: "assistant", content: "", toolCalls: [] },
+    contextItems: [],
+  }) as unknown as ChatHistoryItem;
+const toolResult = (content: string): ChatHistoryItem =>
+  ({
+    message: { role: "tool", content, toolCallId: "t1" },
+    contextItems: [],
+  }) as unknown as ChatHistoryItem;
+
+let service: BackgroundJobService;
+beforeEach(() => {
+  service = new BackgroundJobService();
+  service.sessionId = () => "s1";
+});
+
+function endedJob(
+  command = "npm test",
+  over: Partial<BackgroundJob> = {},
+  code: number | null = 1,
+) {
+  const job = service.createJob(command)!;
+  job.status = "running";
+  job.output = over.output ?? "one\ntwo\nFAIL\n";
+  service.completeJob(job.id, code);
+  Object.assign(job, over);
+  return job;
+}
+
+const opts = (idle = false) => ({
+  jobs: () => service.getAllJobs(),
+  sessionId: "s1",
+  knows: (id: string) => !!service.getJob(id),
+  idle,
+});
+
+describe("endedCommandOfJob", () => {
+  it("describes the job in the words the editor uses", () => {
+    const job = endedJob();
+    const e = endedCommandOfJob(job);
+    expect(e).toMatchObject({
+      key: job.id,
+      id: job.id,
+      command: "npm test",
+      kind: "exited",
+      exitCode: 1,
+      tail: ["one", "two", "FAIL"],
+      moreLines: 0,
+      readWith: "CheckBackgroundJob",
+    });
+  });
+
+  it("bounds a chatty job and scrubs secrets and colour codes", () => {
+    const secret = "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
+    const lines = Array.from({ length: 400 }, (_, i) => `row ${i}`);
+    lines.push(`\u001b[31mtoken ${secret}\u001b[0m`);
+    const e = endedCommandOfJob(endedJob("x", { output: lines.join("\n") }));
+    expect(e.tail).toHaveLength(10);
+    expect(e.tail.at(-1)).not.toContain(secret);
+    expect(e.tail.at(-1)).not.toContain("\u001b");
+    expect(e.moreLines).toBe(401 - 10);
+  });
+
+  it("names a stop by the person, a signal and a job that did not start", () => {
+    const job = service.createJob("serve")!;
+    job.status = "running";
+    service.cancelJob(job.id);
+    expect(endedCommandOfJob(job).kind).toBe("stopped-by-person");
+    const sig = endedJob("a", {}, null);
+    sig.signal = "SIGKILL";
+    expect(endedCommandOfJob(sig)).toMatchObject({
+      kind: "signal",
+      signal: "SIGKILL",
+    });
+    const bad = service.createJob("b")!;
+    service.failJob(bad.id, "spawn bash ENOENT", true);
+    expect(endedCommandOfJob(bad)).toMatchObject({
+      kind: "failed-to-start",
+      message: "spawn bash ENOENT",
+    });
+  });
+});
+
+describe("withJobReports", () => {
+  it("adds a new message after the tool results and edits no earlier one", () => {
+    const job = endedJob();
+    const before = [user("run it"), assistantCall(), toolResult("moved")];
+    const snapshot = JSON.stringify(before);
+    const after = withJobReports(before, opts())!;
+    expect(JSON.stringify(before)).toBe(snapshot);
+    expect(JSON.stringify(after.slice(0, 3))).toBe(snapshot);
+    expect(after).toHaveLength(4);
+    expect(isBoundaryReport(after[3].message as never)).toBe(true);
+    expect(String(after[3].message.content)).toContain(
+      `CheckBackgroundJob`.slice(0, 0) + job.id,
+    );
+    expect(String(after[3].message.content)).toContain("exited with code 1");
+  });
+
+  it("goes before the person's message that is about to be sent", () => {
+    endedJob();
+    const after = withJobReports([user("first"), user("and now?")], opts())!;
+    expect(after.map((h) => isBoundaryReport(h.message as never))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(after[2].message.content).toBe("and now?");
+  });
+
+  it("tells each ending once, then nothing", () => {
+    endedJob();
+    const first = withJobReports([user("a")], opts())!;
+    expect(withJobReports(first, opts())).toBeUndefined();
+  });
+
+  it("coalesces several endings into one message", () => {
+    endedJob("one");
+    endedJob("two");
+    const after = withJobReports([user("a")], opts())!;
+    expect(
+      after.filter((h) => isBoundaryReport(h.message as never)),
+    ).toHaveLength(1);
+    expect(String(after[0].message.content)).toContain("one");
+    expect(String(after[0].message.content)).toContain("two");
+  });
+
+  it("leaves out what the agent already read, and another session's jobs", () => {
+    const read = endedJob("read");
+    read.seenByAgent = true;
+    const other = endedJob("other");
+    other.sessionId = "s2";
+    expect(withJobReports([user("a")], opts())).toBeUndefined();
+  });
+
+  it("waits while a job still runs, and while a reply is being given", () => {
+    const job = service.createJob("watch")!;
+    job.status = "running";
+    expect(withJobReports([user("a")], opts())).toBeUndefined();
+    endedJob();
+    const midReply = [
+      user("a"),
+      {
+        message: { role: "assistant", content: "x" },
+        contextItems: [],
+      } as ChatHistoryItem,
+    ];
+    expect(withJobReports(midReply, opts())).toBeUndefined();
+  });
+
+  it("says a job was running when the session closed when this process has no such job", () => {
+    const resumed = [
+      user("a"),
+      toolResult(
+        "Command moved to background. Job ID: bg-7-1700000000000\nOutput so far:",
+      ),
+    ];
+    const after = withJobReports(resumed, opts())!;
+    expect(String(after.at(-1)!.message.content)).toContain(
+      "was running when the session closed, its state is unknown",
+    );
+    expect(withJobReports(after, opts())).toBeUndefined();
+  });
+
+  it("with the agent idle, the report goes at the end whatever the last message is", () => {
+    endedJob();
+    const idle = [
+      user("a"),
+      {
+        message: { role: "assistant", content: "done" },
+        contextItems: [],
+      } as ChatHistoryItem,
+    ];
+    expect(withJobReports(idle, opts(false))).toBeUndefined();
+    const after = withJobReports(idle, opts(true))!;
+    expect(isBoundaryReport(after.at(-1)!.message as never)).toBe(true);
+  });
+});

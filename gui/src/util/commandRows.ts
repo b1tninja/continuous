@@ -1,4 +1,5 @@
 import type { CommandSummary } from "core/util/commandSummary";
+import { clock, stateChip } from "core/util/backgroundNotice";
 import { toldKeys } from "core/util/boundaryReports";
 
 /** Finished commands stay in the list this long. */
@@ -29,38 +30,11 @@ export function sessionRows(
   return [...running, ...done];
 }
 
-/** `1:05`, `12:30`, `1:02:03`: a fixed shape that does not jump in width. */
-export function clock(ms: number): string {
-  const s = Math.floor(Math.max(0, ms) / 1000);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = String(s % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-}
+export { clock };
 
-/** The state chip: plain words. */
+/** The state chip: plain words (the same as the terminal's /jobs). */
 export function stateLabel(c: CommandSummary): string {
-  switch (c.state) {
-    case "running":
-      return "Running";
-    case "exited":
-      return c.exitCode === 0
-        ? "Finished"
-        : `Failed (exit ${c.exitCode ?? "?"})`;
-    case "signal":
-      return "Ended";
-    case "timed-out":
-      return "Timed out";
-    case "stopped-by-person":
-    case "stopped-by-agent":
-      return "Stopped";
-    case "runaway":
-      return "Stopped (too much output)";
-    case "failed-to-start":
-      return "Did not start";
-    case "unknown":
-      return "Unknown";
-  }
+  return stateChip(c.state, c.exitCode);
 }
 
 /** The count for the toolbar: commands running now. */

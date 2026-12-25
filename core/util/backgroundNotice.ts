@@ -61,17 +61,27 @@ export function formatRan(ms: number): string {
   return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
-/** A command as one code span: cut, one line, no backtick to end the span. */
+/**
+ * Text from outside (a command, its output, an error message, a signal name)
+ * with no way to open or close the block it is written into: every `<` that
+ * closes a tag or opens a `<context>` block gets a backslash after it, so
+ * `</context>` or a forged `<context name="editor">` reads as plain text.
+ */
+export function inert(text: string): string {
+  return text.replace(/<(?=\s*\/|\s*context\b|[!?])/gi, "<\\");
+}
+
+/** A command as one code span: cut, one line, no backtick to end the span, no tag. */
 export function shownCommand(command: string, max = COMMAND_CHARS): string {
   const one = command.replace(/\s+/g, " ").replace(/`/g, "'").trim();
-  return one.length > max ? `${one.slice(0, max)}...` : one;
+  return inert(one.length > max ? `${one.slice(0, max)}...` : one);
 }
 
 /** A line of output that cannot close the block it sits in. */
 function safeLine(line: string): string {
   const cut =
     line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS)}...` : line;
-  return cut.replace(/<\/context/gi, "<\\/context");
+  return inert(cut);
 }
 
 /** How it ended, as a clause that follows the command. */
@@ -82,7 +92,7 @@ export function endClause(e: EndedCommand): string {
         ? "finished (exit code 0)"
         : `exited with code ${e.exitCode ?? "unknown"}`;
     case "signal":
-      return `was ended by the signal ${e.signal ?? "unknown"}`;
+      return `was ended by the signal ${inert(e.signal ?? "unknown")}`;
     case "timed-out":
       return "timed out";
     case "stopped-by-person":
@@ -90,9 +100,9 @@ export function endClause(e: EndedCommand): string {
     case "stopped-by-agent":
       return "was stopped by stop_command";
     case "runaway":
-      return `was stopped as a runaway${e.message ? `: ${e.message}` : ""}`;
+      return `was stopped as a runaway${e.message ? `: ${inert(e.message)}` : ""}`;
     case "failed-to-start":
-      return `did not start${e.message ? `: ${e.message}` : ""}`;
+      return `did not start${e.message ? `: ${inert(e.message)}` : ""}`;
     case "unknown":
       return "was running when the session closed, its state is unknown";
   }
@@ -100,8 +110,8 @@ export function endClause(e: EndedCommand): string {
 
 function readCall(e: EndedCommand): string {
   return e.readWith === "CheckBackgroundJob"
-    ? `CheckBackgroundJob job_id="${e.id}"`
-    : `read_command_output id=${e.id}`;
+    ? `CheckBackgroundJob job_id="${inert(e.id)}"`
+    : `read_command_output id=${inert(e.id)}`;
 }
 
 function entry(e: EndedCommand, tailLines: number): string {
@@ -109,7 +119,7 @@ function entry(e: EndedCommand, tailLines: number): string {
     e.kind === "unknown" || e.kind === "failed-to-start"
       ? ""
       : ` after ${formatRan(e.ranMs)}`;
-  const head = `${e.id}: \`${shownCommand(e.command)}\` ${endClause(e)}${ran}.`;
+  const head = `${inert(e.id)}: \`${shownCommand(e.command)}\` ${endClause(e)}${ran}.`;
   const lines = e.tail.slice(-tailLines).map(safeLine);
   const out: string[] = [head];
   if (lines.length) {
@@ -139,7 +149,7 @@ export function renderEndNotice(ended: readonly EndedCommand[]): string {
   ];
   if (rest.length) {
     lines.push(
-      `and ${rest.length} more ended: ${rest.map((e) => e.id).join(", ")}`,
+      `and ${rest.length} more ended: ${rest.map((e) => inert(e.id)).join(", ")}`,
     );
   }
   lines.push(CONTEXT_CLOSE);
@@ -163,8 +173,21 @@ interface HistoryLike {
   }[];
 }
 
+/** The editor's tool result, and the terminal agent's "Job ID: bg-1-..." line. */
 const STARTED_IN_BACKGROUND =
-  /(?:running in the background|moved to background) \(id (cmd-\d+)\)/;
+  /(?:(?:running in the background|moved to background) \(id (cmd-\d+)\)|Job ID: (bg-\d+-\d+))/;
+/** What read_command_output and stop_command say of a command that has ended. */
+function endedInHistory(history: readonly HistoryLike[], id: string): boolean {
+  const ended = new RegExp(
+    `${id}: [\\s\\S]{0,400}? (?:finished|exited with code|was stopped)`,
+  );
+  return history.some(
+    (h) =>
+      h.message.role === "tool" &&
+      typeof h.message.content === "string" &&
+      ended.test(h.message.content),
+  );
+}
 
 function commandOf(
   history: readonly HistoryLike[],
@@ -193,13 +216,15 @@ export function wasRunningAtClose(
   history: readonly HistoryLike[],
   coreKnows: (toolCallId: string) => boolean,
   told: ReadonlySet<string> = new Set(),
+  /** What the reports are keyed by: core's tool call ids, or the CLI's job ids. */
+  keyBy: "toolCallId" | "id" = "toolCallId",
 ): EndedCommand[] {
   const found = new Map<string, string>();
   for (const item of history) {
     const m = item.message;
     if (m.role === "tool" && m.toolCallId && typeof m.content === "string") {
       const hit = STARTED_IN_BACKGROUND.exec(m.content);
-      if (hit) found.set(m.toolCallId, hit[1]);
+      if (hit) found.set(m.toolCallId, hit[1] ?? hit[2]);
     }
     for (const state of item.toolCallStates ?? []) {
       for (const out of state.output ?? []) {
@@ -216,12 +241,15 @@ export function wasRunningAtClose(
     }
   }
   const unknown: EndedCommand[] = [];
-  for (const [key, id] of found) {
+  for (const [callId, id] of found) {
+    const key = keyBy === "id" ? id : callId;
     if (told.has(`command-ended:${key}`) || coreKnows(key)) continue;
+    // Its end was read already (read_command_output, stop_command): not unknown
+    if (endedInHistory(history, id)) continue;
     unknown.push({
       key,
       id,
-      command: commandOf(history, key),
+      command: commandOf(history, callId),
       kind: "unknown",
       ranMs: 0,
       tail: [],
@@ -230,6 +258,29 @@ export function wasRunningAtClose(
     });
   }
   return unknown;
+}
+
+/** How it ended in a few words, for one line: "finished (exit 1)", "was stopped". */
+export function endStateWords(
+  e: Pick<EndedCommand, "kind" | "exitCode" | "signal">,
+): string {
+  switch (e.kind) {
+    case "exited":
+      return `finished (exit ${e.exitCode ?? "unknown"})`;
+    case "signal":
+      return `was ended by ${e.signal ?? "a signal"}`;
+    case "timed-out":
+      return "timed out";
+    case "stopped-by-person":
+    case "stopped-by-agent":
+      return "was stopped";
+    case "runaway":
+      return "was stopped as a runaway";
+    case "failed-to-start":
+      return "did not start";
+    case "unknown":
+      return "was running when the session closed";
+  }
 }
 
 /** One line for the person when the agent is idle: "npm test finished (exit 1)". */
@@ -246,21 +297,40 @@ export function idleLine(
     const n = ended.length - 1;
     return `${name} and ${n} other command${n === 1 ? "" : "s"} ended`;
   }
-  switch (first.kind) {
+  return `${name} ${endStateWords(first)}`;
+}
+
+/** `1:05`, `12:30`, `1:02:03`: a running time in a fixed shape, for a list row. */
+export function clock(ms: number): string {
+  const s = Math.floor(Math.max(0, ms) / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+/** The state of a command in plain words, for a chip in the editor's list and the CLI's /jobs. */
+export function stateChip(
+  state: "running" | EndKind,
+  exitCode?: number | null,
+): string {
+  switch (state) {
+    case "running":
+      return "Running";
     case "exited":
-      return `${name} finished (exit ${first.exitCode ?? "unknown"})`;
+      return exitCode === 0 ? "Finished" : `Failed (exit ${exitCode ?? "?"})`;
     case "signal":
-      return `${name} was ended by ${first.signal ?? "a signal"}`;
+      return "Ended";
     case "timed-out":
-      return `${name} timed out`;
+      return "Timed out";
     case "stopped-by-person":
     case "stopped-by-agent":
-      return `${name} was stopped`;
+      return "Stopped";
     case "runaway":
-      return `${name} was stopped as a runaway`;
+      return "Stopped (too much output)";
     case "failed-to-start":
-      return `${name} did not start`;
+      return "Did not start";
     case "unknown":
-      return `${name} was running when the session closed`;
+      return "Unknown";
   }
 }

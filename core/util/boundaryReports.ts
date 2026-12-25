@@ -115,3 +115,23 @@ export function untold(
   const told = toldKeys(history);
   return reports.filter((r) => !told.has(reportKey(r)));
 }
+
+/** One line for a screen that shows the report folded: what the agent was told. */
+export function reportSummaryLine(message: {
+  metadata?: Record<string, unknown>;
+}): string {
+  const keys = message.metadata?.keys;
+  const kinds = Array.isArray(keys)
+    ? keys.filter((k): k is string => typeof k === "string")
+    : [];
+  const commands = kinds.filter((k) => k.startsWith("command-ended:")).length;
+  const others = kinds.length - commands;
+  const parts: string[] = [];
+  if (commands) {
+    parts.push(
+      `${commands} background command${commands === 1 ? "" : "s"} ended`,
+    );
+  }
+  if (others) parts.push(`${others} other report${others === 1 ? "" : "s"}`);
+  return `Told the agent: ${parts.join(", ") || "a report"}`;
+}
