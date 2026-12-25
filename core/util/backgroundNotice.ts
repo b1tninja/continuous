@@ -7,6 +7,7 @@
  *
  * No node imports: the webview builds it too.
  */
+import { BuiltInToolNames } from "../tools/builtIn";
 import { CONTEXT_CLOSE } from "./environmentUpdate";
 import { callGenerations, isTold } from "./reportKeys";
 
@@ -172,23 +173,104 @@ interface HistoryLike {
   };
   toolCallStates?: {
     toolCallId: string;
-    output?: { status?: string; commandOutput?: { id?: string } }[];
+    toolCall?: { function?: { name?: string; arguments?: string } };
+    output?: {
+      content?: string;
+      status?: string;
+      commandOutput?: { id?: string };
+    }[];
   }[];
 }
 
-/** The editor's tool result, and the terminal agent's "Job ID: bg-1-..." line. */
+/** The tools that run a shell command: the editor's and the terminal agent's. */
+const TERMINAL_TOOLS = new Set<string>([
+  BuiltInToolNames.RunTerminalCommand,
+  "Bash",
+]);
+/** The tools whose answer says how an editor command ended. */
+const COMMAND_STATE_TOOLS = new Set<string>([
+  "read_command_output",
+  "stop_command",
+]);
+
+/** What a terminal call answers when its command goes on in the background. */
 const STARTED_IN_BACKGROUND =
-  /(?:(?:running in the background|moved to background) \(id (cmd-\d+(?:-[a-z0-9]+)?)\)|Job ID: (bg-\d+-\d+))/;
-/** What read_command_output and stop_command say of a command that has ended. */
-function endedInHistory(history: readonly HistoryLike[], id: string): boolean {
-  const ended = new RegExp(
-    `${id}: [\\s\\S]{0,400}? (?:finished|exited with code|was stopped)`,
+  /^(?:Command (?:is running in the background|moved to background) \(id (cmd-\d+(?:-[a-z0-9]+)?)\)|Command moved to background\. Job ID: (bg-\d+-\d+))/;
+/** The notice put in front of a result that reads like instructions. */
+const RESULT_NOTICE = /^\[Security notice:[\s\S]*?\]\n\n/;
+
+interface ToolAnswer {
+  toolCallId: string;
+  /** The tool that was called, when the history says. */
+  name?: string;
+  text: string;
+}
+
+/**
+ * Every tool result in the history with the tool that gave it. The editor keeps
+ * results as `tool` messages; the terminal agent keeps them on the call's state.
+ */
+function toolAnswers(history: readonly HistoryLike[]): ToolAnswer[] {
+  // Filled in order: a provider may reuse a call id for another tool
+  const names = new Map<string, string>();
+  const answers: ToolAnswer[] = [];
+  const add = (toolCallId: string, text: string) =>
+    answers.push({
+      toolCallId,
+      name: names.get(toolCallId),
+      text: text.replace(RESULT_NOTICE, ""),
+    });
+  for (const { message: m, toolCallStates } of history) {
+    for (const call of m.toolCalls ?? []) {
+      if (call.id && call.function?.name)
+        names.set(call.id, call.function.name);
+    }
+    if (m.role === "tool" && m.toolCallId && typeof m.content === "string") {
+      add(m.toolCallId, m.content);
+    }
+    for (const state of toolCallStates ?? []) {
+      const name = state.toolCall?.function?.name;
+      if (name) names.set(state.toolCallId, name);
+      for (const out of state.output ?? []) {
+        if (typeof out.content === "string") {
+          add(state.toolCallId, out.content);
+        }
+      }
+    }
+  }
+  return answers;
+}
+
+/**
+ * Whether a read_command_output or stop_command answer says `id` had ended.
+ * Only its state line counts (`cmd-1: \`...\` finished (2 KB, 3 lines).`): the
+ * command in it may be any length, and the output below may say anything.
+ */
+function stateSaysEnded(text: string, id: string): boolean {
+  const opens = new RegExp(
+    `^(?:\\[waited[^\\n]*\\]\\n)?(?:Stopped\\. )?${id}: \``,
   );
-  return history.some(
-    (h) =>
-      h.message.role === "tool" &&
-      typeof h.message.content === "string" &&
-      ended.test(h.message.content),
+  if (!opens.test(text)) return false;
+  const state =
+    /` (is running|finished|exited with code (?:-?\d+|unknown)|was stopped(?: as a runaway)?) \([\d.]+ (?:bytes|KB|MB|GB), [\d,]+ lines\)\./.exec(
+      text,
+    );
+  return !!state && state[1] !== "is running";
+}
+
+/** Whether a CheckBackgroundJob answer says the job `id` had ended. */
+function jobSaysEnded(text: string, id: string): boolean {
+  return new RegExp(
+    `^\\{\\s*"job_id": "${id}",\\s*"status": "(?:completed|failed|cancelled)"`,
+  ).test(text);
+}
+
+/** Whether the agent already read that the command had ended. */
+function endedInAnswers(answers: readonly ToolAnswer[], id: string): boolean {
+  return answers.some(({ name, text }) =>
+    name === "CheckBackgroundJob"
+      ? jobSaysEnded(text, id)
+      : COMMAND_STATE_TOOLS.has(name ?? "") && stateSaysEnded(text, id),
   );
 }
 
@@ -197,7 +279,14 @@ function commandOf(
   toolCallId: string,
 ): string {
   for (const item of history) {
-    for (const call of item.message.toolCalls ?? []) {
+    const calls = [
+      ...(item.message.toolCalls ?? []),
+      ...(item.toolCallStates ?? []).map((s) => ({
+        id: s.toolCallId,
+        function: s.toolCall?.function,
+      })),
+    ];
+    for (const call of calls) {
       if (call.id !== toolCallId) continue;
       try {
         const args = JSON.parse(call.function?.arguments ?? "{}");
@@ -223,12 +312,13 @@ export function wasRunningAtClose(
   keyBy: "toolCallId" | "id" = "toolCallId",
 ): EndedCommand[] {
   const found = new Map<string, string>();
+  const answers = toolAnswers(history);
+  for (const { toolCallId, name, text } of answers) {
+    if (!TERMINAL_TOOLS.has(name ?? "")) continue;
+    const hit = STARTED_IN_BACKGROUND.exec(text);
+    if (hit) found.set(toolCallId, hit[1] ?? hit[2]);
+  }
   for (const item of history) {
-    const m = item.message;
-    if (m.role === "tool" && m.toolCallId && typeof m.content === "string") {
-      const hit = STARTED_IN_BACKGROUND.exec(m.content);
-      if (hit) found.set(m.toolCallId, hit[1] ?? hit[2]);
-    }
     for (const state of item.toolCallStates ?? []) {
       for (const out of state.output ?? []) {
         const id = out.commandOutput?.id;
@@ -251,7 +341,7 @@ export function wasRunningAtClose(
     if (isTold(told, { kind: "command-ended", key, generation })) continue;
     if (coreKnows(key)) continue;
     // Its end was read already (read_command_output, stop_command): not unknown
-    if (endedInHistory(history, id)) continue;
+    if (endedInAnswers(answers, id)) continue;
     unknown.push({
       key,
       generation,

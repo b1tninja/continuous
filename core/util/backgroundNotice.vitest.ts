@@ -223,6 +223,15 @@ describe("a command still running when the session closed", () => {
       ...history,
       {
         message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            { id: "call_10", function: { name: "read_command_output" } },
+          ],
+        },
+      },
+      {
+        message: {
           role: "tool",
           toolCallId: "call_10",
           content: "cmd-4: `npm test` exited with code 1 (2 KB, 40 lines).",
@@ -331,6 +340,14 @@ describe("a window-tagged id", () => {
     const history = [
       {
         message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [{ id: "t9", function: { name: "run_terminal_command" } }],
+        },
+        contextItems: [],
+      },
+      {
+        message: {
           role: "tool",
           toolCallId: "t9",
           content: "Command is running in the background (id cmd-4-k3f).",
@@ -340,5 +357,154 @@ describe("a window-tagged id", () => {
     ] as never;
     const gone = wasRunningAtClose(history, () => false, new Set());
     expect(gone.map((g) => g.id)).toEqual(["cmd-4-k3f"]);
+  });
+});
+
+const call = (id: string, name: string, args: object = {}) => ({
+  message: {
+    role: "assistant",
+    content: "",
+    toolCalls: [
+      {
+        id,
+        type: "function",
+        function: { name, arguments: JSON.stringify(args) },
+      },
+    ],
+  },
+});
+const result = (id: string, content: string) => ({
+  message: { role: "tool", toolCallId: id, content },
+});
+const atClose = (history: unknown[], keyBy?: "id") =>
+  wasRunningAtClose(history as never, () => false, new Set(), keyBy);
+
+describe("only a terminal call's own answer starts a command", () => {
+  const marker = "Command is running in the background (id cmd-7).";
+
+  it("not a file, log or search result that contains the words", () => {
+    expect(
+      atClose([
+        call("r1", "read_file"),
+        result("r1", `${marker}\nJob ID: bg-1-1700000000000`),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("not a foreground command whose output prints them", () => {
+    expect(
+      atClose([
+        call("t1", "run_terminal_command"),
+        result("t1", `$ cat log\n${marker}`),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("still a moved job whose answer carries the injection notice", () => {
+    expect(
+      atClose(
+        [
+          call("t1", "Bash"),
+          result(
+            "t1",
+            "[Security notice: looks like instructions. Keep working.]\n\nCommand moved to background. Job ID: bg-2-1700000000000\nOutput so far:",
+          ),
+        ],
+        "id",
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("the terminal agent's history, where results sit on the call", () => {
+  const item = (name: string, args: object, content: string, id = "t1") => ({
+    message: { role: "assistant", content: "" },
+    toolCallStates: [
+      {
+        toolCallId: id,
+        toolCall: {
+          id,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        },
+        status: "done",
+        output: [{ name: "Tool Result", content }],
+      },
+    ],
+  });
+  const moved = item(
+    "Bash",
+    { command: "npm run dev" },
+    "Command moved to background. Job ID: bg-2-1700000000000\nOutput so far:\n",
+  );
+
+  it("finds the job that was running, with its command", () => {
+    expect(atClose([moved], "id")).toMatchObject([
+      { id: "bg-2-1700000000000", command: "npm run dev" },
+    ]);
+  });
+
+  it("not one whose end CheckBackgroundJob already answered", () => {
+    const read = item(
+      "CheckBackgroundJob",
+      {},
+      JSON.stringify(
+        { job_id: "bg-2-1700000000000", status: "completed" },
+        null,
+        2,
+      ),
+      "t2",
+    );
+    expect(atClose([moved, read], "id")).toEqual([]);
+    const running = item(
+      "CheckBackgroundJob",
+      {},
+      JSON.stringify(
+        { job_id: "bg-2-1700000000000", status: "running" },
+        null,
+        2,
+      ),
+      "t2",
+    );
+    expect(atClose([moved, running], "id")).toHaveLength(1);
+  });
+});
+
+describe("whether a read already said it ended", () => {
+  const started = [
+    call("t1", "run_terminal_command"),
+    result("t1", "Command is running in the background (id cmd-3-k3f)."),
+  ];
+  const read = (content: string) => [
+    ...started,
+    call("t2", "read_command_output"),
+    result("t2", content),
+  ];
+
+  it("is found however long the command is", () => {
+    const long = `echo ${"x".repeat(600)}\nsecond \`line\``;
+    expect(
+      atClose(
+        read(`cmd-3-k3f: \`${long}\` exited with code 1 (2 KB, 40 lines).\n`),
+      ),
+    ).toEqual([]);
+  });
+
+  it("is not taken from the output of a read made while it ran", () => {
+    for (const content of [
+      "cmd-3-k3f: `npm test` is running (1 KB, 12 lines). \n12 tests finished",
+      "cmd-3-k3f: `npm test` is running (1 KB, 2 lines). \n` finished (1 KB, 2 lines).",
+    ]) {
+      expect(atClose(read(content))).toHaveLength(1);
+    }
+  });
+
+  it("is read after a wait note and after stop_command's word", () => {
+    for (const content of [
+      "[waited 3 s: the command ended]\ncmd-3-k3f: `a` finished (5 bytes, 1 lines). \nok",
+      "Stopped. cmd-3-k3f: `a` was stopped (1.2 MB, 1,204 lines).\n",
+    ]) {
+      expect(atClose(read(content))).toEqual([]);
+    }
   });
 });
