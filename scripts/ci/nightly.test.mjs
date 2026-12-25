@@ -213,3 +213,40 @@ test("the commands write the step outputs the workflows read", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** The steps of one job, as text blocks. */
+function stepsOf(file, jobId) {
+  const url = new URL(`../../.github/workflows/${file}`, import.meta.url);
+  const lines = fs.readFileSync(url, "utf8").split(/\r?\n/);
+  const start = lines.indexOf(`  ${jobId}:`);
+  assert.ok(start >= 0, `${file} has no job ${jobId}`);
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^ {0,2}[^\s#]/.test(l));
+  const body = rest.slice(0, end < 0 ? rest.length : end).join("\n");
+  const steps = body.split(/^ {4}steps:$/m)[1];
+  return steps.split(/^ {6}- /m).slice(1);
+}
+
+const mayFail = (step) => /^ {8}continue-on-error: true$/m.test(step);
+const WORKFLOWS = [
+  ["pr-checks.yaml", "require-all-checks-to-pass"],
+  ["cli-pr-checks.yml", "require-all-checks-to-pass-cli"],
+];
+
+test("a failing main-moved check cannot turn the nightly red", () => {
+  for (const [file] of WORKFLOWS) {
+    const steps = stepsOf(file, "main-moved");
+    assert.equal(steps.length, 2, file);
+    for (const step of steps) assert.ok(mayFail(step), `${file}: ${step}`);
+  }
+});
+
+test("only alls-green can fail the last job", () => {
+  for (const [file, jobId] of WORKFLOWS) {
+    const steps = stepsOf(file, jobId);
+    const judge = steps.pop();
+    assert.match(judge, /re-actors\/alls-green@/);
+    assert.ok(!mayFail(judge), file);
+    for (const step of steps) assert.ok(mayFail(step), `${file}: ${step}`);
+  }
+});

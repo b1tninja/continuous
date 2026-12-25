@@ -59,7 +59,8 @@ env:
 jobs:
   # CI38: a scheduled run of a commit that already has a green scheduled run tests nothing new.
   # Scheduled runs only, so it takes no runner slot under the Merge Gate or on a manual dispatch.
-  # If it fails, `skip` is empty and every job runs.
+  # If it fails, `skip` is empty and every job runs. Its steps may fail without failing the job,
+  # which would turn the run red with no suite job at fault.
   main-moved:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -71,8 +72,10 @@ jobs:
       skip: ${{ steps.moved.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
+        continue-on-error: true
       - name: Has main moved since the last green scheduled run?
         id: moved
+        continue-on-error: true
         run: node scripts/ci/nightly.mjs moved
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -584,7 +587,9 @@ jobs:
       - jetbrains-tests
 
     steps:
+      # Only the report step needs the files. A failed checkout must not stop the judging step.
       - uses: actions/checkout@v7
+        continue-on-error: true
       # QA1: the legs, the failing tests and any leg that never got a runner, in the job summary.
       # It decides nothing by itself; if it fails, the step below judges the run as before.
       - name: Write the legs and failing tests to the job summary
