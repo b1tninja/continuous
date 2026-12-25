@@ -40,7 +40,8 @@ function clean(text: string, max: number): string {
 export function endKindOfJob(job: BackgroundJob): EndKind {
   if (job.status === "cancelled") return "stopped-by-person";
   if (job.startFailed) return "failed-to-start";
-  if (job.signal && job.exitCode == null) return "signal";
+  if (job.signal && (job.exitCode === null || job.exitCode === undefined))
+    return "signal";
   return "exited";
 }
 

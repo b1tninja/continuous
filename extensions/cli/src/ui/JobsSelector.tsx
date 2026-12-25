@@ -8,7 +8,6 @@ import {
 import { truncateOutputFromStart } from "../util/truncateOutput.js";
 
 import { jobRows, orderJobs } from "./jobRows.js";
-
 import { defaultBoxStyles } from "./styles.js";
 
 interface JobsSelectorProps {

@@ -62,7 +62,11 @@ export function endKindOf(record: CommandRecord): EndKind {
   if (record.stoppedFor) return "runaway";
   if (record.startError) return "failed-to-start";
   if (record.timedOut) return "timed-out";
-  if (record.signal && record.exitCode == null) return "signal";
+  if (
+    record.signal &&
+    (record.exitCode === null || record.exitCode === undefined)
+  )
+    return "signal";
   return "exited";
 }
 

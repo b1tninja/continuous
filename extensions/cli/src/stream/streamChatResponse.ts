@@ -19,8 +19,6 @@ import type { ChatCompletionFunctionTool } from "openai/resources.mjs";
 import { runStoppedAfter, runStoppedBefore } from "../budget/runLimits.js";
 import { pruneLastMessage, requestInputTokens } from "../compaction.js";
 import { prepareRequestEnvironment } from "../environmentContext.js";
-import { deliverJobReports } from "./backgroundReports.js";
-import { noteMainTurn } from "./jobEndWatch.js";
 import {
   endItemRunOverBudget,
   stopLoopItemOverBudget,
@@ -50,12 +48,14 @@ import {
 import { dumpRequest } from "../util/requestDump.js";
 import { validateContextLength } from "../util/tokenizer.js";
 
+import { deliverJobReports } from "./backgroundReports.js";
 import {
   newCapacityRetryState,
   recoverFromCapacityOverflow,
 } from "./capacityRecovery.js";
 import { type EmptyReplyState, retryEmptyReply } from "./emptyReply.js";
 import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
+import { noteMainTurn } from "./jobEndWatch.js";
 import {
   leakedCallNudgeAllowed,
   noteLeakedCallNudge,

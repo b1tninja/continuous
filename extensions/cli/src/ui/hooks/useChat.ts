@@ -18,8 +18,6 @@ import {
 } from "../../loop/loopSession.js";
 import { toolPermissionManager } from "../../permissions/permissionManager.js";
 import { services } from "../../services/index.js";
-import { deliverJobReports } from "../../stream/backgroundReports.js";
-import { onWakeRequested } from "../../stream/jobEndWatch.js";
 import { ModelNoteGate, onModelInUse } from "../../services/modelInUse.js";
 import {
   createSession,
@@ -31,6 +29,8 @@ import {
   updateSessionHistory,
 } from "../../session.js";
 import { handleSlashCommands } from "../../slashCommands.js";
+import { deliverJobReports } from "../../stream/backgroundReports.js";
+import { onWakeRequested } from "../../stream/jobEndWatch.js";
 import {
   isQueuedCommand,
   mergeQueuedMessages,
