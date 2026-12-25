@@ -252,16 +252,17 @@ function thinkingOf(text: string): ThinkingConvention {
   return "none";
 }
 
+/** The markers that close a finished call, in any dialect. */
+export const CALL_CLOSERS =
+  /<\/function>|<\/tool_call>|<\/invoke>|<\|call\|>|<\|tool_call_end\|>|<end_function_call>|<\/minimax:tool_call>|<\/arg_value>|<\/tool_calls:opensource>|<\|tool_call:end\|>|<\|calls\|>|<\/longcat_tool_call>|<\/seed:tool_call>|<\|END_ACTION\|>|<\/function_calls>|<\|close\|>tools|<[｜|]tool▁calls▁end[｜|]>|<\/[｜|]DSML[｜|](?:function_calls|tool_calls)>|<\/TOOLCALL>/;
+
 function scan(
   text: string,
 ): { dialect: Dialect; confidence: number; label: string } | undefined {
   for (const f of FINGERPRINTS) {
     if (f.strong.test(text)) {
       // Opening and closing markers both present means a finished call.
-      const closed =
-        /<\/function>|<\/tool_call>|<\/invoke>|<\|call\|>|<\|tool_call_end\|>|<end_function_call>|<\/minimax:tool_call>|<\/arg_value>|<\/tool_calls:opensource>|<\|tool_call:end\|>|<\|calls\|>|<\/longcat_tool_call>|<\/seed:tool_call>|<\|END_ACTION\|>|<\/function_calls>|<\|close\|>tools|<[｜|]tool▁calls▁end[｜|]>|<\/[｜|]DSML[｜|](?:function_calls|tool_calls)>|<\/TOOLCALL>/.test(
-          text,
-        );
+      const closed = CALL_CLOSERS.test(text);
       return {
         dialect: f.dialect,
         confidence: closed ? 0.97 : 0.88, // 0.88 still accepts a truncated call

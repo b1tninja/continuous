@@ -4,7 +4,10 @@ import { BaseLlmApi } from "@continuedev/openai-adapters";
 import type { ChatHistoryItem, ModelUse } from "core/index.js";
 import { expandOrphanedReadNotes } from "core/tools/readDedupWindow.js";
 import { ToolCallDeltaRecorder } from "core/tools/toolCallEvidence.js";
-import { isLeakedToolCall } from "core/util/toolDialectLeak.js";
+import {
+  endsInTextToolCall,
+  isLeakedToolCall,
+} from "core/util/toolDialectLeak.js";
 import {
   ACT_TURN_NUDGE,
   announcesNextStep,
@@ -57,6 +60,9 @@ import { getRequestTools, handleToolCalls } from "./handleToolCalls.js";
 import {
   leakedCallNudgeAllowed,
   noteLeakedCallNudge,
+  noteUnrunTextCall,
+  startTextCallTurn,
+  unrunTextCallMessage,
 } from "./leakedCallNudge.js";
 import { throwIfLocalServerUnreachable } from "./localServerFailure.js";
 import {
@@ -334,7 +340,6 @@ function nudgeAnnouncedStep(args: {
     (args.isHeadless || mayNudgeLeak) &&
     !args.isCompacting &&
     !loopRunGoing() &&
-    nudges.sinceToolUse < TURN_NUDGE_LIMIT &&
     nudges.thisTurn < TURN_NUDGE_TOTAL;
   if (!eligible) return undefined;
   // A tool call written as text counts as an announcement: it is the same
@@ -344,7 +349,13 @@ function nudgeAnnouncedStep(args: {
     mayNudgeLeak &&
     nudges.leaked < LEAKED_CALL_NUDGE_LIMIT &&
     isLeakedToolCall({ content: args.content, knownTools: args.toolNames });
-  if (!leaked && !(args.isHeadless && announcesNextStep(args.content))) {
+  // The nudge for a call in text has its own cap, so an announced step that
+  // was nudged just before does not use it up
+  const announced =
+    args.isHeadless &&
+    nudges.sinceToolUse < TURN_NUDGE_LIMIT &&
+    announcesNextStep(args.content);
+  if (!leaked && !announced) {
     return undefined;
   }
   const text = leaked ? LEAKED_CALL_NUDGE : ACT_TURN_NUDGE;
@@ -369,6 +380,30 @@ function nudgeAnnouncedStep(args: {
     ...args.chatHistory,
     { message: { role: "user", content: text }, contextItems: [] },
   ];
+}
+
+/**
+ * A turn that ends with the call still in its text did not do what it set out
+ * to: recorded, so a headless run fails (streamJsonHeadless.ts), and said in
+ * an interactive one.
+ */
+function noteTurnEndedOnTextCall(args: {
+  content: string;
+  toolNames: string[];
+  callbacks: StreamCallbacks | undefined;
+}): void {
+  if (loopRunGoing()) return;
+  if (
+    !endsInTextToolCall({
+      content: args.content,
+      knownTools: args.toolNames,
+    })
+  ) {
+    return;
+  }
+  noteUnrunTextCall();
+  // A headless -p run has no status line: it says this when it exits
+  args.callbacks?.onStatusMessage?.(unrunTextCallMessage());
 }
 
 /**
@@ -867,6 +902,9 @@ async function runTurn(
   const emptyReply: EmptyReplyState = { retried: false };
   const capacityRetry = newCapacityRetryState();
   resetTurnGuards(isCompacting);
+  // A subagent's or a worker's run does not decide how the session's turn ended
+  const sessionTurn = !isCompacting && !fixedUse && persistSession;
+  if (sessionTurn) startTextCallTurn();
   if (!isCompacting && !fixedUse && persistSession) announceIdgafAtTurnStart();
 
   while (true) {
@@ -1138,6 +1176,13 @@ async function runTurn(
 
     // Check if we should continue (skip break if auto-continuing after compaction)
     if (!shouldContinue && !shouldAutoContinue) {
+      if (sessionTurn) {
+        noteTurnEndedOnTextCall({
+          content,
+          toolNames: tools.map((t) => t.function.name),
+          callbacks,
+        });
+      }
       break;
     }
   }

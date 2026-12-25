@@ -2015,6 +2015,11 @@ export interface ChatHistoryItem {
    */
   interrupted?: TurnInterruption;
   /**
+   * Set on a reply that ended its turn as a tool call written as text: nothing
+   * ran, and the chat says so under it. Never part of a request.
+   */
+  textToolCallNotRun?: boolean;
+  /**
    * Parts of this item the person took out of the context with "Choose what
    * to keep" (gui SelectiveCompactDialog). Nothing is deleted: the request
    * sends a one-line stub in their place (core/util/contextRemoval.ts), and

@@ -2268,6 +2268,10 @@ export const sessionSlice = createSlice({
       const current = state.promptCache ?? INITIAL_PROMPT_CACHE_STATE;
       state.promptCache = { ...current, dismissedColdFor: action.payload };
     },
+    markTextToolCallNotRun: (state) => {
+      const last = state.history.at(-1);
+      if (last?.message.role === "assistant") last.textToolCallNotRun = true;
+    },
     noteToolDialectLeak: (
       state,
       action: PayloadAction<{ model: string; dialect: ToolDialectSetting }>,
@@ -2532,6 +2536,7 @@ export const {
   setSentToolList,
   applyToolChangesNow,
   keepToolChangesQueued,
+  markTextToolCallNotRun,
   noteToolDialectLeak,
   dismissToolDialectNotice,
   setInlineErrorMessage,
