@@ -276,4 +276,22 @@ describe("a secret reference written in the file itself", () => {
     );
     expect(servers).toHaveLength(1);
   });
+
+  it.each([
+    ["anthropic", { headers: { "api-key": "FixtureHeaderValue12345" } }],
+    ["npm", { url: `${URL}?token=FixtureQueryValue12345` }],
+  ])(
+    "does not give a moved value of %s the name of a credential of this computer",
+    (server, entry) => {
+      const result = convertServer(server, {
+        type: "http",
+        url: URL,
+        ...entry,
+      });
+      if (isSkipped(result)) throw new Error(result.detail);
+      expect(result.secrets.map((s) => s.name)).toEqual([
+        server === "npm" ? "MCP_NPM_TOKEN" : "MCP_ANTHROPIC_API_KEY",
+      ]);
+    },
+  );
 });

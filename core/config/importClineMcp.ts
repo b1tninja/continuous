@@ -228,13 +228,24 @@ function sanitizeNamePart(s: string): string {
     .toUpperCase();
 }
 
-/** `<SERVER>_<KEY>`, without repeating the server name when the key has it. */
-function secretNameFor(server: string, key: string, taken: Set<string>) {
+/**
+ * `<SERVER>_<KEY>`, without repeating the server name when the key has it. For
+ * a remote server, never the name of a credential of this computer: a value
+ * already stored under it is kept, and would be what the server receives.
+ */
+function secretNameFor(
+  server: string,
+  key: string,
+  taken: Set<string>,
+  remote: boolean,
+) {
   const s = sanitizeNamePart(server);
   const k = sanitizeNamePart(key);
   let base = k.startsWith(`${s}_`) || !s ? k : `${s}_${k}`;
   if (!base) base = "MCP_SECRET";
-  if (/^[0-9]/.test(base)) base = `MCP_${base}`;
+  if (/^[0-9]/.test(base) || (remote && isWithheldName(base))) {
+    base = `MCP_${base}`;
+  }
   let name = base;
   for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
   taken.add(name);
@@ -348,7 +359,12 @@ export function convertServer(
   const secrets: PendingSecret[] = [];
   const moved: MovedSecret[] = [];
   const addSecret = (key: string, value: string, where: string) => {
-    const secretName = secretNameFor(name, key, takenSecretNames);
+    const secretName = secretNameFor(
+      name,
+      key,
+      takenSecretNames,
+      transport !== "stdio",
+    );
     secrets.push({ name: secretName, value });
     moved.push({ where, secretName });
     return secretName;
