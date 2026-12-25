@@ -139,6 +139,20 @@ function runs(sub: string[], ...want: string[]): boolean {
   return false;
 }
 
+/** Each program with a case below, and no other: only these cost a read */
+const CREDENTIAL_PROGRAMS = new Set([
+  "gh",
+  "aws",
+  "gcloud",
+  "az",
+  "kubectl",
+  "security",
+  "git",
+  "pass",
+  "op",
+  "convertfrom-securestring",
+]);
+
 /**
  * What a command prints when it is a credential helper: the token a login
  * tool holds, a cloud key read back, a keychain entry. Each rule names the one
@@ -153,7 +167,7 @@ export function credentialCommandLabel(words: string[]): string | undefined {
   const read = new Set<string>();
   for (let i = 0; i < words.length; i++) {
     const program = programOf(words[i]);
-    if (read.has(program)) continue;
+    if (!CREDENTIAL_PROGRAMS.has(program) || read.has(program)) continue;
     read.add(program);
     const args = words.slice(i + 1);
     const sub = subcommands(args);
