@@ -6,12 +6,19 @@ import { inspect } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  base62Encode,
+  crc32,
+  crc32Suffix,
+  hasValidCrc32Suffix,
+} from "./checksum";
+import {
   scannerBenignCorpus,
   B64,
   ALNUM,
   randomFrom,
   secretCases,
   seeded,
+  withValidChecksum,
 } from "./fixtures";
 import {
   DEFAULT_RULES,
@@ -447,6 +454,101 @@ describe("false positives", () => {
     expect((atRest.length / lines) * 1000).toBeLessThanOrEqual(
       AT_REST_BUDGET_PER_1000_LINES,
     );
+  });
+});
+
+describe("checksums in the formats that carry one (X16n)", () => {
+  const CHECKED = [
+    "github-pat",
+    "github-oauth",
+    "github-app-token",
+    "npm-access-token",
+  ];
+  /** The same token with its last character changed, so the checksum is wrong. */
+  const broken = (token: string) =>
+    token.slice(0, -1) + (token.endsWith("0") ? "1" : "0");
+  const only = (text: string, profile: "at-rest" | "outbound") => {
+    const found = scanText(text, profile, { salt: SALT });
+    expect(found).toHaveLength(1);
+    return found[0];
+  };
+
+  it("computes CRC-32 and base 62 as the published vectors say", () => {
+    expect(crc32("123456789").toString(16)).toBe("cbf43926");
+    expect(crc32("")).toBe(0);
+    expect(base62Encode(0, 6)).toBe("000000");
+    expect(base62Encode(61)).toBe("z");
+    expect(base62Encode(62)).toBe("10");
+    expect(base62Encode(0xffffffff, 6)).toBe("4gfFC3");
+    // the example token in the base62-token notes on GitHub's format
+    const entropy = ["zQWBuTSOoRi4A9s", "pHcVY5ncnsDkxkJ"].join("");
+    expect(crc32Suffix(entropy)).toBe("0mLq17");
+    expect(hasValidCrc32Suffix(`${entropy}0mLq17`)).toBe(true);
+    expect(hasValidCrc32Suffix(`${entropy}0mLq18`)).toBe(false);
+    expect(hasValidCrc32Suffix("0mLq17")).toBe(false);
+  });
+
+  for (const id of CHECKED) {
+    it(`${id}: a right checksum is high and redacted under both profiles`, () => {
+      const c = cases.find((x) => x.ruleId === id)!;
+      for (const profile of ["at-rest", "outbound"] as const) {
+        const f = only(c.wrap(c.value), profile);
+        expect(f).toMatchObject({
+          ruleId: id,
+          confidence: "high",
+          action: "redact",
+        });
+      }
+    });
+
+    it(`${id}: a wrong checksum is still found, medium at rest and warn-only outbound`, () => {
+      const c = cases.find((x) => x.ruleId === id)!;
+      const fake = broken(c.value);
+      const text = c.wrap(fake);
+      const atRest = only(text, "at-rest");
+      expect(atRest).toMatchObject({
+        ruleId: id,
+        confidence: "medium",
+        action: "redact",
+      });
+      expect(redact(text, [atRest])).not.toContain(fake);
+      const outbound = only(text, "outbound");
+      expect(outbound).toMatchObject({
+        ruleId: id,
+        confidence: "medium",
+        action: "warn",
+      });
+      expect(text.slice(outbound.start, outbound.end)).toBe(fake);
+      expect(redact(text, [outbound])).toBe(text);
+    });
+  }
+
+  it("checks ghu_ tokens the same way as ghs_", () => {
+    const body = randomFrom(seeded(21), ALNUM, 36);
+    const good = withValidChecksum(["gh", "u_"].join(""), body);
+    expect(only(good, "outbound").action).toBe("redact");
+    expect(only(broken(good), "outbound").action).toBe("warn");
+  });
+
+  it("leaves the formats with no published checksum as they were", () => {
+    for (const id of ["github-fine-grained-pat", "github-refresh-token"]) {
+      const c = cases.find((x) => x.ruleId === id)!;
+      expect(only(c.wrap(c.value), "outbound")).toMatchObject({
+        ruleId: id,
+        confidence: "high",
+        action: "redact",
+      });
+    }
+  });
+
+  it("still redacts a wrong-checksum token outbound when it is one of this machine's own values", () => {
+    const fake = broken(cases.find((x) => x.ruleId === "github-pat")!.value);
+    const known = knownValueMatcher([fake]);
+    const text = `token=${fake}`;
+    const found = scanText(text, "outbound", { salt: SALT, known });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ class: "known", action: "redact" });
+    expect(redact(text, found)).not.toContain(fake);
   });
 });
 

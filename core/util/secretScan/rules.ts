@@ -17,6 +17,7 @@
  * outbound profile uses. `medium` and `low` run only in the at-rest profile.
  */
 import { decodeBase64Url } from "./heuristics";
+import { hasValidCrc32Suffix } from "./checksum";
 import type { SecretRule } from "./types";
 import { plausibleUrlPassword } from "./valueShape";
 
@@ -25,12 +26,20 @@ const END = String.raw`(?=[\x60'"\s;]|\\[nr]|$)`;
 /** Not preceded by a character that would make this the middle of a word. */
 const START = String.raw`(?<![A-Za-z0-9_])`;
 
+/**
+ * For `ghp_`, `gho_`, `ghu_`, `ghs_` and `npm_` tokens of 36 characters: the
+ * last six are the checksum of the thirty before them (see `checksum.ts`).
+ */
+const crc32AfterPrefix = (value: string): boolean =>
+  hasValidCrc32Suffix(value.slice(value.indexOf("_") + 1));
+
 const github = (
   id: string,
   keyword: string,
   body: string,
   description: string,
   origin: string,
+  checksum?: SecretRule["checksum"],
 ): SecretRule => ({
   id,
   kind: "github-token",
@@ -40,6 +49,7 @@ const github = (
   regex: new RegExp(`${START}${body}`, "g"),
   entropy: 3,
   keywords: [keyword],
+  ...(checksum && { checksum }),
   origin,
 });
 
@@ -77,6 +87,7 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     "ghp_[0-9a-zA-Z]{36}(?![0-9a-zA-Z])",
     "GitHub personal access token (classic)",
     "gitleaks:github-pat",
+    crc32AfterPrefix,
   ),
   github(
     "github-fine-grained-pat",
@@ -91,6 +102,7 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     "gho_[0-9a-zA-Z]{36}(?![0-9a-zA-Z])",
     "GitHub OAuth access token",
     "gitleaks:github-oauth",
+    crc32AfterPrefix,
   ),
   github(
     "github-app-token",
@@ -98,6 +110,7 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     "(?:ghu|ghs)_[0-9a-zA-Z]{36}(?![0-9a-zA-Z])",
     "GitHub user-to-server or server-to-server token",
     "gitleaks:github-app-token",
+    crc32AfterPrefix,
   ),
   github(
     "github-refresh-token",
@@ -275,6 +288,7 @@ export const PROVIDER_RULES: readonly SecretRule[] = [
     group: 1,
     entropy: 3,
     keywords: ["npm_"],
+    checksum: crc32AfterPrefix,
     origin: "gitleaks:npm-access-token",
   },
   {

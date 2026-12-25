@@ -11,6 +11,7 @@
  * Test support: imported by `secretScan.vitest.ts` and the CLI test, not by
  * product code.
  */
+import { crc32Suffix } from "./checksum";
 
 /** Deterministic PRNG (mulberry32), so a failure reproduces. */
 export function seeded(seed: number): () => number {
@@ -32,6 +33,16 @@ export const B64 = `${ALNUM}+/`;
 export const UPPER_B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS = "0123456789";
+
+/**
+ * `prefix` and 36 characters as GitHub and npm issue them: the last six of
+ * `body` are replaced by the checksum of the thirty before them, so the scanner
+ * reports the token with high confidence. No real credential is involved.
+ */
+export function withValidChecksum(prefix: string, body: string): string {
+  const entropy = body.slice(0, -6);
+  return `${prefix}${entropy}${crc32Suffix(entropy)}`;
+}
 
 export function randomFrom(
   rng: () => number,
@@ -95,10 +106,10 @@ export function secretCases(seed = 1): SecretCase[] {
       true,
       (v) => `aws_secret_access_key = ${v}`,
     ),
-    mk("github-pat", j("gh", "p_", rnd(ALNUM, 36))),
+    mk("github-pat", withValidChecksum(j("gh", "p_"), rnd(ALNUM, 36))),
     mk("github-fine-grained-pat", j("github", "_pat_", rnd(ALNUM + "_", 82))),
-    mk("github-oauth", j("gh", "o_", rnd(ALNUM, 36))),
-    mk("github-app-token", j("gh", "s_", rnd(ALNUM, 36))),
+    mk("github-oauth", withValidChecksum(j("gh", "o_"), rnd(ALNUM, 36))),
+    mk("github-app-token", withValidChecksum(j("gh", "s_"), rnd(ALNUM, 36))),
     mk("github-refresh-token", j("gh", "r_", rnd(ALNUM, 36))),
     mk("anthropic-api-key", j("sk", "-ant-api03-", rnd(B64URL, 93), "AA")),
     mk(
@@ -171,7 +182,7 @@ export function secretCases(seed = 1): SecretCase[] {
     ),
     mk("stripe-live-key", j("sk", "_live_", rnd(ALNUM, 24))),
     mk("stripe-test-key", j("sk", "_test_", rnd(ALNUM, 24)), false),
-    mk("npm-access-token", j("np", "m_", rnd(ALNUM, 36))),
+    mk("npm-access-token", withValidChecksum(j("np", "m_"), rnd(ALNUM, 36))),
     mk("pypi-upload-token", j("pypi-", "AgEIcHlwaS5vcmc", rnd(B64URL, 120))),
     mk("huggingface-access-token", j("hf", "_", rnd(LETTERS, 34))),
     mk("gitlab-pat", j("glp", "at-", rnd(B64URL, 20))),
