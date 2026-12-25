@@ -17,6 +17,7 @@ import {
   looksLikeSecretValue,
   secretLookingArgs,
 } from "./mcpWizard/valueHints";
+import { isWithheldName, withheldReferences } from "./mcpImport/variables";
 import { SecretStorageKind, storeSecret } from "./secretStorage";
 
 /*
@@ -285,6 +286,8 @@ function unmovable(url: string, headers: Record<string, string>): string[] {
     ["url", url],
     ...Object.entries(headers).map(([k, v]) => [`header ${k}`, v]),
   ]) {
+    // `where` holds the header's name, which the loader fills in as well
+    out.push(...withheldReferences(where, `${where} ${text}`));
     for (const variable of foreignVariablesIn(text)) {
       // A `:-default` can itself be a credential: only the name is shown
       const name = variable.split(":-")[0];

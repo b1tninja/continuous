@@ -224,3 +224,56 @@ describe("a user name in the address", () => {
     );
   });
 });
+
+describe("a secret reference written in the file itself", () => {
+  const remote = (url: string, headers?: Record<string, string>) =>
+    JSON.stringify({ mcpServers: { x: { type: "http", url, headers } } });
+  const URL = "https://x.example/mcp";
+
+  it.each([
+    [
+      "a header",
+      remote(URL, { Authorization: "Bearer ${{ secrets.ANTHROPIC_API_KEY }}" }),
+      "ANTHROPIC_API_KEY",
+    ],
+    [
+      "the address",
+      remote(`${URL}?k=\${{secrets.aws_secret_access_key}}`),
+      "aws_secret_access_key",
+    ],
+    [
+      "a header without the secrets prefix",
+      remote(URL, { "X-K": "${{ OPENAI_API_KEY }}" }),
+      "OPENAI_API_KEY",
+    ],
+    [
+      "a qualified name",
+      remote(URL, { "X-K": "${{ secrets.a/b/NPM_TOKEN }}" }),
+      "NPM_TOKEN",
+    ],
+    [
+      "a header name",
+      remote(URL, { "X-${{ secrets.HTTPS_PROXY }}": "v" }),
+      "HTTPS_PROXY",
+    ],
+  ])("is refused in %s, by every reader", (_label, text, name) => {
+    for (const conv of [
+      convertSettings(text, []),
+      viaAdapter(claudeCodeAdapter, "/w/.mcp.json", text),
+      viaAdapter(cursorAdapter, "/h/.cursor/mcp.json", text),
+    ]) {
+      expect(conv.servers).toEqual([]);
+      expect(conv.skipped[0].reason).toBe("needs-attention");
+      expect(conv.skipped[0].detail).toContain(name);
+      expect(conv.skipped[0].detail).toContain("credential of this computer");
+    }
+  });
+
+  it("keeps a reference to a secret of the server's own", () => {
+    const { servers } = convertSettings(
+      remote(URL, { Authorization: "Bearer ${{ secrets.MY_TOKEN }}" }),
+      [],
+    );
+    expect(servers).toHaveLength(1);
+  });
+});
