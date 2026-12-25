@@ -131,7 +131,7 @@ export async function handleAutoCompaction({
   compactionIndex: _compactionIndex,
   setChatHistory,
   setCompactionIndex,
-  abortController: _abortController,
+  abortController,
 }: HandleAutoCompactionOptions): Promise<{
   currentChatHistory: ChatHistoryItem[];
   currentCompactionIndex: number | null;
@@ -141,6 +141,7 @@ export async function handleAutoCompaction({
   // so the core function uses a simplified check.
   const result = await coreHandleAutoCompaction(chatHistory, model, llmApi, {
     isHeadless: false,
+    abortController,
     callbacks: {
       setChatHistory,
       setCompactionIndex,

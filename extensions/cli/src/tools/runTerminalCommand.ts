@@ -44,6 +44,11 @@ import {
   truncateOutputFromStart,
 } from "../util/truncateOutput.js";
 
+import {
+  NOT_RUN_STOPPED,
+  stopCommandTree,
+  stoppedResult,
+} from "./stopCommand.js";
 import { Tool, ToolRunContext } from "./types.js";
 
 // Output truncation defaults
@@ -246,6 +251,9 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
     });
     if (!where.ok) return where.error;
 
+    const abortSignal = context?.abortSignal;
+    if (abortSignal?.aborted) return NOT_RUN_STOPPED;
+
     emitBashToolStarted();
 
     // Same start as the core implementation. A shell that cannot start is
@@ -257,14 +265,19 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         where.requested ? where.cwd : undefined,
       );
     } catch (error) {
+      emitBashToolEnded();
       throw `Error: ${error instanceof Error ? error.message : String(error)}`;
     }
+    const { kind, shell } = getCommandExecutor();
+    const place = { kind, executable: shell.executable };
 
-    const terminalOutput: string = await new Promise((resolve, reject) => {
+    const terminalOutput = await new Promise<string>((resolve, reject) => {
       let stdout = "";
       let stderr = "";
       let timeoutId: NodeJS.Timeout;
       let isResolved = false;
+      // Set by Stop: from then on only the stop answers the call
+      let isStopping = false;
 
       // Determine timeout: use provided timeout (capped at 600s), test env variable, or default 120s
       let TIMEOUT_MS = 180000; // 180 seconds default
@@ -293,8 +306,46 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         return output;
       };
 
+      /** The output as it stands, within the limits. */
+      const limited = (output: string): string => {
+        const cut = truncateOutputFromStart(stripAnsi(output), {
+          maxChars,
+          maxLines,
+        });
+        return cut.wasTruncated
+          ? appendParallelLimitNote(cut.output)
+          : cut.output;
+      };
+
+      const onStop = () => {
+        if (isResolved || isStopping) return;
+        // The shell has exited: finish() reports how, and nothing is signalled
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        isStopping = true;
+        clearTimeout(timeoutId);
+        backgroundSignalManager.off("backgroundRequested", moveToBackground);
+        noteBashEnd(context?.toolCallId, { signal: "SIGTERM" });
+        // Output keeps being collected until the processes are gone
+        void stopCommandTree(child, place.kind).then((outcome) => {
+          isResolved = true;
+          releaseOutput();
+          if (!outcome.confirmed) child.unref?.();
+          const output = stdout + (stderr ? `\nStderr: ${stderr}` : "");
+          resolve(stoppedResult(limited(output), outcome, place));
+        });
+      };
+
       const moveToBackground = () => {
-        if (isResolved) return;
+        if (isResolved || isStopping) return;
+
+        const job = backgroundJobService.createJobWithProcess(
+          command,
+          child as ChildProcess,
+          stdout,
+        );
+        // No room for another job: the command stays this call's, with its
+        // timeout and Stop
+        if (!job) return;
         isResolved = true;
 
         if (timeoutId) {
@@ -308,28 +359,12 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         child.stdout.removeListener("data", onStdout);
         child.stderr.removeListener("data", onStderr);
 
-        const job = backgroundJobService.createJobWithProcess(
-          command,
-          child as ChildProcess,
-          stdout,
+        // It is the person's background job now: Stop leaves it running
+        abortSignal?.removeEventListener("abort", onStop);
+        const outputSoFar = limited(stdout);
+        resolve(
+          `Command moved to background. Job ID: ${job.id}\nOutput so far:\n${outputSoFar}\nUse CheckBackgroundJob("${job.id}") to check status.`,
         );
-
-        if (job) {
-          const truncationResult = truncateOutputFromStart(stripAnsi(stdout), {
-            maxChars,
-            maxLines,
-          });
-          const outputSoFar = truncationResult.wasTruncated
-            ? appendParallelLimitNote(truncationResult.output)
-            : truncationResult.output;
-          resolve(
-            `Command moved to background. Job ID: ${job.id}\nOutput so far:\n${outputSoFar}\nUse CheckBackgroundJob("${job.id}") to check status.`,
-          );
-        } else {
-          resolve(
-            `Failed to move to background (job limit reached). Command continues in foreground.\nOutput so far: ${stripAnsi(stdout)}`,
-          );
-        }
       };
 
       backgroundSignalManager.on("backgroundRequested", moveToBackground);
@@ -338,6 +373,7 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         if (timeoutId) {
           clearTimeout(timeoutId);
         }
+        if (isStopping) return;
         timeoutId = setTimeout(() => {
           if (isResolved) return;
           isResolved = true;
@@ -349,15 +385,7 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
           });
           let output = stdout + (stderr ? `\nStderr: ${stderr}` : "");
           output += `\n\n[Command timed out after ${TIMEOUT_MS / 1000} seconds of no output]`;
-
-          const truncationResult = truncateOutputFromStart(stripAnsi(output), {
-            maxChars,
-            maxLines,
-          });
-          const finalOutput = truncationResult.wasTruncated
-            ? appendParallelLimitNote(truncationResult.output)
-            : truncationResult.output;
-          resolve(finalOutput);
+          resolve(limited(output));
         }, TIMEOUT_MS);
       };
 
@@ -402,17 +430,21 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
       // full pipe) but no longer collected, and the pipes no longer keep this
       // process alive.
       const EXIT_GRACE_MS = 100;
+      const releaseOutput = () => {
+        for (const stream of [child.stdout, child.stderr]) {
+          stream.removeListener(
+            "data",
+            stream === child.stdout ? onStdout : onStderr,
+          );
+          stream.resume();
+          (stream as { unref?: () => void }).unref?.();
+        }
+      };
       child.on("exit", (code, signal) => {
         setTimeout(() => {
-          if (isResolved) return;
-          for (const stream of [child.stdout, child.stderr]) {
-            stream.removeListener(
-              "data",
-              stream === child.stdout ? onStdout : onStderr,
-            );
-            stream.resume();
-            (stream as { unref?: () => void }).unref?.();
-          }
+          // During a stop, output is collected until the stop answers
+          if (isResolved || isStopping) return;
+          releaseOutput();
           finish(code, signal);
         }, EXIT_GRACE_MS);
       });
@@ -423,8 +455,9 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         code: number | null,
         signal: NodeJS.Signals | null = null,
       ) {
-        if (isResolved) return;
+        if (isResolved || isStopping) return;
         isResolved = true;
+        abortSignal?.removeEventListener("abort", onStop);
         // For the audit trail: how it ended, which the string this tool
         // returns or throws does not carry. A code if the command chose one;
         // otherwise the signal that ended it.
@@ -460,13 +493,7 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
           output = stdout + `\nStderr: ${stderr}`;
         }
 
-        const truncationResult = truncateOutputFromStart(stripAnsi(output), {
-          maxChars,
-          maxLines,
-        });
-        const finalOutput = truncationResult.wasTruncated
-          ? appendParallelLimitNote(truncationResult.output)
-          : truncationResult.output;
+        const finalOutput = limited(output);
         if (code === 0) {
           resolve(finalOutput);
           return;
@@ -490,8 +517,9 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
       }
 
       child.on("error", (error) => {
-        if (isResolved) return;
+        if (isResolved || isStopping) return;
         isResolved = true;
+        abortSignal?.removeEventListener("abort", onStop);
 
         if (timeoutId) {
           clearTimeout(timeoutId);
@@ -499,9 +527,11 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         backgroundSignalManager.off("backgroundRequested", moveToBackground);
         reject(`Error: ${error.message}`);
       });
-    });
 
-    emitBashToolEnded();
+      abortSignal?.addEventListener("abort", onStop, { once: true });
+      // Stopped while the shell was starting
+      if (abortSignal?.aborted) onStop();
+    }).finally(emitBashToolEnded);
 
     return terminalOutput;
   },
