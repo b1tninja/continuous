@@ -33,9 +33,7 @@ const price = (
  * Global input and output, dollars per million, for every model the AWS Price
  * List (us-east-1; AmazonBedrock 20261223182958 and
  * AmazonBedrockFoundationModels 20261222182239) has a global and a regional
- * standard row for, 1.1 apart, and that the tables here price. Daybreak Blue
- * and GPT-5.6 Sol carry the table's own figures (the Daybreak model card;
- * OpenAI's list), which the offer's rows exceed.
+ * standard row for, 1.1 apart, and that the tables here price.
  */
 const SPLIT: [string, number, number][] = [
   ["anthropic.claude-haiku-4-5-20251001-v1:0", 1, 5],
@@ -44,18 +42,20 @@ const SPLIT: [string, number, number][] = [
   ["anthropic.claude-sonnet-4-6", 3, 15],
   ["anthropic.claude-sonnet-5", 2, 10],
   ["anthropic.claude-sonnet-5-5", 2, 10],
+  ["anthropic.claude-sonnet-5-6", 2, 10],
   ["anthropic.claude-opus-4-5-20251101-v1:0", 5, 25],
   ["anthropic.claude-opus-4-6-v1", 5, 25],
   ["anthropic.claude-opus-4-7", 5, 25],
   ["anthropic.claude-opus-4-8", 5, 25],
   ["anthropic.claude-opus-5", 5, 25],
   ["anthropic.claude-opus-5-5", 4, 20],
+  ["anthropic.claude-opus-5-6", 4, 20],
   ["anthropic.claude-fable-5", 10, 50],
   ["anthropic.claude-fable-5-1", 10, 50],
   ["anthropic.claude-fable-5-2", 8, 40],
   ["anthropic.claude-mythos-5-1", 10, 50],
   ["anthropic.claude-mythos-5-2", 8, 40],
-  ["openai.gpt-5.6-sol", 4, 20],
+  ["openai.gpt-5.6-sol", 5, 30],
   ["openai.gpt-5.6-terra", 2, 12],
   ["openai.gpt-5.6-luna", 0.2, 1.2],
   ["openai.gpt-6-astra", 10, 50],
@@ -63,7 +63,10 @@ const SPLIT: [string, number, number][] = [
   ["openai.gpt-6-luna", 0.1, 0.5],
   ["openai.gpt-6.1-sol", 2, 10],
   ["openai.gpt-6.1-terra", 1, 5],
-  ["openai.gpt-daybreak-blue-5.6-sol", 4, 20],
+  ["openai.gpt-6.2-sol", 2, 10],
+  ["openai.gpt-6.2-astra", 8, 40],
+  ["openai.gpt-6.3-astra", 8, 40],
+  ["openai.gpt-daybreak-blue-5.6-sol", 5, 30],
   ["xai.grok-4.6", 2, 6],
   ["xai.grok-4.7", 2, 6],
   ["amazon.ergo-1.0", 1, 3],
