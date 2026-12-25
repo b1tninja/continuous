@@ -74,6 +74,63 @@ describe("ImportClineMcpButton", () => {
   });
 });
 
+describe("import from another tool", () => {
+  it("is offered as Import from… and shows what starts before saving", async () => {
+    const m = new MockIdeMessenger();
+    m.responseHandlers["config/previewMcpImport"] = async () => ({
+      sources: [
+        {
+          kind: "cursor" as const,
+          label: "Cursor",
+          path: "/h/.cursor/mcp.json",
+          servers: [
+            {
+              name: "cur",
+              transport: "stdio" as const,
+              status: "new" as const,
+              secretNames: [],
+              moved: [],
+              allowedToolCount: 0,
+              launch: "node c.js",
+            },
+          ],
+        },
+      ],
+    });
+    let sent = 0;
+    m.responseHandlers["config/importMcpServers"] = async () => {
+      sent++;
+      return {
+        imported: ["cur"],
+        skipped: [],
+        secretsStored: [],
+        secretsPending: [],
+        warnings: [],
+      };
+    };
+    const { user, store } = await renderWithProviders(
+      <ImportClineMcpButton />,
+      { mockIdeMessenger: m },
+    );
+    const button = await screen.findByRole("button", { name: "Import from…" });
+    await user.click(button);
+    await waitFor(() => expect(store.getState().ui.showDialog).toBe(true));
+    render(
+      <Provider store={store}>
+        <IdeMessengerContext.Provider value={m}>
+          {store.getState().ui.dialogMessage}
+        </IdeMessengerContext.Provider>
+      </Provider>,
+    );
+    expect(screen.getByText("node c.js")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Import 1" }));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(sent).toBe(0);
+    await user.click(screen.getByRole("button", { name: "Import and start" }));
+    await waitFor(() => expect(sent).toBe(1));
+  });
+});
+
 describe("import dialog: credentials", () => {
   const remote = {
     name: "tickets",

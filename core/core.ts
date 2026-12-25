@@ -283,11 +283,12 @@ import { annotateAwsProfileKinds } from "./config/awsProfileKind";
 import { createNewAssistantFile } from "./config/createNewAssistantFile";
 import {
   existingMcpServerNames,
-  findSettingsFiles,
+  currentSettingsEnv,
   importMcpServers,
   previewImport,
   readGlobalConfigYaml,
 } from "./config/importClineMcp";
+import { discoverImportSources } from "./config/mcpImport/sources";
 import {
   isColocatedRulesFile,
   isContinueAgentConfigFile,
@@ -2232,9 +2233,18 @@ export class Core {
       };
     });
 
+    // Other tools' folder files are looked for in the first open folder
+    const importSources = async () => {
+      const [dir] = await this.ide.getWorkspaceDirs();
+      return discoverImportSources({
+        ...currentSettingsEnv(),
+        cwd: dir ? localPathOrUriToPath(dir) : undefined,
+      });
+    };
+
     on("config/previewMcpImport", async () => {
       return previewImport(
-        findSettingsFiles(),
+        await importSources(),
         existingMcpServerNames(readGlobalConfigYaml()),
       );
     });
@@ -2243,7 +2253,7 @@ export class Core {
       const result = await importMcpServers(msg.data, {
         ide: this.ide,
         continueDir: getContinueGlobalPath(),
-        sources: findSettingsFiles(),
+        sources: await importSources(),
         readConfig: readGlobalConfigYaml,
         editConfig: (cb) => {
           if (!fs.existsSync(getConfigYamlPath())) return false;
