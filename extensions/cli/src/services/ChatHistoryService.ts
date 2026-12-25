@@ -270,6 +270,7 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
     updates: Partial<{
       status: ToolStatus;
       output: any[];
+      startedAt: number;
     }>,
   ): void {
     const newHistory = [...this.currentState.history];
@@ -375,7 +376,11 @@ export class ChatHistoryService extends BaseService<ChatHistoryState> {
     }
 
     if (targetIndex >= 0) {
-      this.updateToolCallState(targetIndex, toolCallId, { status });
+      // The spinner row times a running call from here
+      this.updateToolCallState(targetIndex, toolCallId, {
+        status,
+        ...(status === "calling" ? { startedAt: Date.now() } : {}),
+      });
     } else {
       logger.warn("Could not find message for tool status update", {
         toolCallId,
