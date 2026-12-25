@@ -32,7 +32,7 @@ export interface StopOutcome {
 const hasExited = (child: ChildProcess) =>
   child.exitCode !== null || child.signalCode !== null;
 
-interface ProcessRow {
+export interface ProcessRow {
   pid: number;
   ppid: number;
   dead: boolean;
@@ -54,26 +54,40 @@ function procTable(): ProcessRow[] {
   return rows;
 }
 
+/**
+ * The rows of `ps -o pid= -o ppid= -o stat=`. Undefined when a line has no
+ * parent column: a listing that cannot name parents finds no child, and must
+ * not be read as "nothing is left running".
+ */
+export function parsePsRows(stdout: string): ProcessRow[] | undefined {
+  const rows: ProcessRow[] = [];
+  for (const line of stdout.split("\n")) {
+    if (!line.trim()) continue;
+    const [pid, ppid, stat] = line.trim().split(/\s+/);
+    if (!/^\d+$/.test(pid ?? "") || !/^\d+$/.test(ppid ?? "")) return undefined;
+    rows.push({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      dead: !!stat?.startsWith("Z"),
+    });
+  }
+  return rows.length > 0 ? rows : undefined;
+}
+
 /** Undefined when the processes cannot be listed. */
 function processTable(): ProcessRow[] | undefined {
   try {
     if (process.platform === "linux") return procTable();
-    const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,stat="], {
-      encoding: "utf8",
-      timeout: 2000,
-    });
+    // One -o for each column: BSD ps (macOS) reads everything after the first
+    // "=" of "pid=,ppid=,stat=" as the header of the pid column and prints
+    // the pid alone, so no child would ever be found
+    const ps = spawnSync(
+      "ps",
+      ["-A", "-o", "pid=", "-o", "ppid=", "-o", "stat="],
+      { encoding: "utf8", timeout: 2000 },
+    );
     if (ps.status !== 0) return undefined;
-    return ps.stdout
-      .trim()
-      .split("\n")
-      .map((line) => {
-        const [pid, ppid, stat] = line.trim().split(/\s+/);
-        return {
-          pid: Number(pid),
-          ppid: Number(ppid),
-          dead: !!stat?.startsWith("Z"),
-        };
-      });
+    return parsePsRows(ps.stdout);
   } catch {
     return undefined;
   }
