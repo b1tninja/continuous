@@ -72,6 +72,7 @@ export function withResponseInfo(
     latencyMs?: number | null;
     requestId?: string | null;
     serviceTier?: string | null;
+    sentModelId?: string | null;
   },
 ): Usage {
   const response: ResponseInfo = {};
@@ -81,5 +82,6 @@ export function withResponseInfo(
   }
   if (info.requestId) response.requestId = info.requestId;
   if (info.serviceTier) response.serviceTier = info.serviceTier;
+  if (info.sentModelId) response.sentModelId = info.sentModelId;
   return Object.keys(response).length > 0 ? { ...usage, response } : usage;
 }

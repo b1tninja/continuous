@@ -211,77 +211,109 @@ function continuesWithMinorVersion(rest: string): boolean {
 }
 
 /**
- * Anthropic: "Regional and multi-region endpoints include a 10 percent premium
- * over global endpoints", for Claude Sonnet 4.5, Haiku 4.5, Opus 4.5 and all
- * later models; "earlier models retain their existing pricing"
- * (platform.claude.com/docs/en/about-claude/pricing, checked 2026-11-04).
- * Measured on one week of Bedrock invocation logs: a `us.` profile billed 1.10
- * times list on every component (input, output, cache reads, both write
- * lifetimes).
+ * Amazon Bedrock bills a regional endpoint (a geographic profile such as `us.`
+ * or `eu.`, or the region called) 10% above the global one (`global.`) for the
+ * models below. Anthropic: "Regional and multi-region endpoints include a 10
+ * percent premium over global endpoints", for Claude Sonnet 4.5, Haiku 4.5,
+ * Opus 4.5 and all later models; "earlier models retain their existing
+ * pricing" (platform.claude.com/docs/en/about-claude/pricing, checked
+ * 2026-11-04). The AWS Price List (us-east-1; offers AmazonBedrock
+ * 20261223182958 and AmazonBedrockFoundationModels 20261222182239) shows the
+ * same 1.1 between the global and regional standard rows of those Claude
+ * models, OpenAI's GPT 5.6 and 6.x and Daybreak, Grok 4.6 and 4.7, Amazon Ergo
+ * and Kimi K3. Grok 4.3 has one rate and takes no factor. Claude Mythos 5 and
+ * GPT 5.4 and 5.5 have the regional rate only, 1.1 times their vendor's list,
+ * so they take the factor too. Measured on one week of Bedrock invocation
+ * logs: a `us.` Claude profile billed 1.10 times list on every component. The
+ * other scopes and vendors follow the published rates and are not measured.
  *
- * On Bedrock the endpoint type is the prefix of the model ID: the geographic
- * ones (`us.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`) carry the premium and
- * `global.` does not. `us-gov.` is GovCloud, which is priced separately, so it
- * is left at list. A bare Claude or GPT ID with `crossRegionInference` set is
- * prefixed later, at request time, so it cannot be seen here and stays at
- * list. A bare Grok, Ergo or Kimi K3 ID is the in-region endpoint (see
- * BEDROCK_BARE_ID).
+ * Which endpoint served a request is in the ID that was SENT, which is not
+ * always the ID configured: `crossRegionInference` adds a profile prefix at
+ * request time (`Usage.response.sentModelId` records the result). A sent ID
+ * with no prefix is in-region. A configured ID with no prefix says nothing, so
+ * it is left at the lower rate the tables hold.
  *
- * Only `us.` was seen in billing data; the other prefixes follow the vendor's
- * statement and are not measured.
- *
- * Amazon Nova gets no factor: `NOVA_PRICING` carries the AWS Price List's
- * in-region rate, which is also what a `us.` profile bills at, and a row of
+ * `us-gov.` is GovCloud, which is priced separately, so it is left at the
+ * table rate. Amazon Nova gets no factor: `NOVA_PRICING` carries the
+ * in-region rate, which is also what a geographic profile bills, and a row of
  * its own for Nova 2 Lite's cheaper `global.` profile.
  */
-const BEDROCK_GEO_PROFILE_FACTOR = 1.1;
+const BEDROCK_REGIONAL_FACTOR = 1.1;
 const BEDROCK_GEO_PREFIX =
   /^(?:us|eu|apac|jp|au|ca)\.(anthropic|openai|xai|amazon|moonshotai)\.(.+)$/i;
-/**
- * A bare ID of these vendors is served in the region it is called in, which the
- * AWS Price List's `-mantle-...-standard` rows price at 1.1 times the
- * `-global-standard` rows that a `global.` profile bills.
- */
-const BEDROCK_BARE_ID = /^(xai|amazon|moonshotai)\.(.+)$/i;
+/** A sent ID with no profile prefix: the region it was sent to served it. */
+const BEDROCK_IN_REGION_ID =
+  /^(anthropic|openai|xai|amazon|moonshotai)\.(.+)$/i;
 /** Normalized IDs of the Claude models the premium applies to: 4.5 and later. */
 const REGIONAL_PREMIUM_MODELS =
   /^claude-(?:(?:opus|sonnet|haiku)-(?:4-[5-9]|[5-9])|fable|mythos)/;
-/**
- * The OpenAI and xAI models whose geographic profiles carry the premium. GPT
- * 5.x and 6.x: the gateway's table bills `us.openai.gpt-5.6-sol` at $4.40 /
- * $22 against OpenAI's $4 / $20, and the same 1.1 on Terra, Luna and 6.x.
- * Grok 4.6 and 4.7, Amazon Ergo and Kimi K3: the AWS Price List rows
- * `<id>-mantle-*-standard` are 1.1 times the `-global-standard` rows (offer
- * version 20261222070400); BEDROCK_PRICING carries the global rows. Grok 4.3
- * has a standard row only, with no global row to scale from, so it takes no
- * factor. GPT OSS is on-demand by its bare ID and stays at list.
- */
+/** The other vendors' models it applies to, by the name after the vendor. */
 const REGIONAL_PREMIUM_OTHER: Record<string, RegExp> = {
-  openai: /^gpt-[5-9](?:[.-]|$)/i,
+  openai: /^gpt-(?:[5-9](?:[.-]|$)|daybreak-)/i,
   xai: /^grok-(?!4\.3(?:[-:]|$))/i,
   amazon: /^ergo-/i,
   moonshotai: /^kimi-k3(?:[-:]|$)/i,
 };
 
-/** The multiplier to apply to list prices for this model ID. */
-export function bedrockRegionalPriceFactor(model: string): number {
-  const geo = BEDROCK_GEO_PREFIX.exec(model);
-  if (!geo) {
-    const bare = BEDROCK_BARE_ID.exec(model);
-    return bare && REGIONAL_PREMIUM_OTHER[bare[1].toLowerCase()]?.test(bare[2])
-      ? BEDROCK_GEO_PROFILE_FACTOR
-      : 1;
-  }
-  const vendor = geo[1].toLowerCase();
+/**
+ * The multiplier to apply to the tables' prices for this model ID.
+ *
+ * @param sent `model` is the ID the request carried, so one with no profile
+ * prefix was served in-region. Without it such an ID takes no factor.
+ */
+export function bedrockRegionalPriceFactor(
+  model: string,
+  sent = false,
+): number {
+  const match =
+    BEDROCK_GEO_PREFIX.exec(model) ??
+    (sent ? BEDROCK_IN_REGION_ID.exec(model) : null);
+  if (!match) return 1;
+  const vendor = match[1].toLowerCase();
   if (vendor !== "anthropic") {
-    return REGIONAL_PREMIUM_OTHER[vendor]?.test(geo[2])
-      ? BEDROCK_GEO_PROFILE_FACTOR
+    return REGIONAL_PREMIUM_OTHER[vendor]?.test(match[2])
+      ? BEDROCK_REGIONAL_FACTOR
       : 1;
   }
   const id = normalizeClaudeModelId(model);
-  return id && REGIONAL_PREMIUM_MODELS.test(id)
-    ? BEDROCK_GEO_PROFILE_FACTOR
-    : 1;
+  return id && REGIONAL_PREMIUM_MODELS.test(id) ? BEDROCK_REGIONAL_FACTOR : 1;
+}
+
+const PROFILE_PREFIX = /^(?:us|us-gov|eu|apac|jp|au|ca|global)\.|^arn:/i;
+
+/**
+ * The model ID a request for a configured Bedrock model is expected to carry,
+ * as far as its price goes, for estimates made before a request: the
+ * `global.` (or `us-gov.`) prefix when `crossRegionInference` will add it, and
+ * otherwise the ID as configured, which is then served regionally whether
+ * `auto` or a named geography prefixes it or nothing does. Undefined for any
+ * other provider.
+ */
+export function bedrockExpectedModelId(config: {
+  provider?: string;
+  model: string;
+  crossRegionInference?: string;
+}): string | undefined {
+  const provider = config.provider?.toLowerCase();
+  // bedrock-mantle sends the ID as it is configured
+  if (provider === "bedrock-mantle") return config.model;
+  if (provider !== "bedrock") return undefined;
+  const setting = config.crossRegionInference;
+  return (setting === "global" || setting === "us-gov") &&
+    !PROFILE_PREFIX.test(config.model)
+    ? `${setting}.${config.model}`
+    : config.model;
+}
+
+/**
+ * The breakdown line for a price whose endpoint is unknown: a request with no
+ * recorded ID (saved before it was recorded) for a model ID with no prefix.
+ * Undefined when the price does not depend on it.
+ */
+function unknownEndpointNote(model: string, sent: boolean): string | undefined {
+  return !sent && bedrockRegionalPriceFactor(model, true) !== 1
+    ? `Prices: endpoint not recorded, shown without the regional premium; an in-region or geographic endpoint bills × ${BEDROCK_REGIONAL_FACTOR}`
+    : undefined;
 }
 
 /** Scale a price and drop the floating-point tail (3 * 1.1 is 3.3000000000000003). */
@@ -316,13 +348,23 @@ function scalePricing(pricing: ModelPricing, factor: number): ModelPricing {
  * @param inputTokens The request's whole prompt. When the model has a
  * long-context tier and the prompt is over its limit, the tier's prices are
  * returned.
+ * @param sentModelId The ID the request carried or is expected to carry
+ * (`bedrockExpectedModelId`), which is then priced instead of `model`.
  */
 export function findModelPricing(
   model: string,
   inputTokens?: number,
+  sentModelId?: string,
 ): ModelPricing | null {
-  const pricing = findListPricing(model, inputTokens);
-  return pricing && scalePricing(pricing, bedrockRegionalPriceFactor(model));
+  const id = sentModelId ?? model;
+  const pricing = findListPricing(id, inputTokens);
+  return (
+    pricing &&
+    scalePricing(
+      pricing,
+      bedrockRegionalPriceFactor(id, sentModelId !== undefined),
+    )
+  );
 }
 
 function findListPricing(
@@ -360,6 +402,7 @@ function calculateCachedModelCost(
   model: string,
   usage: Usage,
   wholePromptTokens?: number,
+  sent = false,
 ): CostBreakdown | null {
   // The whole prompt decides the price tier. `promptTokens` leaves out the
   // cache reads and writes, so add them back, unless the caller already
@@ -369,15 +412,19 @@ function calculateCachedModelCost(
     usage.promptTokens +
       (usage.promptTokensDetails?.cachedTokens ?? 0) +
       (usage.promptTokensDetails?.cacheWriteTokens ?? 0);
-  const modelPricing = findModelPricing(model, wholePrompt);
+  const modelPricing = findModelPricing(
+    model,
+    wholePrompt,
+    sent ? model : undefined,
+  );
   if (!modelPricing) {
     return null; // Unknown model
   }
-  const regionalFactor = bedrockRegionalPriceFactor(model);
+  const regionalFactor = bedrockRegionalPriceFactor(model, sent);
   const note =
     regionalFactor !== 1
       ? `Prices: Anthropic list × ${regionalFactor} (Bedrock regional endpoint)`
-      : undefined;
+      : unknownEndpointNote(model, sent);
   return {
     ...priceCachedUsage(model, usage, modelPricing, note),
     priceSource: ANTHROPIC_PRICE_SOURCE,
@@ -550,36 +597,36 @@ const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
   { id: "openai.gpt-oss-120b", pricing: tokenPricing(0.15, 0.6) },
   { id: "openai.gpt-oss-20b", pricing: tokenPricing(0.07, 0.3) },
   // Daybreak Blue: GPT-5.6 Sol. Model card (read 2026-12-01), Standard tier,
-  // commercial in-region, which already includes AWS's 10% fee: $4.40 in,
-  // $22 out, 30-minute cache write $5.50, cache read $0.44; over 272K input
-  // tokens, for the whole request, $8.80 / $33 / $11 / $0.88. The geographic
-  // profile is priced the same (the fee is in the rate, so no regional factor).
+  // commercial in-region: $4.40 in, $22 out, 30-minute cache write $5.50, cache
+  // read $0.44; over 272K input tokens, for the whole request, $8.80 / $33 /
+  // $11 / $0.88. That includes AWS's 10% regional fee, so the row holds the
+  // rate without it (the `global.` one) and bedrockRegionalPriceFactor adds it.
   {
     id: "openai.gpt-daybreak-blue-5.6-sol",
     pricing: {
-      input: 4.4,
-      output: 22,
-      cacheWrite: 5.5,
-      cacheWrite1h: 5.5,
-      cacheRead: 0.44,
+      input: 4,
+      output: 20,
+      cacheWrite: 5,
+      cacheWrite1h: 5,
+      cacheRead: 0.4,
       longContext: {
         aboveTokens: 272_000,
         pricing: {
-          input: 8.8,
-          output: 33,
-          cacheWrite: 11,
-          cacheWrite1h: 11,
-          cacheRead: 0.88,
+          input: 8,
+          output: 30,
+          cacheWrite: 10,
+          cacheWrite1h: 10,
+          cacheRead: 0.8,
         },
       },
     },
   },
   // xAI Grok: the AWS Price List's `xai.grok-4.x-mantle-*-global-standard`
   // rows ($0.002 and $0.006 per 1K tokens, cache read $0.0005; offer version
-  // 20261222070400, read 2026-12-23). The in-region `-standard` rows, which a
-  // bare ID or a geographic profile bills, are 1.1 times these ($2.20 / $6.60,
-  // cache read $0.55), which bedrockRegionalPriceFactor applies; a `global.`
-  // profile bills these as they are.
+  // 20261222070400, read 2026-12-23). The `-standard` rows, which an in-region
+  // or geographic request bills, are 1.1 times these ($2.20 / $6.60, cache
+  // read $0.55), which bedrockRegionalPriceFactor applies; a `global.` profile
+  // bills these as they are.
   {
     id: "xai.grok-4.7",
     pricing: { ...tokenPricing(2, 6), cacheRead: 0.5 },
@@ -713,11 +760,17 @@ export function findBedrockPricing(model: string): ModelPricing | null {
  * Bedrock model is unpriced.
  */
 function calculateBedrockCost(
-  model: string,
+  configured: string,
   usage: Usage,
   mantle = false,
 ): CostBreakdown | null {
-  const fromList = priceFromAwsPriceList(model, usage, mantle);
+  // The ID sent says which endpoint served the request. bedrock-mantle sends
+  // the configured one, so it is known even where none was recorded.
+  const sentModelId =
+    usage.response?.sentModelId ?? (mantle ? configured : undefined);
+  const model = sentModelId ?? configured;
+  const sent = sentModelId !== undefined;
+  const fromList = priceFromAwsPriceList(model, usage, mantle, sent);
   if (fromList) return fromList;
   const nova = findNovaPricing(model);
   if (nova) {
@@ -733,7 +786,7 @@ function calculateBedrockCost(
   }
   const other = findBedrockPricing(model);
   if (other) {
-    const factor = bedrockRegionalPriceFactor(model);
+    const factor = bedrockRegionalPriceFactor(model, sent);
     // A prompt over the row's long-context limit bills every token at the
     // tier's prices (the whole prompt, cache reads and writes included)
     const wholePrompt =
@@ -748,7 +801,8 @@ function calculateBedrockCost(
         usage,
         scalePricing(row, factor),
         factor === 1
-          ? "Prices: AWS Price List, us-east-1 on-demand"
+          ? (unknownEndpointNote(model, sent) ??
+              "Prices: AWS Price List, us-east-1 on-demand")
           : `Prices: AWS Price List, us-east-1 on-demand × ${factor} (Bedrock regional endpoint)`,
       ),
       priceSource: AWS_PRICE_LIST_SOURCE,
@@ -759,20 +813,21 @@ function calculateBedrockCost(
   // them before, so their cost showed as unknown
   const gpt = findBedrockOpenAIPricing(model);
   if (gpt) {
-    const factor = bedrockRegionalPriceFactor(model);
+    const factor = bedrockRegionalPriceFactor(model, sent);
     return {
       ...priceCachedUsage(
         model,
         usage,
         scalePricing(gpt, factor),
         factor === 1
-          ? "Prices: OpenAI list (Bedrock)"
+          ? (unknownEndpointNote(model, sent) ??
+              "Prices: OpenAI list (Bedrock)")
           : `Prices: OpenAI list × ${factor} (Bedrock regional endpoint)`,
       ),
       priceSource: OPENAI_PRICE_SOURCE,
     };
   }
-  return calculateCachedModelCost(model, usage);
+  return calculateCachedModelCost(model, usage, undefined, sent);
 }
 
 /**
@@ -810,6 +865,7 @@ function priceFromAwsPriceList(
   model: string,
   usage: Usage,
   mantle: boolean,
+  sent: boolean,
 ): CostBreakdown | null {
   const list = getBedrockPriceList();
   if (!list) return null;
@@ -853,7 +909,11 @@ function priceFromAwsPriceList(
       : listed.route === "global"
         ? "global cross-region"
         : "cross-region";
-  const note = `Prices: AWS Price List, ${list.region} ${route}${
+  const endpoint =
+    !sent && bedrockRegionalPriceFactor(model, true) !== 1
+      ? " (endpoint not recorded)"
+      : "";
+  const note = `Prices: AWS Price List, ${list.region} ${route}${endpoint}${
     listed.tier === "standard" ? "" : `, ${listed.tier} tier`
   }, downloaded ${list.fetchedAt.slice(0, 10)}${
     cacheFromTable ? "; cache prices from the built-in table" : ""

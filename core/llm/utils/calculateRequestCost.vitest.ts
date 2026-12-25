@@ -890,7 +890,8 @@ describe("other model families on Bedrock (AWS Price List, us-east-1, 2026-11-08
     expect(
       calculateRequestCost("bedrock-mantle", "qwen.qwen3-32b", usage)!.cost,
     ).toBeCloseTo(0.75, 6);
-    // Claude on Mantle: Anthropic's list prices, as on Bedrock
+    // Claude on Mantle: Anthropic's list prices, as for the same bare ID sent
+    // to Bedrock (in-region)
     expect(
       calculateRequestCost(
         "bedrock-mantle",
@@ -898,7 +899,10 @@ describe("other model families on Bedrock (AWS Price List, us-east-1, 2026-11-08
         usage,
       ),
     ).toEqual(
-      calculateRequestCost("bedrock", "anthropic.claude-haiku-4-5", usage),
+      calculateRequestCost("bedrock", "anthropic.claude-haiku-4-5", {
+        ...usage,
+        response: { sentModelId: "anthropic.claude-haiku-4-5" },
+      }),
     );
   });
 
