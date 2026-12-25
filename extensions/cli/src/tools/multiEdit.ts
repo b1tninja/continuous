@@ -20,7 +20,7 @@ import {
 } from "../telemetry/utils.js";
 
 import { validateAndResolveFilePath } from "./edit.js";
-import { readFileTool } from "./readFile.js";
+import { noteFileEdited, readFileTool } from "./readFile.js";
 import { Tool } from "./types.js";
 import { wroteOutsideResult } from "./workspaceBoundary.js";
 import { generateDiff } from "./writeFile.js";
@@ -113,6 +113,7 @@ export const multiEditTool: Tool = {
       checkpointBeforeWrite(args.file_path);
       writeFileAtomicSync(args.file_path, args.newContent);
       checkpointAfterWrite(args.file_path, args.newContent);
+      noteFileEdited(args.file_path, args.newContent);
 
       // Get lines for telemetry
       const { added, removed } = calculateLinesOfCodeDiff(

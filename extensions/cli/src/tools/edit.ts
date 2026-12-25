@@ -18,7 +18,7 @@ import {
 } from "../telemetry/utils.js";
 
 import { EditOperation } from "./multiEdit.js";
-import { readFilesSet, readFileTool } from "./readFile.js";
+import { fileSeenState, noteFileEdited, readFileTool } from "./readFile.js";
 import { Tool, ToolCallPreview } from "./types.js";
 import {
   checkWorkspaceWrite,
@@ -68,11 +68,14 @@ export function validateAndResolveFilePath(
     );
   }
 
-  // Check if file has been read
-  if (!readFilesSet.has(resolvedPath)) {
+  // Check if file has been read (or written by the agent)
+  const seen = fileSeenState(resolvedPath);
+  if (seen !== "seen") {
     throw new ContinueError(
       ContinueErrorReason.EditToolFileNotRead,
-      `You must use the ${readFileTool.name} tool to read ${file_path} before editing it.`,
+      seen === "changed"
+        ? `${file_path} changed on disk since you wrote it. Use the ${readFileTool.name} tool to read it, then edit what is there now.`
+        : `You must use the ${readFileTool.name} tool to read ${file_path} before editing it.`,
     );
   }
 
@@ -176,6 +179,7 @@ export const editTool: Tool = {
       checkpointBeforeWrite(args.resolvedPath);
       writeFileAtomicSync(args.resolvedPath, args.newContent);
       checkpointAfterWrite(args.resolvedPath, args.newContent);
+      noteFileEdited(args.resolvedPath, args.newContent);
 
       // Get lines for telemetry
       const { added, removed } = calculateLinesOfCodeDiff(

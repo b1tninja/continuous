@@ -443,6 +443,7 @@ export const streamNormalInput = createAsyncThunk<
     // The reply's stop reason, from the usage on its last chunk: it tells a
     // tool call cut off at the output limit from one that arrived incomplete
     let lastStopReason: string | undefined;
+    let lastStopDetail: string | undefined;
     let lastUsage: { promptTokens?: number; completionTokens?: number } = {};
     // The activity line's clock for this request (util/streamActivity.ts)
     dispatch(
@@ -679,6 +680,7 @@ export const streamNormalInput = createAsyncThunk<
             message.usage?.response?.stopReason
           ) {
             lastStopReason = message.usage.response.stopReason;
+            lastStopDetail = message.usage.response.stopDetail;
           }
           if (message.role === "assistant" && message.usage) {
             lastUsage = message.usage;
@@ -921,6 +923,7 @@ export const streamNormalInput = createAsyncThunk<
     const detail = emptyStopDetail({
       history: getState().session.history,
       stopReason: lastStopReason,
+      stopDetail: lastStopDetail,
       maxTokens: budget.maxTokens,
       askedMaxTokens: budget.asked,
       contextLength: selectedChatModel.contextLength,
