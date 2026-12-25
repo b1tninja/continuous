@@ -2,6 +2,7 @@ import { scanText } from "../../../util/secretScan";
 import { sha256Hex } from "../../../util/secretScan/sha256";
 import { looksSecret } from "../secretCommands";
 import { isSecretFieldName } from "../secretFields";
+import { maskableEnd, replaceValues } from "./commandBoundaries";
 
 /**
  * Masking for the audit trail (plans/reviewer-audit.md, section 6). Text is
@@ -18,6 +19,9 @@ import { isSecretFieldName } from "../secretFields";
  * A masked value becomes `«masked:<kind>»`, so a reader still sees what kind
  * of thing was there. Masking is idempotent: running it again on its own
  * output changes nothing.
+ *
+ * A mask never reaches past a command boundary (`commandBoundaries.ts`): the
+ * same text is what a person reads before approving a command.
  */
 export interface MaskResult {
   text: string;
@@ -33,12 +37,25 @@ function namesSecret(name: string, value: string): boolean {
   return looksSecret(name) || isSecretFieldName(name, unquoted(value).v);
 }
 
+/**
+ * A private key, header to footer. Its lines are separate lines to a shell
+ * too, so the body must look like one: armor headers, then base64 lines, and
+ * only the line before the footer may be short. Text that stops looking like
+ * that is shown.
+ */
+const PEM_BREAK = String.raw`(?:[ \t]*(?:(?:\\+r)?\\+n|\r?\n)[ \t]*|[ \t]+(?![ \t\r\n]))`;
+// A header line, or the empty line that follows the headers
+const PEM_HEADERS = String.raw`(?:${PEM_BREAK}(?:(?:Proc-Type|DEK-Info|Version|Comment|Charset|MessageID|Hash):[^\r\n"'\\;&|$\x60]*|(?=${PEM_BREAK})))*`;
+const PEM_LINES = String.raw`(?:${PEM_BREAK}[A-Za-z0-9+/=]{16,}(?![A-Za-z0-9+/=]))*`;
+const PEM_FOOTER = String.raw`(?:${PEM_BREAK}[A-Za-z0-9+/=]+)?(?:${PEM_BREAK})?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----`;
+const PRIVATE_KEY = new RegExp(
+  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----${PEM_HEADERS}${PEM_LINES}(?:${PEM_FOOTER})?`,
+  "g",
+);
+
 /** Credential shapes that are recognisable on their own */
 const SHAPES: [kind: string, re: RegExp][] = [
-  [
-    "private-key",
-    /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  ],
+  ["private-key", PRIVATE_KEY],
   ["anthropic-key", /\bsk-ant-[A-Za-z0-9_-]{16,}/g],
   ["api-key", /\bsk[-_](?:live|proj|test)?[-_]?[A-Za-z0-9_-]{20,}/g],
   ["aws-access-key", /\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[A-Z0-9]{16}\b/g],
@@ -54,7 +71,7 @@ const SHAPES: [kind: string, re: RegExp][] = [
 
 /** `Authorization: Bearer x`, `Cookie: a=b`, `X-Api-Key: x` */
 const HEADER =
-  /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)(\s*:\s*)((?:bearer|basic|token|digest)\s+)?([^\s"'\\]+(?:[ \t]*;[ \t]*[^\s"'\\;]+)*)/gi;
+  /\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)(\s*:\s*)((?:bearer|basic|token|digest)\s+)?([^\s"'\\;]+(?:[ \t]*;[ \t]*[^\s"'\\;]+)*)/gi;
 
 /** `scheme://user:password@host` */
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"']+:)([^\s/@"']+)(@)/gi;
@@ -150,89 +167,71 @@ export function maskText(
     });
   }
 
-  out = out.replace(
-    HEADER,
-    (
-      m,
-      name: string,
-      sep: string,
-      scheme: string | undefined,
-      value: string,
-    ) => {
-      if (alreadyMasked(value)) return m;
-      seen("header");
-      return `${name}${sep}${scheme ?? ""}${mark("header")}`;
-    },
-  );
-
-  out = out.replace(URL_USERINFO, (m, head: string, pw: string, at: string) => {
-    // A user name that is itself a mask (`WEB_USERINFO`) ends in no password
-    if (alreadyMasked(pw) || head.includes(MASK_PREFIX)) return m;
-    seen("url-password");
-    return `${head}${mark("url-password")}${at}`;
-  });
-
-  out = out.replace(WEB_USERINFO, (_m, head: string, _u, at: string) => {
-    seen("url-password");
-    return `${head}${mark("url-password")}${at}`;
-  });
-
-  out = out.replace(CURL_USER, (_m, head: string) => {
-    seen("url-password");
-    return `${head}${mark("url-password")}`;
-  });
-
-  out = out.replace(
-    patterns.jsonPair,
-    (m, head: string, key: string, value: string) => {
-      if (!namesSecret(key, value) || alreadyMasked(value)) return m;
-      seen("secret-field");
-      return `${head}"${mark("secret-field")}"`;
-    },
-  );
-
-  out = out.replace(patterns.assign, (m, head: string, value: string) => {
-    const name = head.slice(0, -1);
-    if (!namesSecret(name, value) || alreadyMasked(value)) return m;
-    seen("secret-variable");
-    const { q } = unquoted(value);
-    return `${head}${q}${mark("secret-variable")}${q}`;
-  });
-
-  const maskNamed = (m: string, head: string, name: string, value: string) => {
-    if (!namesSecret(name, value) || alreadyMasked(value)) return m;
-    seen("secret-variable");
-    const { q } = unquoted(value);
-    return `${head}${q}${mark("secret-variable")}${q}`;
+  /** The mask of one kind, unless the value needs none */
+  const masked = (kind: string, needed: boolean) => () => {
+    if (!needed) return undefined;
+    seen(kind);
+    return mark(kind);
   };
-  out = out.replace(
-    PS_ENV_ASSIGN,
-    (
-      m,
-      head: string,
-      a: string | undefined,
-      b: string | undefined,
-      value: string,
-    ) => maskNamed(m, head, a ?? b ?? "", value),
-  );
-  out = out.replace(PS_SET_ENV, maskNamed);
-  out = out.replace(SETX, maskNamed);
-
-  out = out.replace(
-    patterns.flag,
-    (m, flag: string, sep: string, value: string) => {
-      if (!namesSecret(flag.slice(2), value) || alreadyMasked(value)) return m;
-      seen("secret-flag");
-      const { q } = unquoted(value);
-      return `${flag}${sep}${q}${mark("secret-flag")}${q}`;
-    },
-  );
-
-  out = out.replace(QUERY, (m, lead: string, name: string, value: string) => {
-    if (!namesSecret(name, value) || alreadyMasked(value)) return m;
-    seen("secret-query");
-    return `${lead}${name}=${mark("secret-query")}`;
+  /** A value that is a secret because of the name it is given */
+  const named = (kind: string, head: string, name: string, value: string) => ({
+    head,
+    value,
+    mask: masked(kind, namesSecret(name, value) && !alreadyMasked(value)),
   });
+
+  out = replaceValues(out, HEADER, ([, name, sep, scheme, value]) => ({
+    head: `${name}${sep}${scheme}`,
+    value,
+    mask: masked("header", !alreadyMasked(value)),
+  }));
+
+  out = replaceValues(out, URL_USERINFO, ([, head, pw]) => ({
+    head,
+    value: pw,
+    // A user name that is itself a mask (`WEB_USERINFO`) ends in no password
+    mask: masked(
+      "url-password",
+      !alreadyMasked(pw) && !head.includes(MASK_PREFIX),
+    ),
+  }));
+
+  out = replaceValues(out, WEB_USERINFO, ([, head, user]) => ({
+    head,
+    value: user,
+    mask: masked("url-password", true),
+  }));
+
+  out = replaceValues(out, CURL_USER, ([, head, pw]) => ({
+    head,
+    value: pw,
+    mask: masked("url-password", true),
+  }));
+
+  out = replaceValues(out, patterns.jsonPair, ([all, head, key]) =>
+    named("secret-field", head, key, all.slice(head.length)),
+  );
+
+  out = replaceValues(out, patterns.assign, ([, head, value]) =>
+    named("secret-variable", head, head.slice(0, -1), value),
+  );
+
+  out = replaceValues(out, PS_ENV_ASSIGN, ([, head, a, b, value]) =>
+    named("secret-variable", head, a || b, value),
+  );
+  for (const re of [PS_SET_ENV, SETX]) {
+    out = replaceValues(out, re, ([, head, name, value]) =>
+      named("secret-variable", head, name, value),
+    );
+  }
+
+  out = replaceValues(out, patterns.flag, ([, flag, sep, value]) =>
+    named("secret-flag", `${flag}${sep}`, flag.slice(2), value),
+  );
+
+  out = replaceValues(out, QUERY, ([, lead, name, value]) =>
+    named("secret-query", `${lead}${name}=`, name, value),
+  );
 
   out = maskWithRuleSet(out, seen);
 
@@ -247,8 +246,10 @@ function maskWithRuleSet(text: string, seen: (kind: string) => void): string {
   for (const f of findings) {
     // Never mask a mask: the passes above already did their part.
     if (text.slice(f.start, f.end).includes("«")) continue;
+    const end = maskableEnd(text, f.start, f.end);
+    if (end === f.start) continue;
     out += text.slice(at, f.start) + mark(f.kind);
-    at = f.end;
+    at = end;
     seen(f.kind);
   }
   return out + text.slice(at);
