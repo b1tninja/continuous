@@ -1,7 +1,12 @@
 import { stripAnsi } from "./ansi";
 import type { EndedCommand } from "./backgroundNotice";
 import { fullText } from "./commandOutputBuffer";
-import { commandsOf, findCommand, onCommandChange } from "./commandOutputStore";
+import {
+  commandsOf,
+  findCommand,
+  onCommandChange,
+  owedCommandsOf,
+} from "./commandOutputStore";
 import {
   type CommandSummary,
   endedCommands,
@@ -41,7 +46,7 @@ export function commandsEndNotices(
   const wanted = new Set(toolCallIds);
   return {
     ended: endedCommands(wanted, sessionId),
-    known: commandsOf(sessionId)
+    known: [...owedCommandsOf(sessionId), ...commandsOf(sessionId)]
       .map((r) => r.toolCallId)
       .filter((id) => wanted.has(id)),
   };

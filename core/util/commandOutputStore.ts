@@ -63,6 +63,8 @@ export interface CommandRecord {
    * stop_command answer said so), so no end notice is sent for it.
    */
   seenByAgent?: boolean;
+  /** Left the store for room: its full output can no longer be read. */
+  dropped?: boolean;
 }
 
 export type CommandChange = "started" | "ended" | "changed";
@@ -169,6 +171,35 @@ export function registerCommand(input: {
   return record;
 }
 
+/**
+ * Ended background commands dropped for room before the agent read how they
+ * ended. Only what the end notice says is kept: without this the agent would be
+ * told such a command was still running when the session closed.
+ */
+const owed = new Map<string, CommandRecord>();
+const MAX_OWED = 500;
+const OWED_TAIL_CHARS = 4_000;
+
+function keepOwed(record: CommandRecord): void {
+  const { head, tail } = record.capture;
+  owed.set(record.id, {
+    ...record,
+    dropped: true,
+    outputPath: undefined,
+    capture: {
+      ...record.capture,
+      head: "",
+      tail: (head + tail).slice(-OWED_TAIL_CHARS),
+    },
+  });
+  if (owed.size > MAX_OWED) owed.delete(owed.keys().next().value!);
+}
+
+/** One session's dropped commands whose end the agent is still owed. */
+export function owedCommandsOf(sessionId: string | undefined): CommandRecord[] {
+  return [...owed.values()].filter((r) => r.sessionId === sessionId);
+}
+
 function pruneFinished(): void {
   const finished = [...records.values()].filter((r) => r.endedAt !== undefined);
   for (const r of finished.slice(
@@ -176,6 +207,7 @@ function pruneFinished(): void {
     Math.max(0, finished.length - MAX_FINISHED),
   )) {
     records.delete(r.id);
+    if (r.background && !r.seenByAgent) keepOwed(r);
   }
 }
 
@@ -330,6 +362,7 @@ export function clearCommandsForTests(): void {
   waiters.clear();
   listeners.clear();
   records.clear();
+  owed.clear();
   nextId = 1;
   windowTag = "";
 }

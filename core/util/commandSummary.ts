@@ -5,7 +5,11 @@ import {
   TAIL_LINES_ALONE,
 } from "./backgroundNotice";
 import { fullText, RunawayReason, runawayMessage } from "./commandOutputBuffer";
-import { type CommandRecord, commandsOf } from "./commandOutputStore";
+import {
+  type CommandRecord,
+  commandsOf,
+  owedCommandsOf,
+} from "./commandOutputStore";
 import { scrubForDisk } from "./secretScan/scrubForDisk";
 
 /**
@@ -112,7 +116,10 @@ export function endedCommandOf(record: CommandRecord): EndedCommand {
         : {}),
     ranMs: Math.max(0, (record.endedAt ?? Date.now()) - record.startedAt),
     tail,
-    moreLines: Math.max(0, record.capture.lines - tail.length),
+    // A dropped record has no more to read
+    moreLines: record.dropped
+      ? 0
+      : Math.max(0, record.capture.lines - tail.length),
     readWith: "read_command_output",
   };
 }
@@ -126,7 +133,12 @@ export function endedCommands(
   sessionId: string | undefined,
 ): EndedCommand[] {
   // A provider may reuse a tool call id: only its newest command is the call's
-  const newest = new Map(commandsOf(sessionId).map((r) => [r.toolCallId, r]));
+  const newest = new Map(
+    [...owedCommandsOf(sessionId), ...commandsOf(sessionId)].map((r) => [
+      r.toolCallId,
+      r,
+    ]),
+  );
   return [...newest.values()]
     .filter(
       (r) =>

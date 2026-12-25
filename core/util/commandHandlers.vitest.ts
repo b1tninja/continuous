@@ -18,6 +18,7 @@ import {
   stopCommandById,
   watchCommands,
 } from "./commandHandlers";
+import { readCommandOutputImpl } from "../tools/implementations/commandOutputTools";
 
 let folder: string;
 beforeEach(() => {
@@ -178,5 +179,91 @@ describe("two sessions in one window", () => {
     expect(
       commandsEndNotices(undefined, ["call_0"]).ended.map((e) => e.command),
     ).toEqual(["new"]);
+  });
+});
+
+describe("an ended command whose record was dropped for room", () => {
+  const endOthers = () => {
+    for (let i = 0; i < 60; i++) {
+      finishCommand(
+        registerCommand({
+          toolCallId: `o${i}`,
+          command: "o",
+          sessionId: "other",
+        }),
+        0,
+      );
+    }
+  };
+
+  it("is still told how it ended, to its own session only", () => {
+    const a = registerCommand({
+      toolCallId: "call_a",
+      sessionId: "s1",
+      command: "npm test",
+      background: true,
+    });
+    recordOutput(a, "1 failed\n", 9);
+    finishCommand(a, 1);
+    endOthers();
+    const answer = commandsEndNotices("s1", ["call_a"]);
+    expect(answer.ended).toMatchObject([
+      {
+        key: "call_a",
+        kind: "exited",
+        exitCode: 1,
+        tail: ["1 failed"],
+        // the full output went with the record: nothing left to point at
+        moreLines: 0,
+      },
+    ]);
+    expect(answer.known).toEqual(["call_a"]);
+    expect(commandsEndNotices("s2", ["call_a"])).toEqual({
+      ended: [],
+      known: [],
+    });
+  });
+
+  it("one the agent had read stays dropped", () => {
+    const a = registerCommand({
+      toolCallId: "call_a",
+      sessionId: "s1",
+      command: "x",
+      background: true,
+    });
+    finishCommand(a, 1);
+    a.seenByAgent = true;
+    endOthers();
+    expect(commandsEndNotices("s1", ["call_a"]).ended).toEqual([]);
+  });
+});
+
+describe("read_command_output marks an end as seen only when it says it", () => {
+  const read = async (args: object) =>
+    (await readCommandOutputImpl(args, {} as never))[0].content;
+
+  it("not when the grep pattern does not compile", async () => {
+    const r = registerCommand({
+      toolCallId: "c",
+      command: "x",
+      background: true,
+    });
+    finishCommand(r, 1);
+    expect(await read({ id: r.id, grep: "[" })).toContain("not a valid");
+    expect(r.seenByAgent).toBeFalsy();
+    expect(await read({ id: r.id, grep: "nothing" })).toContain(
+      "exited with code 1",
+    );
+    expect(r.seenByAgent).toBe(true);
+  });
+
+  it("keeps the state line when a long output is cut", async () => {
+    const r = registerCommand({ toolCallId: "c", command: "x" });
+    const line = `${"y".repeat(500)}\n`;
+    for (let i = 0; i < 100; i++) recordOutput(r, line, line.length);
+    finishCommand(r, 1);
+    const text = await read({ id: r.id });
+    expect(text.startsWith(`${r.id}: \`x\` exited with code 1`)).toBe(true);
+    expect(text).toContain("cut to the last 30,000 characters");
   });
 });

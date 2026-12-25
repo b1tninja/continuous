@@ -167,8 +167,6 @@ export const readCommandOutputImpl: ToolImpl = async (args, extras) => {
       : `[waited ${waited} s: the command is still running]\n`;
   }
   const status = record.endedAt === undefined ? "Running" : "Finished";
-  // The answer carries the end: no notice for it later
-  if (record.endedAt !== undefined) record.seenByAgent = true;
 
   let pattern: RegExp | undefined;
   if (grep) {
@@ -221,10 +219,12 @@ export const readCommandOutputImpl: ToolImpl = async (args, extras) => {
     : omittedChars(record.capture) > 0
       ? "Only the start and the end of this output were kept."
       : "";
+  // This answer carries the end: no notice for it later. Only here, so an
+  // answer that stopped short (a bad grep pattern) leaves the end untold
+  if (record.endedAt !== undefined) record.seenByAgent = true;
+  // The state line stays when the output is cut: it says how the command ended
   return item(
-    capped(
-      `${waitNote}${stateLine(record)} ${where}\n${lines.join("\n")}${note}`,
-    ),
+    `${waitNote}${stateLine(record)} ${where}\n${capped(`${lines.join("\n")}${note}`)}`,
     status,
   );
 };
