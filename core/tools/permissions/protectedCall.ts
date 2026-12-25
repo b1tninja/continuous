@@ -69,13 +69,17 @@ export function protectedCommandHit(
   const pathKinds = (["secret", "config"] as ProtectedKind[]).filter(
     (k) => !skip.includes(k),
   );
-  for (const word of pathWords(list)) {
+  const words = pathWords(list);
+  for (const word of words) {
     const hit = pathKinds.length
       ? protectedPathHit(word, pathKinds, home, cwd, roots)
       : undefined;
     if (hit) return hit;
   }
-  for (const word of skip.includes("network") ? [] : command.split(/\s+/)) {
+  // The raw text first: a POSIX reading unescapes `\\host` to `\host`. Then the
+  // candidate words, where a curly-quoted or `--opt=` path has lost its wrapping.
+  const networkWords = [...command.split(/\s+/), ...words];
+  for (const word of skip.includes("network") ? [] : networkWords) {
     if (isNetworkPath(word)) {
       return { kind: "network", path: strip(word) };
     }
