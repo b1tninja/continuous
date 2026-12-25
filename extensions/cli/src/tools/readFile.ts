@@ -8,6 +8,9 @@ import { parseEnvNumber } from "../util/truncateOutput.js";
 import { formatToolArgument } from "./formatters.js";
 import { Tool, ToolRunContext } from "./types.js";
 import { secretFilesAllowed } from "./workspaceBoundary.js";
+import { writtenFileState } from "./writtenFiles.js";
+
+export { markFileAsWritten } from "./writtenFiles.js";
 
 // Output truncation defaults
 const DEFAULT_READ_FILE_MAX_CHARS = 100000; // ~25k tokens
@@ -33,34 +36,10 @@ export function markFileAsRead(filePath: string) {
   readFilesSet.add(filePath);
 }
 
-// Files the agent wrote whole, with what it wrote: it knows their content for
-// as long as the disk still holds it
-const writtenFiles = new Map<string, string>();
-
-export function markFileAsWritten(filePath: string, content: string) {
-  try {
-    writtenFiles.set(fs.realpathSync(filePath), content);
-  } catch {
-    // Gone again already: there is nothing to edit
-  }
-}
-
-/** Keeps a written file's content current after the agent's own edit of it. */
-export function noteFileEdited(resolvedPath: string, content: string) {
-  if (writtenFiles.has(resolvedPath)) writtenFiles.set(resolvedPath, content);
-}
-
-/**
- * Whether an edit may go ahead: the file was read, or the agent wrote it and
- * nothing has changed it since. "changed" is the second case failing.
- */
+/** Whether an edit may go ahead: the file was read, or written by the agent. */
 export function fileSeenState(resolvedPath: string): "seen" | "changed" | "no" {
   if (readFilesSet.has(resolvedPath)) return "seen";
-  const written = writtenFiles.get(resolvedPath);
-  if (written === undefined) return "no";
-  return fs.readFileSync(resolvedPath, "utf-8") === written
-    ? "seen"
-    : "changed";
+  return writtenFileState(resolvedPath);
 }
 
 export const readFileTool: Tool = {
