@@ -53,7 +53,11 @@ export function untitledDocument(
   filepath?: string,
 ): { content: string; languageId: string; name: string } {
   const tag = (language ?? "").toLowerCase();
-  const [languageId, extension] = TAGS[tag] ?? [
+  // An own entry only: "constructor" is a member of every object
+  const known = Object.prototype.hasOwnProperty.call(TAGS, tag)
+    ? TAGS[tag]
+    : undefined;
+  const [languageId, extension] = known ?? [
     tag,
     /^[a-z0-9]+$/.test(tag) ? tag : "txt",
   ];

@@ -17,6 +17,18 @@ describe("untitledDocument", () => {
     });
   });
 
+  // Names every object inherits are not entries of the tag table
+  it.each([
+    ["constructor", "snippet.constructor"],
+    ["__proto__", "snippet.txt"],
+  ])("opens a %s block", (tag, name) => {
+    expect(untitledDocument("x", tag)).toEqual({
+      content: "x",
+      languageId: tag,
+      name,
+    });
+  });
+
   it("opens a block with no tag as plain text", () => {
     expect(untitledDocument("x", null)).toMatchObject({
       languageId: "plaintext",
