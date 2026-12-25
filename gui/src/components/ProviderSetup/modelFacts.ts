@@ -51,6 +51,8 @@ export interface FactsTarget {
   apiBase?: string;
   /** Bedrock's "Cross-region inference" choice; it decides which rate applies. */
   crossRegionInference?: string;
+  /** Bedrock's region: in GovCloud "auto" sends a `us-gov.` ID. */
+  region?: string;
 }
 
 const PER_M = 1_000_000;
@@ -92,6 +94,7 @@ function ratesFor(
       provider,
       model,
       crossRegionInference: target.crossRegionInference,
+      region: target.region,
     });
     return (sent && findBedrockListPricing(sent)) || undefined;
   }

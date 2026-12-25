@@ -61,8 +61,17 @@ export const AWS_PRICE_LIST_SOURCE: PriceSource = {
   label: "AWS Price List, us-east-1 on-demand",
   url: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
   // Offer version 20261222070400 (published 2026-12-22): every row of NOVA_PRICING
-  // and BEDROCK_PRICING was compared with it on this date
+  // and BEDROCK_PRICING that names no `source` was compared with it on this date
   asOf: "2026-12-23",
+};
+
+/** The BEDROCK_PRICING rows read from the Price List's other Bedrock offer. */
+export const AWS_FOUNDATION_MODELS_PRICE_SOURCE: PriceSource = {
+  kind: "curated",
+  label: "AWS Price List, us-east-1 on-demand",
+  url: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+  // Offer version 20261222182239
+  asOf: "2026-12-25",
 };
 
 export interface CostBreakdown {
@@ -292,21 +301,26 @@ const PROFILE_PREFIX = /^(?:us|us-gov|eu|apac|jp|au|ca|global)\.|^arn:/i;
 /**
  * The model ID a request for a configured Bedrock model is expected to carry,
  * as far as its price goes, for estimates made before a request: the
- * `global.` (or `us-gov.`) prefix when `crossRegionInference` will add it, and
- * otherwise the ID as configured, which is then served regionally whether
- * `auto` or a named geography prefixes it or nothing does. Undefined for any
- * other provider.
+ * `global.` (or `us-gov.`) prefix when `crossRegionInference` will add it
+ * (`auto` adds `us-gov.` in a GovCloud `region`), and otherwise the ID as
+ * configured, which is then served regionally whether `auto` or a named
+ * geography prefixes it or nothing does. Undefined for any other provider.
  */
 export function bedrockExpectedModelId(config: {
   provider?: string;
   model: string;
   crossRegionInference?: string;
+  region?: string;
 }): string | undefined {
   const provider = config.provider?.toLowerCase();
   // bedrock-mantle sends the ID as it is configured
   if (provider === "bedrock-mantle") return config.model;
   if (provider !== "bedrock") return undefined;
-  const setting = config.crossRegionInference;
+  const setting =
+    config.crossRegionInference === "auto" &&
+    config.region?.startsWith("us-gov-")
+      ? "us-gov"
+      : config.crossRegionInference;
   return (setting === "global" || setting === "us-gov") &&
     !PROFILE_PREFIX.test(config.model)
     ? `${setting}.${config.model}`
@@ -626,7 +640,12 @@ function openAIBedrockPricing(
  * offer version 20261222070400, and is priced. Every Bedrock model ID the repository knows that has no row
  * here is listed, with the reason, in bedrockCataloguePrices.vitest.ts.
  */
-const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
+const BEDROCK_PRICING: {
+  id: string;
+  pricing: ModelPricing;
+  /** Where the row was read, when not AWS_PRICE_LIST_SOURCE. */
+  source?: PriceSource;
+}[] = [
   { id: "deepseek.v3.2", pricing: tokenPricing(0.62, 1.85) },
   { id: "openai.gpt-oss-120b", pricing: tokenPricing(0.15, 0.6) },
   { id: "openai.gpt-oss-20b", pricing: tokenPricing(0.07, 0.3) },
@@ -641,6 +660,7 @@ const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
   // day) still shows $4.40 / $22 in-region against the offer's $5.50 / $33.
   {
     id: "openai.gpt-daybreak-blue-5.6-sol",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
     pricing: openAIBedrockPricing([5, 30, 0.5, 6.25], [10, 45, 1, 12.5]),
   },
   // SKUs 8YP2KSUSNXBJ47RW in, FQYAE3RBH7FQNJ94 out; long VJPKGEVS6RYBQBC7,
@@ -648,24 +668,28 @@ const BEDROCK_PRICING: { id: string; pricing: ModelPricing }[] = [
   // global, which is OpenAI's list; the offer, which bills, says $5 / $30.
   {
     id: "openai.gpt-5.6-sol",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
     pricing: openAIBedrockPricing([5, 30, 0.5, 6.25], [10, 45, 1, 12.5]),
   },
   // SKUs D4SNFBR3JYEFC3AZ in, TUKWDB5Q6E9TA2Z3 out; long FEZAUMDYZZK7CAAH,
   // AA6K2RPFJSRQB5YV
   {
     id: "openai.gpt-6.2-sol",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
     pricing: openAIBedrockPricing([2, 10, 0.1, 2.5], [4, 15, 0.2, 5]),
   },
   // SKUs 23MPM5MDBU4UVX93 in, KR4TKSCTDTKESDJD out; long FRJ38BBXPYR44P9N,
   // VFY7HGMTPXD3QUH4
   {
     id: "openai.gpt-6.2-astra",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
     pricing: openAIBedrockPricing([8, 40, 0.4, 10], [16, 60, 0.8, 20]),
   },
   // SKUs YW65A8Q5HNAYPSTH in, GB7M45WDQG3C95X6 out; long A4DY63Z92CJVKNMJ,
   // HZ4VHDHT8KACN5D3
   {
     id: "openai.gpt-6.3-astra",
+    source: AWS_FOUNDATION_MODELS_PRICE_SOURCE,
     pricing: openAIBedrockPricing([8, 40, 0.4, 10], [16, 60, 0.8, 20]),
   },
   // xAI Grok: the AWS Price List's `xai.grok-4.x-mantle-*-global-standard`
@@ -793,11 +817,13 @@ function escapeRegExp(s: string): string {
  * `deepseek.v3.2`). `deepseek.v3.2` does not match `deepseek.v3.1`.
  */
 export function findBedrockPricing(model: string): ModelPricing | null {
-  for (const row of BEDROCK_PRICING) {
-    const match = new RegExp(`(^|\\.)${escapeRegExp(row.id)}([-:]|$)`, "i");
-    if (match.test(model)) return row.pricing;
-  }
-  return null;
+  return findBedrockRow(model)?.pricing ?? null;
+}
+
+function findBedrockRow(model: string) {
+  return BEDROCK_PRICING.find((row) =>
+    new RegExp(`(^|\\.)${escapeRegExp(row.id)}([-:]|$)`, "i").test(model),
+  );
 }
 
 /**
@@ -831,8 +857,9 @@ function calculateBedrockCost(
       priceSource: AWS_PRICE_LIST_SOURCE,
     };
   }
-  const other = findBedrockPricing(model);
-  if (other) {
+  const listedRow = findBedrockRow(model);
+  if (listedRow) {
+    const other = listedRow.pricing;
     const factor = bedrockRegionalPriceFactor(model, sent);
     // A prompt over the row's long-context limit bills every token at the
     // tier's prices (the whole prompt, cache reads and writes included)
@@ -852,7 +879,7 @@ function calculateBedrockCost(
               "Prices: AWS Price List, us-east-1 on-demand")
           : `Prices: AWS Price List, us-east-1 on-demand × ${factor} (Bedrock regional endpoint)`,
       ),
-      priceSource: AWS_PRICE_LIST_SOURCE,
+      priceSource: listedRow.source ?? AWS_PRICE_LIST_SOURCE,
     };
   }
   // OpenAI's GPT models on Bedrock (us.openai.gpt-6.1-sol and the like) bill

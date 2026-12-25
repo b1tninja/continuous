@@ -224,6 +224,24 @@ describe("a Bedrock request is priced by the ID that was sent", () => {
     },
   );
 
+  it.each(["us-gov-west-1", "us-gov-east-1", "us-east-1"])(
+    "expects the us-gov. prefix that auto adds in %s",
+    (region) => {
+      const model = "anthropic.claude-sonnet-4-6";
+      const sent = applyCrossRegionInference(model, "auto", region);
+      const expected = bedrockExpectedModelId({
+        provider: "bedrock",
+        model,
+        crossRegionInference: "auto",
+        region,
+      });
+      expect(expected).toBe(region.startsWith("us-gov-") ? sent : model);
+      expect(findModelPricing(model, undefined, expected)).toEqual(
+        findModelPricing(model, undefined, sent),
+      );
+    },
+  );
+
   it("expects no Bedrock ID for another provider", () => {
     expect(
       bedrockExpectedModelId({ provider: "anthropic", model: "claude-x" }),

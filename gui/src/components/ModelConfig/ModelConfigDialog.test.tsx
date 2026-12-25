@@ -338,4 +338,21 @@ describe("ModelConfigDialog", () => {
       /per million tokens\. Prices: Anthropic list prices/,
     );
   });
+
+  it("shows the standard rate of a model with a long-context tier", async () => {
+    const { user } = await open({
+      ...BLOCK,
+      entry: {
+        name: "Qwen",
+        provider: "bedrock",
+        model: "openai.gpt-5.6-sol",
+      },
+    });
+    await user.click(
+      await screen.findByRole("tab", { name: "Context & cost" }),
+    );
+    expect(screen.getByTestId("price-note").textContent).toContain(
+      "$5.00 in / $30.00 out per million tokens",
+    );
+  });
 });

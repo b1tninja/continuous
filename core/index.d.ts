@@ -2999,6 +2999,9 @@ export interface ModelDescription {
   /** Bedrock's inference profile setting, which an estimate's price follows. */
   crossRegionInference?: string;
 
+  /** The model's region: in GovCloud, `auto` above sends a `us-gov.` ID. */
+  region?: string;
+
   sourceFile?: string;
   isFromAutoDetect?: boolean;
 

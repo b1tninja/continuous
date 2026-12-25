@@ -49,9 +49,11 @@ export function modelFacts(
     capabilities: { ...loaded.capabilities, tools: undefined },
   };
 
+  // Priced as 1,000 requests: one of a million tokens would be quoted at a
+  // long-context tier's rate
   const price = (input: number, output: number) =>
     costOf(
-      { input, output, cacheRead: 0, cacheWrite: 0 },
+      { input, output, cacheRead: 0, cacheWrite: 0, requests: 1000 },
       { provider: loaded.provider, model: loaded.model },
     );
   const inPrice = price(1_000_000, 0);

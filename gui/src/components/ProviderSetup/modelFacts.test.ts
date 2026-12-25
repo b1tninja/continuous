@@ -66,6 +66,20 @@ describe("modelFacts", () => {
     expect(price("us.amazon.nova-pro-v1:0")).toBe("$0.8 / $3.2");
   });
 
+  it("shows the table rate where Automatic sends a GovCloud us-gov. ID", () => {
+    const price = (region: string, crossRegionInference?: string) =>
+      modelFacts(
+        { provider: "bedrock", crossRegionInference, region },
+        undefined,
+        "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      ).priceCell;
+    expect(price("us-gov-west-1", "auto")).toBe("$3 / $15");
+    expect(price("us-gov-east-1", "auto")).toBe("$3 / $15");
+    expect(price("us-east-1", "auto")).toBe("$3.3 / $16.5");
+    // "off" sends the bare ID, which request cost prices in-region
+    expect(price("us-gov-west-1")).toBe("$3.3 / $16.5");
+  });
+
   it("says in words what is not known, never a blank and never $0", () => {
     const facts = modelFacts(
       { provider: "anthropic" },

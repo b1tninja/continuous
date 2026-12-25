@@ -2262,9 +2262,11 @@ function PriceNote({
       cacheWrite: rateOf(form.fields["pricing.cacheWrite"]),
     },
   });
+  // Priced as 1,000 requests: one of a million tokens would be quoted at a
+  // long-context tier's rate
   const per = (input: number, output: number) =>
     costOf(
-      { input, output, cacheRead: 0, cacheWrite: 0 },
+      { input, output, cacheRead: 0, cacheWrite: 0, requests: 1000 },
       { provider, model },
       { userPrice: own },
     );
