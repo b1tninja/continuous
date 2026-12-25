@@ -62,6 +62,25 @@ export const loadPolicySettings = createAsyncThunk<void, void, ThunkApiType>(
   },
 );
 
+/**
+ * `largeChangeLines` lives in config.yaml, so it is read again when the config
+ * reloads. Only that field: the rest may hold a change not yet saved.
+ */
+export const refreshLargeChangeLines = createAsyncThunk<
+  void,
+  void,
+  ThunkApiType
+>("policy/refreshLargeChangeLines", async (_, { dispatch, extra }) => {
+  try {
+    const res = await extra.ideMessenger.request("policy/load", undefined);
+    if (res.status !== "success") return;
+    const { largeChangeLines } = res.content;
+    dispatch(setPolicyExtras({ largeChangeLines }));
+  } catch (e) {
+    console.warn("Could not read the policy settings", e);
+  }
+});
+
 /** Writes the levels and the settings a person can change. */
 export const savePolicySettings = createAsyncThunk<
   void,
