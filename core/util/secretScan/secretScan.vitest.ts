@@ -491,6 +491,12 @@ describe(".env and credential-file context (X16k)", () => {
     ".env.example",
     ".env.sample",
     ".env.template",
+    "example.env",
+    "config/example.env",
+    "deploy/sample.env",
+    "docker/test.env",
+    "example.tfvars",
+    "infra/example.tfvars",
     "tests/.env",
     "docs/examples/a.env",
     "fixtures/credentials.json",
@@ -550,6 +556,27 @@ describe(".env and credential-file context (X16k)", () => {
   it("still skips sample, example and test copies of those files", () => {
     const text = `SERVICE_ACCESS_TOKEN=${rnd(24)}\nAPI_KEY=aB3${rnd(8)}`;
     for (const p of SAMPLE_FILES) expect(at(text, p), p).toEqual([]);
+  });
+
+  it("still runs the name-based rules on a source file named after test or example", () => {
+    const text = `SERVICE_ACCESS_TOKEN=${rnd(24)}`;
+    for (const p of ["src/test.ts", "src/example.py"]) {
+      expect(ruleIds(at(text, p)), p).toEqual(["env-secret-assignment"]);
+    }
+  });
+
+  it("raises a Bearer token and a URL password too, though neither reads a name", () => {
+    const lines = {
+      "bearer-token": `AUTH=Bearer ${rnd(27)}`,
+      "connection-string-password":
+        "DATABASE_URL=postgres://app:hunter2@db/prod",
+    };
+    for (const [ruleId, line] of Object.entries(lines)) {
+      const confidence = (path: string) =>
+        at(line, path).find((f) => f.ruleId === ruleId)?.confidence;
+      expect(confidence("src/app.ts"), ruleId).toBe("medium");
+      expect(confidence(".env"), ruleId).toBe("high");
+    }
   });
 
   it("leaves a structural rule at its own confidence everywhere", () => {

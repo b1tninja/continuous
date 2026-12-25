@@ -42,9 +42,10 @@ const RAISED: Record<SecretConfidence, SecretConfidence> = {
 };
 
 /**
- * The confidence of a rule's finding. A contextual or entropy rule guesses by
- * the name next to the value, and in a file that exists to hold secrets that
- * guess is right more often, so it counts one step higher. A structural rule
+ * The confidence of a rule's finding. A contextual or entropy rule guesses from
+ * the text around the value (a name, a URL, a Bearer header), and in a file
+ * that exists to hold secrets that guess is right more often, so it counts one
+ * step higher. A structural rule
  * does not depend on the file. Which rules run is decided by the rule's own
  * confidence (`ruleAppliesTo`), so this never widens the outbound profile.
  */

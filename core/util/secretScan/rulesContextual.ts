@@ -23,6 +23,9 @@ export const TEST_AND_EXAMPLE_PATHS: readonly RegExp[] = [
   /\.(?:test|spec|vitest|e2e|stories)\.[cm]?[jt]sx?$/i,
   /(?:^|[._-])(?:test|tests|spec|fixture|fixtures|mock|example|sample)\.[a-z]+$/i,
   /\.(?:example|sample|template|dist)$/i,
+  // config/example.env, infra/example.tfvars: the third pattern does not look
+  // past a slash. Only secret-file extensions, so src/test.ts is still scanned.
+  /(?:^|\/)(?:test|tests|spec|fixture|fixtures|mock|example|sample)\.(?:env|tfvars)$/i,
 ];
 
 /**
