@@ -88,3 +88,13 @@ describe("a file the agent wrote counts as read", () => {
     expect(error.reason).toBe(ContinueErrorReason.EditToolFileNotRead);
   });
 });
+
+describe("what the model is told about reading first", () => {
+  it.each([editTool, multiEditTool])(
+    "$name counts a file it wrote",
+    ({ description }) => {
+      expect(description).toContain("or wrote it with Write");
+      expect(description).not.toContain("if you have not read the file");
+    },
+  );
+});

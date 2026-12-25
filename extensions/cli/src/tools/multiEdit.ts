@@ -20,10 +20,11 @@ import {
 } from "../telemetry/utils.js";
 
 import { validateAndResolveFilePath } from "./edit.js";
-import { noteFileEdited, readFileTool } from "./readFile.js";
+import { readFileTool } from "./readFile.js";
 import { Tool } from "./types.js";
 import { wroteOutsideResult } from "./workspaceBoundary.js";
 import { generateDiff } from "./writeFile.js";
+import { noteFileEdited } from "./writtenFiles.js";
 
 export interface EditOperation {
   old_string: string;
@@ -46,7 +47,7 @@ export const multiEditTool: Tool = {
     read: readFileTool.name,
     create: "Write",
   })}
-- The call fails if you have not read the file with ${readFileTool.name} in this session. The file must already exist. An empty old_string in the first edit inserts at the beginning of the file.
+- The call fails unless you have read the file with ${readFileTool.name}, or wrote it with Write in this conversation and it has not changed since. The file must already exist. An empty old_string in the first edit inserts at the beginning of the file.
 - file_path is absolute (preferred) or relative to the working directory.`,
   parameters: {
     type: "object",

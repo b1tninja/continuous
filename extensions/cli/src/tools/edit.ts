@@ -18,7 +18,7 @@ import {
 } from "../telemetry/utils.js";
 
 import { EditOperation } from "./multiEdit.js";
-import { fileSeenState, noteFileEdited, readFileTool } from "./readFile.js";
+import { fileSeenState, readFileTool } from "./readFile.js";
 import { Tool, ToolCallPreview } from "./types.js";
 import {
   checkWorkspaceWrite,
@@ -28,6 +28,7 @@ import {
   wroteOutsideResult,
 } from "./workspaceBoundary.js";
 import { generateDiff } from "./writeFile.js";
+import { noteFileEdited } from "./writtenFiles.js";
 
 /**
  * Checks the edit's target: present, inside the working directory (or
@@ -96,7 +97,7 @@ export const editTool: Tool = {
     read: readFileTool.name,
     create: "Write",
   })}
-- The call fails if you have not read the file with ${readFileTool.name} in this session. Prefer editing existing files; write a new file only when the task needs one.
+- The call fails unless you have read the file with ${readFileTool.name}, or wrote it with Write in this conversation and it has not changed since. Prefer editing existing files; write a new file only when the task needs one.
 - Only use emojis if the user explicitly requests it.`,
   parameters: {
     type: "object",
