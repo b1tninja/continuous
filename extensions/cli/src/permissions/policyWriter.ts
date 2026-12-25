@@ -1,12 +1,14 @@
 import fs from "fs";
 import path from "path";
 
+import { parseCommand } from "core/tools/permissions/command.js";
 import { hostAllowRuleFor } from "core/tools/permissions/webHostRules.js";
 import { writeFileAtomicSync } from "core/util/atomicWrite.js";
 import YAML from "yaml";
 
 import { logger } from "../util/logger.js";
 
+import { matchesToolPattern, allowCoversCommand } from "./permissionChecker.js";
 import {
   PERMISSIONS_YAML_PATH,
   permissionsYamlProblem,
@@ -36,6 +38,30 @@ export function generatePolicyRule(toolName: string, toolArgs: any): string {
 
   // For all other tools, return the display name
   return normalizedName;
+}
+
+/**
+ * Why "always allow" is not offered for this call: the rule it would save
+ * could never apply, so it would be saved and then ask again. Undefined when
+ * the rule works. Asked of the matcher that reads the rule back.
+ */
+export function deadRuleReason(
+  toolName: string,
+  toolArgs: any,
+): string | undefined {
+  if (toolName !== "Bash" || !toolArgs?.command?.trim()) return undefined;
+  const command: string = toolArgs.command.trim();
+  const rule = generatePolicyRule(toolName, toolArgs);
+  if (
+    matchesToolPattern(toolName, rule, toolArgs) &&
+    allowCoversCommand(command, command)
+  ) {
+    return undefined;
+  }
+  // The editor's "Always allow" refuses a chain the same way (core suggest.ts)
+  return parseCommand(command).parts.length > 1
+    ? "This command chains several commands (&&, ;, |, & or a new line), and each one is matched on its own, so a rule for the whole line would never apply. Run them one at a time to allow each."
+    : "This command uses a redirect, substitution or unusual quoting, so an allow rule would never apply to it.";
 }
 
 const NEW_FILE_HEADER = `# Continue CLI Permissions Configuration

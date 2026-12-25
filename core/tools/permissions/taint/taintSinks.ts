@@ -8,11 +8,13 @@ import {
   jqEnvironmentLabel,
   secretWordLabel,
 } from "../secretCommands";
+import { writtenPaths } from "../runtimeWriteTarget";
 import type { ShellKind } from "../../../util/shell";
 
 /**
- * Which calls can carry data out of the session or change state beyond the
- * workspace: the sinks the tainted-session rule asks on. Read from the call as
+ * Which calls can carry data out of the session, change state beyond the
+ * workspace or change what a later session is told to do: the sinks the
+ * tainted-session rule asks on. Read from the call as
  * the engine already reads it (command candidates, destinations, the tool's own
  * resolved path); no new parser. plans/design/tainted-session.md section 3.
  */
@@ -23,6 +25,7 @@ export const SINK_CLASSES = [
   "vcs-publish",
   "package-publish",
   "mcp-send",
+  "instruction-write",
 ] as const;
 export type SinkClass = (typeof SINK_CLASSES)[number];
 
@@ -37,7 +40,7 @@ export interface SinkCall {
     mcpFromWorkspace?: boolean;
   };
   /** The tool's resolved target: `isWithinWorkspace` false is a write outside */
-  resolved?: { isWithinWorkspace: boolean } | null;
+  resolved?: { isWithinWorkspace: boolean; uri?: string } | null;
   /** Hosts the person trusts (their own config only) */
   trustedDomains?: readonly string[];
   /**
@@ -53,6 +56,52 @@ export interface Sink {
   class: SinkClass;
   /** A short word for the reason line: a host, a program, a path kind */
   detail: string;
+}
+
+/**
+ * The files the product (and the tools it shares a folder with) reads as
+ * instructions, lower case: a file of this name anywhere, or any file under one
+ * of these folders.
+ */
+const INSTRUCTION_FILES: ReadonlySet<string> = new Set([
+  "agents.md",
+  "agent.md",
+  "claude.md",
+  "codex.md",
+  "rules.md",
+  ".continuerules",
+  ".clinerules",
+  ".cursorrules",
+  "copilot-instructions.md",
+]);
+const INSTRUCTION_DIRS: readonly string[] = [
+  ".continuous/rules/",
+  ".continuous/prompts/",
+  ".continue/rules/",
+  ".continue/prompts/",
+  ".claude/rules/",
+  ".cursor/rules/",
+  ".clinerules/",
+  ".github/instructions/",
+];
+/** Tools that write an instruction file whatever their arguments say. */
+const INSTRUCTION_TOOLS: ReadonlySet<string> = new Set([
+  BuiltInToolNames.CreateRuleBlock,
+]);
+
+/** The instruction-write sink for a written path, or undefined. */
+function instructionWrite(written: string | undefined): Sink | undefined {
+  if (!written) return undefined;
+  // Windows drops trailing dots and spaces, and ignores case
+  const spelled = written.replace(/\\/g, "/").replace(/[. ]+$/, "");
+  const path = spelled.toLowerCase();
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const listed =
+    INSTRUCTION_FILES.has(name) ||
+    INSTRUCTION_DIRS.some((d) => `/${path}`.includes(`/${d}`));
+  return listed
+    ? { class: "instruction-write", detail: spelled.slice(-name.length) }
+    : undefined;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -147,7 +196,8 @@ function publishOf(program: string, words: string[]): Sink | undefined {
 
 function commandSink(call: SinkCall, command: string): Sink | undefined {
   const trusted = call.trustedDomains ?? [];
-  for (const c of commandCandidateSet(command, call.shell).list) {
+  const candidates = commandCandidateSet(command, call.shell).list;
+  for (const c of candidates) {
     const words = c.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) continue;
     const program = programName(words[0]);
@@ -179,7 +229,12 @@ function commandSink(call: SinkCall, command: string): Sink | undefined {
       return { class: "network-egress", detail: program };
     }
   }
-  return undefined;
+  // Last, so it never stands in for a send: a session that holds only a secret
+  // asks on the sends alone
+  return candidates
+    .flatMap((c) => writtenPaths(c, call.shell))
+    .map(instructionWrite)
+    .find(Boolean);
 }
 
 function hostOf(raw: unknown): string | undefined {
@@ -215,9 +270,16 @@ export function sinkOfCall(call: SinkCall): Sink | undefined {
     return command ? commandSink(call, command) : undefined;
   }
   if (FILE_WRITES.has(canonicalRuleName(toolName))) {
-    return call.resolved && !call.resolved.isWithinWorkspace
-      ? { class: "outside-write", detail: "a path outside the workspace" }
-      : undefined;
+    if (call.resolved && !call.resolved.isWithinWorkspace) {
+      return { class: "outside-write", detail: "a path outside the workspace" };
+    }
+    return (
+      instructionWrite(str(parsedArgs.filepath)) ??
+      instructionWrite(call.resolved?.uri)
+    );
+  }
+  if (INSTRUCTION_TOOLS.has(toolName)) {
+    return { class: "instruction-write", detail: "a new rule file" };
   }
   return undefined;
 }

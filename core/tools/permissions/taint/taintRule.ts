@@ -64,7 +64,7 @@ export function taintSinkFor(
     parsedArgs,
     tool,
     resolved: processedArgs?.resolvedPath as
-      { isWithinWorkspace: boolean } | null | undefined,
+      { isWithinWorkspace: boolean; uri?: string } | null | undefined,
     trustedDomains: input.trustedDomains,
     secretHeld: !!taint?.kinds.includes("secret"),
     shell: input.shell,
