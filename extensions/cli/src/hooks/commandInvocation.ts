@@ -44,6 +44,21 @@ function fillProjectDir(text: string, projectDir: string | undefined): string {
   return text.replace(PROJECT_DIR_PLACEHOLDER, () => projectDir);
 }
 
+/** `sh` or `bash` up to its `-c`: what follows is a script for that shell. */
+const POSIX_SHELL_SCRIPT =
+  /(?<![\w.-])(?:ba|da|z)?sh(?:\.exe)?"?(?:\s+-[\w-]+(?:\s+(?:pipefail|errexit|nounset))?)*?\s+-[A-Za-z]*c(?=\s)/i;
+
+/**
+ * A cmd.exe line with the project folder filled in, as far as a script that it
+ * hands to a POSIX shell. That shell reads a backslash as an escape and would
+ * lose the ones in the path; it expands the environment variable itself.
+ */
+function fillCmdLine(command: string, projectDir: string): string {
+  const shell = POSIX_SHELL_SCRIPT.exec(command);
+  const end = shell ? shell.index + shell[0].length : command.length;
+  return fillProjectDir(command.slice(0, end), projectDir) + command.slice(end);
+}
+
 /**
  * The file and arguments to spawn for a command hook.
  *
@@ -56,9 +71,10 @@ function fillProjectDir(text: string, projectDir: string | undefined): string {
  *
  * The `${...PROJECT_DIR}` placeholders are filled in here in exec form, where
  * there is no shell to expand them, and on Windows, where cmd.exe does not
- * understand that spelling. A folder whose name cmd.exe could read as a
- * command is not filled into a shell line; the hook then fails, which is the
- * safe way round. `sh` expands the environment variables itself.
+ * understand that spelling, except in a script for `sh -c` or `bash -c`. A
+ * folder whose name cmd.exe could read as a command is not filled into a shell
+ * line; the hook then fails, which is the safe way round. `sh` expands the
+ * environment variables itself.
  */
 export function commandInvocation(
   handler: CommandHookHandler,
@@ -77,7 +93,7 @@ export function commandInvocation(
   if (isWindows) {
     const line =
       projectDir !== undefined && !CMD_SPECIAL.test(projectDir)
-        ? fillProjectDir(command, projectDir)
+        ? fillCmdLine(command, projectDir)
         : command;
     return {
       file: comSpec ?? "cmd.exe",

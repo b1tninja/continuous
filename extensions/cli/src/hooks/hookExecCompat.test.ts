@@ -117,6 +117,53 @@ describe("command hooks, Claude Code compatibility", () => {
     );
   });
 
+  it("leaves ${...PROJECT_DIR} to the sh or bash that a cmd.exe line hands its script to", () => {
+    const dir = "C:\\Users\\me\\proj";
+    const line = (command: string) =>
+      commandInvocation(hook({ command }), true, undefined, dir).args.at(-1);
+    for (const command of [
+      'bash -c "${CLAUDE_PROJECT_DIR}/x.sh"',
+      'sh -c "cd ${CONTINUOUS_PROJECT_DIR} && ./x.sh"',
+      'bash --login -c "${CONTINUE_PROJECT_DIR}/x.sh"',
+      'bash -euo pipefail -c "${CLAUDE_PROJECT_DIR}/x.sh"',
+      '"C:\\Program Files\\Git\\bin\\bash.exe" -lc "${CLAUDE_PROJECT_DIR}/x.sh"',
+    ]) {
+      expect(line(command)).toBe(`"${command}"`);
+    }
+    // Before the script, cmd.exe is still the only one reading the line.
+    expect(
+      line(
+        'node "${CLAUDE_PROJECT_DIR}/a.js" && bash -c "ls ${CLAUDE_PROJECT_DIR}"',
+      ),
+    ).toBe(`"node "${dir}/a.js" && bash -c "ls \${CLAUDE_PROJECT_DIR}""`);
+    // A script file is an argument, which that shell does not expand.
+    expect(line('bash "${CLAUDE_PROJECT_DIR}/x.sh" -c')).toBe(
+      `"bash "${dir}/x.sh" -c"`,
+    );
+    // PowerShell reads ${NAME} as its own variable, so it is filled in.
+    expect(line('pwsh -c "${CLAUDE_PROJECT_DIR}/x.ps1"')).toBe(
+      `"pwsh -c "${dir}/x.ps1""`,
+    );
+  });
+
+  const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
+  it.runIf(process.platform === "win32" && fs.existsSync(gitBash))(
+    "runs a bash -c line that names the project folder",
+    async () => {
+      // No space in the name: bash splits an unquoted variable on spaces.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hookbash-"));
+      try {
+        fs.writeFileSync(path.join(dir, "x.sh"), "echo ran-it\n");
+        const command = `"${gitBash}" -c "sh \${CLAUDE_PROJECT_DIR}/x.sh"`;
+        const res = (await run(dir, hook({ command }))).results[0];
+        expect(res.stderr).toBe("");
+        expect(res.stdout.trim()).toBe("ran-it");
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      }
+    },
+  );
+
   it.runIf(process.platform === "win32")(
     "reports a .cmd file in exec form as a failed hook, not a crash",
     async () => {
