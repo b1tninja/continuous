@@ -32,6 +32,8 @@ const MAX_QUEUED_WRITE_BYTES = 16 * 1024 * 1024;
 export interface CommandRecord {
   /** Short id the model passes to read_command_output and stop_command. */
   id: string;
+  /** The session whose call started it: only that session reads, stops or hears of it. */
+  sessionId?: string;
   toolCallId: string;
   command: string;
   startedAt: number;
@@ -96,6 +98,15 @@ const waiters = new Map<CommandRecord, Array<() => void>>();
 const streams = new Map<string, fs.WriteStream>();
 let folderReady: string | undefined;
 let nextId = 1;
+/**
+ * Ids restart at 1 in every window; this tag (`cmd-3-k3f`) keeps one window's
+ * command from being another's. Three characters, so the model can still carry it.
+ */
+let windowTag = Math.random().toString(36).slice(2, 5).padEnd(3, "0");
+/** Tests that compare plain `cmd-1` ids run with no tag. */
+export function setWindowTagForTests(tag: string): void {
+  windowTag = tag;
+}
 
 /** Where full outputs go; overridable for tests. */
 let outputFolder = (): string =>
@@ -129,6 +140,7 @@ function safeName(text: string): string {
 
 export function registerCommand(input: {
   toolCallId: string;
+  sessionId?: string;
   command: string;
   process?: ChildProcess;
   runawayAction?: RunawayAction;
@@ -138,7 +150,8 @@ export function registerCommand(input: {
 }): CommandRecord {
   const now = input.now ?? Date.now();
   const record: CommandRecord = {
-    id: `cmd-${nextId++}`,
+    id: `cmd-${nextId++}${windowTag ? `-${windowTag}` : ""}`,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     toolCallId: input.toolCallId,
     command: input.command,
     startedAt: now,
@@ -310,4 +323,5 @@ export function clearCommandsForTests(): void {
   listeners.clear();
   records.clear();
   nextId = 1;
+  windowTag = "";
 }

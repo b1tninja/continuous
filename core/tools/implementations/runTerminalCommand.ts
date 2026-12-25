@@ -379,6 +379,7 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           // Bounded whatever the command prints (commandOutputBuffer.ts)
           const record = registerCommand({
             toolCallId,
+            sessionId: extras.sessionId,
             command,
             process: childProc,
             runawayAction: runawayActionOf(extras.runawayAction),
@@ -485,6 +486,11 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
           // Set up timeout for waitForCompletion mode
           if (waitForCompletion) {
             timeoutId = setTimeout(() => {
+              // Moved to the background since: the foreground limit no longer
+              // applies, it follows the background rules (no time limit)
+              if (record.background || isProcessBackgrounded(toolCallId)) {
+                return;
+              }
               if (isRunning() && !stopping) {
                 timedOut = true;
                 stopping = true;

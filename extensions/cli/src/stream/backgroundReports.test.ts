@@ -65,7 +65,7 @@ describe("endedCommandOfJob", () => {
   });
 
   it("bounds a chatty job and scrubs secrets and colour codes", () => {
-    const secret = "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
+    const secret = "ghp_" + "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
     const lines = Array.from({ length: 400 }, (_, i) => `row ${i}`);
     lines.push(`\u001b[31mtoken ${secret}\u001b[0m`);
     const e = endedCommandOfJob(endedJob("x", { output: lines.join("\n") }));

@@ -175,7 +175,7 @@ interface HistoryLike {
 
 /** The editor's tool result, and the terminal agent's "Job ID: bg-1-..." line. */
 const STARTED_IN_BACKGROUND =
-  /(?:(?:running in the background|moved to background) \(id (cmd-\d+)\)|Job ID: (bg-\d+-\d+))/;
+  /(?:(?:running in the background|moved to background) \(id (cmd-\d+(?:-[a-z0-9]+)?)\)|Job ID: (bg-\d+-\d+))/;
 /** What read_command_output and stop_command say of a command that has ended. */
 function endedInHistory(history: readonly HistoryLike[], id: string): boolean {
   const ended = new RegExp(

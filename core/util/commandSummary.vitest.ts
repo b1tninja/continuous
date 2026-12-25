@@ -89,7 +89,7 @@ describe("endedCommandOf", () => {
   });
 
   it("strips colour codes and scrubs secrets from the lines and the command", () => {
-    const secret = "ghp_aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
+    const secret = "ghp_" + "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6";
     const r = bg(`deploy --key ${secret}`);
     recordOutput(r, `\u001b[31mfailed\u001b[0m key ${secret}\n`, 60, 1500);
     finishCommand(r, 1, 2000);

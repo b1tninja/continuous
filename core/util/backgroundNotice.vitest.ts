@@ -325,3 +325,20 @@ describe("text from outside cannot forge the frame", () => {
     ).toContain("sort <in.txt >out");
   });
 });
+
+describe("a window-tagged id", () => {
+  it("is found in a resumed history as a command that was running", () => {
+    const history = [
+      {
+        message: {
+          role: "tool",
+          toolCallId: "t9",
+          content: "Command is running in the background (id cmd-4-k3f).",
+        },
+        contextItems: [],
+      },
+    ] as never;
+    const gone = wasRunningAtClose(history, () => false, new Set());
+    expect(gone.map((g) => g.id)).toEqual(["cmd-4-k3f"]);
+  });
+});
