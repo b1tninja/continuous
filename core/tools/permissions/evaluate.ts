@@ -35,7 +35,13 @@ import { parsePermissions, uriToPath } from "./names";
 import { outsideTargetReason } from "./outsideEdits";
 import { onlyReads, planModeVerdict } from "./planMode";
 import { builtinRuleOn } from "./policy";
-import type { ProtectedHit, ProtectedKind } from "./protected";
+import {
+  type ProtectedHit,
+  type ProtectedKind,
+  TOO_LARGE_REASON,
+  TOO_LARGE_REFUSED_REASON,
+} from "./protected";
+import { tooNestedToRead } from "./candidateStore";
 import { findProtected } from "./protectedCall";
 import type { RuleSource, ToolPermissions } from "./rules";
 import { runtimeWriteTarget } from "./runtimeWriteTarget";
@@ -249,6 +255,8 @@ export interface EvaluateInput extends TaintedSessionInput, WebEvaluateInput {
 export function evaluateToolPolicyWithRules(
   input: EvaluateInput,
 ): ToolPolicyResult {
+  const unread = tooNestedToCheck(input);
+  if (unread) return unread;
   const result = applyWebArea(
     input,
     applyTaintedSessionRule(
@@ -272,6 +280,33 @@ export function evaluateToolPolicyWithRules(
       annotateExemptions(input, applySecretEgressRule(input, result)),
     ),
   );
+}
+
+/**
+ * A command the scanners cannot read in bounded time (`tooNestedToRead`) asks
+ * the person, at every level. It is refused where something here would have
+ * refused without reading it all: the tool is off, the floor's own brace
+ * check, or a deny rule on commands, which may be what it breaks.
+ */
+function tooNestedToCheck(input: EvaluateInput): ToolPolicyResult | undefined {
+  const command = input.parsedArgs.command;
+  if (input.toolName !== "run_terminal_command" || !input.tool) return;
+  if (typeof command !== "string" || !tooNestedToRead(command)) return;
+  const denies = [
+    input.permissions,
+    ...Object.values(input.permissionSources ?? {}),
+    { deny: input.approval?.floor },
+  ].some((p) => p?.deny?.some((r) => r.startsWith("runTerminalCommand")));
+  const refused =
+    input.basePolicy === "disabled" ||
+    (builtinRuleOn(input.approval, "refuse-dangerous-commands") &&
+      floorMustRefuse(command, input.shell)) ||
+    (builtinRuleOn(input.approval, "apply-rules") && denies);
+  return {
+    policy: refused ? "disabled" : "allowedWithPermission",
+    source: "floor",
+    reason: refused ? TOO_LARGE_REFUSED_REASON : TOO_LARGE_REASON,
+  };
 }
 
 /**
@@ -440,7 +475,9 @@ function lockPolicyFiles(
     ...result,
     policy: refuse ? "disabled" : "allowedWithPermission",
     source: "floor",
-    reason: `${POLICY_FILE_REASON} (${hit.path})`,
+    reason: hit.tooLarge
+      ? TOO_LARGE_REASON
+      : `${POLICY_FILE_REASON} (${hit.path})`,
   };
 }
 
