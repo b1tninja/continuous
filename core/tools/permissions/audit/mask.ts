@@ -59,15 +59,38 @@ const HEADER =
 /** `scheme://user:password@host` */
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"']+:)([^\s/@"']+)(@)/gi;
 
-/** `"api_key": "value"` in a JSON argument, its closing quote arrived or not */
-const JSON_PAIR = /("([^"\\]{1,60})"\s*:\s*)"((?:[^"\\]|\\.)*)(?:"|\\?$)/g;
-
 /**
- * `NAME=value`, with the value quoted or bare. A quoted value whose closing
- * quote has not arrived (a command still streaming) runs to the end.
+ * The patterns for a quoted value, in two forms. A value is normally masked
+ * only when its closing quote is there: a quote of the other kind, inside a
+ * whole command (`echo "--password 'x" ; rm -rf ~`), would otherwise hide
+ * the rest of it from the person approving it. The `open` form, for text
+ * that is still arriving, also hides from an opening quote to the end.
  */
-const ASSIGN =
-  /(\b[A-Za-z_][A-Za-z0-9_.-]*=)("(?:[^"\\]|\\.)*(?:"|\\?$)|'[^']*(?:'|$)|[^\s;&|"'`)]+)/g;
+function quotedPatterns(open: boolean) {
+  const end = (quote: string, escape = "") =>
+    open ? `(?:${quote}|${escape}$)` : quote;
+  const double = `"(?:[^"\\\\]|\\\\.)*${end('"', "\\\\?")}`;
+  return {
+    /** `"api_key": "value"` in a JSON argument */
+    jsonPair: new RegExp(
+      `("([^"\\\\]{1,60})"\\s*:\\s*)"((?:[^"\\\\]|\\\\.)*)${end('"', "\\\\?")}`,
+      "g",
+    ),
+    /** `NAME=value`, with the value quoted or bare */
+    assign: new RegExp(
+      `(\\b[A-Za-z_][A-Za-z0-9_.-]*=)(${double}|'[^']*${end("'")}|[^\\s;&|"'\`)]+)`,
+      "g",
+    ),
+    /** `--password hunter2`, `--api-key=x`, `-H` is handled by HEADER */
+    flag: new RegExp(
+      `(--[A-Za-z][A-Za-z0-9-]*)([= ]+)("[^"]*${end('"')}|'[^']*${end("'")}|[^\\s"';&|-][^\\s"';&|]*)`,
+      "g",
+    ),
+  };
+}
+
+const CLOSED = quotedPatterns(false);
+const OPEN = quotedPatterns(true);
 
 /** `$env:NAME = 'value'` and `${env:NAME} += "value"` (PowerShell) */
 export const PS_ENV_ASSIGN =
@@ -80,10 +103,6 @@ export const PS_SET_ENV =
 /** `setx NAME value` (cmd) */
 export const SETX =
   /(\bsetx\s+(?:\/\w+\s+\S+\s+)*([A-Za-z_]\w*)\s+)("[^"]*"|[^\s&|;]+)/gi;
-
-/** `--password hunter2`, `--api-key=x`, `-H` is handled by HEADER */
-const FLAG =
-  /(--[A-Za-z][A-Za-z0-9-]*)([= ]+)("[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"';&|-][^\s"';&|]*)/g;
 
 /** `https://token@host`: a web address has no user name worth showing */
 const WEB_USERINFO = /(\bhttps?:\/\/)([^\s/?#:@"'«»*]+)(@)/gi;
@@ -107,8 +126,17 @@ function unquoted(value: string): { q: string; v: string } {
   };
 }
 
+export interface MaskOptions {
+  /** The text is still arriving: a quote left open hides what follows it */
+  open?: boolean;
+}
+
 /** Mask the credentials in `text`. */
-export function maskText(text: string): MaskResult {
+export function maskText(
+  text: string,
+  { open = false }: MaskOptions = {},
+): MaskResult {
+  const patterns = open ? OPEN : CLOSED;
   const kinds: string[] = [];
   const seen = (k: string) => {
     if (!kinds.includes(k)) kinds.push(k);
@@ -155,7 +183,7 @@ export function maskText(text: string): MaskResult {
   });
 
   out = out.replace(
-    JSON_PAIR,
+    patterns.jsonPair,
     (m, head: string, key: string, value: string) => {
       if (!namesSecret(key, value) || alreadyMasked(value)) return m;
       seen("secret-field");
@@ -163,7 +191,7 @@ export function maskText(text: string): MaskResult {
     },
   );
 
-  out = out.replace(ASSIGN, (m, head: string, value: string) => {
+  out = out.replace(patterns.assign, (m, head: string, value: string) => {
     const name = head.slice(0, -1);
     if (!namesSecret(name, value) || alreadyMasked(value)) return m;
     seen("secret-variable");
@@ -190,12 +218,15 @@ export function maskText(text: string): MaskResult {
   out = out.replace(PS_SET_ENV, maskNamed);
   out = out.replace(SETX, maskNamed);
 
-  out = out.replace(FLAG, (m, flag: string, sep: string, value: string) => {
-    if (!namesSecret(flag.slice(2), value) || alreadyMasked(value)) return m;
-    seen("secret-flag");
-    const { q } = unquoted(value);
-    return `${flag}${sep}${q}${mark("secret-flag")}${q}`;
-  });
+  out = out.replace(
+    patterns.flag,
+    (m, flag: string, sep: string, value: string) => {
+      if (!namesSecret(flag.slice(2), value) || alreadyMasked(value)) return m;
+      seen("secret-flag");
+      const { q } = unquoted(value);
+      return `${flag}${sep}${q}${mark("secret-flag")}${q}`;
+    },
+  );
 
   out = out.replace(QUERY, (m, lead: string, name: string, value: string) => {
     if (!namesSecret(name, value) || alreadyMasked(value)) return m;

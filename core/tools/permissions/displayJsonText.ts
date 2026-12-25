@@ -1,5 +1,11 @@
 import { maskCommandForDisplay, MASKED_FIELD } from "./displayMask";
-import { secretItems, secretMembers } from "./secretFields";
+import {
+  genericSecretName,
+  isSecretFieldName,
+  looksLikeCredential,
+  secretItems,
+  secretMembers,
+} from "./secretFields";
 
 /**
  * The text of a call's arguments as a person is shown it: the same text, with
@@ -11,7 +17,8 @@ import { secretItems, secretMembers } from "./secretFields";
  */
 
 interface Node {
-  kind: "object" | "array" | "string" | "literal";
+  /** "stray": what a secret member's value is when it is not one value */
+  kind: "object" | "array" | "string" | "literal" | "stray";
   start: number;
   end: number;
   /** A string's closing quote, or a container's bracket, has arrived */
@@ -37,6 +44,8 @@ function decode(body: string): string {
 class Reader {
   at = 0;
   irregular = false;
+  /** How many members with a secret name are being read */
+  private underSecret = 0;
 
   constructor(private readonly raw: string) {}
 
@@ -114,7 +123,7 @@ class Reader {
       const value =
         this.done() || next === "}" || next === ","
           ? undefined
-          : this.value(depth + 1);
+          : this.member(key.text, depth);
       members.push([key, value]);
     }
     return {
@@ -125,6 +134,52 @@ class Reader {
       text: "",
       members,
     };
+  }
+
+  private member(name: string, depth: number): Node {
+    // A bare generic name is judged with its text, so not here
+    const secret = isSecretFieldName(name, "") ? 1 : 0;
+    this.underSecret += secret;
+    const value = this.withStray(name, this.value(depth + 1));
+    this.underSecret -= secret;
+    return value;
+  }
+
+  /**
+   * A comment or a stray token between a secret name and its value leaves the
+   * value to be read as the next name. Take all of it, up to the next member,
+   * as the value.
+   */
+  private withStray(name: string, value: Node): Node {
+    if (!value.complete) return value;
+    const rest = this.raw.slice(value.start, this.memberEnd(value.start));
+    const end = value.start + rest.trimEnd().length;
+    if (end <= value.end) return value;
+    if (!this.underSecret && !isSecretFieldName(name, rest)) return value;
+    this.irregular = true;
+    this.at = end;
+    return { kind: "stray", start: value.start, end, complete: true, text: "" };
+  }
+
+  /**
+   * Where the member that starts at `from` ends: the next comma or bracket
+   * that is not inside a string, a comment or brackets, or the next name.
+   */
+  private memberEnd(from: number): number {
+    const token =
+      /"(?:[^"\\]|\\.)*"?(\s*:)?|'(?:[^'\\]|\\.)*'?|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[{}[\],]/g;
+    token.lastIndex = from;
+    let depth = 0;
+    for (let m = token.exec(this.raw); m; m = token.exec(this.raw)) {
+      if (m[0] === "{" || m[0] === "[") depth++;
+      else if (m[0] === "}" || m[0] === "]") {
+        if (depth === 0) return m.index;
+        depth--;
+      } else if (depth === 0 && (m[0] === "," || (m[1] && m.index > from))) {
+        return m.index;
+      }
+    }
+    return this.raw.length;
   }
 
   private array(depth: number): Node {
@@ -157,7 +212,12 @@ function plain(node: Node | undefined): unknown {
 
 type Replacement = { start: number; end: number; text: string };
 
-function replacements(node: Node, secret: boolean, out: Replacement[]): void {
+function replacements(
+  node: Node,
+  secret: boolean,
+  generic: string | undefined,
+  out: Replacement[],
+): void {
   const put = (shown: string) => {
     // A string still open stays open
     const text =
@@ -169,22 +229,34 @@ function replacements(node: Node, secret: boolean, out: Replacement[]): void {
       node.members!.map(([k, v]) => [k.text, plain(v)] as const),
     );
     node.members!.forEach(([key, value], i) => {
-      replacements(key, false, out);
-      if (value) replacements(value, secret || flags[i], out);
+      replacements(key, false, undefined, out);
+      if (!value) return;
+      replacements(
+        value,
+        secret || flags[i],
+        genericSecretName(key.text) ?? generic,
+        out,
+      );
     });
   } else if (node.kind === "array") {
     const flags = secretItems(node.items!.map(plain));
-    node.items!.forEach((v, i) => replacements(v, secret || flags[i], out));
+    node.items!.forEach((v, i) =>
+      replacements(v, secret || flags[i], generic, out),
+    );
+  } else if (node.kind === "stray") {
+    put(JSON.stringify(MASKED_FIELD));
   } else if (node.kind === "string") {
-    if (secret) {
+    const hide =
+      secret || (!!generic && looksLikeCredential(generic, node.text));
+    if (hide) {
       if (node.text && !node.text.startsWith("\u00abmasked:")) {
         put(JSON.stringify(MASKED_FIELD));
       }
     } else {
-      const masked = maskCommandForDisplay(node.text);
+      const masked = maskCommandForDisplay(node.text, { open: !node.complete });
       if (masked !== node.text) put(JSON.stringify(masked));
     }
-  } else if (node.text && node.text !== "null") {
+  } else if (node.text && !/^(null|true|false)$/.test(node.text)) {
     if (secret) put(JSON.stringify(MASKED_FIELD));
     else {
       const masked = maskCommandForDisplay(node.text);
@@ -199,7 +271,7 @@ export function maskJsonTextForDisplay(raw: string): string {
   const found: Replacement[] = [];
   let values = 0;
   while (!reader.done()) {
-    replacements(reader.value(0), false, found);
+    replacements(reader.value(0), false, undefined, found);
     values++;
     reader.skip(true);
   }

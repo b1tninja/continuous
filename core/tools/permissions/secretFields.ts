@@ -1,3 +1,4 @@
+import { scanText } from "../../util/secretScan";
 import { isSecretName } from "../../util/secretScan/secretNames";
 
 /**
@@ -26,7 +27,15 @@ import { isSecretName } from "../../util/secretScan/secretNames";
  * - A name written as an environment variable (`AWS_SECRET_ACCESS_KEY`) is
  *   also checked against the environment's list (`isSecretName`). `PWD`, the
  *   current directory, is not a secret.
+ * - A name that is only `key`, `keys`, `pwd`, `auth`, `session(s)` or
+ *   `cookie(s)` says too little: a key press, an object key, a session name
+ *   or a working directory is what the person is approving. Its value is
+ *   hidden only when the value itself looks like a credential.
  */
+
+const GENERIC = new Set(
+  "key keys pwd auth session sessions cookie cookies".split(" "),
+);
 
 const QUALIFIERS = new Set(
   (
@@ -84,7 +93,52 @@ function isNumeric(value: unknown): boolean {
   );
 }
 
-/** `value` matters only for a bare `tokens`. */
+/** The name's words, without the trailing ones that only say how it is written. */
+function meaningfulWords(name: string): string[] {
+  const all = words(name);
+  while (all.length > 1 && QUALIFIERS.has(all[all.length - 1])) all.pop();
+  return all;
+}
+
+/** The bare generic word a name is (`Key`, `session`), if it is one. */
+export function genericSecretName(name: string): string | undefined {
+  const all = meaningfulWords(name.slice(name.lastIndexOf(".") + 1));
+  return all.length === 1 && GENERIC.has(all[0]) ? all[0] : undefined;
+}
+
+/**
+ * Whether a value under a bare generic name is a credential by its own looks.
+ * The shapes the shared masker knows are hidden wherever they are; this adds
+ * opaque strings, and the forms particular to a name.
+ */
+export function looksLikeCredential(generic: string, value: string): boolean {
+  const v = value.trim();
+  if (!v || v.startsWith("\u00abmasked:")) return false;
+  // `pwd` is a directory or a password
+  if (generic === "pwd") return !/^[~.$%]|[\\/]/.test(v);
+  if (scanText(v, "at-rest").length > 0) return true;
+  if (/^(bearer|basic|token|digest)\s+\S{6,}/i.test(v)) return true;
+  if (generic === "auth" && /^[^\s:/]+:[^\s/]{4,}$/.test(v)) return true;
+  if (generic.startsWith("cookie") && /^[^\s=;]+=[^\s;]{4,}/.test(v)) {
+    return true;
+  }
+  if (/\s/.test(v)) return false;
+  // A session or cookie that is a UUID identifies a signed-in person
+  if (/^(session|cookie|auth)/.test(generic) && /^[0-9a-f-]{32,}$/i.test(v)) {
+    return true;
+  }
+  // Letters and digits run together, unbroken by what joins words and paths
+  return v
+    .split(/[\\/.:_\-,@|=?&#*]+/)
+    .some(
+      (part) => part.length >= 16 && /[a-z]/i.test(part) && /\d/.test(part),
+    );
+}
+
+/**
+ * `value` matters for a bare `tokens` and for a bare generic name. Without
+ * one, the name alone is judged.
+ */
 export function isSecretFieldName(name: string, value?: unknown): boolean {
   if (!name || name === "PWD") return false;
   if (name.includes(".")) {
@@ -92,12 +146,15 @@ export function isSecretFieldName(name: string, value?: unknown): boolean {
   }
   if (/^[A-Z][A-Z0-9_]*$/.test(name) && isSecretName(name)) return true;
 
-  const all = words(name);
-  if (/connection_?string$/.test(all.join("_"))) return true;
-  while (all.length > 1 && QUALIFIERS.has(all[all.length - 1])) all.pop();
+  if (/connection_?string$/.test(words(name).join("_"))) return true;
+  const all = meaningfulWords(name);
   const last = all[all.length - 1];
   if (!last) return false;
   const prev = all[all.length - 2];
+  if (prev === undefined && GENERIC.has(last)) {
+    if (value === undefined) return true;
+    return typeof value === "string" && looksLikeCredential(last, value);
+  }
   const counted = all.slice(0, -1).some((w) => COUNT_WORDS.has(w));
 
   if (last.endsWith("tokens")) {
@@ -133,7 +190,12 @@ export function secretMembers(
   const label = isRecordOfOne
     ? members.find(([k, v]) => LABELS.includes(k) && typeof v === "string")
     : undefined;
-  const labelled = !!label && isSecretFieldName(label[1] as string);
+  const labelled =
+    !!label &&
+    isSecretFieldName(
+      label[1] as string,
+      members.find(([k]) => VALUES.includes(k))?.[1],
+    );
   return members.map(([name, value]) => {
     if (label && LABELS.includes(name)) return false;
     if (labelled && VALUES.includes(name)) return true;
@@ -156,7 +218,7 @@ export function secretItems(items: readonly unknown[]): boolean[] {
     const flag = /^--?([A-Za-z][\w-]*)$/.exec(before);
     return (
       !!flag &&
-      isSecretFieldName(flag[1]) &&
+      isSecretFieldName(flag[1], item) &&
       !(typeof item === "string" && item.startsWith("-"))
     );
   });

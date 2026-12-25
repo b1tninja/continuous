@@ -299,6 +299,21 @@ describe("an entry of the actions line, by state", () => {
     const query = text(call("grep_search", { query: `Bearer ${SECRET}` }))!;
     expect(query).not.toContain(SECRET);
   });
+
+  it("writes out hidden characters in the object", () => {
+    const line = text(
+      call("run_terminal_command", { command: "rm \u202Egnp.exe" }),
+    )!;
+    expect(line).not.toContain("\u202E");
+    expect(line).toContain("⟦U+202E⟧");
+  });
+
+  it("hides a secret whose quote closes on a later line", () => {
+    const line = text(
+      call("run_terminal_command", { command: 'API_KEY="zq7one\nzq7two" x' }),
+    )!;
+    expect(line).not.toContain("zq7");
+  });
 });
 
 describe("selectCurrentActions", () => {
