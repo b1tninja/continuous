@@ -12,7 +12,11 @@ import {
 
 import { logger } from "../util/logger.js";
 
-import { toolCallOptions } from "./mcpDeadlines.js";
+import {
+  isRequestTimeout,
+  toolCallOptions,
+  toolCallTimeoutError,
+} from "./mcpDeadlines.js";
 
 /** Call a tool. The limit does not run while a form of this server waits for the person. */
 export function callToolPausingForForms(
@@ -42,14 +46,19 @@ export function callToolCounted(
   health: McpHealthRecorder,
   ...call: Parameters<typeof callToolPausingForForms>
 ) {
+  const [, server, name, , config] = call;
+  // Counted first, by the error's code; then said in words
   return countMcpCall(
     health,
     () => callToolPausingForForms(...call),
     (answer) => (answer as { isError?: unknown })?.isError === true,
     Date.now,
-    // The tool's name: callToolPausingForForms(client, server, name, ...)
-    call[2],
-  );
+    name,
+  ).catch((error) => {
+    throw isRequestTimeout(error)
+      ? toolCallTimeoutError(server, name, config)
+      : error;
+  });
 }
 
 /** Let the client answer `elicitation/create`, and say so in the log when it cannot. */
