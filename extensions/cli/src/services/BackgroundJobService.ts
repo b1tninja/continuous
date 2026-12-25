@@ -295,8 +295,8 @@ export class BackgroundJobService {
     });
   }
 
-  private notifyEnded(jobId: string): void {
-    const ended = this.jobs.get(jobId);
+  private notifyEnded(jobId: string, announce = true): void {
+    const ended = announce ? this.jobs.get(jobId) : undefined;
     if (ended) {
       for (const listener of [...this.endedListeners]) {
         try {
@@ -330,6 +330,10 @@ export class BackgroundJobService {
     return this.getRunningJobs().length;
   }
 
+  /**
+   * Ends every job because cn is exiting. No end listener runs: nobody stopped
+   * them by choice, and there is no one left to ring, notify or wake.
+   */
   killAllJobs(): void {
     for (const [jobId, process] of this.processes) {
       process.kill();
@@ -337,7 +341,7 @@ export class BackgroundJobService {
       if (job) {
         job.status = "cancelled";
         job.endTime = new Date();
-        this.notifyEnded(jobId);
+        this.notifyEnded(jobId, false);
       }
     }
     this.processes.clear();

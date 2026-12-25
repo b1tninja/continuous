@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BackgroundJobService } from "./BackgroundJobService.js";
@@ -63,5 +65,19 @@ describe("BackgroundJobService: endings are announced and described", () => {
     for (let i = 0; i < 5; i++) expect(message).toContain(`watch ${i}`);
     expect(message).toMatch(/wait_seconds|\/jobs/);
     expect(message).not.toMatch(/try again/i);
+  });
+
+  it("announces nothing for the jobs killed as cn exits, and still releases waits", async () => {
+    const listener = vi.fn();
+    service.onEnded(listener);
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    const job = service.createJobWithProcess("npm run dev", child as never)!;
+    const waited = service.waitForJob(job.id, 10_000);
+    service.killAllJobs();
+    expect(child.kill).toHaveBeenCalled();
+    expect(job.status).toBe("cancelled");
+    await expect(waited).resolves.toBe(true);
+    child.emit("close", null, "SIGTERM");
+    expect(listener).not.toHaveBeenCalled();
   });
 });
