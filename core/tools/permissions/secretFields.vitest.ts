@@ -144,7 +144,7 @@ const HIDDEN: [string, unknown, string[]][] = [
     { credentials: { value: "zq7child", user: "zq7user" } },
     ["zq7child", "zq7user"],
   ],
-  ["a deep child", { auth: { a: [{ b: "zq7deep" }] } }, ["zq7deep"]],
+  ["a deep child", { credentials: { a: [{ b: "zq7deep" }] } }, ["zq7deep"]],
   ["an env object", { env: { DB_PASSWORD: "zq7envpw" }, x: 1 }, ["zq7envpw"]],
   [
     "a name/value header",
@@ -229,9 +229,9 @@ describe("maskNamedForDisplay", () => {
 
   it("keeps the shape and the names under a secret", () => {
     expect(
-      maskNamedForDisplay({ credentials: { id: 1, list: [true, null] } }),
+      maskNamedForDisplay({ credentials: { id: 1, list: [7, true, null] } }),
     ).toEqual({
-      credentials: { id: MASKED_FIELD, list: [MASKED_FIELD, null] },
+      credentials: { id: MASKED_FIELD, list: [MASKED_FIELD, true, null] },
     });
   });
 });
@@ -301,6 +301,6 @@ describe("a command that is still arriving", () => {
     'tool --password "zq7open',
     "curl -H 'Authorization: Bearer zq7open",
   ])("hides %s", (command) => {
-    expect(maskCommandForDisplay(command)).not.toContain("zq7");
+    expect(maskCommandForDisplay(command, { open: true })).not.toContain("zq7");
   });
 });

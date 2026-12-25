@@ -30,6 +30,32 @@ describe("ToolArgsDetail", () => {
     expect(out).not.toContain(FAKE);
   });
 
+  it("shows ordinary values under bare generic names", () => {
+    const out = frameOf(
+      <ToolArgsDetail
+        toolArgs={{
+          key: "prod/users",
+          keys: ["ctrl", "c"],
+          pwd: "/home/ada/project",
+          session: "main",
+          auth: "none",
+          cookie: "consent",
+        }}
+      />,
+    );
+    for (const value of [
+      "prod/users",
+      "ctrl",
+      "/home/ada/project",
+      "main",
+      "none",
+      "consent",
+    ]) {
+      expect(out).toContain(value);
+    }
+    expect(out).not.toContain("masked");
+  });
+
   it("hides a value under a secret-named key, whatever its shape", () => {
     const out = frameOf(
       <ToolArgsDetail toolArgs={{ password: "hunter2", note: "plain" }} />,

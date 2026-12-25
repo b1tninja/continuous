@@ -1,6 +1,7 @@
 import type { ToolCallState } from "core";
 import { maskJsonTextForDisplay } from "core/tools/permissions/displayJsonText";
 import { maskNamedForDisplay } from "core/tools/permissions/displayMask";
+import { revealHidden } from "core/util/hiddenCharacters";
 import { incrementalParseJson } from "core/util/incrementalParseJson";
 
 /**
@@ -8,8 +9,9 @@ import { incrementalParseJson } from "core/util/incrementalParseJson";
  * with its value, what has arrived of them while the call streams, the text
  * exactly as the model sent it, and what the tool ran with where that
  * differs. Every string here is masked for display
- * (core/tools/permissions/displayMask.ts), so the view and its Copy button
- * show the same thing and neither shows a credential.
+ * (core/tools/permissions/displayMask.ts) and has its hidden and bidirectional
+ * characters written out (core/util/hiddenCharacters.ts), so the view and its
+ * Copy button show the same thing.
  */
 
 /** How far the raw argument text has got; see `readArgumentArrival`. */
@@ -133,10 +135,17 @@ type CallForArguments = Pick<
   "toolCall" | "parsedArgs" | "processedArgs" | "status" | "sentArguments"
 >;
 
+const shownText = (text: string) => revealHidden(text).text;
+
 /** `value` is already masked: see `describeArguments`. */
 function entry(name: string, value: unknown, arriving = false): ArgumentEntry {
   if (typeof value === "string") {
-    return { name, text: value, isText: true, arriving };
+    return {
+      name: shownText(name),
+      text: shownText(value),
+      isText: true,
+      arriving,
+    };
   }
   let text: string;
   try {
@@ -144,7 +153,12 @@ function entry(name: string, value: unknown, arriving = false): ArgumentEntry {
   } catch {
     text = String(value);
   }
-  return { name, text, isText: false, arriving };
+  return {
+    name: shownText(name),
+    text: shownText(text),
+    isText: false,
+    arriving,
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -170,16 +184,28 @@ export function describeArguments(call: CallForArguments): ArgumentsView {
   const sentValue: unknown =
     rawText.trim() === "" ? {} : incrementalParseJson(rawText)[1];
 
+  // A value that stops part-way may have opened a quote and not closed it
+  const maskEntry = (name: string, value: unknown) =>
+    name === arrival.arrivingKey && isRecord(sentValue)
+      ? maskNamedForDisplay({ [name]: sentValue[name] }, "", { open: true })[
+          name
+        ]
+      : value;
+
   const sent: ArgumentEntry[] = isRecord(sentValue)
     ? // Masked as one object, so that a name beside a value counts
       Object.entries(maskNamedForDisplay(sentValue)).map(([name, value]) =>
-        entry(name, value, streaming && name === arrival.arrivingKey),
+        entry(
+          name,
+          maskEntry(name, value),
+          streaming && name === arrival.arrivingKey,
+        ),
       )
     : // Arguments that are not an object: one value without a name
       [
         entry(
           "",
-          maskNamedForDisplay(sentValue),
+          maskNamedForDisplay(sentValue, "", { open: arrival.truncated }),
           streaming && arrival.truncated,
         ),
       ];
@@ -219,7 +245,8 @@ export function describeArguments(call: CallForArguments): ArgumentsView {
     }
   }
 
-  return { state, raw: maskJsonTextForDisplay(rawText), sent, used };
+  const raw = shownText(maskJsonTextForDisplay(rawText));
+  return { state, raw, sent, used };
 }
 
 function entriesText(entries: ArgumentEntry[]): string {

@@ -361,3 +361,39 @@ describe("secrets under common names", () => {
     }
   });
 });
+
+describe("hidden characters in the arguments", () => {
+  const raw = JSON.stringify({
+    command: "rm \u202Egnp.exe\u200B",
+    ["na\u200Bme"]: { a: "\u202E" },
+  });
+
+  it("are written out in the values, the raw text and the copy", () => {
+    const view = describeArguments(call(raw, "done"));
+    for (const text of [
+      argumentsCopyText(view, false),
+      argumentsCopyText(view, true),
+    ]) {
+      expect(text).not.toMatch(/[\u202E\u200B]/);
+      expect(text).toContain("⟦U+202E⟧");
+      expect(text).toContain("⟦U+200B⟧");
+    }
+    expect(view.sent[0].text).toBe("rm ⟦U+202E⟧gnp.exe⟦U+200B⟧");
+    expect(view.sent[1].name).toBe("na⟦U+200B⟧me");
+  });
+});
+
+describe("a quote left open in an argument", () => {
+  const command = `echo "--password 'x" ; rm -rf ~`;
+
+  it("hides nothing of a whole command", () => {
+    const view = describeArguments(call(JSON.stringify({ command }), "done"));
+    expect(view.sent[0].text).toBe(command);
+  });
+
+  it("hides a secret whose closing quote is still to come", () => {
+    const view = describeArguments(call('{"command":"API_KEY=\\"zq7open'));
+    expect(argumentsCopyText(view, false)).not.toContain("zq7");
+    expect(argumentsCopyText(view, true)).not.toContain("zq7");
+  });
+});

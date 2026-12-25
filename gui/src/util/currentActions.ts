@@ -1,6 +1,7 @@
 import type { ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import { maskArgsForDisplay } from "core/tools/permissions/displayMask";
+import { revealHidden } from "core/util/hiddenCharacters";
 import type { RootState } from "../redux/store";
 import type { ToolCheckStep } from "../redux/thunks/toolCheck";
 import {
@@ -248,7 +249,7 @@ export function actionEntry(
     kind,
     icon: call.tool?.toolCallIcon ?? words.icon,
     state,
-    text: parts.join(ACTION_TEXT.separator),
+    text: revealHidden(parts.join(ACTION_TEXT.separator)).text,
   };
 }
 

@@ -212,11 +212,12 @@ export function toolCallProgress(
     // Partial JSON gives a string cut anywhere; the value is whole once its
     // closing quote has arrived
     if (key === arrivingKey) break;
-    const firstLine = value.trim().split("\n")[0];
-    const masked =
+    // Masked whole, then cut: a quoted secret may close on a later line
+    const shown =
       key === "command"
-        ? maskCommandForDisplay(firstLine)
-        : maskArgsForDisplay(firstLine);
+        ? maskCommandForDisplay(value.trim())
+        : maskArgsForDisplay(value.trim());
+    const masked = shown.split("\n")[0];
     target = masked.length > 80 ? `${masked.slice(0, 79)}…` : masked;
     break;
   }

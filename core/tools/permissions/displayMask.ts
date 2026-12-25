@@ -1,6 +1,12 @@
-import { maskText } from "./audit/mask";
+import { maskText, type MaskOptions } from "./audit/mask";
 import { maskAssignmentValues } from "./envMask";
-import { secretItems, secretMembers, isSecretFieldName } from "./secretFields";
+import {
+  genericSecretName,
+  isSecretFieldName,
+  looksLikeCredential,
+  secretItems,
+  secretMembers,
+} from "./secretFields";
 
 /**
  * What a person is shown of a command or of a tool call's arguments, in an
@@ -14,9 +20,12 @@ import { secretItems, secretMembers, isSecretFieldName } from "./secretFields";
  * here may feed a rule, a decision, the clipboard of a copy for running, or
  * the call itself. Idempotent, and pure, so the GUI bundles it.
  */
-export function maskCommandForDisplay(text: string): string {
+export function maskCommandForDisplay(
+  text: string,
+  options?: MaskOptions,
+): string {
   if (!text) return text;
-  return maskText(maskAssignmentValues(text)).text;
+  return maskText(maskAssignmentValues(text), options).text;
 }
 
 const CACHE = new Map<string, string>();
@@ -55,39 +64,62 @@ export function maskArgsForDisplay<T>(value: T): T {
 /** What stands for the value of an argument whose name says it is a secret. */
 export const MASKED_FIELD = "«masked:secret-field»";
 
-/** A leaf of a secret field: hidden whatever it is; nothing to show stays. */
+/**
+ * A leaf of a secret field: hidden, a number too. Nothing to show stays, and
+ * so does a boolean, which is never a credential.
+ */
 function hidden(value: unknown): unknown {
   if (value === null || value === undefined || value === "") return value;
+  if (typeof value === "boolean") return value;
   if (typeof value === "string" && value.startsWith("\u00abmasked:"))
     return value;
   return MASKED_FIELD;
 }
 
-function walk(value: unknown, secret: boolean): unknown {
+/** `generic` is the bare name (`key`, `session`) the value sits under. */
+function walk(
+  value: unknown,
+  secret: boolean,
+  generic: string | undefined,
+  options: MaskOptions | undefined,
+): unknown {
   if (Array.isArray(value)) {
     const flags = secretItems(value);
-    return value.map((v, i) => walk(v, secret || flags[i]));
+    return value.map((v, i) => walk(v, secret || flags[i], generic, options));
   }
   if (value && typeof value === "object") {
     const members = Object.entries(value as Record<string, unknown>);
     const flags = secretMembers(members);
     // fromEntries defines the property, so a field named __proto__ stays one
     return Object.fromEntries(
-      members.map(([k, v], i) => [k, walk(v, secret || flags[i])]),
+      members.map(([k, v], i) => [
+        k,
+        walk(v, secret || flags[i], genericSecretName(k) ?? generic, options),
+      ]),
     );
   }
   if (secret) return hidden(value);
-  return typeof value === "string" ? cached(value) : value;
+  if (typeof value !== "string") return value;
+  if (generic && looksLikeCredential(generic, value)) return hidden(value);
+  return options?.open ? maskCommandForDisplay(value, options) : cached(value);
 }
 
 /**
  * What a person is shown of a tool call's arguments: `maskArgsForDisplay`,
  * also hiding everything under a name that says it is a secret
- * (`secretFields.ts`): strings, numbers, booleans, and every leaf of an object
- * or a list. The shape and the names are kept. Every surface that shows
- * arguments goes through this one, or through `maskJsonTextForDisplay` for
- * their text.
+ * (`secretFields.ts`): strings, numbers, and every leaf of an object or a
+ * list. The shape and the names are kept. Every view a person reads goes
+ * through this one, or through `maskJsonTextForDisplay` for their text.
  */
-export function maskNamedForDisplay<T>(value: T, name = ""): T {
-  return walk(value, isSecretFieldName(name, value)) as T;
+export function maskNamedForDisplay<T>(
+  value: T,
+  name = "",
+  options?: MaskOptions,
+): T {
+  return walk(
+    value,
+    isSecretFieldName(name, value),
+    genericSecretName(name),
+    options,
+  ) as T;
 }
