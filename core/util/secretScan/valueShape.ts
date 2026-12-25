@@ -88,13 +88,21 @@ const STRONG_NAME_MIN_CLASSES = 3;
 /**
  * Whether `value`, found after `name`, has the shape of a generated secret.
  * `name` is the text before the value (the variable name and delimiter).
+ * `secretFile` says the text is a `.env` or credential file: there every
+ * assigned name is judged like a password, secret or token name, because the
+ * file itself says what its values are. The shape tests that reject code,
+ * paths, URLs, identifiers and digests apply first either way.
  */
-export function plausibleAssignedSecret(value: string, name = ""): boolean {
+export function plausibleAssignedSecret(
+  value: string,
+  name = "",
+  secretFile = false,
+): boolean {
   if (looksLikeCodeOrReference(value)) return false;
   if (looksLikePath(value) || value.includes("://")) return false;
   if (looksLikeIdentifierOrId(value)) return false;
   if (isHexDigest(value) && DIGEST_NAME.test(name)) return false;
-  if (STRONG_NAME.test(name)) {
+  if (secretFile || STRONG_NAME.test(name)) {
     return (
       value.length >= WEAK_NAME_MIN_LENGTH ||
       characterClasses(value) >= STRONG_NAME_MIN_CLASSES

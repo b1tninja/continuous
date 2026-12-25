@@ -15,7 +15,7 @@
  */
 import { GLOBAL_ALLOWLIST, isAllowed, shannonEntropy } from "./heuristics";
 import { PROVIDER_RULES } from "./rules";
-import { CONTEXTUAL_RULES } from "./rulesContextual";
+import { CONTEXTUAL_RULES, isSecretFilePath } from "./rulesContextual";
 import { sha256Hex } from "./sha256";
 import type {
   ScanOptions,
@@ -33,6 +33,28 @@ export const DEFAULT_RULES: readonly SecretRule[] = [
 export const DEFAULT_ALLOW_MARKER = "secretscan:allow";
 
 const RANK: Record<SecretConfidence, number> = { high: 3, medium: 2, low: 1 };
+
+/** One step up: what a name-based finding is worth in a `.env` or credential file. */
+const RAISED: Record<SecretConfidence, SecretConfidence> = {
+  low: "medium",
+  medium: "high",
+  high: "high",
+};
+
+/**
+ * The confidence of a rule's finding. A contextual or entropy rule guesses by
+ * the name next to the value, and in a file that exists to hold secrets that
+ * guess is right more often, so it counts one step higher. A structural rule
+ * does not depend on the file. Which rules run is decided by the rule's own
+ * confidence (`ruleAppliesTo`), so this never widens the outbound profile.
+ */
+function findingConfidence(
+  rule: SecretRule,
+  secretFile: boolean,
+): SecretConfidence {
+  if (!secretFile || rule.class === "structural") return rule.confidence;
+  return RAISED[rule.confidence];
+}
 
 /** Whether a rule runs under a profile. */
 export function ruleAppliesTo(
@@ -114,13 +136,16 @@ function acceptedValue(
   rule: SecretRule,
   value: string | undefined,
   context: string,
+  secretFile: boolean,
 ): string | undefined {
   if (!value) return undefined;
   if (isAllowed(value, GLOBAL_ALLOWLIST, rule.allowlist)) return undefined;
   if (rule.entropy !== undefined && shannonEntropy(value) < rule.entropy) {
     return undefined;
   }
-  if (rule.validate && !rule.validate(value, context)) return undefined;
+  if (rule.validate && !rule.validate(value, context, { secretFile })) {
+    return undefined;
+  }
   return value;
 }
 
@@ -134,6 +159,8 @@ function runRule(
   }
   const path = ctx.options.path?.split(String.fromCharCode(92)).join("/");
   if (path && rule.skipPaths?.some((re) => re.test(path))) return [];
+  const secretFile = path ? isSecretFilePath(path) : false;
+  const confidence = findingConfidence(rule, secretFile);
   const action =
     profile === "outbound" ? (rule.outboundAction ?? "redact") : "redact";
   const out: SecretFinding[] = [];
@@ -148,6 +175,7 @@ function runRule(
       rule,
       m[group],
       ctx.text.slice(m.index, span[0]),
+      secretFile,
     );
     if (value === undefined) continue;
     const fingerprint = fingerprintOf(value, ctx.salt);
@@ -159,7 +187,7 @@ function runRule(
       class: rule.class,
       start: span[0],
       end: span[1],
-      confidence: rule.confidence,
+      confidence,
       action,
       fingerprint,
     });
