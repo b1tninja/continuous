@@ -10,6 +10,7 @@ import {
   type ActionKind,
 } from "core/tools/actionText.js";
 import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
+import { revealHidden } from "core/util/hiddenCharacters.js";
 
 /**
  * The line of `cn` that says what the agent is doing now, in the words of the
@@ -135,5 +136,5 @@ export function currentActionText(
     waiting || ended
       ? ""
       : `${ACTION_TEXT.separator}${ACTION_TEXT.argumentsKey}`;
-  return `${words.glyph} ${line}${more}${key}`;
+  return revealHidden(`${words.glyph} ${line}${more}${key}`).text;
 }

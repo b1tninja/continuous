@@ -1,5 +1,6 @@
 import type { ChatHistoryItem, ToolCallState } from "core/index.js";
 import { maskNamedForDisplay } from "core/tools/permissions/displayMask.js";
+import { revealHidden } from "core/util/hiddenCharacters.js";
 
 /** Rows the arguments take above the prompt before the rest is counted. */
 export const EXPANDED_ARGUMENT_ROWS = 16;
@@ -57,11 +58,14 @@ export function toolArgumentLines(
 ): string[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   const lines: string[] = [];
-  for (const [name, value] of Object.entries(maskNamedForDisplay(args))) {
-    const text =
+  for (const [rawName, value] of Object.entries(maskNamedForDisplay(args))) {
+    // Nothing in the model's text may drive the terminal
+    const name = revealHidden(rawName).text;
+    const text = revealHidden(
       typeof value === "string"
         ? value
-        : (JSON.stringify(value, null, 2) ?? "");
+        : (JSON.stringify(value, null, 2) ?? ""),
+    ).text.replace(/\r\n/g, "\n");
     const valueLines = text.split("\n");
     if (valueLines.length === 1) {
       lines.push(`${name}: ${text}`);
