@@ -50,10 +50,12 @@ export function WebSpotlightControl({
     const res = await ideMessenger.request("config/setWebSpotlight", {
       enabled,
     });
-    if (res.status !== "success" || !res.content.saved) {
-      setError(
-        "Not saved: this needs a local config.yaml, and none was found to edit.",
-      );
+    if (res.status !== "success") {
+      setError(`Not saved. ${res.error}`);
+      return;
+    }
+    if (!res.content.saved) {
+      setError(`Not saved. ${res.content.error}`);
       return;
     }
     await load();
@@ -81,9 +83,10 @@ export function WebSpotlightControl({
           <span className="block opacity-75">
             Text from a fetched web page or a web search goes to the model
             between random markers, with a note that it is data and not
-            instructions. It costs about 150 tokens for each call, and lowers
-            the chance that a page steers the agent without ruling it out. MCP
-            results, @url and @docs are not marked.
+            instructions. It costs about 170 tokens for a fetched page and about
+            400 for a search with five results, and lowers the chance that a
+            page steers the agent without ruling it out. MCP results, @url and
+            @docs are not marked.
           </span>
         </span>
       </label>

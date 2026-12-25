@@ -46,6 +46,20 @@ describe("WebSpotlightControl", () => {
     );
   });
 
+  it("shows why a save failed, and leaves the box as it was", async () => {
+    const { set } = await setup({ enabled: true, source: "default" });
+    set.mockResolvedValueOnce({
+      saved: false,
+      error: "Not editing config.yaml: bad indentation. Correct the file.",
+    } as any);
+    const box = screen.getByRole("checkbox") as HTMLInputElement;
+    await act(async () => void fireEvent.click(box));
+    expect(screen.getByTestId("web-spotlight").textContent).toContain(
+      "Not saved. Not editing config.yaml: bad indentation. Correct the file.",
+    );
+    expect(box.checked).toBe(true);
+  });
+
   it("cannot be changed here when another configuration turned it on", async () => {
     await setup({ enabled: true, source: "assistant-config" });
     expect((screen.getByRole("checkbox") as HTMLInputElement).disabled).toBe(

@@ -1853,13 +1853,13 @@ export class Core {
     on("config/getWebSpotlight", async () => getWebSpotlightStatus());
 
     on("config/setWebSpotlight", async (msg) => {
-      const saved = saveUserWebSpotlight(msg.data.enabled);
-      if (saved) {
+      const result = saveUserWebSpotlight(msg.data.enabled);
+      if (result.saved) {
         await this.configHandler.reloadConfig(
           "Web spotlight changed (config/setWebSpotlight message)",
         );
       }
-      return { saved };
+      return result;
     });
 
     on("config/setTerminalEnvironment", async (msg) => {

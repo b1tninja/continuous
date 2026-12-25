@@ -1,17 +1,17 @@
 import type { ContextItem, ToolExtras } from "../..";
 import { createSpotlight, type Spotlight } from "../permissions/spotlight";
 import { getUrlContextItems } from "../../context/providers/URLContextProvider";
-import { TRUNCATION_ITEM_NAME } from "../../util/fetchedText";
+import {
+  isToolNotice,
+  TRUNCATION_ITEM_NAME,
+  toolNotice,
+} from "../../util/fetchedText";
 import {
   browserToolCandidate,
   findBrowserTool,
 } from "../../util/web/browserTools";
 import { getWebConfig } from "../../util/webConfig";
-import {
-  OUTCOME_ITEM_NAME,
-  outcomeItem,
-  WebOutcomeError,
-} from "../../util/web/fetchOutcome";
+import { outcomeItem, WebOutcomeError } from "../../util/web/fetchOutcome";
 import type { BrowserTail } from "../../util/web/outcomes";
 import { getStringArg } from "../parseArgs";
 import { hostTrusted } from "../permissions/askProtections";
@@ -99,17 +99,19 @@ export const fetchUrlContentImpl = async (
   // (`partialOutcome`: first window, outline and a content-store id), replacing
   // this cut and its warning.
   if (truncatedUrls.length > 0) {
-    processedItems.push({
-      name: TRUNCATION_ITEM_NAME,
-      description: "",
-      // The warning is outside the markers, so it names the address asked
-      // for, not the one a redirect chose
-      content: `The content from ${mark ? url : truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
-    });
+    processedItems.push(
+      toolNotice({
+        name: TRUNCATION_ITEM_NAME,
+        description: "",
+        // The warning is outside the markers, so it names the address asked
+        // for, not the one a redirect chose
+        content: `The content from ${mark ? url : truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
+      }),
+    );
   }
 
   const withStatus = processedItems.map((item) =>
-    item.name === TRUNCATION_ITEM_NAME
+    isToolNotice(item)
       ? item
       : {
           ...item,
@@ -153,8 +155,8 @@ let session: Spotlight | undefined;
  * sentence that explains them ahead of the first. The page's title and URL
  * go inside the markers too: the title is the page's own text, and a URL
  * that came back from a redirect or a search result is not the model's. The
- * item's own name then no longer carries page text. Items that are not page
- * text (the truncation warning) are left as they are. `itemName` is the name
+ * item's own name then no longer carries page text. The tool's own notices
+ * (`toolNotice`, such as the truncation warning) are left as they are. `itemName` is the name
  * the wrapped items get ("Fetched web page" for a page; the search tool names
  * its results).
  */
@@ -166,9 +168,7 @@ export function spotlightItems(
 ): ContextItem[] {
   let explained = false;
   return items.map((item) => {
-    if (item.name === TRUNCATION_ITEM_NAME || item.name === OUTCOME_ITEM_NAME) {
-      return item;
-    }
+    if (isToolNotice(item)) return item;
     const header = [
       item.name ? `title: ${item.name}` : "",
       item.description ? `url: ${item.description}` : "",

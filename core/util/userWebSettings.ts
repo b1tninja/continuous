@@ -1,5 +1,6 @@
 import type { ConfigYaml } from "@continuedev/config-yaml";
-import { editConfigFile } from "./paths";
+import * as fs from "node:fs";
+import { editConfigYamlFile, getConfigYamlPath } from "./paths";
 import { getWebConfig, type WebSettingSource } from "./webConfig";
 
 /** What the settings page shows for `web.spotlight`. */
@@ -32,16 +33,40 @@ export function applyWebSpotlight(
   return next as ConfigYaml;
 }
 
-/** Write to the person's main config.yaml, keeping comments. False when there is none. */
-export function saveUserWebSpotlight(enabled: boolean): boolean {
-  let saved = false;
-  editConfigFile(
-    (c) => c,
-    (config) => {
-      saved = true;
-      return applyWebSpotlight(config, enabled);
-    },
-    "main",
-  );
-  return saved;
+/** Whether the value was written, and if not, why and what to change. */
+export interface WebSpotlightSave {
+  saved: boolean;
+  error?: string;
+}
+
+/** Write to the person's main config.yaml, keeping comments. */
+export function saveUserWebSpotlight(enabled: boolean): WebSpotlightSave {
+  try {
+    const file = getConfigYamlPath();
+    // Absent only beside a config.json, which has no `web` section
+    if (!fs.existsSync(file)) {
+      return {
+        saved: false,
+        error: `There is only a config.json, which cannot hold this setting. Move your settings to ${file}, then change the switch.`,
+      };
+    }
+    const result = editConfigYamlFile(file, (config) =>
+      applyWebSpotlight(config, enabled),
+    );
+    if (result.ok) return { saved: true };
+    const fix =
+      result.cause === undefined
+        ? "Correct the file"
+        : "Make the file readable and writable, or close the program holding it";
+    return {
+      saved: false,
+      error: `${result.error}. ${fix}, then change the switch.`,
+    };
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    return {
+      saved: false,
+      error: `Could not open config.yaml: ${reason}. Make the file readable, then change the switch.`,
+    };
+  }
 }

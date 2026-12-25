@@ -134,12 +134,20 @@ export async function fetchWithOutcome(args: {
   console.error = () => {};
   try {
     // The core implementation marks the page as untrusted (`web.spotlight`).
-    // The CLI's own cap goes to it, so it cuts the page and not a marker.
+    // The CLI's own cap goes to it, so it cuts the page and not a marker; the
+    // note that it cut goes after the items, outside the markers.
     const maxChars = getFetchMaxChars();
+    let cut = 0;
     const contextItems = await fetchUrlContentImpl(
       { url },
       { fetch: guardedToolFetch(loadedConfig()) } as ToolExtras,
-      (page) => truncateOutputFromEnd(page, maxChars, "fetched content").output,
+      (page) => {
+        const { output, wasTruncated } = truncateOutputFromEnd(page, maxChars);
+        if (!wasTruncated) return page;
+        const kept = output.slice(0, output.lastIndexOf("\n\n("));
+        cut += page.length - kept.length;
+        return kept;
+      },
     );
 
     if (contextItems.length === 0) {
@@ -150,10 +158,9 @@ export async function fetchWithOutcome(args: {
     }
 
     // Format the results for CLI display
-    const combinedContent = contextItems
-      .filter((item: ContextItem) => item.name !== "Truncation warning")
-      .map((item: ContextItem) => item.content)
-      .join("\n\n");
+    const parts = contextItems.map((item: ContextItem) => item.content);
+    if (cut > 0) parts.push(`(${cut} characters of fetched content truncated)`);
+    const combinedContent = parts.join("\n\n");
     const status =
       contextItems.find((item: ContextItem) => item.status)?.status ?? "ok";
 

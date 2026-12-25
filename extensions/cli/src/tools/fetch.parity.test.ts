@@ -292,10 +292,11 @@ describe("fetched pages are marked as untrusted", () => {
     expect(await fetchPage()).toMatch(/<<untrusted-/);
   });
 
-  it("the CLI's output cap cuts the page and keeps the closing marker", async () => {
+  it("the CLI's output cap cuts the page and says so outside the markers", async () => {
     vi.stubEnv("CONTINUE_CLI_FETCH_MAX_OUTPUT_LENGTH", "20");
     const out = await fetchPage();
-    expect(out).toContain("characters of fetched content truncated)");
-    expect(out).toMatch(/\nuntrusted-[0-9a-f]{32}>>$/);
+    expect(out).toMatch(
+      /\nuntrusted-[0-9a-f]{32}>>\n\n\(\d+ characters of fetched content truncated\)$/,
+    );
   });
 });

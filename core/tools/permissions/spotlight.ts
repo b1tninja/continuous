@@ -7,9 +7,9 @@
  *
  * Wired into two tools: `fetch_url_content` wraps the page text and
  * `search_web` wraps each result
- * (`core/tools/implementations/fetchUrlContent.ts`, `searchWeb.ts`), in the
- * editor and the CLI. On by default; `web.spotlight: false` in the person's
- * own config.yaml turns it off. MCP results, `@url` and `@docs` are not
+ * (`core/tools/implementations/fetchUrlContent.ts`, `searchWeb.ts`). The CLI's
+ * `Fetch` goes through the first; it has no web search tool. On by default;
+ * `web.spotlight: false` in the person's own config.yaml turns it off. MCP results, `@url` and `@docs` are not
  * wrapped.
  *
  * Pure: the only environment it touches is the random source, which a caller

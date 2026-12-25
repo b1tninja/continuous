@@ -50,7 +50,7 @@ describe("fetchTool", () => {
     );
   });
 
-  it("should filter out truncation warnings from core implementation", async () => {
+  it("keeps the truncation warning of the core implementation", async () => {
     const mockContextItems: ContextItem[] = [
       {
         name: "Long Page",
@@ -70,8 +70,12 @@ describe("fetchTool", () => {
 
     const result = await fetchTool.run({ url: "https://example.com" });
 
-    // Truncation warnings are filtered out - only the main content is returned
-    expect(result).toBe("This is the main content that was truncated.");
+    // It is the only signal that the page was cut when the CLI's own cap,
+    // the same size by default, has nothing left to cut
+    expect(result).toBe(
+      "This is the main content that was truncated.\n\n" +
+        "The content from https://example.com was truncated because it exceeded the 20000 character limit.",
+    );
   });
 
   it("should handle multiple content items", async () => {
