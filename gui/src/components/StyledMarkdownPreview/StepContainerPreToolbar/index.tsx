@@ -19,6 +19,8 @@ import { isTerminalCodeBlock } from "../utils";
 import { ApplyActions } from "./ApplyActions";
 import { CollapsibleContainer } from "./CollapsibleContainer";
 import { CopyButton } from "./CopyButton";
+import { CardPatchContext } from "./cardPatch";
+import { CopyPatchButton } from "./CopyPatchButton";
 import { CreateFileButton } from "./CreateFileButton";
 import { FileInfo } from "./FileInfo";
 import { InsertButton } from "./InsertButton";
@@ -58,6 +60,7 @@ export function StepContainerPreToolbar({
   collapsible,
 }: StepContainerPreToolbarProps) {
   const ideMessenger = useContext(IdeMessengerContext);
+  const cardPatch = useContext(CardPatchContext);
   const history = useAppSelector((state) => state.session.history);
   const [isExpanded, setIsExpanded] = useKeptOpenState(
     `code-${codeBlockIndex}`,
@@ -328,6 +331,7 @@ export function StepContainerPreToolbar({
             <div className="hidden items-center gap-2.5 xs:flex">
               <InsertButton onInsert={onClickInsertAtCursor} />
               <CopyButton text={codeBlockContent} />
+              {cardPatch && <CopyPatchButton file={cardPatch} />}
             </div>
           )}
 
