@@ -17,18 +17,18 @@ import {
   refreshConnectionPins,
   type PendingMcpTool,
 } from "./mcpApproval.js";
+import { McpCallGuard } from "./mcpCallGuard.js";
 import {
   connectTimeoutMs,
   McpConnectTimeoutError,
   withTimeout,
 } from "./mcpDeadlines.js";
 import {
-  attachListChangeHandlers,
-  loadList,
+  loadListsBy,
+  watchListChanges,
   type ListRunner,
 } from "./mcpListRefresh.js";
 import {
-  countToolListChange,
   firstStatus,
   heldMarks,
   isConnecting,
@@ -113,6 +113,7 @@ export class MCPService
   private isShuttingDown = false;
   private isHeadless: boolean | undefined;
   private apiKeyCache: Map<string, string> = new Map();
+  private callGuard = new McpCallGuard();
 
   getDependencies(): string[] {
     return [SERVICE_NAMES.CONFIG, SERVICE_NAMES.AUTH];
@@ -259,33 +260,6 @@ export class MCPService
       });
   }
 
-  /**
-   * The server says its tools or prompts changed: read them again, so the next
-   * request offers the new set (through the warm-cache hold).
-   */
-  private watchListChanges(client: Client, connection: ServerConnection) {
-    const name = connection.config?.name ?? "";
-    const reload = (kind: "tools" | "prompts") => async () => {
-      // Not while connecting (the first read follows), and not for a connection
-      // that has been replaced or stopped
-      if (
-        connection.status !== "connected" ||
-        this.connections.get(name) !== connection
-      ) {
-        return;
-      }
-      const counted = kind === "tools" && countToolListChange(connection);
-      await loadList(kind, connection, this.listRunner(name), "reload");
-      if (kind === "tools") await this.refreshPins(connection);
-      if (counted) counted();
-      this.updateState();
-    };
-    attachListChangeHandlers(client as never, {
-      onTools: reload("tools"),
-      onPrompts: reload("prompts"),
-    });
-  }
-
   /** The pin options of a connection: its config as the core pin code reads it. */
   private pinOptions(connection: ServerConnection) {
     return connection.config as never;
@@ -357,6 +331,7 @@ export class MCPService
 
   /** What the policy needs to know before it lets a call to this tool run. */
   public getPinChange(serverName: string, toolName: string) {
+    this.callGuard.note(serverName, toolName, this.connections.get(serverName));
     return heldMarks(this.connections.get(serverName))?.pinChanges?.get(
       toolName,
     );
@@ -378,6 +353,8 @@ export class MCPService
     const owner = toolOwner([...this.connections.values()], name, serverName);
     if (owner) {
       const ownerName = owner.config!.name;
+      // Taken before the wait: what this call was approved against
+      const approved = this.callGuard.take(ownerName, name, owner);
       // Its server is connecting again: wait for it, within a bound, until
       // `signal` aborts (core/context/mcp/mcpCallReady.ts, as in the editor)
       await waitForReconnect(this.connections, ownerName, name, signal);
@@ -386,6 +363,7 @@ export class MCPService
         if (!conn?.client) {
           throw new Error(`Client for ${ownerName} not available`);
         }
+        const mayPin = this.callGuard.check(ownerName, name, conn, approved);
         // Counted: that it ran, how it ended, how long it took. Never the
         // arguments or the result (core/context/mcp/mcpHealth.ts)
         const result = await callToolCounted(
@@ -396,7 +374,7 @@ export class MCPService
           args,
           conn.config ?? {},
         );
-        await this.recordPins(conn, name);
+        if (mayPin()) await this.recordPins(conn, name);
         return result;
       });
     }
@@ -467,6 +445,7 @@ export class MCPService
       // A server that never answers must not hold start-up: its time is
       // `connectionTimeout`, and a client that connects after that is closed.
       const waitMs = connectTimeoutMs(serverConfig);
+      const deadline = Date.now() + waitMs;
       const client = await withTimeout(
         this.getConnectedClient(serverConfig, connection),
         waitMs,
@@ -489,8 +468,10 @@ export class MCPService
       const capabilities = client.getServerCapabilities();
 
       const run = this.listRunner(serverName);
-      if (capabilities?.prompts) await loadList("prompts", connection, run);
-      if (capabilities?.tools) await loadList("tools", connection, run);
+      await loadListsBy(connection, run, capabilities, {
+        deadline,
+        ms: waitMs,
+      });
       await this.refreshPins(connection);
       // Its own lists answer from here
       connection.held = undefined;
@@ -587,7 +568,12 @@ export class MCPService
     );
     // Held from the start so a connect that times out can be stopped
     connection.client = client;
-    this.watchListChanges(client, connection);
+    watchListChanges(client as never, connection, {
+      run: this.listRunner(serverConfig.name),
+      current: () => this.connections.get(serverConfig.name) === connection,
+      checkPins: (draft) => this.refreshPins(draft),
+      publish: () => this.updateState(),
+    });
     enableElicitationLogged(client, serverConfig.name);
 
     // Revision 2026-07-28 servers answer `server/discover` and need no handshake;

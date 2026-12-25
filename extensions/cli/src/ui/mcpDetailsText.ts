@@ -4,6 +4,8 @@ import {
   mcpStateSentence,
 } from "core/context/mcp/mcpStateWords.js";
 
+import { timeoutLines } from "../services/mcpDeadlines.js";
+import { ownStandardNames } from "../services/mcpServerEnv.js";
 import type { MCPConnectionInfo } from "../services/types.js";
 
 /*
@@ -53,9 +55,39 @@ function responseTime(h: NonNullable<MCPConnectionInfo["health"]>): string {
   return h.calls > 0 ? "unspecified under five calls" : NONE_YET;
 }
 
+/** Which standard variables a local server gets (mcpServerEnv.ts). Names only. */
+function standardVariables(server: { envDefaults?: boolean }): string {
+  if (server.envDefaults === false) {
+    return "kept from this server (envDefaults: false)";
+  }
+  const own = ownStandardNames();
+  if (!own) return "inherited from cn's environment";
+  const listed = own.map((name) => name.replace(/=[\s\S]*$/, "")).join(", ");
+  return `only the ones in mcpEnvPassthrough: ${listed || "none ([])"}`;
+}
+
+/** The server's settings in effect, each with where it comes from. */
+function settingLines(config: MCPConnectionInfo["config"] | undefined) {
+  if (!config) return [];
+  return [
+    ...timeoutLines(config),
+    ...("command" in config
+      ? [`Standard variables: ${standardVariables(config)}`]
+      : []),
+  ];
+}
+
 export function mcpDetailLines(
-  conn: Pick<MCPConnectionInfo, "status" | "health">,
+  conn: Pick<MCPConnectionInfo, "status" | "health"> &
+    Partial<Pick<MCPConnectionInfo, "config">>,
   now: number = Date.now(),
+): string[] {
+  return [...activityLines(conn, now), ...settingLines(conn.config)];
+}
+
+function activityLines(
+  conn: Pick<MCPConnectionInfo, "status" | "health">,
+  now: number,
 ): string[] {
   const h = conn.health;
   const state = STATE[conn.status] ?? conn.status;
