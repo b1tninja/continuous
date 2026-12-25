@@ -4,7 +4,7 @@ import {
   removalNote,
   removedProtections,
 } from "core/tools/permissions/removals.js";
-import { resolveShell } from "core/util/shell.js";
+import { executionShell } from "core/util/shell.js";
 
 import { toCoreCall } from "./coreRules.js";
 import { approvalExtras, effectiveLevels } from "./policyLevels.js";
@@ -32,7 +32,7 @@ export function removalsOfCliCall(
     {
       parsedArgs: core?.parsedArgs ?? call.arguments,
       cwd: process.cwd(),
-      shell: resolveShell().kind,
+      shell: executionShell().kind,
     },
   )?.area;
   const removals = removedProtections(
