@@ -1,8 +1,8 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, test } from "vitest";
 
-import * as adapter from "../../../packages/openai-adapters/src/util/gemini-types.js";
 import { ChatMessage } from "../../index.js";
-import { geminiBlockedPrompt, geminiStopProblem } from "./gemini-types.js";
 import Gemini from "./Gemini.js";
 
 async function run(response: unknown) {
@@ -47,38 +47,16 @@ describe("the native Gemini stream", () => {
   });
 });
 
+// Read, not imported: core's build would follow the import out of core
 test("core and the adapter describe every stop alike", () => {
-  for (const reason of [
-    "STOP",
-    "MAX_TOKENS",
-    "SAFETY",
-    "RECITATION",
-    "BLOCKLIST",
-    "PROHIBITED_CONTENT",
-    "SPII",
-    "MODEL_ARMOR",
-    "ESCALATION",
-    "JAILBREAK",
-    "IMAGE_SAFETY",
-    "IMAGE_PROHIBITED_CONTENT",
-    "IMAGE_RECITATION",
-    "MALFORMED_FUNCTION_CALL",
-    "UNEXPECTED_TOOL_CALL",
-    "TOO_MANY_TOOL_CALLS",
-    "MALFORMED_RESPONSE",
-    "MISSING_THOUGHT_SIGNATURE",
-    "LANGUAGE",
-    "OTHER",
-    "NO_IMAGE",
-    "IMAGE_OTHER",
-    "PUP_LIMITED_DISABLED",
-  ]) {
-    expect(geminiStopProblem(reason, "m")).toEqual(
-      adapter.geminiStopProblem(reason, "m"),
-    );
-    const blocked = { promptFeedback: { blockReason: reason } };
-    expect(geminiBlockedPrompt(blocked)).toEqual(
-      adapter.geminiBlockedPrompt(blocked),
-    );
-  }
+  const table = (path: string) => {
+    const source = readFileSync(new URL(path, import.meta.url), "utf8");
+    const from = source.indexOf("const CHANGE_REQUEST");
+    const to = source.indexOf("enum FinishReason {");
+    expect(from).toBeGreaterThan(0);
+    return source.slice(from, to).replace(/\r/g, "");
+  };
+  expect(table("./gemini-types.ts")).toBe(
+    table("../../../packages/openai-adapters/src/util/gemini-types.ts"),
+  );
 });
