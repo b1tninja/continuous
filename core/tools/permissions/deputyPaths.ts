@@ -1,6 +1,6 @@
 import * as os from "node:os";
 import type { ProtectedHit } from "./protected";
-import { canonicalProtectedPath } from "./protected";
+import { askedInPlace, canonicalProtectedPath } from "./protected";
 import { hasWindowsShortName } from "./protectedPaths";
 
 /**
@@ -58,6 +58,8 @@ export interface DeputyInput {
    * relative paths.
    */
   roots?: readonly string[];
+  /** An MCP argument, which the server resolves itself; see askedInPlace. */
+  mayMove?: boolean;
   /** The tool's own answer: is the real path inside a workspace folder? */
   withinWorkspace?: boolean;
   /** Normalised global product folders (selfProtect.globalDirsFor). */
@@ -136,7 +138,7 @@ function spellingHit(
   if (hasWindowsShortName(p)) {
     return {
       why: "alias",
-      text: `${p}, an 8.3 short name that matches no existing file`,
+      text: `${p}, an 8.3 short name that was not matched to a full name`,
       shortName: true,
     };
   }
@@ -183,10 +185,14 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
   if (!raw?.trim()) return undefined;
   const home = input.home ?? os.homedir();
   // Every path below is compared in one spelling: a short name that exists is
-  // the file it names, and only one that matches nothing is "another spelling".
+  // the file it names, and only one not matched where it is used is "another spelling".
   const canonical = canonicalProtectedPath(raw, home, input.cwd);
   const spelled = spellingHit(raw, flavor);
-  if (spelled && !(spelled.shortName && !canonical.unresolved)) {
+  const expanded =
+    spelled?.shortName &&
+    !canonical.unresolved &&
+    askedInPlace(raw, home, input.cwd, input.mayMove);
+  if (spelled && !expanded) {
     return { kind: "file-deputy", why: spelled.why, path: spelled.text };
   }
   const normalized = canonicalProtectedPath(

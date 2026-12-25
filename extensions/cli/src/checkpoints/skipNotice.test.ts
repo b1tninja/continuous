@@ -42,7 +42,8 @@ describe("the line for a file that got no checkpoint", () => {
     const uri = "C:\\Users\\nobody-here\\NOSUCH~1\\a.txt";
     const text = notice({ uri, existed: true, skipped: "secret" })!;
     expect(text).toContain("8.3 short name");
-    expect(text).toContain("full name of the folder");
+    expect(text).toContain("has a longer name");
+    expect(text).not.toContain("matches no existing file");
     expect(text).not.toContain("its name or folder marks it");
   });
 

@@ -68,6 +68,8 @@ export function deputyCallHit(
     flavor: input.flavor ?? hostFlavor(),
     home,
     cwd: input.cwd,
+    // An MCP server resolves a relative name against its own directory.
+    mayMove: input.mcp,
     roots: input.workspaceDirs,
     globalDirs: globalDirsFor(home),
   };

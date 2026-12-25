@@ -6,7 +6,11 @@ import {
 } from "../../util/productPaths";
 import { commandCandidateSet } from "./candidates";
 import { isLockedProductPath } from "./lockedPaths";
-import { canonicalProtectedPath, normalizeProtectedPath } from "./protected";
+import {
+  askedInPlace,
+  canonicalProtectedPath,
+  normalizeProtectedPath,
+} from "./protected";
 import {
   isPowerShellProfilePath,
   POWERSHELL_PROFILE_VARIABLE,
@@ -74,6 +78,7 @@ function policyPathHit(
   home: string,
   cwd?: string,
   roots?: readonly string[],
+  mayMove?: boolean,
 ): PolicyFileHit | undefined {
   if (!raw) return undefined;
   // One spelling (protected.ts): a short name that exists is the file it
@@ -86,8 +91,15 @@ function policyPathHit(
   );
   const normCwd = cwd ? canonicalProtectedPath(cwd, home).path : undefined;
   const normRoots = roots?.map((r) => canonicalProtectedPath(r, home).path);
-  return isPolicyFilePath(path, globalDirs, normCwd, normRoots, unresolved)
-    ? { path }
+  if (isPolicyFilePath(path, globalDirs, normCwd, normRoots, unresolved)) {
+    return { path };
+  }
+  if (askedInPlace(raw, home, cwd, mayMove)) return undefined;
+  // The name was not looked up where it will be used (askedInPlace), so the
+  // lock reads it as written, as any long name it could stand for.
+  const written = normalizeProtectedPath(raw, home, normCwd);
+  return isPolicyFilePath(written, globalDirs, normCwd, normRoots, true)
+    ? { path: written }
     : undefined;
 }
 
@@ -116,6 +128,8 @@ type PathMatch = (
   home: string,
   cwd?: string,
   roots?: readonly string[],
+  /** A word of a command or an MCP argument; see askedInPlace. */
+  mayMove?: boolean,
 ) => PolicyFileHit | undefined;
 
 /** D-012: a PowerShell profile, as a path or as `$PROFILE`. */
@@ -179,7 +193,7 @@ function terminalHit(
     (c) => !readingLow.some((r) => r.includes(c.toLowerCase())),
   );
   for (const word of pathWords(considered)) {
-    const hit = match(word, home, cwd, roots);
+    const hit = match(word, home, cwd, roots, true);
     if (hit) return hit;
   }
   return undefined;
@@ -268,7 +282,7 @@ function writeTargetHit(
     for (const value of strings) {
       // A string may be a path or a sentence that holds one (`type x > C:/...`).
       for (const word of [value, ...value.split(/[\s"'`=<>|;&,()]+/)]) {
-        const hit = match(word, home, cwd, args.roots);
+        const hit = match(word, home, cwd, args.roots, true);
         if (hit) return hit;
       }
     }

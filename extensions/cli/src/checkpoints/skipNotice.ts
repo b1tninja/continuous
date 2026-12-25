@@ -15,7 +15,7 @@ function why(snapshot: FileSnapshot, caps: CheckpointCaps): string {
   switch (snapshot.skipped) {
     case "secret":
       return checkpointSecretHit(snapshot.uri)?.shortName
-        ? "its path holds an 8.3 short name (like PROGRA~1) that matches no existing file, so it could be another spelling of a credential file, and a checkpoint never copies those. Start continuous from the full name of the folder, or copy the file aside yourself before the agent edits it again."
+        ? "its path holds an 8.3 short name (like PROGRA~1) that was not matched to a full name, so it could be another spelling of a credential file, and a checkpoint never copies those. If a folder or file in it has a longer name, start continuous using that name. Either way, you can copy the file aside yourself before the agent edits it again."
         : "its name or folder marks it as a file that can hold credentials (.env, keys, a credentials folder), and a checkpoint never copies those. To be able to undo the agent's changes to it, copy it aside yourself before the agent edits it again.";
     case "too_large":
       return `it is ${snapshot.bytes ?? "too many"} bytes, and a checkpoint copies only files under ${caps.maxFileBytes} bytes. To be able to undo the agent's changes to it, commit it or copy it aside before the agent edits it again.`;
