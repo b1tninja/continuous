@@ -1,3 +1,4 @@
+import { maskJsonTextForDisplay } from "core/tools/permissions/displayJsonText.js";
 import {
   maskArgsForDisplay,
   maskNamedForDisplay,
@@ -12,7 +13,8 @@ import { scrubDeep } from "core/util/secretScan/index.js";
  * left. Keys, numbers and shape are kept; the input is not changed.
  *
  * A call's arguments inside it (`ARGUMENT_FIELDS`) are also hidden by their
- * names, as every other view of arguments hides them.
+ * names, as every other view of arguments hides them, and so is their text
+ * (`arguments`).
  *
  * Display only: the model and the tools always get the real text. Best
  * effort, like every pattern masker: a secret in a shape nobody listed passes.
@@ -38,7 +40,11 @@ function maskToolArguments<T>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).map(([key, v]) => [
       key,
-      ARGUMENT_FIELDS.has(key) ? maskNamedForDisplay(v) : maskToolArguments(v),
+      ARGUMENT_FIELDS.has(key)
+        ? maskNamedForDisplay(v)
+        : key === "arguments" && typeof v === "string"
+          ? maskJsonTextForDisplay(v)
+          : maskToolArguments(v),
     ]),
   ) as T;
 }
