@@ -288,7 +288,13 @@ export class VerticalDiffManager {
       endLine,
       {
         instant,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          fileWritten,
+        ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -297,6 +303,7 @@ export class VerticalDiffManager {
             filepath: fileUri,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },
@@ -380,7 +387,13 @@ export class VerticalDiffManager {
       {
         instant: true,
         expectedStamp: stamp,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          fileWritten,
+        ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -389,6 +402,7 @@ export class VerticalDiffManager {
             filepath,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },
@@ -525,7 +539,13 @@ export class VerticalDiffManager {
       {
         instant: isFastApplyModel(llm),
         input,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          fileWritten,
+        ) =>
           streamId &&
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
@@ -535,6 +555,7 @@ export class VerticalDiffManager {
             filepath: fileUri,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(fileWritten ? { fileWritten } : {}),
           }),
         streamId,
       },

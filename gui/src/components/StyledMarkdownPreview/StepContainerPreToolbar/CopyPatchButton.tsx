@@ -4,7 +4,7 @@ import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { isJetBrains } from "../../../util";
 import { asPatch } from "../../../util/asPatch";
 import { writeClipboardText } from "../../../util/copyAsMarkdown";
-import { patchPath } from "../../../util/patchPath";
+import { GitUnreachableError, patchPath } from "../../../util/patchPath";
 import { announce } from "../../a11y/announcer";
 import { ToolTip } from "../../gui/Tooltip";
 import HoverItem from "../../mainInput/InputToolbar/HoverItem";
@@ -16,14 +16,18 @@ export function CopyPatchButton({ file }: { file: CardPatch }) {
 
   async function copy() {
     let path: string | null;
+    let problem =
+      "No patch copied: this file is not in the open repository or workspace folder. Open its folder, then copy the patch.";
     try {
       path = await patchPath(ideMessenger.ide, file);
-    } catch {
+    } catch (e) {
       path = null;
+      if (e instanceof GitUnreachableError) {
+        problem =
+          "No patch copied: git could not be reached, so the repository root is not known. Check that git is installed and on the PATH, restart the IDE, then copy the patch.";
+      }
     }
     if (!path) {
-      const problem =
-        "No patch copied: this file is not in the open repository or workspace folder. Open its folder, then copy the patch.";
       announce(problem);
       void ideMessenger.ide.showToast("warning", problem);
       return;
@@ -42,8 +46,13 @@ export function CopyPatchButton({ file }: { file: CardPatch }) {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  // The JetBrains document holds "\n" whatever the file on disk has
+  const hint = isJetBrains()
+    ? "Copy as patch. Lines end in LF: apply to a CRLF file with git apply --ignore-whitespace (added lines stay LF)."
+    : "Copy as patch";
+
   return (
-    <ToolTip place="top" content={copied ? "Copied" : "Copy as patch"}>
+    <ToolTip place="top" content={copied ? "Copied" : hint}>
       <HoverItem className="!p-0">
         <button
           type="button"

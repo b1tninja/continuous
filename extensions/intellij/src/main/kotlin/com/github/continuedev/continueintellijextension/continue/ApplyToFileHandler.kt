@@ -36,13 +36,13 @@ class ApplyToFileHandler(
 
         if (editorUtils == null) {
             ide.showToast(ToastType.ERROR, "No active editor to apply edits to")
-            notifyStreamClosed()
+            notifyStreamClosed(written = false)
             return
         }
 
         if (editorUtils.isDocumentEmpty()) {
             editorUtils.insertTextIntoEmptyDocument(params.text)
-            notifyStreamClosed()
+            notifyStreamClosed(written = true)
             return
         }
 
@@ -55,7 +55,7 @@ class ApplyToFileHandler(
         // Get the LLM configuration for applying edits
         val llm = fetchApplyLLMConfig() ?: run {
             ide.showToast(ToastType.ERROR, "Failed to fetch model configuration")
-            notifyStreamClosed()
+            notifyStreamClosed(written = false)
             return
         }
 
@@ -91,11 +91,11 @@ class ApplyToFileHandler(
         sendApplyStateUpdate(ApplyStateStatus.STREAMING)
     }
 
-    private fun notifyStreamClosed(numDiffs: Int? = 0) {
-        sendApplyStateUpdate(ApplyStateStatus.CLOSED, numDiffs)
+    private fun notifyStreamClosed(written: Boolean) {
+        sendApplyStateUpdate(ApplyStateStatus.CLOSED, 0, written.takeIf { it })
     }
     private fun sendApplyStateUpdate(
-        status: ApplyStateStatus, numDiffs: Int? = null
+        status: ApplyStateStatus, numDiffs: Int? = null, fileWritten: Boolean? = null
     ) {
         val payload = ApplyState(
             streamId = params.streamId,
@@ -106,7 +106,8 @@ class ApplyToFileHandler(
             fileContent = if (status == ApplyStateStatus.CLOSED) editorUtils?.getDocumentText() ?: params.text else params.text,
             originalFileContent = originalFileContent,
             toolCallId = params.toolCallId.toString(),
-            createsFile = createsFile.takeIf { it }
+            createsFile = createsFile.takeIf { it },
+            fileWritten = fileWritten
         )
 
         project.getBrowser()?.sendToWebview("updateApplyState", payload)

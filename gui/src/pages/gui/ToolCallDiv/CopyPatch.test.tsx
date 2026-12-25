@@ -1,12 +1,19 @@
 import { act, screen, waitFor } from "@testing-library/react";
+import type { ToolCallState } from "core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MockIdeMessenger } from "../../../context/MockIdeMessenger";
 import { clearKeptOpenState } from "../../../hooks/useKeptOpenState";
-import { updateApplyState } from "../../../redux/slices/sessionSlice";
+import {
+  newSession,
+  setToolCallCalling,
+  updateApplyState,
+} from "../../../redux/slices/sessionSlice";
+import { applyForEditTool } from "../../../redux/thunks/handleApplyStateUpdate";
 import { renderWithProviders } from "../../../util/test/render";
 import { CreateFile } from "./CreateFile";
 import { EditFile } from "./EditFile";
 import { FindAndReplaceDisplay } from "./FindAndReplace";
+import FunctionSpecificToolCallDiv from "./FunctionSpecificToolCallDiv";
 
 const ROOT = "file:///Users/user/workspace1";
 
@@ -174,6 +181,7 @@ describe("Copy as patch", () => {
         updateApplyState({
           ...state,
           status: "closed",
+          fileWritten: true,
           fileContent: "one\r\n2\r\n",
         }),
       );
@@ -240,6 +248,7 @@ describe("Copy as patch", () => {
         updateApplyState({
           streamId: "s",
           status: "closed",
+          fileWritten: true,
           fileContent: "a\n",
         }),
       );
@@ -262,5 +271,224 @@ describe("Copy as patch", () => {
       );
     });
     expect(patchButton()).toBeNull();
+  });
+
+  /** A session whose one tool call is in the given state. */
+  const sessionWith = (status: ToolCallState["status"], name: string) =>
+    newSession({
+      sessionId: "session",
+      title: "t",
+      workspaceDirectory: "",
+      history: [
+        {
+          message: { role: "assistant", content: "" },
+          contextItems: [],
+          toolCallStates: [
+            {
+              toolCallId: "call-1",
+              status,
+              parsedArgs: { filepath: "src/a.ts" },
+              toolCall: {
+                id: "call-1",
+                type: "function",
+                function: { name, arguments: "{}" },
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+  // The sketch of the first update is all the GUI holds of the file then
+  it("offers no patch of an edit that failed to apply", async () => {
+    const ide = messenger();
+    const { store } = await renderWithProviders(<EditFile {...edit} />, {
+      mockIdeMessenger: ide,
+    });
+    ide.responseHandlers["applyToFile"] = async () => {
+      store.dispatch(
+        updateApplyState({
+          ...applied,
+          status: "streaming",
+          fileContent: "// ... existing code ...\n2",
+        }),
+      );
+      return { notApplied: "file-changed" } as any;
+    };
+    await act(async () => {
+      store.dispatch(sessionWith("generated", "edit_existing_file"));
+      store.dispatch(setToolCallCalling({ toolCallId: "call-1" }));
+      await store.dispatch(
+        applyForEditTool({
+          streamId: "s",
+          toolCallId: "call-1",
+          filepath: applied.filepath,
+          text: "// ... existing code ...\n2",
+        }),
+      );
+    });
+    expect(store.getState().session.codeBlockApplyStates.states[0].status).toBe(
+      "closed",
+    );
+    expect(patchButton()).toBeNull();
+  });
+
+  it("offers no patch of a close that does not say the file was written", async () => {
+    const { store } = await renderWithProviders(<EditFile {...edit} />, {
+      mockIdeMessenger: messenger(),
+    });
+    await act(async () => {
+      store.dispatch(
+        updateApplyState({
+          ...applied,
+          status: "closed",
+          fileContent: "one\r\nsketch\r\n",
+        }),
+      );
+    });
+    expect(patchButton()).toBeNull();
+  });
+
+  // Saving after a reject can reformat the file: that is not the model's edit
+  it("offers no patch of a rejected diff whose saved file differs", async () => {
+    const { store } = await renderWithProviders(<EditFile {...edit} />, {
+      mockIdeMessenger: messenger(),
+    });
+    await act(async () => {
+      store.dispatch(
+        updateApplyState({
+          ...applied,
+          status: "closed",
+          fileWritten: true,
+          fileContent: "one\r\n2\r\n",
+        }),
+      );
+      store.dispatch(
+        updateApplyState({
+          streamId: "s",
+          status: "closed",
+          rejected: true,
+          fileContent: "one\ntwo\n",
+        }),
+      );
+    });
+    expect(patchButton()).toBeNull();
+  });
+
+  it.each(["canceled", "errored"] as const)(
+    "offers no find-and-replace patch for a %s call",
+    async (status) => {
+      const { store } = await renderWithProviders(
+        <FindAndReplaceDisplay {...replace} />,
+        { mockIdeMessenger: messenger() },
+      );
+      await act(async () => {
+        store.dispatch(sessionWith(status, "single_find_and_replace"));
+      });
+      expect(patchButton()).toBeNull();
+    },
+  );
+
+  // JetBrains does not say "rejected": the close only lacks the written file
+  it("offers no find-and-replace patch once its diff closed unwritten", async () => {
+    const { store } = await renderWithProviders(
+      <FindAndReplaceDisplay {...replace} />,
+      { mockIdeMessenger: messenger() },
+    );
+    await act(async () => {
+      store.dispatch(updateApplyState({ ...applied, status: "closed" }));
+    });
+    expect(patchButton()).toBeNull();
+  });
+
+  it("offers no new-file patch for a rejected create call", async () => {
+    await renderWithProviders(
+      <FunctionSpecificToolCallDiv
+        toolCallState={{
+          toolCallId: "call-1",
+          status: "canceled",
+          parsedArgs: { filepath: "docs/n.md", contents: "a" },
+          toolCall: {
+            id: "call-1",
+            type: "function",
+            function: { name: "create_new_file", arguments: "{}" },
+          },
+        }}
+        historyIndex={0}
+      />,
+      { mockIdeMessenger: messenger() },
+    );
+    await screen.findByRole("button", { name: "Copy code" });
+    expect(patchButton()).toBeNull();
+  });
+
+  it("says git could not be reached when asking for the root fails", async () => {
+    const ide = messenger();
+    ide.responseHandlers["getGitRootPath"] = async () => {
+      throw new Error("Cannot run program git");
+    };
+    const toasts: unknown[] = [];
+    ide.responseHandlers["showToast"] = async (data) => {
+      toasts.push(data);
+      return undefined as never;
+    };
+    const { user } = await renderWithProviders(
+      <FindAndReplaceDisplay {...replace} />,
+      { mockIdeMessenger: ide },
+    );
+    await navigator.clipboard.writeText("untouched");
+    await user.click(patchButton()!);
+
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    expect(JSON.stringify(toasts[0])).toContain("git could not be reached");
+    expect(JSON.stringify(toasts[0])).not.toContain("not in the open");
+    expect(await navigator.clipboard.readText()).toBe("untouched");
+  });
+
+  // git cannot be run in a folder that is not there yet
+  it("asks for the root from the nearest folder that exists", async () => {
+    const ide = messenger();
+    const asked: string[] = [];
+    ide.responseHandlers["fileExists"] = async ({ filepath }) =>
+      filepath === ROOT;
+    ide.responseHandlers["getGitRootPath"] = async ({ dir }) => {
+      asked.push(dir);
+      return ROOT;
+    };
+    const { user } = await renderWithProviders(
+      <CreateFile
+        relativeFilepath="new/deep/n.md"
+        fileContents="a"
+        historyIndex={0}
+        patchable
+      />,
+      { mockIdeMessenger: ide },
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Copy as patch" }),
+    );
+    await screen.findByRole("button", { name: "Copied" });
+    expect(asked).toEqual([ROOT]);
+  });
+
+  // The JetBrains document holds "\n" whatever the file on disk has
+  it("says in JetBrains that the patch has LF line endings", async () => {
+    localStorage.setItem("ide", JSON.stringify("jetbrains"));
+    // Where ToolTip draws its text
+    const portal = document.body.appendChild(document.createElement("div"));
+    portal.id = "tooltip-portal-div";
+    try {
+      const { user } = await renderWithProviders(
+        <FindAndReplaceDisplay {...replace} />,
+        { mockIdeMessenger: messenger() },
+      );
+      await user.hover(patchButton()!);
+      expect(
+        await screen.findByText(/git apply --ignore-whitespace/),
+      ).toBeTruthy();
+    } finally {
+      localStorage.removeItem("ide");
+      portal.remove();
+    }
   });
 });

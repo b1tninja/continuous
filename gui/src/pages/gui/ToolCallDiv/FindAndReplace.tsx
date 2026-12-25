@@ -188,8 +188,14 @@ export function FindAndReplaceDisplay({
   }, [diffResult?.diff]);
 
   // A patch needs the whole file: without it the card shows a diff of the
-  // searched text alone, which git could not apply
+  // searched text alone, which git could not apply. An edit that failed or was
+  // rejected has no patch.
+  const notWritten =
+    toolCallState?.status === "errored" ||
+    toolCallState?.status === "canceled" ||
+    (applyState?.status === "closed" && applyState.fileWritten !== true);
   const patchFile =
+    !notWritten &&
     typeof editingFileContents === "string" &&
     typeof diffResult.after === "string" &&
     diffResult.after !== editingFileContents

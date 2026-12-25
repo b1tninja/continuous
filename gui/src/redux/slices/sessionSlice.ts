@@ -1819,6 +1819,10 @@ export const sessionSlice = createSlice({
         applyState.originalFileContent =
           payload.originalFileContent ?? applyState.originalFileContent;
         applyState.createsFile = payload.createsFile ?? applyState.createsFile;
+        // The last close decides: an earlier one does not vouch for it
+        if (payload.status === "closed") {
+          applyState.fileWritten = payload.fileWritten;
+        }
       }
 
       if (payload.status === "done") {

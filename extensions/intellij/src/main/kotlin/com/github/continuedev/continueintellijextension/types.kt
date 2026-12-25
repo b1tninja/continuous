@@ -296,7 +296,9 @@ data class ApplyState(
     val fileContent: String? = null,
     val originalFileContent: String? = null,
     val toolCallId: String? = null,
-    val createsFile: Boolean? = null
+    val createsFile: Boolean? = null,
+    // With "closed": fileContent is the file as the edit left it
+    val fileWritten: Boolean? = null
 )
 
 data class HighlightedCodePayload(

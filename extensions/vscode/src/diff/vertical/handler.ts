@@ -35,6 +35,8 @@ export interface VerticalDiffHandlerOptions {
     fileContent?: ApplyState["fileContent"],
     /** With "closed": the person rejected the diff */
     rejected?: boolean,
+    /** With "closed": fileContent is the file with the edit kept */
+    fileWritten?: boolean,
   ) => void;
   streamId?: string;
 }
@@ -187,6 +189,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
       this.editorToVerticalDiffCodeLens.get(this.fileUri)?.length ?? 0,
       this.editor.document.getText(),
       !accept && rejectedByPerson,
+      accept,
     );
 
     this.cancelled = true;
@@ -326,6 +329,8 @@ export class VerticalDiffHandler implements vscode.Disposable {
         status,
         numDiffs,
         this.editor.document.getText(),
+        false,
+        status === "closed",
       );
     }
   }

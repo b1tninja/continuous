@@ -62,6 +62,7 @@ function FunctionSpecificToolCallDiv({
           patchable={
             toolCallState.status !== "generating" &&
             toolCallState.status !== "errored" &&
+            toolCallState.status !== "canceled" &&
             String(args?.overwrite) !== "true" &&
             String(args?.append) !== "true"
           }

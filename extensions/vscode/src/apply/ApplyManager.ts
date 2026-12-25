@@ -200,7 +200,7 @@ export class ApplyManager {
     streamId: string,
     toolCallId?: string,
   ) {
-    await editor.edit((builder) =>
+    const fileWritten = await editor.edit((builder) =>
       builder.insert(new vscode.Position(0, 0), text),
     );
 
@@ -209,6 +209,7 @@ export class ApplyManager {
       status: "closed",
       numDiffs: 0,
       fileContent: text,
+      fileWritten,
       toolCallId,
     });
   }

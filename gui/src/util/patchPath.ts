@@ -19,6 +19,31 @@ function withDrivePath(uri: string): string {
   return uri.replace(/^file:\/\/(?=[a-zA-Z]:)/, "file:///");
 }
 
+/** Asking for the repository root failed: git is missing, or did not answer. */
+export class GitUnreachableError extends Error {}
+
+const parentOf = (uri: string) => uri.slice(0, uri.lastIndexOf("/"));
+
+/**
+ * The file's folder, or the nearest one above it that exists: a new file's
+ * folder may not, and git cannot be run in a folder that is not there.
+ */
+async function existingFolder(
+  ide: IDE,
+  uri: string,
+  workspaceDirs: string[],
+): Promise<string> {
+  let folder = parentOf(uri);
+  // Up to the workspace folder and no further
+  while (
+    findUriInDirs(folder, workspaceDirs).relativePathOrBasename &&
+    !(await ide.fileExists(folder))
+  ) {
+    folder = parentOf(folder);
+  }
+  return folder;
+}
+
 /**
  * The file's name in its git repository (the workspace folder when it is in
  * none), or null when it is outside both: a patch names files relative to
@@ -41,11 +66,18 @@ export async function patchPath(
   if (!named) return null;
   const uri = withDrivePath(named);
 
-  const gitRoot = await ide.getGitRootPath(uri.slice(0, uri.lastIndexOf("/")));
+  const workspaceDirs = dirs.map(withDrivePath);
+  const folder = await existingFolder(ide, uri, workspaceDirs);
+  let gitRoot: string | undefined;
+  try {
+    gitRoot = await ide.getGitRootPath(folder);
+  } catch (e) {
+    throw new GitUnreachableError(e instanceof Error ? e.message : String(e));
+  }
   // Windows names folders without regard to case
   const caseInsensitive = navigator.userAgent.includes("Windows");
   const gitRoots = gitRoot ? [folderUri(gitRoot)] : [];
-  for (const roots of [gitRoots, dirs.map(withDrivePath)]) {
+  for (const roots of [gitRoots, workspaceDirs]) {
     const found = findUriInDirs(uri, roots, { caseInsensitive });
     if (found.foundInDir && found.relativePathOrBasename) {
       return found.relativePathOrBasename;

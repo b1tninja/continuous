@@ -163,7 +163,7 @@ export async function processDiff(
       numDiffs: 0,
       toolCallId,
       autoFormattingDiff, // Include autoformatting diff
-      ...(action === "reject" ? { rejected: true } : {}),
+      ...(action === "reject" ? { rejected: true } : { fileWritten: true }),
     });
   } else {
     // Save the file even if no streamId

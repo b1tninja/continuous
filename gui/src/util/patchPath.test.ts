@@ -6,6 +6,7 @@ function ide(gitRoot: string, workspace: string) {
   return {
     getWorkspaceDirs: async () => [workspace],
     getGitRootPath: async () => gitRoot,
+    fileExists: async () => true,
   } as unknown as IDE;
 }
 

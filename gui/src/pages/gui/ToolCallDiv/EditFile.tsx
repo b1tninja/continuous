@@ -25,11 +25,11 @@ export function EditFile(props: EditToolCallProps) {
 
   const src = `\`\`\`${getMarkdownLanguageTagForFile(props.relativeFilePath)} ${props.relativeFilePath}${props.changes ? "\n" + props.changes + "\n" : "\n"}\`\`\``;
 
-  // The card holds a sketch of the change. The file after it is known once
-  // the diff is closed: while it waits at "done", the editor's text can still
-  // hold the removed lines. A rejected change leaves before and after the
-  // same, so there is no patch of it.
-  const written = applyState?.status === "closed";
+  // The card holds a sketch of the change. The file after it is known only
+  // from a close that says it was written: at "done" the editor's text can
+  // still hold the removed lines, and a failed edit closes with the sketch.
+  const written =
+    applyState?.status === "closed" && applyState.fileWritten === true;
   const { originalFileContent: before, fileContent: after } = applyState ?? {};
   const patchFile =
     written && before !== undefined && after !== undefined && before !== after

@@ -9,6 +9,8 @@ const draft = {
 };
 
 vi.mock("vscode", () => ({
+  Uri: { parse: (s: string) => ({ toString: () => s, fsPath: s }) },
+  Position: class {},
   window: {
     showTextDocument: vi.fn(async () => draft),
     visibleTextEditors: [],
@@ -51,4 +53,29 @@ describe("ApplyManager", () => {
       }),
     );
   });
+
+  it.each([true, false])(
+    "says whether an empty file's text was written (%s)",
+    async (written) => {
+      const request = vi.fn(async () => undefined);
+      const manager = new ApplyManager(
+        { fileExists: async () => true } as any,
+        { request } as any,
+        {} as any,
+        {} as any,
+      );
+      (draft as any).edit = async () => written;
+
+      await manager.applyToFile({
+        streamId: "s",
+        filepath: "file:///w/a.ts",
+        text: "a\n",
+      });
+
+      expect(request).toHaveBeenLastCalledWith(
+        "updateApplyState",
+        expect.objectContaining({ status: "closed", fileWritten: written }),
+      );
+    },
+  );
 });

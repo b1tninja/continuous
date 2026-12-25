@@ -39,4 +39,14 @@ describe("JetBrains updateApplyState", () => {
     expect(handler).toMatch(/createsFile = /);
     expect(source("types.kt")).toMatch(/val createsFile: Boolean\? = null/);
   });
+
+  it("says which closes leave the file written", () => {
+    expect(source("types.kt")).toMatch(/val fileWritten: Boolean\? = null/);
+    const diff = source("editor/DiffStreamHandler.kt");
+    expect(diff).not.toMatch(/setClosed\(\)/);
+    expect(diff).toMatch(/undoChanges\(\)[^}]*setClosed\(written = false\)/);
+    expect(source("continue/ApplyToFileHandler.kt")).not.toMatch(
+      /notifyStreamClosed\(\)/,
+    );
+  });
 });

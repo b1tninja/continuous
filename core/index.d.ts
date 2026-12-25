@@ -3311,6 +3311,12 @@ export interface ApplyState {
   autoFormattingDiff?: string;
   /** With status "closed": the person rejected the diff, so the file is as it was. */
   rejected?: boolean;
+  /**
+   * With status "closed": the edit went into the file, and fileContent is the
+   * file as written. A close without it (failed, discarded or rejected) says
+   * nothing about fileContent, which may still be the text that was asked for.
+   */
+  fileWritten?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";

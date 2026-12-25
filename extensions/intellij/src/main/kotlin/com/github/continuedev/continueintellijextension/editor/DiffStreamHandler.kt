@@ -43,6 +43,7 @@ class DiffStreamHandler(
     private var curLine = CurLineState(startLine)
     private var isRunning: Boolean = false
     private var hasAcceptedOrRejectedBlock: Boolean = false
+    private var hasAcceptedBlock: Boolean = false
     private val unfinishedHighlighters: MutableList<RangeHighlighter> = mutableListOf()
     private val virtualFile = FileDocumentManager.getInstance().getFile(editor.document)
 
@@ -51,7 +52,7 @@ class DiffStreamHandler(
         initUnfinishedRangeHighlights()
     }
 
-    private fun sendUpdate(status: ApplyStateStatus) {
+    private fun sendUpdate(status: ApplyStateStatus, fileWritten: Boolean? = null) {
         if (streamId == null) {
             return
         }
@@ -64,7 +65,8 @@ class DiffStreamHandler(
             filepath = virtualFile?.url,
             // Only a closed diff has a file to report: the GUI keeps what it had otherwise
             fileContent = if (status == ApplyStateStatus.CLOSED) editor.document.immutableCharSequence.toString() else null,
-            toolCallId = toolCallId
+            toolCallId = toolCallId,
+            fileWritten = fileWritten
         )
 
         project.getBrowser()?.sendToWebview("updateApplyState", payload)
@@ -89,7 +91,7 @@ class DiffStreamHandler(
             undoChanges()
             // We have to manually call `handleClosedState`, but above,
             // this is done by invoking the button handlers
-            setClosed()
+            setClosed(written = false)
         }
     }
 
@@ -153,7 +155,7 @@ class DiffStreamHandler(
             val diffLines = parseDiffLinesResponse(response) ?: run {
                 println("Error: Invalid response format for getDiffLines")
                 ApplicationManager.getApplication().invokeLater {
-                    setClosed()
+                    setClosed(written = false)
                 }
                 return@request
             }
@@ -167,7 +169,7 @@ class DiffStreamHandler(
                     cleanupProgressHighlighters()
                     
                     if (diffBlocks.isEmpty()) {
-                        setClosed()
+                        setClosed(written = true)
                     } else {
                         sendUpdate(ApplyStateStatus.DONE)
                     }
@@ -301,6 +303,7 @@ class DiffStreamHandler(
 
     private fun handleDiffBlockAcceptOrReject(diffBlock: VerticalDiffBlock, didAccept: Boolean) {
         hasAcceptedOrRejectedBlock = true
+        hasAcceptedBlock = hasAcceptedBlock || didAccept
 
         diffBlocks.remove(diffBlock)
 
@@ -311,7 +314,8 @@ class DiffStreamHandler(
         }
 
         if (diffBlocks.isEmpty()) {
-            setClosed()
+            // Every block rejected: nothing of the edit is in the file
+            setClosed(written = hasAcceptedBlock)
         } else {
             // TODO: It's confusing that we pass `DONE` here. What we're doing is updating the UI with the latest
             // diff count. We should have a dedicated status for this.
@@ -437,7 +441,7 @@ class DiffStreamHandler(
             cleanupProgressHighlighters()
 
             if (diffBlocks.isEmpty()) {
-                setClosed()
+                setClosed(written = true)
             } else {
                 sendUpdate(ApplyStateStatus.DONE)
             }
@@ -471,8 +475,8 @@ class DiffStreamHandler(
         }
     }
 
-    private fun setClosed() {
-        sendUpdate(ApplyStateStatus.CLOSED)
+    private fun setClosed(written: Boolean) {
+        sendUpdate(ApplyStateStatus.CLOSED, written.takeIf { it })
         resetState()
     }
 }
