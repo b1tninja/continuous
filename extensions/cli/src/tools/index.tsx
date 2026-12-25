@@ -354,7 +354,12 @@ export function convertMcpToolToContinueTool(
             serverName,
             context?.abortSignal,
           )
-        : await services.mcp?.runTool(mcpTool.name, args);
+        : await services.mcp?.runTool(
+            mcpTool.name,
+            args,
+            undefined,
+            context?.abortSignal,
+          );
       return JSON.stringify(result?.content) ?? "";
     },
   };

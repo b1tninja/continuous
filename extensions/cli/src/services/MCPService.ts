@@ -53,7 +53,11 @@ import {
   McpSignInNotAllowedError,
   signInWarnings,
 } from "./mcpRemoteFallback.js";
-import { callToolCounted, enableElicitationLogged } from "./mcpToolCall.js";
+import {
+  callToolCounted,
+  enableElicitationLogged,
+  stoppedCallError,
+} from "./mcpToolCall.js";
 import {
   constructHttpTransport,
   constructSseTransport,
@@ -342,7 +346,8 @@ export class MCPService
    * and no other. Without it the name must belong to exactly one connected
    * server: when two offer it the call is refused, because running "whichever
    * connected first" is how an approval card and the executed server differ.
-   * `signal` is the turn's stop: a wait for a reconnect ends when it aborts.
+   * `signal` is the turn's stop: a wait for a reconnect ends when it aborts,
+   * and a call already sent is cancelled.
    */
   public async runTool(
     name: string,
@@ -372,8 +377,10 @@ export class MCPService
           ownerName,
           name,
           args,
-          conn.config ?? {},
-        );
+          { ...conn.config, stop: signal },
+        ).catch((error) => {
+          throw signal?.aborted ? stoppedCallError(ownerName, name) : error;
+        });
         if (mayPin()) await this.recordPins(conn, name);
         return result;
       });
