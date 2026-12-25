@@ -294,9 +294,12 @@ function latestStopDetail(
  */
 function noteTruncation(
   finishReason: string | undefined,
+  stopDetail: string | undefined,
   facts: { requestId: string | undefined; outputTokens: number },
   callbacks: StreamCallbacks | undefined,
 ): void {
+  // A stop the adapter explained (a filter) is said the same way
+  if (stopDetail) callbacks?.onStatusMessage?.(stopDetail);
   if (finishReason !== "length") return;
   recordTruncatedReply();
   logger.warn("Reply cut off at the model's output limit", facts);
@@ -662,8 +665,8 @@ export async function processStreamingResponse(
       fullUsage.cost_cents = Math.round(cost * 100); // Convert dollars to cents
     }
 
-    noteTruncation(finishReason, { requestId, outputTokens }, callbacks);
-    if (stopDetail) callbacks?.onStatusMessage?.(stopDetail);
+    const facts = { requestId, outputTokens };
+    noteTruncation(finishReason, stopDetail, facts, callbacks);
     void hintToolDialectLeak({
       model,
       content: aiResponse,
