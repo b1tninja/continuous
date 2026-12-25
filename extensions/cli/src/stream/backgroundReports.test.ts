@@ -6,21 +6,33 @@ import {
   BackgroundJob,
   BackgroundJobService,
 } from "../services/BackgroundJobService.js";
+import { ChatHistoryService } from "../services/ChatHistoryService.js";
 
 import { endedCommandOfJob, withJobReports } from "./backgroundReports.js";
 
 const user = (content: string): ChatHistoryItem =>
   ({ message: { role: "user", content }, contextItems: [] }) as ChatHistoryItem;
-const assistantCall = (): ChatHistoryItem =>
-  ({
-    message: { role: "assistant", content: "", toolCalls: [] },
-    contextItems: [],
-  }) as unknown as ChatHistoryItem;
-const toolResult = (content: string): ChatHistoryItem =>
-  ({
-    message: { role: "tool", content, toolCallId: "t1" },
-    contextItems: [],
-  }) as unknown as ChatHistoryItem;
+/**
+ * One tool round as ChatHistoryService stores it: the result sits on the
+ * assistant item's call state, and no `tool` item is ever made.
+ */
+function toolRound(
+  output: string | undefined,
+  name = "Bash",
+  args: object = { command: "npm run dev" },
+): ChatHistoryItem {
+  const history = new ChatHistoryService();
+  history.setHistory([]);
+  history.addAssistantMessage("", [
+    {
+      id: "t1",
+      type: "function",
+      function: { name, arguments: JSON.stringify(args) },
+    },
+  ]);
+  if (output !== undefined) history.addToolResult("t1", output);
+  return history.getHistory()[0];
+}
 
 let service: BackgroundJobService;
 beforeEach(() => {
@@ -98,17 +110,22 @@ describe("endedCommandOfJob", () => {
 describe("withJobReports", () => {
   it("adds a new message after the tool results and edits no earlier one", () => {
     const job = endedJob();
-    const before = [user("run it"), assistantCall(), toolResult("moved")];
+    const before = [user("run it"), toolRound("moved")];
     const snapshot = JSON.stringify(before);
     const after = withJobReports(before, opts())!;
     expect(JSON.stringify(before)).toBe(snapshot);
-    expect(JSON.stringify(after.slice(0, 3))).toBe(snapshot);
-    expect(after).toHaveLength(4);
-    expect(isBoundaryReport(after[3].message as never)).toBe(true);
-    expect(String(after[3].message.content)).toContain(
-      `CheckBackgroundJob`.slice(0, 0) + job.id,
-    );
-    expect(String(after[3].message.content)).toContain("exited with code 1");
+    expect(JSON.stringify(after.slice(0, 2))).toBe(snapshot);
+    expect(after).toHaveLength(3);
+    expect(isBoundaryReport(after[2].message as never)).toBe(true);
+    expect(String(after[2].message.content)).toContain(job.id);
+    expect(String(after[2].message.content)).toContain("exited with code 1");
+  });
+
+  it("waits while a tool call of the round has no result yet", () => {
+    endedJob();
+    expect(
+      withJobReports([user("a"), toolRound(undefined)], opts()),
+    ).toBeUndefined();
   });
 
   it("goes before the person's message that is about to be sent", () => {
@@ -165,7 +182,7 @@ describe("withJobReports", () => {
   it("says a job was running when the session closed when this process has no such job", () => {
     const resumed = [
       user("a"),
-      toolResult(
+      toolRound(
         "Command moved to background. Job ID: bg-7-1700000000000\nOutput so far:",
       ),
     ];

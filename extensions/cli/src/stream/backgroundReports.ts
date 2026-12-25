@@ -97,6 +97,20 @@ export function endedJobs(options: JobReportOptions): BackgroundJob[] {
 }
 
 /**
+ * core's `atBoundary` for this history, which has no `tool` items: a tool
+ * round is the assistant item, with each result on its call's state, so it is
+ * a boundary once every call has one.
+ */
+function atRequestBoundary(history: readonly ChatHistoryItem[]): boolean {
+  if (atBoundary(history)) return true;
+  const states = history.at(-1)?.toolCallStates;
+  return (
+    !!states?.length &&
+    states.every((s) => ["done", "errored", "canceled"].includes(s.status))
+  );
+}
+
+/**
  * The history with one report added for the endings it has not told, or
  * undefined when there is nothing to tell (or this is not a boundary). The
  * report goes before the person's message that is about to be sent, else at
@@ -106,7 +120,7 @@ export function withJobReports(
   history: readonly ChatHistoryItem[],
   options: JobReportOptions,
 ): ChatHistoryItem[] | undefined {
-  if (!options.idle && !atBoundary(history)) return undefined;
+  if (!options.idle && !atRequestBoundary(history)) return undefined;
   const ended = endedJobs(options).map(endedCommandOfJob);
   const gone = wasRunningAtClose(
     history,
