@@ -34,9 +34,8 @@ import { referenceIn } from "./valueHints";
   Trust is not written here. The decision record of 2026-11-15 (injection
   13.4-1) puts MCP trust in permissions.yaml, through the rule editor
   (`mcpServers.<name>: trusted`), so the writer only saves the definition.
-  The wizard's one trust decision is the consent to run the probe. Pin at
-  Add (MCPW16) records the approved tool list through #901's approval API
-  once that merges.
+  Approving the tools a test listed is a separate choice of the person,
+  recorded by pinAtAdd.ts (MCPW16).
 */
 
 export interface PlannedSecret {
