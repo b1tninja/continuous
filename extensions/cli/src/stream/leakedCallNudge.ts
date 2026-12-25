@@ -35,7 +35,7 @@ export function startTextCallTurn(): void {
   turn = { asked: false, unrun: false };
 }
 
-/** The turn ended on a call written as text: nothing ran. */
+/** The turn ended on a call written as text, which did not run. */
 export function noteUnrunTextCall(): void {
   turn.unrun = true;
 }
@@ -44,12 +44,15 @@ export function textCallTurn(): Readonly<{ asked: boolean; unrun: boolean }> {
   return turn;
 }
 
-/** What the person is told when the turn ends with the call still in text. */
+/**
+ * What the person is told when the turn ends with the call still in text. It
+ * speaks of the last reply only: earlier calls of the turn may have run.
+ */
 export function unrunTextCallMessage(): string {
   const asked = turn.asked
     ? " It was asked once to call the tool through the API and did not."
     : "";
-  return `The model wrote a tool call as text and nothing ran, so the task was not done.${asked} If this keeps happening, use a model that makes tool calls, or set \`toolDialect\` on the model in config.yaml to run replies that are only the call.`;
+  return `The model's last reply wrote a tool call as text, which did not run, so the task may be unfinished.${asked} Check what the run changed, then, before asking again, use a model that makes tool calls, or set \`toolDialect\` on the model in config.yaml to run replies that are only the call.`;
 }
 
 /** Said after a run whose model needed the nudge and then went on. */
