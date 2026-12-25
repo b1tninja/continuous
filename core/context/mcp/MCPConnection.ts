@@ -75,6 +75,7 @@ import { oauthOptionsFromSettings } from "./mcpOauthSettings";
 import { announcePins, announceTrustedApproval } from "./mcpPinNotices";
 import {
   MCP_CALL_RECONNECT_WAIT_MS,
+  MCP_TOOL_LIST_WAIT_MS,
   MCP_RECONNECT_GRACE_MS,
 } from "./mcpReconnect";
 import {
@@ -99,7 +100,7 @@ import {
 import { getMcpEventSink } from "./mcpEventFile";
 import { StdioLogBuffer, StdioLogView } from "./stdioLog";
 import { stallAwareTimeout } from "./stallAwareTimeout";
-import { abortableSleep } from "./mcpCallReady";
+import { abortableSleep, idleWithin } from "./mcpCallReady";
 import { StdioOutputBuffer } from "./stdioOutput";
 import { nodeSupportsSystemCa, withSystemCaNodeOption } from "./stdioSystemCa";
 import { oauthScopeForMcpServer } from "./workspaceMcpPolicy";
@@ -513,8 +514,10 @@ class MCPConnection {
    * whether the config was reloaded for it.
    */
   public onToolsChanged?: () => boolean | void;
-  /** The latest `tools/list_changed` reload; see toolListSettled. */
+  /** The latest `tools/list_changed` reload while it runs; see toolListSettled. */
   private toolsReload: Promise<void> | undefined;
+  /** How many of those started, to drop an answer a later one replaced. */
+  private toolsFetches = 0;
   /** Per kind of list: how many refetches started, to drop a stale answer. */
   private listFetches = { prompts: 0, resources: 0 };
   /** The change notices now in `infos`, replaced by the next change. */
@@ -581,6 +584,9 @@ class MCPConnection {
       () => {
         const reload = this.reloadTools();
         this.toolsReload = reload;
+        void reload.finally(() => {
+          if (this.toolsReload === reload) this.toolsReload = undefined;
+        });
         return reload;
       },
     );
@@ -805,11 +811,13 @@ class MCPConnection {
     // loaded owns the state now
     const superseded = this.watchLive();
     const over = () => superseded() || this.status !== "connected";
+    const fetch = ++this.toolsFetches;
     try {
       const { items, warning } = await listToolsPaged(this.client, {
         signal: this.abortController.signal,
       });
-      if (over()) return;
+      // A later notification owns the list, in whatever order they answer
+      if (over() || fetch !== this.toolsFetches) return;
       this.tools = items;
       if (warning) this.infos.push(warning);
       await this.refreshPins();
@@ -824,11 +832,15 @@ class MCPConnection {
   }
 
   /**
-   * Waits for an announced tool list that is still loading, so that a call is
-   * compared with the list the server says it has now. Never rejects.
+   * Waits for the announced tool lists that are still loading, so that a call
+   * is compared with the list the server says it has now. False when `signal`
+   * aborts or `ms` passes first. Never rejects.
    */
-  async toolListSettled(): Promise<void> {
-    await this.toolsReload;
+  toolListSettled(
+    signal?: AbortSignal,
+    ms: number = MCP_TOOL_LIST_WAIT_MS,
+  ): Promise<boolean> {
+    return idleWithin(() => this.toolsReload, ms, signal);
   }
 
   /** Compare the current tools with the pins and set `changedTools`. */

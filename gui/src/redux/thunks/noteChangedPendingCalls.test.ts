@@ -22,7 +22,10 @@ const before: Tool = {
   mcpDefinition: parts("a"),
 };
 
-function storeWithCard(status: "generated" | "done" = "generated") {
+function storeWithCard(
+  status: "generated" | "done" = "generated",
+  policyNote?: string,
+) {
   const call = {
     id: "c1",
     type: "function" as const,
@@ -48,6 +51,7 @@ function storeWithCard(status: "generated" | "done" = "generated") {
               status,
               parsedArgs: {},
               tool: before,
+              policyNote,
             },
           ],
         },
@@ -57,8 +61,9 @@ function storeWithCard(status: "generated" | "done" = "generated") {
 }
 
 type Store = ReturnType<typeof storeWithCard>;
-const note = (store: Store) =>
-  (store.getState() as any).session.history[0].toolCallStates[0].policyNote;
+const card = (store: Store) =>
+  (store.getState() as any).session.history[0].toolCallStates[0];
+const note = (store: Store) => card(store).changedNote;
 
 const apply = (store: Store, tools: Tool[]) =>
   store.dispatch(noteChangedPendingCalls(tools) as any);
@@ -68,7 +73,7 @@ describe("a waiting approval card when a new config arrives", () => {
     const store = storeWithCard();
     apply(store, [{ ...before, mcpDefinition: parts("abc", "t") }]);
     expect(note(store)).toContain(
-      'The definition of send on MCP server "mail" is not the one this call was made against, so Accept will not run it.',
+      'send on MCP server "mail" is not the one this call was made against, so Accept will not run it.',
     );
     expect(note(store)).toContain(
       "What changed: description 1 to 3 characters, parameters.",
@@ -87,6 +92,8 @@ describe("a waiting approval card when a new config arrives", () => {
       },
     ]);
     expect(note(store)).toContain("launch definition changed: command");
+    // The tool's own definition is the same: it is not said to have changed
+    expect(note(store)).not.toContain("The definition of");
   });
 
   it("says so when the server no longer lists the tool", () => {
@@ -113,6 +120,17 @@ describe("a waiting approval card when a new config arrives", () => {
     const store = storeWithCard();
     apply(store, [{ ...before, mcpDefinition: parts("abc") }]);
     apply(store, [before]);
-    expect(note(store)).toBe("");
+    expect(note(store)).toBeUndefined();
+  });
+
+  it("keeps the reason the call was waiting, through the change and back", () => {
+    const reason = "An ask rule matched this call.";
+    const store = storeWithCard("generated", reason);
+    apply(store, [{ ...before, mcpDefinition: parts("abc") }]);
+    expect(card(store).policyNote).toBe(reason);
+    expect(note(store)).toContain("This tool changed while it waited.");
+    apply(store, [before]);
+    expect(card(store).policyNote).toBe(reason);
+    expect(note(store)).toBeUndefined();
   });
 });

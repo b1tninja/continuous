@@ -1,10 +1,9 @@
 import { Tool, ToolCallState } from "core";
 import {
-  CHANGED_WHILE_WAITING,
   changedParts,
   changedWhileWaitingText,
 } from "core/context/mcp/mcpDefinitionNotes";
-import { setToolCallPolicyNote } from "../slices/sessionSlice";
+import { setToolCallChangedNote } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState } from "../store";
 
 /** What differs between the tool a call was made against and the one now. */
@@ -41,19 +40,18 @@ export function noteChangedPendingCalls(tools: Tool[]) {
       for (const call of item.toolCallStates ?? []) {
         if (call.status !== "generated" || !call.tool?.mcpDefinition) continue;
         const what = differences(call, tools);
-        const noted = call.policyNote?.startsWith(CHANGED_WHILE_WAITING);
-        if (!what.length && !noted) continue;
+        if (!what.length && !call.changedNote) continue;
         dispatch(
-          setToolCallPolicyNote({
+          setToolCallChangedNote({
             toolCallId: call.toolCallId,
-            // Empty when it changed back to what the card was opened for
+            // None when it changed back to what the card was opened for
             note: what.length
               ? changedWhileWaitingText(
                   call.tool.group,
                   call.tool.originalFunctionName ?? call.tool.function.name,
                   what,
                 )
-              : "",
+              : undefined,
           }),
         );
       }

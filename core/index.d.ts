@@ -1891,6 +1891,8 @@ interface ToolCallState {
   evidence?: string;
   /** Why this call is waiting for approval, when a rule or protected path says so. */
   policyNote?: string;
+  /** Said on the card when the MCP tool changed after it was opened. */
+  changedNote?: string;
   /** The rule (as written in config.yaml) and the kind of check that made the call wait. */
   policyRule?: string;
   policySource?: string;

@@ -340,7 +340,10 @@ import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
 import { serveMcpStates } from "./context/mcp/mcpStatesProtocol";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
-import { noteCheckedTool } from "./context/mcp/mcpCallApprovals";
+import {
+  forgetCheckedCall,
+  noteCheckedTool,
+} from "./context/mcp/mcpCallApprovals";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
 import {
   createMcpEventFile,
@@ -1669,11 +1672,13 @@ export class Core {
     on("audit/answer", async ({ data }) => {
       getAuditTrail().answer(data.callId, data.approved);
       recordedDecisions.answer(data.callId, data.approved);
+      if (!data.approved) forgetCheckedCall(data.callId);
       void this.shadowIde.answered(data.callId, data.approved);
     });
 
     on("audit/timer", async ({ data }) => {
       getAuditTrail().timerResolved(data.callId, data.resolved, data.held);
+      if (data.resolved.final !== "allow") forgetCheckedCall(data.callId);
       void this.shadowIde.answered(
         data.callId,
         data.resolved.final === "allow",
@@ -3131,8 +3136,6 @@ export class Core {
         // A tool the gui answers (send_message) is not in the config's list,
         // but the person's levels and rules still decide it
         const tool = toolForPolicy(config.tools, toolName);
-        // What this call is approved against (mcpCallApprovals.ts)
-        noteCheckedTool(callId, tool);
         // The folder lets git be vouched as read-only after its config is checked
         const dirs = await this.ide.getWorkspaceDirs();
         // The shell that will read a terminal command: the one started here,
@@ -3195,6 +3198,10 @@ export class Core {
           basePolicy,
           result,
         );
+        // What this call is approved against (mcpCallApprovals.ts)
+        if (result.policy !== "disabled") {
+          noteCheckedTool(callId, tool, sessionId);
+        }
         // What a later loop/runCheck for this call is held to
         recordedDecisions.record(
           callId,

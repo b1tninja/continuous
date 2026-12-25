@@ -61,7 +61,7 @@ describe("core.ts holds loop/runCheck to the decision it recorded", () => {
 
   it("tools/evaluatePolicy notes the MCP definition the call was checked against", () => {
     expect(handler("tools/evaluatePolicy")).toContain(
-      "noteCheckedTool(callId, tool)",
+      "noteCheckedTool(callId, tool, sessionId)",
     );
   });
 

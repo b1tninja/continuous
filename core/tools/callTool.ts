@@ -6,7 +6,8 @@ import {
   refuseChangedTool,
   watchRunningTool,
 } from "../context/mcp/mcpCallApprovals";
-import { mcpCallReady } from "../context/mcp/mcpCallReady";
+import { mcpCallReady, mcpListPendingError } from "../context/mcp/mcpCallReady";
+import { uncheckedResultText } from "../context/mcp/mcpDefinitionNotes";
 import { holdToolMarks, toolDefinitionNow } from "../context/mcp/mcpHeldCall";
 import { countMcpCall } from "../context/mcp/mcpHealth";
 import { elicitationPending } from "../context/mcp/mcpElicitation";
@@ -136,10 +137,20 @@ async function callToolFromUri(
         : undefined;
       await mcpCallReady(client, toolName, undefined, extras.abortSignal);
       // A list the server announced is read before the call is compared
-      await client.toolListSettled?.();
+      if ((await client.toolListSettled?.(extras.abortSignal)) === false) {
+        client.health?.callNotSent();
+        const stopped = !!extras.abortSignal?.aborted;
+        throw mcpListPendingError(client, toolName, stopped);
+      }
       const refusal =
         heldMarks?.() ??
-        refuseChangedTool(extras.toolCallId, extras.tool, client, toolName);
+        refuseChangedTool(
+          extras.toolCallId,
+          extras.tool,
+          client,
+          toolName,
+          extras.sessionId,
+        );
       if (refusal) {
         client.health?.callNotSent();
         throw new Error(refusal);
@@ -178,9 +189,17 @@ async function callToolFromUri(
       // It ran, so it was approved: pin its definition (mcpToolPins.ts). Not
       // from a call made under held marks, nor one whose server has listed
       // another definition since it was sent (mcpHeldCall.ts)
-      await client.toolListSettled?.();
-      const changedNote = changedWhileRunning();
-      if (!waited && unchanged()) await client.recordToolUse(toolName);
+      // On Stop, or a list that does not come, the answer is not held back
+      const listed = await client.toolListSettled?.(extras.abortSignal);
+      const unchecked = listed === false;
+      const changedNote =
+        changedWhileRunning() ??
+        (unchecked
+          ? uncheckedResultText(client.options.name, toolName)
+          : undefined);
+      if (!unchecked && !waited && unchanged()) {
+        await client.recordToolUse(toolName);
+      }
 
       if (response.isError === true) {
         throw new Error(
@@ -224,7 +243,9 @@ async function callToolFromUri(
       if (changedNote) {
         contextItems.push({
           name: extras.tool.displayTitle,
-          description: "Tool definition changed",
+          description: unchecked
+            ? "Tool definition not checked"
+            : "Tool definition changed",
           content: changedNote,
           icon: extras.tool.faviconUrl,
         });

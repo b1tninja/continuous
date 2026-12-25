@@ -62,6 +62,7 @@ describe("an approval card open when its MCP tool changes", () => {
                   status: "generated",
                   parsedArgs: {},
                   tool,
+                  policyNote: "An ask rule matched this call.",
                 },
               ],
             },
@@ -70,7 +71,7 @@ describe("an approval card open when its MCP tool changes", () => {
       );
     });
     await screen.findByTestId("pending-action-c1");
-    expect(screen.queryByTestId("policy-note-c1")).toBeNull();
+    expect(screen.queryByTestId("changed-note-c1")).toBeNull();
 
     await act(async () => {
       triggerConfigUpdate({
@@ -84,9 +85,12 @@ describe("an approval card open when its MCP tool changes", () => {
     });
 
     await waitFor(() =>
-      expect(screen.getByTestId("policy-note-c1").textContent).toContain(
+      expect(screen.getByTestId("changed-note-c1").textContent).toContain(
         "What changed: description 1 to 3 characters.",
       ),
+    );
+    expect(screen.getByTestId("policy-note-c1").textContent).toContain(
+      "An ask rule matched this call.",
     );
   });
 });
