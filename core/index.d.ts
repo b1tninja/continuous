@@ -2946,6 +2946,8 @@ export interface ModelCapability {
 }
 
 export interface ModelDescription {
+  /** Bedrock: the AWS region the model is called in */
+  region?: string;
   title: string;
   provider: string;
   underlyingProviderName: string;

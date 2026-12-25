@@ -176,6 +176,7 @@ export function startRunLimits(
       crossRegionInference: (
         model as { env?: { crossRegionInference?: string } }
       ).env?.crossRegionInference,
+      region: (model as { env?: { region?: string } }).env?.region,
     }),
   };
   const problem = unpricedBudgetProblem(

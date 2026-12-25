@@ -144,6 +144,7 @@ async function loadReviewer(
       crossRegionInference: (
         model as { env?: { crossRegionInference?: string } }
       ).env?.crossRegionInference,
+      region: (model as { env?: { region?: string } }).env?.region,
     }),
     reasoning: (model as { defaultCompletionOptions?: { reasoning?: boolean } })
       .defaultCompletionOptions?.reasoning,

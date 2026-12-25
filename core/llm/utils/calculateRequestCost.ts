@@ -284,7 +284,8 @@ const PROFILE_PREFIX = /^(?:us|us-gov|eu|apac|jp|au|ca|global)\.|^arn:/i;
 /**
  * The model ID a request for a configured Bedrock model is expected to carry,
  * as far as its price goes, for estimates made before a request: the
- * `global.` (or `us-gov.`) prefix when `crossRegionInference` will add it, and
+ * `global.` (or `us-gov.`) prefix when `crossRegionInference` will add it
+ * (`auto` adds `us-gov.` in a GovCloud `region`), and
  * otherwise the ID as configured, which is then served regionally whether
  * `auto` or a named geography prefixes it or nothing does. Undefined for any
  * other provider.
@@ -293,12 +294,17 @@ export function bedrockExpectedModelId(config: {
   provider?: string;
   model: string;
   crossRegionInference?: string;
+  region?: string;
 }): string | undefined {
   const provider = config.provider?.toLowerCase();
   // bedrock-mantle sends the ID as it is configured
   if (provider === "bedrock-mantle") return config.model;
   if (provider !== "bedrock") return undefined;
-  const setting = config.crossRegionInference;
+  const setting =
+    config.crossRegionInference === "auto" &&
+    config.region?.startsWith("us-gov-")
+      ? "us-gov"
+      : config.crossRegionInference;
   return (setting === "global" || setting === "us-gov") &&
     !PROFILE_PREFIX.test(config.model)
     ? `${setting}.${config.model}`
@@ -869,10 +875,12 @@ function priceFromAwsPriceList(
 ): CostBreakdown | null {
   const list = getBedrockPriceList();
   if (!list) return null;
+  // The table rows carry the rate without the regional premium
+  const row = findBedrockPricing(model);
   const curated =
     findNovaPricing(model) ??
-    findBedrockPricing(model) ??
-    findModelPricing(model);
+    (row && scalePricing(row, bedrockRegionalPriceFactor(model, sent))) ??
+    findModelPricing(model, undefined, sent ? model : undefined);
   const wholePrompt =
     usage.promptTokens +
     (usage.promptTokensDetails?.cachedTokens ?? 0) +
