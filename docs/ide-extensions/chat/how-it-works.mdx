@@ -31,6 +31,7 @@ Each code section in the AI response includes action buttons:
 - **Apply to current file** - Replace selected code
 - **Insert at cursor** - Add code at cursor position
 - **Copy** - Copy code to clipboard
+- **Open in editor** - Open the block as an unsaved document in its language. Nothing is written to disk until you save it.
 
 A card that shows a file edit also has **Copy as patch**: a unified diff of the whole change, with the file's path in its repository, that `git apply` accepts. It appears once the card holds the file as it was and as it is after the change: at once for a find-and-replace edit and for a new file, and for other edits once the change has been written. An overwrite or an append has no patch.
 

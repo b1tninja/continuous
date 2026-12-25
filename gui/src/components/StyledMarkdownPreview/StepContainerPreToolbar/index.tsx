@@ -24,6 +24,7 @@ import { CopyPatchButton } from "./CopyPatchButton";
 import { CreateFileButton } from "./CreateFileButton";
 import { FileInfo } from "./FileInfo";
 import { InsertButton } from "./InsertButton";
+import { OpenInEditorButton } from "./OpenInEditorButton";
 import { RunInTerminalButton } from "./RunInTerminalButton";
 
 export interface StepContainerPreToolbarProps {
@@ -332,6 +333,11 @@ export function StepContainerPreToolbar({
               <InsertButton onInsert={onClickInsertAtCursor} />
               <CopyButton text={codeBlockContent} />
               {cardPatch && <CopyPatchButton file={cardPatch} />}
+              <OpenInEditorButton
+                content={codeBlockContent}
+                language={language}
+                filepath={relativeFilepath}
+              />
             </div>
           )}
 
