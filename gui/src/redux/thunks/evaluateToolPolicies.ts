@@ -486,6 +486,13 @@ export function refusalMessage(
         description: "Rules not checked in time",
         content: `${command} was not run: ${reason ?? "your rules were not checked in time"}, and a call is never run unchecked. Nothing ran. Carry on with steps that do not need this call, or stop and report that tool calls are not being checked.`,
       };
+    case "web-secret":
+      // The reason says what to change. The call's own text is left out: it
+      // holds the secret
+      return {
+        description: "Not sent: it holds a secret",
+        content: reason ?? "The call was not run: it holds a credential.",
+      };
     case "shell-hint":
       return {
         description: "Command was not run",
@@ -663,7 +670,7 @@ export async function evaluateToolPolicies(
           {
             icon: "problems",
             name:
-              source === "shell-hint"
+              source === "shell-hint" || source === "web-secret"
                 ? description
                 : "Security Policy Violation",
             description,
