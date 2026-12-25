@@ -194,3 +194,33 @@ describe("importing", () => {
     }
   });
 });
+
+describe("a user name in the address", () => {
+  it.each([
+    ["a token as the user name", "https://FixtureUserToken1@x.example/mcp"],
+    ["leading spaces", "  https://user:FixtureUrlPassword1@x.example/mcp"],
+    ["a leading newline", "\nhttps://FixtureUserToken1@x.example/mcp"],
+    ["backslashes", "https:\\\\FixtureUserToken1@x.example/mcp"],
+    [
+      "a variable for a host",
+      "https://FixtureUserToken1@${{ secrets.MY_HOST }}/mcp",
+    ],
+  ])("is never written: %s", (_label, url) => {
+    const result = convertServer("x", { type: "http", url });
+    if (!isSkipped(result)) throw new Error(JSON.stringify(result.yaml));
+    expect(result.reason).toBe("needs-attention");
+    expect(result.detail).toContain("in the address");
+    expect(result.detail).not.toMatch(/Fixture/);
+  });
+
+  it("still moves a path token from an address with spaces around it", () => {
+    const result = convertServer("x", {
+      type: "http",
+      url: " https://x.example/hooks/ghp_FixtureInPath0123456789abcdefABCDEF ",
+    });
+    if (isSkipped(result)) throw new Error(result.detail);
+    expect(result.yaml.url).toBe(
+      "https://x.example/hooks/${{ secrets.X_URL_TOKEN }}",
+    );
+  });
+});
