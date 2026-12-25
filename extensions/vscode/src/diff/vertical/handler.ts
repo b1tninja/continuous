@@ -35,6 +35,8 @@ export interface VerticalDiffHandlerOptions {
     fileContent?: ApplyState["fileContent"],
     /** With "closed": the person rejected the diff */
     rejected?: boolean,
+    /** With "closed": the diff stopped with an error (ApplyState.failed) */
+    failed?: boolean,
   ) => void;
   streamId?: string;
 }
@@ -45,6 +47,9 @@ export class VerticalDiffHandler implements vscode.Disposable {
   disposables: vscode.Disposable[] = [];
   private currentLineIndex: number;
   private cancelled = false;
+  private failed = false;
+  private acceptedBlock = false;
+  private rejectedBlock = false;
   private newLinesAdded = 0;
   private deletionBuffer: string[] = [];
   private removedLineDecorations: RemovedLineDecorationManager;
@@ -63,7 +68,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
     private readonly clearForFileUri: (
       fileUri: string | undefined,
       accept: boolean,
-    ) => void,
+    ) => void | Promise<void>,
     private readonly refreshCodeLens: () => void,
     public options: VerticalDiffHandlerOptions,
   ) {
@@ -184,6 +189,7 @@ export class VerticalDiffHandler implements vscode.Disposable {
       this.editorToVerticalDiffCodeLens.get(this.fileUri)?.length ?? 0,
       this.editor.document.getText(),
       !accept && rejectedByPerson,
+      this.failed,
     );
 
     this.cancelled = true;
@@ -269,7 +275,14 @@ export class VerticalDiffHandler implements vscode.Disposable {
       //   }
       // });
     } catch (e) {
-      this.clearForFileUri(this.fileUri, false);
+      // Already cleared means the person closed the diff: that is what was said
+      this.failed = !this.cancelled;
+      try {
+        // Waited for, so the chat hears what the file holds before the error
+        await this.clearForFileUri(this.fileUri, false);
+      } catch (clearError) {
+        console.error("Error clearing a failed diff:", clearError);
+      }
       throw e;
     }
     return diffLines;
@@ -319,10 +332,15 @@ export class VerticalDiffHandler implements vscode.Disposable {
 
       const status = numDiffs === 0 ? "closed" : undefined;
 
+      if (accept) this.acceptedBlock = true;
+      else this.rejectedBlock = true;
+
       this.options.onStatusUpdate(
         status,
         numDiffs,
         this.editor.document.getText(),
+        // Every change rejected one block at a time is a rejection too
+        status === "closed" && this.rejectedBlock && !this.acceptedBlock,
       );
     }
   }

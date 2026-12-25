@@ -3402,6 +3402,12 @@ export interface ApplyState {
   autoFormattingDiff?: string;
   /** With status "closed": the person rejected the diff, so the file is as it was. */
   rejected?: boolean;
+  /**
+   * With status "closed": the diff stopped with an error and was closed by the
+   * editor, not by an accept. `fileContent` is what the file holds now. The
+   * `applyToFile` response says why, so this status ends no tool call.
+   */
+  failed?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";

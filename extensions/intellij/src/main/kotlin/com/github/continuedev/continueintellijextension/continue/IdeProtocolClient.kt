@@ -450,7 +450,7 @@ class IdeProtocolClient(
 
                         val editor = EditorUtils.getOrOpenEditor(project, filepath)?.editor
                         if (editor != null) {
-                            diffStreamService.reject(editor)
+                            diffStreamService.reject(editor, byPerson = true)
                         }
                         respond(null)
 
