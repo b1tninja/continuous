@@ -24,7 +24,7 @@ import {
   checkpointSkipNotice,
   checkpointWriteNotRecordedNotice,
 } from "./skipNotice.js";
-import { CheckpointStore } from "./store.js";
+import { CheckpointStore, isLink } from "./store.js";
 
 /** `CONTINUOUS_CHECKPOINTS=off` turns snapshots off for the process. */
 export function checkpointsEnabled(): boolean {
@@ -115,6 +115,21 @@ export function canonicalKey(file: string): string {
 }
 
 /**
+ * Whether the path goes through a link (on Windows, a junction too). Keys were
+ * stored with links resolved, so a stored key that does now was replaced after
+ * its snapshot: it names another file.
+ */
+function throughLink(file: string): boolean {
+  let at = path.resolve(file);
+  for (;;) {
+    if (isLink(at)) return true;
+    const parent = path.dirname(at);
+    if (parent === at) return false;
+    at = parent;
+  }
+}
+
+/**
  * A store written before keys were canonical holds the spelling the agent
  * used. Keep that entry for the same file (found by its canonical form) so the
  * file still has one entry and a rewind reads its first snapshot; a file the
@@ -128,6 +143,8 @@ export function pickStoredKey(
   if (stored.includes(canonical)) return canonical;
   for (const key of stored) {
     try {
+      // Another file's contents must not be kept under a replaced name
+      if (throughLink(key)) continue;
       if (canonicalOf(key) === canonical) return key;
     } catch {
       // A key that cannot be canonicalised is not this file.
