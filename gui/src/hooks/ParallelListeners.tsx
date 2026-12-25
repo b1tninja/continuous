@@ -59,6 +59,9 @@ import { useWebviewListener } from "./useWebviewListener";
 /** Coalesces quick queue edits into one save */
 const QUEUE_SAVE_DELAY_MS = 250;
 
+/** The host stops holding its messages by then, whatever the first load does */
+const READY_DEADLINE_MS = 10_000;
+
 function ParallelListeners() {
   const dispatch = useAppDispatch();
   const ideMessenger = useContext(IdeMessengerContext);
@@ -184,9 +187,28 @@ function ParallelListeners() {
     ],
   );
 
+  // The host holds what it has for this page until it says so: a message posted
+  // before the listeners are registered is lost. Said once per load, after the
+  // first load of the config and the saved session, so that what was held acts
+  // on the chat as it will be shown.
+  const announcedReady = useRef(false);
+  const readyDeadline = useRef<ReturnType<typeof setTimeout>>();
+  const announceReady = useCallback(() => {
+    clearTimeout(readyDeadline.current);
+    if (announcedReady.current) return;
+    announcedReady.current = true;
+    ideMessenger.post("gui/ready", undefined);
+  }, [ideMessenger]);
+  useEffect(() => {
+    if (!announcedReady.current) {
+      readyDeadline.current = setTimeout(announceReady, READY_DEADLINE_MS);
+    }
+    return () => clearTimeout(readyDeadline.current);
+  }, [announceReady]);
+
   // Load config from the IDE
   useEffect(() => {
-    async function initialLoadConfig() {
+    async function loadConfigAndSession() {
       dispatch(setIsSessionMetadataLoading(true));
       dispatch(setConfigLoading(true));
       const result = await ideMessenger.request(
@@ -203,6 +225,13 @@ function ParallelListeners() {
         await dispatch(
           restoreWorkspaceSession({ preferredId: initialSessionId }),
         );
+      }
+    }
+    async function initialLoadConfig() {
+      try {
+        await loadConfigAndSession();
+      } finally {
+        announceReady();
       }
     }
     void initialLoadConfig();
