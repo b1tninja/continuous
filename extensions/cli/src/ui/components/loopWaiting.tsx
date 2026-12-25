@@ -16,6 +16,7 @@ import {
   rejectLoopPlan,
   resumeLoopWithRounds,
 } from "../../loop/loopWaitingSession.js";
+import { getSessionPlanFile } from "../../session.js";
 
 /**
  * The waiting states in the terminal (core/util/loopWaiting.ts): what the
@@ -57,7 +58,7 @@ export const LoopWaitingLine: React.FC<{ loop: LoopState }> = ({ loop }) => {
 /** What the waiting rows would do, said before one is chosen. */
 export const LoopWaitingNotes: React.FC<{ loop: LoopState }> = ({ loop }) => {
   const defaults = loopDefaults(loop);
-  const rejection = replanRejection(loop);
+  const rejection = replanRejection(loop, getSessionPlanFile());
   const raise = roundsRaise(loop);
   return (
     <Box flexDirection="column">
@@ -101,7 +102,8 @@ export function waitingActions(loop: LoopState): {
   afterContinue: (WaitingAction | { kind: "resume" })[];
 } {
   const afterContinue: (WaitingAction | { kind: "resume" })[] = [];
-  if (replanRejection(loop)) afterContinue.push({ kind: "reject" });
+  if (replanRejection(loop, getSessionPlanFile()))
+    afterContinue.push({ kind: "reject" });
   const raise = roundsRaise(loop);
   if (raise && raise.used < raise.max) {
     afterContinue.push(

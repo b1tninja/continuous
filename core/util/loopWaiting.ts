@@ -1,4 +1,5 @@
 import type {
+  ChatHistoryItem,
   LoopPreviousPlan,
   LoopQuestion,
   LoopState,
@@ -19,6 +20,7 @@ import {
   setLoopBudget,
   stopLoop,
 } from "./loopMode.js";
+import { releasedReminders } from "./loopReminders.js";
 
 /**
  * The states in which a loop waits for the person, and what each of them
@@ -143,41 +145,103 @@ export interface LoopRejection {
   description: string;
 }
 
-/** What Reject on the re-plan's card does; undefined when it is not offered. */
-export function replanRejection(loop: LoopState): LoopRejection | undefined {
+export interface LoopFileRestore {
+  /** The plan file the session has after Reject; undefined for none */
+  planFile: string | undefined;
+  /** What to write to it first; missing when nothing is written */
+  markdown?: string;
+  /** What happens to the files, in words */
+  note: string;
+}
+
+/**
+ * What Reject does with the plan file. `planFile` is the session's now. A
+ * file that was not read before the re-plan cannot be put back, and one that
+ * holds the rejected plan is not left as the session's: item prompts name it.
+ */
+export function replanFileRestore(
+  previous: LoopPreviousPlan,
+  planFile: string | undefined,
+): LoopFileRestore {
+  const { file } = previous;
+  if (!file) {
+    return {
+      planFile: undefined,
+      note: planFile
+        ? " There was no plan file before the re-plan: the file it wrote stays on disk with the new plan, and the loop stops using it."
+        : "",
+    };
+  }
+  if (file.markdown !== undefined) {
+    return {
+      planFile: file.uri,
+      markdown: file.markdown,
+      note: " The plan file goes back to what it was before the re-plan.",
+    };
+  }
+  return file.uri === planFile
+    ? {
+        planFile: undefined,
+        note: " The plan file could not be read before the re-plan, so it cannot be put back and it still holds the new plan: the loop stops using it. Edit it by hand if you want to keep using it.",
+      }
+    : {
+        planFile: file.uri,
+        note: " The plan file could not be read before the re-plan, so nothing is written to it: the loop goes back to using it.",
+      };
+}
+
+/**
+ * What Reject on the re-plan's card does; undefined when it is not offered.
+ * `planFile` is the session's plan file now.
+ */
+export function replanRejection(
+  loop: LoopState,
+  planFile: string | undefined,
+): LoopRejection | undefined {
   const previous = loop.replanned?.previous;
   if (loop.status !== "awaiting_plan" || !previous) return undefined;
   const next = nextRunnableItem(loop, previous.plan);
-  const file = previous.file
-    ? " The plan file goes back to what it was before the re-plan."
-    : "";
+  const { note } = replanFileRestore(previous, planFile);
   return {
     previous,
     ...(next ? { nextItemId: next.id } : {}),
     description: next
-      ? `Keeps the previous plan. The loop runs item ${next.id} (${next.text}) and then stops.${file}`
-      : `Keeps the previous plan and stops now: no item of it can run.${file}`,
+      ? `Keeps the previous plan. The loop runs item ${next.id} (${next.text}) and then stops.${note}`
+      : `Keeps the previous plan and stops now: no item of it can run.${note}`,
   };
 }
 
 /**
- * The person rejected the re-plan. The host restores the task list and the
- * plan file from `replanRejection(loop).previous` first; this moves the loop
- * on: it runs the next item of the kept plan and stops, or stops at once.
+ * The person rejected the re-plan. The host restores the task list
+ * (`replanRejection(...).previous`) and the plan file (replanFileRestore)
+ * first; this moves the loop on: it runs the next item of the kept plan and
+ * stops, or stops at once. The notes and reminders the re-plan was given wait
+ * again. `history` is the chat's, to remember the cards that were rejected.
  */
 export function rejectReplan(
   loop: LoopState,
   ctx: LoopContext,
+  history: ChatHistoryItem[] = [],
 ): LoopControlResult {
-  const rejection = replanRejection(loop);
+  const rejection = replanRejection(loop, undefined);
   if (!rejection) {
     return { ok: false, error: "No re-planned plan can be rejected" };
   }
   const since = loop.waitingSince
     ? new Date(loop.waitingSince).getTime()
     : ctx.now.getTime();
+  const { historyIndex, startedAt, answerIds = [] } = rejection.previous;
+  const planCalls = history
+    .slice(historyIndex)
+    .flatMap((item) => item.toolCallStates ?? [])
+    .filter((tc) => tc.toolCall.function.name === "present_plan")
+    .map((tc) => tc.toolCallId);
   const kept: LoopState = {
     ...loop,
+    ...releasedReminders(loop, startedAt ? [startedAt] : []),
+    answers: loop.answers.map((a) =>
+      answerIds.includes(a.id) ? { ...a, delivered: false } : a,
+    ),
     status: "running",
     waitingSince: undefined,
     waitedMs:
@@ -189,7 +253,11 @@ export function rejectReplan(
     replanRequested: false,
     checkInDue: undefined,
     doneSinceReplan: 0,
-    rejectedReplan: rejection.previous.historyIndex,
+    ...(planCalls.length
+      ? {
+          rejectedPlanCalls: [...(loop.rejectedPlanCalls ?? []), ...planCalls],
+        }
+      : {}),
   };
   return {
     ok: true,

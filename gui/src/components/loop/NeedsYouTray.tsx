@@ -84,6 +84,7 @@ export function NeedsYouTray() {
   const { mainEditor } = useMainEditor();
   const loop = useAppSelector((s) => s.session.loop);
   const taskPlan = useAppSelector((s) => s.session.taskPlan);
+  const planFile = useAppSelector((s) => s.session.planFile);
   const { open, decisions, fileUri, setFileDecisions, itemText, count } =
     useOpenQuestions();
   const [index, setIndex] = useState(0);
@@ -125,7 +126,7 @@ export function NeedsYouTray() {
   ];
   const current = waiting[Math.min(index, waiting.length - 1)];
   const withRecommended = waiting.filter((w) => w.recommended);
-  const rejection = replanRejection(loop);
+  const rejection = replanRejection(loop, planFile);
   const defaults = loopDefaults(loop);
 
   const useRecommended = async () => {

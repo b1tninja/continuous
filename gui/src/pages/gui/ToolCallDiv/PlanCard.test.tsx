@@ -12,7 +12,13 @@ import {
 import { setPolicyLevel } from "../../../redux/slices/uiSlice";
 import { setupStore } from "../../../redux/store";
 import { renderWithProviders } from "../../../util/test/render";
-import { createLoop } from "core/util/loopMode";
+import {
+  createLoop,
+  endReplan,
+  startReplan,
+  stopLoop,
+} from "core/util/loopMode";
+import { rejectReplan } from "core/util/loopWaiting";
 import { PlanCard } from "./PlanCard";
 
 const PLAN_URI = "file:///Users/user/workspace1/.continuous/plans/add-retry.md";
@@ -57,7 +63,7 @@ function history(extra: ChatHistoryItem[] = []): ChatHistoryItem[] {
   ];
 }
 
-async function setup(items = history()) {
+async function setup(items = history(), cardIndex = 1) {
   const ideMessenger = new MockIdeMessenger();
   ideMessenger.responseHandlers.readFile = async () => FILE;
   // Enough for Build's turn to run to its end.
@@ -78,7 +84,7 @@ async function setup(items = history()) {
   };
   // Mount first: the app's listeners settle the session on mount.
   await renderWithProviders(
-    <PlanCard toolCallState={toolCallState} historyIndex={1} />,
+    <PlanCard toolCallState={toolCallState} historyIndex={cardIndex} />,
     { store, mockIdeMessenger: ideMessenger },
   );
   await act(async () => {
@@ -136,7 +142,7 @@ describe("PlanCard", () => {
             ...createLoop(TASK_PLAN, { now: new Date(), sessionTokens: 0 }),
             status: "stopped",
             stopReason: "stopped",
-            rejectedReplan: 1,
+            rejectedPlanCalls: ["plan-1"],
           }),
         );
       });
@@ -144,6 +150,46 @@ describe("PlanCard", () => {
         "You rejected this plan. The loop kept the previous one.",
       );
       expect(screen.queryByTestId("plan-card-build")).toBeNull();
+    });
+
+    it("does not call the plan presented after a rejected one rejected", async () => {
+      // The rejected re-plan's card, then the card of the next re-plan
+      const rejectedCard: ChatHistoryItem = {
+        message: { role: "assistant", content: "" },
+        contextItems: [],
+        toolCallStates: [{ ...toolCallState, toolCallId: "plan-0" }],
+      };
+      const items = history();
+      const all = [items[0], rejectedCard, items[0], items[1]];
+      const { store } = await setup(all, 3);
+      const ctx = { now: new Date(), sessionTokens: 0 };
+      const started = startReplan(
+        createLoop(TASK_PLAN, { now: ctx.now, sessionTokens: 0 }),
+        1,
+        ctx.now,
+        { plan: TASK_PLAN, checkIn: "due" },
+      );
+      const awaiting = endReplan(
+        started,
+        {
+          ...TASK_PLAN,
+          items: [
+            ...TASK_PLAN.items,
+            { id: "3", text: "Docs", status: "pending" as const },
+          ],
+        },
+        ctx.now,
+      ).loop;
+      const rejected = rejectReplan(awaiting, ctx, all.slice(0, 2));
+      if (!rejected.ok) throw new Error(rejected.error);
+      await act(async () => {
+        store.dispatch(setTaskPlan(TASK_PLAN));
+        store.dispatch(
+          setLoop(stopLoop(rejected.loop, "stopped", "one item ran")),
+        );
+      });
+      expect(screen.queryByTestId("plan-card-rejected")).toBeNull();
+      expect(screen.getByTestId("plan-card-build")).toBeDefined();
     });
 
     it("is a collapsed tile with the round line and the tree, not the plain list", async () => {

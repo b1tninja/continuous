@@ -112,7 +112,7 @@ A re-plan is a read-only planning turn that proposes the next round: it may rewo
 
 At Manual and Cautious, the built-in rule `plan-keeps-checks` also holds a re-plan that changes a failing check or drops a finished to-do. A waiting re-plan can be accepted or rejected. In the extension the buttons are **Accept plan** and **Reject** (above the input); in the terminal agent's `/loop` they are **Continue the loop with the new plan** and **Reject the new plan**. You can also edit the plan file before you accept, or stop the loop.
 
-**Reject** keeps the previous plan: the task list and the plan file go back to what they were before the re-plan. The loop then runs the next to-do of that plan, retries included, and stops; the text under the button names the to-do. When no to-do of it can run, the loop stops at once. **Resume** goes on with the previous plan, which may re-plan again.
+**Reject** keeps the previous plan: the task list and the plan file go back to what they were before the re-plan. When the plan file could not be read before the re-plan, or there was none, nothing is written: the text under the button says so, and the loop stops using a file that holds the rejected plan. Your notes about the plan that the rejected re-plan was given go to the next re-plan. The loop then runs the next to-do of that plan, retries included, and stops; the text under the button names the to-do. When no to-do of it can run, the loop stops at once. **Resume** goes on with the previous plan, which may re-plan again.
 
 ## Questions
 

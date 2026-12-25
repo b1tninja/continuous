@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLoopMemory } from "../../loop/loopSession.js";
 import {
   getSessionLoop,
+  getSessionPlanFile,
   getSessionTaskPlan,
   updateSessionLoop,
   updateSessionPlanFile,
@@ -139,6 +140,28 @@ describe("the terminal's loop waiting states", () => {
     expect(fs.readFileSync(file, "utf-8")).toBe("the old plan");
     expect(getSessionTaskPlan()?.items.map((i) => i.id)).toEqual(["1", "2"]);
     expect(getSessionLoop()?.lastItemId).toBe("1");
+    ui.unmount();
+  });
+
+  it("stops using an unread plan file the re-plan overwrote", async () => {
+    const file = path.join(dir, "p.md");
+    fs.writeFileSync(file, "the new plan");
+    const uri = pathToFileURL(file).href;
+    updateSessionPlanFile(uri);
+    updateSessionTaskPlan(NEW_PLAN);
+    const loop = endReplan(
+      startReplan(base(), 0, new Date(), {
+        plan: PLAN,
+        checkIn: "due",
+        file: { uri },
+      }),
+      NEW_PLAN,
+    ).loop;
+    const ui = await inbox(loop);
+    await press(ui, DOWN, DOWN, ENTER);
+    expect(getSessionLoop()?.lastItemId).toBe("1");
+    expect(fs.readFileSync(file, "utf-8")).toBe("the new plan");
+    expect(getSessionPlanFile()).toBeUndefined();
     ui.unmount();
   });
 

@@ -193,6 +193,60 @@ describe("Reject a re-plan", () => {
   });
 });
 
+describe("Reject a re-plan without a copy of the plan file", () => {
+  const without = (file?: { uri: string }): LoopState =>
+    endReplan(
+      startReplan(base(), 0, new Date(), {
+        plan: PLAN,
+        checkIn: "due",
+        ...(file ? { file } : {}),
+      }),
+      NEW_PLAN,
+      new Date(),
+    ).loop;
+
+  async function reject(loop: LoopState, current = PLAN_URI) {
+    const view = await setup(loop);
+    await act(async () => view.store.dispatch(setPlanFile(current)));
+    const written: string[] = [];
+    view.ideMessenger.ide.writeFile = async (uri) => {
+      written.push(uri);
+    };
+    const button = screen.getByTestId("needs-you-reject-plan");
+    const said = document.getElementById(
+      button.getAttribute("aria-describedby")!,
+    )!.textContent;
+    await act(async () => fireEvent.click(button));
+    const state = view.store.getState().session;
+    expect(state.loop?.status).toBe("running");
+    expect(written).toEqual([]);
+    return { said, planFile: state.planFile };
+  }
+
+  it("stops using the file the re-plan made when there was none", async () => {
+    const { said, planFile } = await reject(without());
+    expect(planFile).toBeUndefined();
+    expect(said).toContain(
+      "There was no plan file before the re-plan: the file it wrote stays on disk with the new plan, and the loop stops using it.",
+    );
+  });
+
+  it("stops using a file it could not read and the re-plan overwrote", async () => {
+    const { said, planFile } = await reject(without({ uri: PLAN_URI }));
+    expect(planFile).toBeUndefined();
+    expect(said).toContain("it still holds the new plan");
+  });
+
+  it("goes back to an unread file the re-plan did not write", async () => {
+    const { said, planFile } = await reject(
+      without({ uri: PLAN_URI }),
+      "file:///ws/.continuous/plans/p-2.md",
+    );
+    expect(planFile).toBe(PLAN_URI);
+    expect(said).toContain("could not be read before the re-plan");
+  });
+});
+
 describe("resume after a rounds stop", () => {
   it("offers a higher limit, showing the current one", async () => {
     const { store } = await setup(roundsStopped());

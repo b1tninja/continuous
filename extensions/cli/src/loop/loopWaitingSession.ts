@@ -4,6 +4,7 @@ import { type LoopControlResult, setLoopPolicy } from "core/util/loopMode.js";
 import {
   goOnWithDefaults,
   rejectReplan,
+  replanFileRestore,
   replanRejection,
   resumeWithRounds,
 } from "core/util/loopWaiting.js";
@@ -11,6 +12,7 @@ import {
 import { services } from "../services/index.js";
 import {
   getSessionLoop,
+  getSessionPlanFile,
   updateSessionPlanFile,
   updateSessionTaskPlan,
 } from "../session.js";
@@ -36,23 +38,25 @@ import {
  */
 export function rejectLoopPlan(now = new Date()): LoopControlResult {
   const loop = getSessionLoop();
-  const rejection = loop && replanRejection(loop);
+  const planFile = getSessionPlanFile();
+  const rejection = loop && replanRejection(loop, planFile);
   if (!loop || !rejection) {
     return { ok: false, error: "No re-planned plan can be rejected" };
   }
-  const { file, plan } = rejection.previous;
-  const onDisk = file && planFilePath(file.uri);
-  if (file && onDisk) {
+  const { plan } = rejection.previous;
+  const restore = replanFileRestore(rejection.previous, planFile);
+  const onDisk = restore.planFile && planFilePath(restore.planFile);
+  if (onDisk && restore.markdown !== undefined) {
     try {
-      fs.writeFileSync(onDisk, file.markdown);
+      fs.writeFileSync(onDisk, restore.markdown);
     } catch (e) {
       return {
         ok: false,
         error: `The plan file could not be restored (${e instanceof Error ? e.message : String(e)}). Make it writable and reject again, or continue with the new plan, or stop.`,
       };
     }
-    updateSessionPlanFile(file.uri);
   }
+  updateSessionPlanFile(restore.planFile);
   updateSessionTaskPlan(plan);
   const result = rejectReplan(loop, { now, sessionTokens: sessionTokens() });
   if (result.ok) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LoopState, TaskPlan } from "..";
+import type { ChatHistoryItem, LoopState, TaskPlan } from "..";
 import {
   acceptReplan,
   answerLoop,
@@ -12,6 +12,7 @@ import {
   startReplan,
   stopLoop,
 } from "./loopMode";
+import { takeReminders } from "./loopReminders";
 import {
   formatWaited,
   goOnWithDefaults,
@@ -126,7 +127,7 @@ function awaiting(file = true): LoopState {
 
 describe("reject a re-plan", () => {
   it("says which item still runs and that the loop then stops", () => {
-    const rejection = replanRejection(awaiting())!;
+    const rejection = replanRejection(awaiting(), "file:///p.md")!;
     expect(rejection.nextItemId).toBe("1");
     expect(rejection.previous.file?.markdown).toBe("old");
     expect(rejection.description).toBe(
@@ -139,7 +140,6 @@ describe("reject a re-plan", () => {
     if (!result.ok) throw new Error(result.error);
     let loop = result.loop;
     expect(loop.status).toBe("running");
-    expect(loop.rejectedReplan).toBe(4);
     expect(loop.waitedMs).toBe(7 * 60_000);
     expect(decideNext(loop, plan, ctx)).toEqual({
       kind: "run",
@@ -168,16 +168,72 @@ describe("reject a re-plan", () => {
       ...base,
       items: base.items.map((i) => ({ ...i, status: "failed" as const })),
     };
-    expect(replanRejection(done)!.description).toBe(
+    expect(replanRejection(done, "file:///p.md")!.description).toBe(
       "Keeps the previous plan and stops now: no item of it can run. The plan file goes back to what it was before the re-plan.",
     );
     const result = rejectReplan(done, ctx);
     expect(result).toMatchObject({ ok: true, loop: { status: "stopped" } });
   });
 
+  it("remembers which plan cards were rejected, and no later one", () => {
+    const call = (id: string, name = "present_plan") =>
+      ({
+        message: { role: "assistant", content: "" },
+        contextItems: [],
+        toolCallStates: [{ toolCallId: id, toolCall: { function: { name } } }],
+      }) as unknown as ChatHistoryItem;
+    const history = [
+      call("first"),
+      call("x"),
+      call("y"),
+      call("z"),
+      call("replan"),
+      call("read", "read_file"),
+    ];
+    const result = rejectReplan(awaiting(), ctx, history);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.loop.rejectedPlanCalls).toEqual(["replan"]);
+  });
+
+  it("gives back the notes and reminders the rejected re-plan consumed", () => {
+    const noted = (id: string, delivered?: boolean) => ({
+      id,
+      text: id,
+      route: "replan" as const,
+      givenAt: T0.toISOString(),
+      ...(delivered ? { delivered } : {}),
+    });
+    const base: LoopState = {
+      ...loopOn(),
+      answers: [noted("a1", true), noted("a2")],
+      reminders: [
+        {
+          id: "r1",
+          note: "n",
+          when: "replan",
+          fromItemId: "1",
+          savedAt: T0.toISOString(),
+        },
+      ],
+    };
+    const taken = takeReminders(base, { kind: "replan" }, {}, at(2));
+    const started = startReplan(taken.loop, 4, at(2), {
+      plan,
+      checkIn: "due",
+    });
+    const result = rejectReplan(endReplan(started, newPlan, at(3)).loop, ctx);
+    if (!result.ok) throw new Error(result.error);
+    // a1 went to an earlier re-plan that was accepted: it stays delivered
+    expect(result.loop.answers.map((a) => !!a.delivered)).toEqual([
+      true,
+      false,
+    ]);
+    expect(result.loop.reminders?.[0].deliveredAt).toBeUndefined();
+  });
+
   it("is not offered once the plan was accepted", () => {
     const accepted = acceptReplan(awaiting(), newPlan, ctx);
-    expect(replanRejection(accepted)).toBeUndefined();
+    expect(replanRejection(accepted, "file:///p.md")).toBeUndefined();
     expect(rejectReplan(accepted, ctx)).toMatchObject({ ok: false });
   });
 });

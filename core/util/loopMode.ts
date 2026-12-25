@@ -1965,6 +1965,12 @@ export function startReplan(
   const itemText = itemId
     ? plan?.items.find((t) => t.id === itemId)?.text
     : undefined;
+  // The notes about the plan this re-plan is the first to be given
+  const answerIds = itemId
+    ? []
+    : loop.answers
+        .filter((a) => a.route === "replan" && !a.delivered)
+        .map((a) => a.id);
   const base: LoopState = itemId
     ? {
         ...withItem(loop, itemId, {
@@ -2003,7 +2009,15 @@ export function startReplan(
       ...(itemText !== undefined ? { itemText } : {}),
       // What Reject on the re-plan's card goes back to (rejectReplan)
       ...(plan
-        ? { previous: { plan, historyIndex, ...(file ? { file } : {}) } }
+        ? {
+            previous: {
+              plan,
+              historyIndex,
+              startedAt: iso(now),
+              ...(answerIds.length ? { answerIds } : {}),
+              ...(file ? { file } : {}),
+            },
+          }
         : {}),
     },
   };

@@ -120,10 +120,9 @@ export function PlanCard({ toolCallState, historyIndex }: PlanCardProps) {
 
   const awaitingLoop = loopStatus === "awaiting_plan" && isLatestPlanCard;
   // Loop mode: the person rejected the re-plan this card presented
-  const rejected =
-    loop?.rejectedReplan !== undefined &&
-    historyIndex >= loop.rejectedReplan &&
-    isLatestPlanCard;
+  const rejected = !!loop?.rejectedPlanCalls?.includes(
+    toolCallState.toolCallId,
+  );
   const diff =
     awaitingLoop && loop && taskPlan ? replanDiff(loop, taskPlan) : undefined;
   const loopActive = !!loopStatus && loopStatus !== "stopped";

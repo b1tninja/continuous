@@ -1,6 +1,6 @@
 import fs from "fs";
 
-import type { ChatHistoryItem, LoopState } from "core/index.js";
+import type { ChatHistoryItem, LoopPlanFile, LoopState } from "core/index.js";
 import { overBudgetReport } from "core/util/itemBudget.js";
 import {
   decideNext,
@@ -125,14 +125,15 @@ function markOverBudget(loop: LoopState): LoopState {
 }
 
 /** The plan file as it is now, for a title and for Reject to put back. */
-function planFileNow(): { uri: string; markdown: string } | undefined {
+function planFileNow(): LoopPlanFile | undefined {
   const uri = getSessionPlanFile();
+  if (!uri) return undefined;
   const file = planFilePath(uri);
-  if (!uri || !file) return undefined;
+  if (!file) return { uri };
   try {
     return { uri, markdown: fs.readFileSync(file, "utf-8") };
   } catch {
-    return undefined;
+    return { uri };
   }
 }
 
@@ -318,7 +319,10 @@ export function nextLoopTurn(
           loop,
           plan,
           planFile,
-          planTitle: before && parsePlanFile(before.markdown).title,
+          planTitle:
+            before?.markdown === undefined
+              ? undefined
+              : parsePlanFile(before.markdown).title,
           toolNames: CLI_LOOP_TOOL_NAMES,
           reminders: taken.reminders,
         });

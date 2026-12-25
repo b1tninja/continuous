@@ -3,6 +3,7 @@ import {
   IDE,
   LoopAutonomy,
   LoopBudget,
+  LoopPlanFile,
   LoopState,
   LoopStrategy,
   MessageModes,
@@ -72,6 +73,7 @@ import {
 import {
   goOnWithDefaults,
   rejectReplan,
+  replanFileRestore,
   replanRejection,
   resumeWithRounds,
 } from "core/util/loopWaiting";
@@ -323,30 +325,35 @@ export const rejectLoopPlan = createAsyncThunk<
   undefined,
   ThunkApiType
 >("loop/rejectPlan", async (_, { dispatch, getState, extra }) => {
-  const { loop } = getState().session;
-  const rejection = loop && replanRejection(loop);
+  const { loop, planFile } = getState().session;
+  const rejection = loop && replanRejection(loop, planFile);
   if (!rejection) {
     return { ok: false, error: "No re-planned plan can be rejected" };
   }
-  const { file, plan } = rejection.previous;
-  if (file) {
+  const { plan } = rejection.previous;
+  const restore = replanFileRestore(rejection.previous, planFile);
+  if (restore.planFile && restore.markdown !== undefined) {
     try {
-      await extra.ideMessenger.ide.writeFile(file.uri, file.markdown);
+      await extra.ideMessenger.ide.writeFile(
+        restore.planFile,
+        restore.markdown,
+      );
     } catch (e) {
       return {
         ok: false,
         error: `The plan file could not be restored (${e instanceof Error ? e.message : String(e)}). Make it writable and Reject again, or Accept plan, or Stop.`,
       };
     }
-    dispatch(setPlanFile(file.uri));
   }
+  dispatch(setPlanFile(restore.planFile));
   dispatch(setTaskPlan(plan));
   dispatch(setMode("agent"));
   return control(dispatch, getState, (current) =>
-    rejectReplan(current, {
-      now: new Date(),
-      sessionTokens: sessionTokens(getState()),
-    }),
+    rejectReplan(
+      current,
+      { now: new Date(), sessionTokens: sessionTokens(getState()) },
+      getState().session.history,
+    ),
   );
 });
 
@@ -1217,11 +1224,14 @@ export const advanceLoop = createAsyncThunk<void, undefined, ThunkApiType>(
       case "replan": {
         let planTitle: string | undefined;
         // The file as it is before the re-plan, for Reject to put back
-        let before: { uri: string; markdown: string } | undefined;
+        let before: LoopPlanFile | undefined;
         if (state.session.planFile) {
+          before = { uri: state.session.planFile };
           try {
             const markdown = await ide.readFile(state.session.planFile);
-            before = { uri: state.session.planFile, markdown };
+            // The IDE answers "" for a file it cannot read, and a plan file
+            // is never empty: Reject must not write that back
+            if (markdown) before.markdown = markdown;
             planTitle = parsePlanFile(markdown).title;
           } catch {
             // the prompt goes without a title
