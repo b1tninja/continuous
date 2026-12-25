@@ -90,6 +90,9 @@ const REDIRECT_OPERATOR = /^(?:\d*|&)(?:>>?|<<?<?)$/;
 
 type Sink = EnvAssignment[];
 
+/** The shallowest depth each command was read at, per shell, for one scan */
+const READ = new WeakMap<Sink, Map<string, number>>();
+
 function pushAssignment(
   word: string,
   how: EnvAssignment["how"],
@@ -327,6 +330,13 @@ function scanText(
   depth: number,
   shell?: ShellKind,
 ): void {
+  // Every nested substitution is also listed by the command around it, so the
+  // same text comes back many times. Read again no deeper, it adds nothing.
+  const key = `${shell}\0${command}`;
+  const read = READ.get(out) ?? new Map<string, number>();
+  READ.set(out, read);
+  if ((read.get(key) ?? Infinity) <= depth) return;
+  read.set(key, depth);
   const grammars = depth === 0 ? grammarsToRead(command, shell) : [shell];
   for (const g of grammars) {
     const parts = parseCommand(command).parts;
