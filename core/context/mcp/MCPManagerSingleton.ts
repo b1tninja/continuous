@@ -6,7 +6,7 @@ import {
   MCPServerHealth,
   MCPServerStatus,
 } from "../..";
-import MCPConnection, { MCPExtras } from "./MCPConnection";
+import MCPConnection, { MCPExtras, mcpRestartedNotice } from "./MCPConnection";
 import type { McpHealthRecorder } from "./mcpHealth";
 import type { PromptTextCache } from "./promptContents";
 
@@ -79,9 +79,12 @@ export class MCPManagerSingleton {
       Array.from(this.connections.entries()).map(([id, connection]) => {
         const view = connection.offeredView(now);
         const status = view?.status ?? connection.getStatus();
+        const restarted = mcpRestartedNotice(status.name);
         return [
           id,
-          status,
+          // A restart by itself is news for the card (`mcp/states`), not a
+          // change to what is offered
+          { ...status, infos: status.infos?.filter((i) => i !== restarted) },
           [...(view?.changedTools ?? connection.changedTools).entries()],
           [...(view?.pendingTools ?? connection.pendingTools).entries()],
         ];
