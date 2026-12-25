@@ -2,6 +2,11 @@ import { QuestionMarkCircleIcon } from "@heroicons/react/24/outline";
 import type { LoopQuestion } from "core";
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
 import { openLoopItems, replanDiff } from "core/util/loopMode";
+import {
+  describeLoopDefault,
+  loopDefaults,
+  replanRejection,
+} from "core/util/loopWaiting";
 import type { PlanDecision } from "core/util/planFile";
 import { useContext, useEffect, useState } from "react";
 import { IdeMessengerContext } from "../../context/IdeMessenger";
@@ -10,6 +15,8 @@ import {
   acceptLoopPlan,
   answerLoopQuestion,
   endLoopThunk,
+  goOnWithLoopDefaults,
+  rejectLoopPlan,
   startFreshThunk,
 } from "../../redux/thunks/loop";
 import { answerLimitQuestionThunk } from "../../redux/thunks/loopBudget";
@@ -87,6 +94,10 @@ export function NeedsYouTray() {
     if (bulkError) announce(maskCommandForDisplay(bulkError), "assertive");
   }, [bulkError]);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [rejectError, setRejectError] = useState<string>();
+  useEffect(() => {
+    if (rejectError) announce(rejectError, "assertive");
+  }, [rejectError]);
 
   useLoopAnnouncements(loop, count);
 
@@ -114,6 +125,8 @@ export function NeedsYouTray() {
   ];
   const current = waiting[Math.min(index, waiting.length - 1)];
   const withRecommended = waiting.filter((w) => w.recommended);
+  const rejection = replanRejection(loop);
+  const defaults = loopDefaults(loop);
 
   const useRecommended = async () => {
     setBulkBusy(true);
@@ -220,6 +233,21 @@ export function NeedsYouTray() {
             >
               Keep planning
             </button>
+            {rejection && (
+              <button
+                type="button"
+                data-testid="needs-you-reject-plan"
+                className={BUTTON}
+                aria-describedby="needs-you-reject-description"
+                onClick={async () => {
+                  setRejectError(undefined);
+                  const result = await dispatch(rejectLoopPlan()).unwrap();
+                  setRejectError(result.error);
+                }}
+              >
+                Reject
+              </button>
+            )}
             <button
               type="button"
               data-testid="needs-you-accept-plan"
@@ -230,6 +258,46 @@ export function NeedsYouTray() {
               Accept plan
             </button>
           </div>
+          {rejection && (
+            <div
+              id="needs-you-reject-description"
+              className="mt-0.5 break-words text-description"
+            >
+              Reject {rejection.description[0].toLowerCase()}
+              {rejection.description.slice(1)}
+            </div>
+          )}
+          {rejectError && (
+            <div
+              data-testid="needs-you-reject-error"
+              className="mt-0.5 break-words text-error"
+            >
+              {rejectError}
+            </div>
+          )}
+        </div>
+      )}
+      {defaults.length > 0 && (
+        <div className="mt-1">
+          <button
+            type="button"
+            data-testid="needs-you-defaults"
+            className={BUTTON}
+            aria-describedby="needs-you-defaults-description"
+            onClick={() => void dispatch(goOnWithLoopDefaults())}
+          >
+            Go on with defaults
+          </button>
+          <ul
+            id="needs-you-defaults-description"
+            className="m-0 max-h-12 list-none overflow-y-auto p-0 text-description"
+          >
+            {defaults.map((d) => (
+              <li key={d.questionId} className="break-words">
+                {maskCommandForDisplay(describeLoopDefault(d))}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {current && (

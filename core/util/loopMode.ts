@@ -13,6 +13,7 @@ import type {
   LoopPolicy,
   LoopReplacedItem,
   LoopParallelRun,
+  LoopPlanFile,
   LoopQuestion,
   LoopQuestionKind,
   LoopState,
@@ -1175,6 +1176,8 @@ export function decideNext(
   if (loop.parallel?.length) {
     return { kind: "none" };
   }
+  // The person rejected a re-plan: only this item of the kept plan still runs
+  if (loop.lastItemId) return lastItemStep(loop, plan, ctx);
   if (loop.replanRequested) {
     return replanOrStop(loop);
   }
@@ -1205,11 +1208,7 @@ export function decideNext(
   }
   const open = live.filter((i) => i.status !== "done");
   if (open.every((i) => waitsOnPerson(loop, plan, i))) {
-    const { waitTimeoutMs } = loopAutonomy(loop);
-    if (waitTimeoutMs <= 0) return { kind: "wait" };
-    const since = new Date(loop.waitingSince ?? ctx.now).getTime();
-    if (ctx.now.getTime() - since >= waitTimeoutMs) return { kind: "proceed" };
-    return { kind: "wait", until: iso(new Date(since + waitTimeoutMs)) };
+    return waitStep(loop, ctx);
   }
   return replanOrStop(loop);
 }
@@ -1261,6 +1260,45 @@ function strategyReplan(
   }
 }
 
+/**
+ * After a rejected re-plan (rejectReplan): the one item of the kept plan that
+ * still runs, retries and all, and then the loop stops. No re-plan, no wave.
+ */
+function lastItemStep(
+  loop: LoopState,
+  plan: TaskPlan,
+  ctx: LoopContext,
+): LoopAction {
+  const id = loop.lastItemId!;
+  const state = itemState(loop, id);
+  const task = plan.items.find((t) => t.id === id);
+  if (
+    state &&
+    task &&
+    (state.status === "pending" || state.status === "redo") &&
+    unmetDependencies(loop, plan, task).length === 0
+  ) {
+    return { kind: "run", itemId: id };
+  }
+  if (state && task && waitsOnPerson(loop, plan, state)) {
+    return waitStep(loop, ctx);
+  }
+  return {
+    kind: "stop",
+    reason: "stopped",
+    detail: `You rejected the re-plan. The loop kept the previous plan, ran item ${id} and stopped.`,
+  };
+}
+
+/** Every open item waits on the person: for as long as the level says. */
+function waitStep(loop: LoopState, ctx: LoopContext): LoopAction {
+  const { waitTimeoutMs } = loopAutonomy(loop);
+  if (waitTimeoutMs <= 0) return { kind: "wait" };
+  const since = new Date(loop.waitingSince ?? ctx.now).getTime();
+  if (ctx.now.getTime() - since >= waitTimeoutMs) return { kind: "proceed" };
+  return { kind: "wait", until: iso(new Date(since + waitTimeoutMs)) };
+}
+
 function replanOrStop(loop: LoopState): LoopAction {
   if (loop.round >= loop.budget.maxRounds) {
     return {
@@ -1288,6 +1326,7 @@ export function stopLoop(
   reason: LoopStopReason,
   detail: string,
   budget?: LoopStopBudget,
+  now: Date = new Date(),
 ): LoopState {
   // The inline run and every worker of a wave go back to pending: the
   // harness ends them, and their next run checks what is already done
@@ -1317,6 +1356,8 @@ export function stopLoop(
     stopRequested: undefined,
     leaveRequested: undefined,
     waitingSince: undefined,
+    lastItemId: undefined,
+    stoppedAt: iso(now),
     stopReason: reason,
     stopDetail: detail,
     stopBudget: budget,
@@ -1340,6 +1381,8 @@ export function resumeLoop(
     stopReason: undefined,
     stopDetail: undefined,
     stopBudget: undefined,
+    stoppedAt: undefined,
+    lastItemId: undefined,
     startedAt: iso(ctx.now),
     waitedMs: undefined,
     tokensAtStart: ctx.sessionTokens,
@@ -1638,6 +1681,7 @@ export function endReplan(
       planTexts,
       ...(current?.checkIn ? { checkIn: current.checkIn } : {}),
       ...repairOf,
+      ...(current?.previous ? { previous: current.previous } : {}),
     },
   };
   // Accepted without a card: say what changed, where nobody has to look
@@ -1909,9 +1953,15 @@ export function startReplan(
   loop: LoopState,
   historyIndex: number,
   now: Date,
-  scope: { plan?: TaskPlan; checkIn?: string; itemId?: string } = {},
+  scope: {
+    plan?: TaskPlan;
+    checkIn?: string;
+    itemId?: string;
+    /** The plan file as it is now, so a rejected re-plan can put it back */
+    file?: LoopPlanFile;
+  } = {},
 ): LoopState {
-  const { plan, checkIn, itemId } = scope;
+  const { plan, checkIn, itemId, file } = scope;
   const itemText = itemId
     ? plan?.items.find((t) => t.id === itemId)?.text
     : undefined;
@@ -1951,6 +2001,10 @@ export function startReplan(
       ...(checkIn ? { checkIn } : {}),
       ...(itemId ? { itemId } : {}),
       ...(itemText !== undefined ? { itemText } : {}),
+      // What Reject on the re-plan's card goes back to (rejectReplan)
+      ...(plan
+        ? { previous: { plan, historyIndex, ...(file ? { file } : {}) } }
+        : {}),
     },
   };
 }
@@ -3892,6 +3946,9 @@ export function formatLoopStatus(
   if (waiting) parts.push(`${waiting} waiting on you`);
   if (checking) parts.push(`${checking} checking`);
   if (open) parts.push(`${open} open question${open === 1 ? "" : "s"}`);
+  if (loop.lastItemId && loop.status !== "stopped") {
+    parts.push(`stops after item ${loop.lastItemId}`);
+  }
   if (loop.stopRequested) {
     parts.push(
       loop.leaveRequested

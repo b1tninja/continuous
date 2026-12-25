@@ -126,6 +126,26 @@ describe("PlanCard", () => {
       updatedAt: new Date().toISOString(),
     };
 
+    it("says a rejected re-plan was rejected and offers no build of it", async () => {
+      const { store } = await setup();
+      expect(screen.getByTestId("plan-card-build")).toBeDefined();
+      await act(async () => {
+        store.dispatch(setTaskPlan(TASK_PLAN));
+        store.dispatch(
+          setLoop({
+            ...createLoop(TASK_PLAN, { now: new Date(), sessionTokens: 0 }),
+            status: "stopped",
+            stopReason: "stopped",
+            rejectedReplan: 1,
+          }),
+        );
+      });
+      expect(screen.getByTestId("plan-card-rejected").textContent).toBe(
+        "You rejected this plan. The loop kept the previous one.",
+      );
+      expect(screen.queryByTestId("plan-card-build")).toBeNull();
+    });
+
     it("is a collapsed tile with the round line and the tree, not the plain list", async () => {
       const { store } = await setup();
       await act(async () => {
