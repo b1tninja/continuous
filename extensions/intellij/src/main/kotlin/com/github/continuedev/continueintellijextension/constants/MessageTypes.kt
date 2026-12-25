@@ -37,6 +37,7 @@ class MessageTypes {
             "openUntitledDocument",
             "applyToFile",
             "showToast",
+            "attention/notify",
             "openUrl",
             "isWorkspaceRemote",
             "readSecrets",
