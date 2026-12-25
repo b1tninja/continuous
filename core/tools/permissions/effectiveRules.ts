@@ -23,6 +23,7 @@ import {
   type QuestionDelivery,
   type QuestionType,
 } from "./policy";
+import { levelReadsRules, removedProtections, type Removals } from "./removals";
 import {
   isDestinationPattern,
   parseRule,
@@ -96,6 +97,11 @@ export interface BuiltinProtection {
   label: string;
   description: string;
   on: boolean;
+  /**
+   * `default`: permissions.yaml does not name the rule. A workspace file
+   * cannot switch a built-in rule, so there is no third source.
+   */
+  setBy: "default" | "permissions-yaml";
   /** Built-ins can be switched off (permissions.yaml), so they are locked as rules but not as switches. */
   switchable: true;
   areas: PolicyArea[];
@@ -149,6 +155,8 @@ export interface EffectiveRulesReport {
   rules: EffectiveRule[];
   /** Rules for tools with no area, and rules that cannot be read */
   unscoped: EffectiveRule[];
+  /** What these levels and switches remove (removals.ts) */
+  removals: Removals;
   /** Fixed text: how rules are weighed (order does not matter) */
   decisionOrder: string;
   /** Things the reader of the files had to say, one line each */
@@ -459,8 +467,8 @@ function atIdgaf(
 ): string | undefined {
   if (!area) return undefined;
   const web = ["fetchUrl", "searchWeb"].includes(canonicalRuleName(tool));
-  if (web && levels.web) return levels.web === "idgaf" ? "Web" : undefined;
-  return levels[area] === "idgaf" ? POLICY_AREA_LABELS[area] : undefined;
+  if (web && levels.web) return levelReadsRules(levels.web) ? undefined : "Web";
+  return levelReadsRules(levels[area]) ? undefined : POLICY_AREA_LABELS[area];
 }
 
 const DECISION_RANK: Record<RuleDecision, number> = {
@@ -492,6 +500,7 @@ function areaReport(
     label: b.label,
     description: b.description,
     on: builtinIsOn(input.builtin, b.id),
+    setBy: input.builtin?.[b.id] === undefined ? "default" : "permissions-yaml",
     switchable: true,
     areas: BUILTIN_AREAS[b.id],
     ...exemptedByOf(b.id, exemptions),
@@ -557,6 +566,7 @@ export function listEffectiveRules(
     areas,
     rules: [...POLICY_AREAS.flatMap((a) => areas[a].rules), ...unscoped],
     unscoped,
+    removals: removedProtections(levels, input.builtin),
     decisionOrder: DECISION_ORDER,
     notices: input.notices ?? [],
     ...(input.userFile ? { userFile: input.userFile } : {}),
