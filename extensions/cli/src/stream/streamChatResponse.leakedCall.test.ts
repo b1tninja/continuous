@@ -242,12 +242,30 @@ describe("how a headless run ends when the model wrote a call as text", () => {
     beginHeadlessRun({});
   });
 
-  it("fails with exit 5 and says nothing ran when it writes it again", async () => {
+  it("fails with exit 5 and says the call did not run when it writes it again", async () => {
     const llmApi = llmApiReplying([QWEN_REPLY]);
     await run(llmApi);
     expect(llmApi.chatCompletionStream).toHaveBeenCalledTimes(2);
     expect(endHeadlessRun(undefined)).toBe(5);
-    expect(stderr()).toContain("wrote a tool call as text and nothing ran");
+    expect(stderr()).toContain(
+      "last reply wrote a tool call as text, which did not run",
+    );
+    // earlier tool calls of the turn may have run, so nothing is said of them
+    expect(stderr()).not.toContain("nothing ran");
+    expect(stderr()).not.toContain("the task was not done");
+    expect(stderr()).toContain("Check what the run changed");
+    expect(stderr()).not.toContain("keeps happening");
+  });
+
+  it.each([
+    "Done. The parser reads `<function=Read>` now:\n\n```\n" +
+      QWEN_REPLY +
+      "\n```",
+    "Done. I added the Read case and the JSX <parameter=name> note. All tests pass and Read works.",
+  ])("succeeds on a final report that shows the markup", async (report) => {
+    await run(llmApiReplying([report]));
+    expect(endHeadlessRun(undefined)).toBe(0);
+    expect(stderr()).not.toContain("did not run, so");
   });
 
   it("fails the same way with the nudge turned off", async () => {

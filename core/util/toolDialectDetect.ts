@@ -282,6 +282,35 @@ function scan(
   return undefined;
 }
 
+/** The dialects whose call is written as `<function=NAME>`. */
+const FUNCTION_TAG_DIALECTS: ReadonlySet<Dialect> = new Set([
+  "qwen-xml",
+  "llama-function-tag",
+  "seed-xml",
+]);
+
+/**
+ * Whether the `<function=` at `index` is text inside another form's call: one
+ * opened earlier, or a whole reply that is a JSON object or a call expression.
+ * A file being written may well quote a function tag.
+ */
+export function writtenInsideAnotherCall(
+  text: string,
+  index: number,
+  known: string[],
+): boolean {
+  const before = text.slice(0, index);
+  const head = before.trimStart();
+  return (
+    /^\{\s*"/.test(head) ||
+    known.some((name) => head.replace(/^\[\s*/, "").startsWith(`${name}(`)) ||
+    /<tool_call>\s*\{/.test(before) ||
+    FINGERPRINTS.some(
+      (f) => !FUNCTION_TAG_DIALECTS.has(f.dialect) && f.strong.test(before),
+    )
+  );
+}
+
 function pythonicCall(
   text: string,
   known: string[] | undefined,

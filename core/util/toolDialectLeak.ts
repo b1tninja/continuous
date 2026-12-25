@@ -5,12 +5,13 @@
  * (classifyToolReply). Design: plans/tool-dialect-detection.md, sections 3 and 5.
  */
 import type { ToolDialectSetting } from "@continuedev/config-yaml";
+import { replyEndsWithCall } from "./textToolCallEnd.js";
 import {
   ACCEPT_THRESHOLD,
-  CALL_CLOSERS,
   classifyToolReply,
   stripCode,
   type ToolCallLike,
+  writtenInsideAnotherCall,
 } from "./toolDialectDetect.js";
 import { resolveToolDialectPreset } from "./toolDialectPresets.js";
 
@@ -250,8 +251,10 @@ export function isLeakedToolCall(args: {
   }
   const { outside } = stripCode(content);
   // A function tag writes the name in one place: a tool that was not offered
-  // does not count because an offered one is named in its arguments
-  if (/<function=/.test(outside)) {
+  // does not count because an offered one is named in its arguments. A tag
+  // quoted in another form's arguments is not this reply's call.
+  const tagAt = outside.search(/<function=/);
+  if (tagAt >= 0 && !writtenInsideAnotherCall(outside, tagAt, known)) {
     // Cut off right after the tag, the shape alone is below the bar
     const cutOff = /<function=([^>\s]+)>\s*$/.exec(outside)?.[1];
     if (cutOff) return known.includes(cutOff);
@@ -272,15 +275,11 @@ export function isLeakedToolCall(args: {
   return known.some((name) => mentionsTool(outside, name));
 }
 
-/** A marker that begins a call, or a parameter of one. */
-const CALL_OPENERS =
-  /<function=|<parameter=|<tool_call>|<\|tool_call|\[TOOL_CALLS\]/;
-
 /**
  * Whether a reply ends in a tool call written as text (isLeakedToolCall), so
- * the model meant to act and nothing ran. Stricter than the nudge's test: a
- * call with an answer after it was shown or explained, not attempted, so it
- * must not fail a run or mark a message.
+ * the model meant to act and the call did not run. Stricter than the nudge's
+ * test: a call with anything but markup after it was shown or explained, not
+ * attempted, so it must not fail a run or mark a message.
  */
 export function endsInTextToolCall(args: {
   content: string | null | undefined;
@@ -288,13 +287,8 @@ export function endsInTextToolCall(args: {
   knownTools?: string[];
 }): boolean {
   if (!isLeakedToolCall(args)) return false;
-  const text = stripCode(stripThinkBlocks(args.content ?? "")).outside.trim();
-  const closer = [...text.matchAll(new RegExp(CALL_CLOSERS, "g"))].at(-1);
-  if (closer) {
-    const rest = text.slice(closer.index + closer[0].length).trim();
-    return rest === "" || CALL_OPENERS.test(rest);
-  }
-  // No closing marker: a tagged call that was cut off, or a form that has
-  // none, which then ends on its bracket
-  return /<function=|<parameter=/.test(text) || /[}\])>]$/.test(text);
+  return replyEndsWithCall(
+    stripThinkBlocks(args.content ?? ""),
+    args.knownTools ?? [],
+  );
 }
