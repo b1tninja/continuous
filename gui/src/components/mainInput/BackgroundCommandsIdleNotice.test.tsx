@@ -5,7 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { setConfigResult, EMPTY_CONFIG } from "../../redux/slices/configSlice";
-import { newSession, setInactive } from "../../redux/slices/sessionSlice";
+import {
+  newSession,
+  setInactive,
+  setToolCallCalling,
+} from "../../redux/slices/sessionSlice";
 import { setupStore } from "../../redux/store";
 import { refreshCommands, setCommandsForTests } from "../../util/commandsStore";
 import { renderWithProviders } from "../../util/test/render";
@@ -138,5 +142,33 @@ describe("the line shown while the agent is idle", () => {
   it("with the setting off (its default), never wakes the agent by itself", async () => {
     await setup({ wake: false });
     expect(tell).not.toHaveBeenCalled();
+  });
+});
+
+describe("while a tool call of the reply is unanswered", () => {
+  const waiting = (status: string) => ({
+    message: { id: "a2", role: "assistant", content: "" },
+    contextItems: [],
+    toolCallStates: [{ toolCallId: "call_2", status, toolCall: {} }],
+  });
+
+  it("neither offers nor wakes while one waits for approval", async () => {
+    await setup({ extraHistory: [waiting("generated")] });
+    expect(screen.queryByTestId("background-commands-idle")).toBeNull();
+    await setup({ wake: true, extraHistory: [waiting("generated")] });
+    expect(tell).not.toHaveBeenCalled();
+  });
+
+  it("nor while one runs", async () => {
+    const { store } = await setup({ extraHistory: [waiting("generated")] });
+    act(() => {
+      store.dispatch(setToolCallCalling({ toolCallId: "call_2" }));
+    });
+    expect(screen.queryByTestId("background-commands-idle")).toBeNull();
+  });
+
+  it("offers it again once every call is answered", async () => {
+    await setup({ extraHistory: [waiting("done")] });
+    expect(screen.getByText("Tell the agent")).toBeTruthy();
   });
 });

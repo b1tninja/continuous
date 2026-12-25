@@ -71,11 +71,12 @@ function harness(
   const dispatch = vi.fn((action: never) => {
     state = { ...state, session: sessionReducer(state.session, action) };
   });
-  const run = () =>
+  const run = (options?: { idle?: boolean }) =>
     deliverBackgroundReports(
       () => state,
       dispatch as never,
       { request } as never,
+      options,
     );
   return { run, request, history: () => state.session.history };
 }
@@ -267,5 +268,35 @@ describe("a reused tool call id", () => {
       { ended: [ended()], known: ["call_1"] },
     );
     expect(await h.run()).toBe(false);
+  });
+});
+
+describe("an idle report, which starts a turn of its own", () => {
+  const withState = (status: string) =>
+    [
+      ...started,
+      {
+        ...reply("a2", "", ["call_2"]),
+        toolCallStates: [{ toolCallId: "call_2", status }],
+      },
+    ] as ChatHistoryItem[];
+
+  it("is not added after a call that still waits for approval or runs", async () => {
+    for (const status of ["generating", "generated", "calling"]) {
+      const h = harness(withState(status), {
+        ended: [ended()],
+        known: ["call_1"],
+      });
+      expect(await h.run({ idle: true })).toBe(false);
+      expect(h.history()).toHaveLength(4);
+    }
+  });
+
+  it("is added once the call is over", async () => {
+    const h = harness(withState("canceled"), {
+      ended: [ended()],
+      known: ["call_1"],
+    });
+    expect(await h.run({ idle: true })).toBe(true);
   });
 });

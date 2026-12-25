@@ -3,6 +3,7 @@ import { callGenerations, toldKeys } from "core/util/boundaryReports";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSessionCommands } from "../../hooks/useSessionCommands";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
+import { hasUnansweredToolCall } from "../../redux/thunks/backgroundReports";
 import { tellAgentOfCommands } from "../../redux/thunks/tellAgentOfCommands";
 import { untoldRows } from "../../util/commandRows";
 
@@ -18,7 +19,11 @@ export function BackgroundCommandsIdleNotice() {
   const dispatch = useAppDispatch();
   const rows = useSessionCommands();
   const history = useAppSelector((s) => s.session.history);
-  const isStreaming = useAppSelector((s) => s.session.isStreaming);
+  // Busy also while a call waits for the person's approval, or runs: the
+  // report then goes with the request that answers it
+  const busy = useAppSelector(
+    (s) => s.session.isStreaming || hasUnansweredToolCall(s.session.history),
+  );
   const wake = useAppSelector(
     (s) => s.config.config.ui?.wakeOnBackgroundCommandEnd === true,
   );
@@ -31,14 +36,14 @@ export function BackgroundCommandsIdleNotice() {
   const woke = useRef(new Set<string>());
 
   useEffect(() => {
-    if (!wake || isStreaming || pending.length === 0) return;
+    if (!wake || busy || pending.length === 0) return;
     const fresh = pending.filter((r) => !woke.current.has(r.toolCallId));
     if (fresh.length === 0) return;
     fresh.forEach((r) => woke.current.add(r.toolCallId));
     void dispatch(tellAgentOfCommands());
-  }, [wake, isStreaming, pending, dispatch]);
+  }, [wake, busy, pending, dispatch]);
 
-  if (isStreaming || wake || shown.length === 0) return null;
+  if (busy || wake || shown.length === 0) return null;
   const line = idleLine(
     shown.map((r) => ({
       command: r.command,

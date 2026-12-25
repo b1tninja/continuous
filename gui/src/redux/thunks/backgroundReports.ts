@@ -11,6 +11,7 @@ import { renderChatMessage } from "core/util/messageContent";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
 import { addBoundaryReport } from "../slices/sessionSlice";
 import type { AppDispatch, RootState } from "../store";
+import { findAllCurToolCalls } from "../util";
 import { BuiltInToolNames } from "core/tools/builtIn";
 
 /**
@@ -54,6 +55,18 @@ export function atRequestBoundary(
 }
 
 /**
+ * Whether the reply still has a call to approve, run or answer. A turn started
+ * now would send that call without its result, ahead of a new message.
+ */
+export function hasUnansweredToolCall(
+  history: RootState["session"]["history"],
+): boolean {
+  return findAllCurToolCalls(history).some((call) =>
+    ["generating", "generated", "calling"].includes(call.status),
+  );
+}
+
+/**
  * The tool calls that can have started a command core keeps: only
  * run_terminal_command does. Synchronous, so a chat that never ran a command
  * pays nothing (no round trip to core, no extra turn of the event loop).
@@ -87,6 +100,7 @@ export async function deliverBackgroundReports(
 ): Promise<boolean> {
   const session = getState().session;
   if (!options.idle && !atRequestBoundary(session.history)) return false;
+  if (options.idle && hasUnansweredToolCall(session.history)) return false;
   const ids = commandCallIds(realHistory(session.history));
   if (ids.size === 0) return false;
   let answer;
@@ -105,6 +119,10 @@ export async function deliverBackgroundReports(
   if (latest.id !== session.id) return false;
   const history = latest.history;
   if (!options.idle && !atRequestBoundary(history)) return false;
+  // A turn may have begun, or a call arrived, while core answered
+  if (options.idle && (latest.isStreaming || hasUnansweredToolCall(history))) {
+    return false;
+  }
   const known = new Set(answer.known);
   const gone = wasRunningAtClose(
     realHistory(history),
