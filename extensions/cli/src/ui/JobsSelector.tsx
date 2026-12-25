@@ -28,12 +28,25 @@ function formatDuration(job: BackgroundJob): string {
 }
 
 export function JobsSelector({ onCancel }: JobsSelectorProps) {
-  const [selectedIndex, setSelectedIndex] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedJob, setSelectedJob] = useState<BackgroundJob | null>(null);
   const [jobs, setJobs] = useState(() =>
     orderJobs(backgroundJobService.getAllJobs()),
   );
+
+  // The selection is a job, not a place: the list reorders as jobs end
+  const [selectedId, setSelectedId] = useState(() => jobs[0]?.id);
+  const ordered = orderJobs(jobs);
+  const selected = ordered.find((j) => j.id === selectedId) ?? ordered[0];
+  useEffect(() => {
+    if (selected && selected.id !== selectedId) setSelectedId(selected.id);
+  }, [selected, selectedId]);
+
+  const move = (by: number) => {
+    if (!selected) return;
+    const next = ordered.indexOf(selected) + by;
+    setSelectedId(ordered[(next + ordered.length) % ordered.length].id);
+  };
 
   // Refetch the job details every 1 second
   useEffect(() => {
@@ -78,8 +91,8 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
     }
 
     // Stop the selected job from the list
-    if (input === "x" && jobs[selectedIndex]) {
-      const job = jobs[selectedIndex];
+    if (input === "x" && selected) {
+      const job = selected;
       if (job.status === "running" || job.status === "pending") {
         backgroundJobService.cancelJob(job.id);
         setJobs(orderJobs(backgroundJobService.getAllJobs()));
@@ -89,17 +102,17 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
 
     // Navigate up and down the job list
     if (key.upArrow) {
-      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : jobs.length - 1));
+      move(-1);
       return;
     }
     if (key.downArrow) {
-      setSelectedIndex((prev) => (prev < jobs.length - 1 ? prev + 1 : 0));
+      move(1);
       return;
     }
 
     // Select a job to view its details
-    if (key.return && jobs[selectedIndex]) {
-      setSelectedJob(jobs[selectedIndex]);
+    if (key.return && selected) {
+      setSelectedJob(selected);
       setViewMode("detail");
       return;
     }
@@ -192,8 +205,8 @@ export function JobsSelector({ onCancel }: JobsSelectorProps) {
       </Text>
       <Text> </Text>
 
-      {rows.map((row, index) => {
-        const isSelected = index === selectedIndex;
+      {rows.map((row) => {
+        const isSelected = row.id === selected?.id;
         const prefix = isSelected ? "❯ " : "  ";
 
         return (

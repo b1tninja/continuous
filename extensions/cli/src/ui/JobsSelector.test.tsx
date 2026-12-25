@@ -56,4 +56,27 @@ describe("/jobs", () => {
     expect(lastFrame()).toContain("Stopped");
     unmount();
   });
+
+  it("x stops the job that was selected, after the list reorders", async () => {
+    const a = start("job-a");
+    const b = start("job-b");
+    const c = start("job-c");
+    a.startTime = new Date(1000);
+    b.startTime = new Date(2000);
+    c.startTime = new Date(3000);
+    const { stdin, lastFrame, unmount } = render(
+      <JobsSelector onCancel={() => {}} />,
+    );
+    await flush();
+    stdin.write("\u001b[B"); // down: job-b
+    await flush();
+    backgroundJobService.completeJob(a.id, 0); // a moves below the running ones
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(lastFrame()).toMatch(/\u276f[^\n]*\n?[^\n]*job-b/);
+    stdin.write("x");
+    await flush();
+    expect(b.status).toBe("cancelled");
+    expect(c.status).toBe("running");
+    unmount();
+  }, 15_000);
 });
