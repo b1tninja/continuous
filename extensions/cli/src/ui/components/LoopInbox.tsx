@@ -14,6 +14,15 @@ import {
   loopStrategy,
   standingInstructions,
 } from "core/util/loopMode.js";
+import {
+  describeLoopDefault,
+  formatWaited,
+  loopDefaults,
+  loopWaitingFor,
+  replanRejection,
+  roundsAtMaximum,
+  roundsRaise,
+} from "core/util/loopWaiting.js";
 import { TASK_STATUS_MARKERS } from "core/util/taskPlan.js";
 import { Box, Text, useInput } from "ink";
 import React, { useEffect, useState } from "react";
@@ -21,7 +30,10 @@ import React, { useEffect, useState } from "react";
 import {
   acceptLoopPlan,
   answerLoopQuestion,
+  goOnWithLoopDefaults,
+  rejectLoopPlan,
   requestLoopStop,
+  resumeLoopWithRounds,
   resumeStoppedLoop,
   setRunningLoopAutonomy,
   setRunningLoopParallel,
@@ -60,6 +72,21 @@ export function useLoopState(): LoopState | undefined {
 }
 
 /**
+ * How long the loop has waited. Its own clock, so that a passing second
+ * changes this text only.
+ */
+const WaitClock: React.FC<{ since: string }> = ({ since }) => {
+  const [text, setText] = useState(() => formatWaited(since, new Date()));
+  useEffect(() => {
+    const tick = () => setText(formatWaited(since, new Date()));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [since]);
+  return <>{text}</>;
+};
+
+/**
  * One line above the prompt while the session has a loop: its state, and
  * how to open the inbox when there is something to answer.
  */
@@ -70,6 +97,7 @@ export const LoopStrip: React.FC = () => {
   const open = loop.questions.some((q) => !q.answerId);
   const needsYou =
     open || loop.status === "awaiting_plan" || loop.status === "stopped";
+  const since = loopWaitingFor(loop)?.since;
   return (
     <Box flexDirection="column" paddingBottom={plan ? 1 : 0}>
       <Box paddingLeft={1}>
@@ -78,6 +106,12 @@ export const LoopStrip: React.FC = () => {
           <Text color={needsYou ? "yellow" : "dim"}>
             {needsYou ? "(/loop to answer)" : "(/loop)"}
           </Text>
+          {since && (
+            <Text color="yellow">
+              {" "}
+              waiting <WaitClock since={since} /> ·
+            </Text>
+          )}
           <Text color={needsYou ? "yellow" : "cyan"}>
             {" "}
             {formatLoopStatus(loop)}
@@ -143,6 +177,10 @@ type InboxAction =
   | { kind: "note" }
   | { kind: "continue" }
   | { kind: "resume" }
+  | { kind: "defaults" }
+  | { kind: "reject" }
+  | { kind: "raise"; from: number; to: number }
+  | { kind: "rounds"; from: number; to: number }
   | { kind: "level" }
   | { kind: "strategy" }
   | { kind: "parallel" }
@@ -152,7 +190,13 @@ type InboxAction =
 
 type InboxMode =
   | { kind: "menu" }
-  | { kind: "text"; question?: LoopQuestion; limits?: boolean }
+  | {
+      kind: "text";
+      question?: LoopQuestion;
+      limits?: boolean;
+      /** Resume with another rounds limit: the prompt */
+      rounds?: string;
+    }
   | { kind: "planRoute"; text: string };
 
 const PLAN_ROUTES = [
@@ -186,6 +230,14 @@ function actionLabel(action: InboxAction, loop: LoopState): string {
       return "Continue the loop with the new plan";
     case "resume":
       return "Resume the loop";
+    case "defaults":
+      return "Go on with defaults";
+    case "reject":
+      return "Reject the new plan";
+    case "raise":
+      return `Resume with the rounds limit raised from ${action.from} to ${action.to}`;
+    case "rounds":
+      return `Resume with another rounds limit (now ${action.from})`;
     case "level":
       return `Level: ${LOOP_AUTONOMY[loop.autonomy ?? "auto"].label} (Enter to change)`;
     case "strategy":
@@ -203,6 +255,7 @@ function actionLabel(action: InboxAction, loop: LoopState): string {
 
 function inboxActions(loop: LoopState): InboxAction[] {
   const actions: InboxAction[] = [];
+  if (loopDefaults(loop).length > 0) actions.push({ kind: "defaults" });
   for (const question of loop.questions.filter((q) => !q.answerId)) {
     if (question.kind === "approval") {
       actions.push({ kind: "approve", question, approve: true });
@@ -220,7 +273,16 @@ function inboxActions(loop: LoopState): InboxAction[] {
   }
   actions.push({ kind: "note" });
   if (loop.status === "awaiting_plan") actions.push({ kind: "continue" });
-  if (loop.status === "stopped") actions.push({ kind: "resume" });
+  if (replanRejection(loop)) actions.push({ kind: "reject" });
+  // A rounds stop would repeat on a plain resume: the limit is raised with it
+  const raise = roundsRaise(loop);
+  if (raise && raise.used < raise.max) {
+    const limits = { from: raise.current, to: raise.proposed };
+    actions.push({ kind: "raise", ...limits });
+    actions.push({ kind: "rounds", ...limits });
+  } else if (loop.status === "stopped" && !raise) {
+    actions.push({ kind: "resume" });
+  }
   actions.push({ kind: "level" });
   actions.push({ kind: "strategy" });
   actions.push({ kind: "parallel" });
@@ -317,6 +379,33 @@ export const LoopInbox: React.FC<{
       case "resume":
         setFeedback(resumeStoppedLoop() ? "Resumed." : "Nothing to resume.");
         return;
+      case "defaults": {
+        const result = goOnWithLoopDefaults();
+        setFeedback(result.ok ? "Going on with the defaults." : result.error);
+        return;
+      }
+      case "reject": {
+        const result = rejectLoopPlan();
+        setFeedback(
+          result.ok ? "Kept the previous plan." : (result.error ?? ""),
+        );
+        return;
+      }
+      case "raise": {
+        const result = resumeLoopWithRounds(action.to);
+        setFeedback(result.ok ? "Resumed." : result.error);
+        return;
+      }
+      case "rounds": {
+        const raise = loop && roundsRaise(loop);
+        if (!raise) return;
+        setText(String(raise.proposed));
+        setMode({
+          kind: "text",
+          rounds: `Rounds limit: ${raise.current}, all used. New limit (${raise.used + 1} to ${raise.max}):`,
+        });
+        return;
+      }
       case "level": {
         const current = loop?.autonomy ?? "auto";
         const next =
@@ -375,7 +464,11 @@ export const LoopInbox: React.FC<{
       if (key.return) {
         const answer = text.trim();
         if (!answer) return;
-        if (mode.limits) {
+        if (mode.rounds) {
+          const result = resumeLoopWithRounds(Number(answer));
+          setFeedback(result.ok ? "Resumed." : result.error);
+          setMode({ kind: "menu" });
+        } else if (mode.limits) {
           setFeedback(applyLimitsText(text));
           setMode({ kind: "menu" });
         } else if (mode.question) {
@@ -436,10 +529,25 @@ export const LoopInbox: React.FC<{
 
   const open = loop.questions.filter((q) => !q.answerId);
   const standing = standingInstructions(loop);
+  const waiting = loopWaitingFor(loop);
+  const defaults = loopDefaults(loop);
+  const rejection = replanRejection(loop);
+  const raise = roundsRaise(loop);
 
   return (
     <Box {...defaultBoxStyles("cyan")} flexDirection="column" marginBottom={1}>
       <Text bold>Loop · {formatLoopStatus(loop)}</Text>
+      {waiting && (
+        <Text color="yellow">
+          {waiting.text}
+          {waiting.since && (
+            <>
+              {" · "}
+              <WaitClock since={waiting.since} />
+            </>
+          )}
+        </Text>
+      )}
       {loop.status === "awaiting_plan" && loop.replanReason && (
         <Text color="yellow">
           A new plan waits for you: {loop.replanReason}
@@ -498,14 +606,41 @@ export const LoopInbox: React.FC<{
         </Box>
       )}
 
+      {mode.kind === "menu" && (
+        <Box flexDirection="column">
+          {defaults.length > 0 && (
+            <>
+              <Text color="dim">Go on with defaults answers:</Text>
+              {defaults.map((d) => (
+                <Text key={d.questionId} color="dim">
+                  {"  "}
+                  {describeLoopDefault(d)}
+                </Text>
+              ))}
+            </>
+          )}
+          {rejection && (
+            <Text color="dim">
+              Reject {rejection.description[0].toLowerCase()}
+              {rejection.description.slice(1)}
+            </Text>
+          )}
+          {raise && raise.used >= raise.max && (
+            <Text color="yellow">{roundsAtMaximum(raise)}</Text>
+          )}
+        </Box>
+      )}
+
       {mode.kind === "text" && (
         <Box flexDirection="column">
           <Text>
-            {mode.limits
-              ? "Limits: rounds, tokens and minutes (0: no limit):"
-              : mode.question
-                ? `Your answer to ${mode.question.id}:`
-                : "Your note about the plan:"}
+            {mode.rounds
+              ? mode.rounds
+              : mode.limits
+                ? "Limits: rounds, tokens and minutes (0: no limit):"
+                : mode.question
+                  ? `Your answer to ${mode.question.id}:`
+                  : "Your note about the plan:"}
           </Text>
           <Box>
             <Text color="cyan">❯ </Text>

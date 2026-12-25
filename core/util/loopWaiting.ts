@@ -3,7 +3,7 @@ import type {
   LoopQuestion,
   LoopState,
   LoopStopReason,
-} from "..";
+} from "../index.js";
 import { DEFAULT_YOU_DECIDE } from "../tools/permissions/policy.js";
 import { autoAnswerFor } from "./autoAnswer.js";
 import {
