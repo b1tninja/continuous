@@ -130,7 +130,7 @@ export async function runCommandInBackground(command: string): Promise<{
   if (!job) {
     return {
       success: false,
-      error: "Cannot create background job: limit of 5 concurrent jobs reached",
+      error: backgroundJobService.limitMessage(),
     };
   }
 
@@ -330,7 +330,7 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
           );
         } else {
           resolve(
-            `Failed to move to background (job limit reached). Command continues in foreground.\nOutput so far: ${stripAnsi(stdout)}`,
+            `Failed to move to background. ${backgroundJobService.limitMessage()} The command continues in the foreground.\nOutput so far: ${stripAnsi(stdout)}`,
           );
         }
       };

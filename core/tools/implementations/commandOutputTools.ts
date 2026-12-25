@@ -51,14 +51,26 @@ function stateLine(record: CommandRecord): string {
   return `${ran} ${how} (${size}).`;
 }
 
-/** The record the model means: by id or tool call, else the newest. */
-function recordFor(id: string | undefined): CommandRecord | undefined {
-  if (id) return findCommand(id);
-  return listCommands().sort((a, b) => b.startedAt - a.startedAt)[0];
+/**
+ * The record the model means: by id or tool call, else the newest. Only a
+ * command of the caller's own session: another session's command is not
+ * found, whatever its id.
+ */
+function recordFor(
+  id: string | undefined,
+  sessionId: string | undefined,
+): CommandRecord | undefined {
+  const own = (r: CommandRecord | undefined) =>
+    r && r.sessionId === sessionId ? r : undefined;
+  if (id) return own(findCommand(id));
+  return listCommands()
+    .filter((r) => r.sessionId === sessionId)
+    .sort((a, b) => b.startedAt - a.startedAt)[0];
 }
 
-function notFound(id: string | undefined) {
+function notFound(id: string | undefined, sessionId: string | undefined) {
   const known = listCommands()
+    .filter((r) => r.sessionId === sessionId)
     .map((r) => r.id)
     .join(", ");
   return item(
@@ -138,10 +150,10 @@ function capped(text: string): string {
  */
 export const MAX_WAIT_SECONDS = 60;
 
-export const readCommandOutputImpl: ToolImpl = async (args) => {
+export const readCommandOutputImpl: ToolImpl = async (args, extras) => {
   const id = getOptionalStringArg(args, "id");
-  const record = recordFor(id);
-  if (!record) return notFound(id);
+  const record = recordFor(id, extras?.sessionId);
+  if (!record) return notFound(id, extras?.sessionId);
   const grep = getOptionalStringArg(args, "grep");
   // Wait for the end first, so the output read below is the whole of it
   const waited = clampWaitSeconds(args?.waitSeconds);
@@ -155,6 +167,8 @@ export const readCommandOutputImpl: ToolImpl = async (args) => {
       : `[waited ${waited} s: the command is still running]\n`;
   }
   const status = record.endedAt === undefined ? "Running" : "Finished";
+  // The answer carries the end: no notice for it later
+  if (record.endedAt !== undefined) record.seenByAgent = true;
 
   let pattern: RegExp | undefined;
   if (grep) {
@@ -225,15 +239,19 @@ export function clampWaitSeconds(value: unknown): number {
 /** How long stop_command waits for the command to end before it answers. */
 export const STOP_WAIT_MS = 3_000;
 
-export const stopCommandImpl: ToolImpl = async (args) => {
-  const id = getOptionalStringArg(args, "id");
-  const record = recordFor(id);
-  if (!record) return notFound(id);
+/**
+ * Ends a running command and its children: the shell is asked to stop, and
+ * killed when it has not within STOP_WAIT_MS. `by` says who asked, which the
+ * end notice and the list show. Returns false when it was not running.
+ */
+export async function stopCommandRecord(
+  record: CommandRecord,
+  by: "person" | "agent",
+): Promise<boolean> {
   const child = record.process;
-  if (record.endedAt !== undefined || !child) {
-    return item(stateLine(record), "Not running");
-  }
+  if (record.endedAt !== undefined || !child) return false;
   record.stoppedFor ??= "stopped";
+  record.stoppedBy ??= by;
   const ended = new Promise<void>((resolve) => {
     child.once("close", () => resolve());
     child.once("exit", () => resolve());
@@ -244,6 +262,18 @@ export const stopCommandImpl: ToolImpl = async (args) => {
   );
   if ((await Promise.race([ended, timer])) === "timeout") {
     killProcessTree(child, "SIGKILL");
+  }
+  return true;
+}
+
+export const stopCommandImpl: ToolImpl = async (args, extras) => {
+  const id = getOptionalStringArg(args, "id");
+  const record = recordFor(id, extras?.sessionId);
+  if (!record) return notFound(id, extras?.sessionId);
+  // The answer below tells the agent how it ended: no notice for it later
+  record.seenByAgent = true;
+  if (!(await stopCommandRecord(record, "agent"))) {
+    return item(stateLine(record), "Not running");
   }
   const tail = (fullText(record.capture) ?? record.capture.tail)
     .split("\n")

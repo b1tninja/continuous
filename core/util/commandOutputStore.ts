@@ -32,6 +32,8 @@ const MAX_QUEUED_WRITE_BYTES = 16 * 1024 * 1024;
 export interface CommandRecord {
   /** Short id the model passes to read_command_output and stop_command. */
   id: string;
+  /** The session whose call started it: only that session reads, stops or hears of it. */
+  sessionId?: string;
   toolCallId: string;
   command: string;
   startedAt: number;
@@ -52,6 +54,42 @@ export interface CommandRecord {
   droppedBytes: number;
   /** Running on after its call returned (waitForCompletion false, moved). */
   background: boolean;
+  /** Who asked for the stop, when `stoppedFor` is "stopped". */
+  stoppedBy?: "person" | "agent";
+  /** Why the shell could not start, when it could not. */
+  startError?: string;
+  /**
+   * The agent was already told how it ended (its read_command_output or
+   * stop_command answer said so), so no end notice is sent for it.
+   */
+  seenByAgent?: boolean;
+}
+
+export type CommandChange = "started" | "ended" | "changed";
+type CommandListener = (change: CommandChange, record: CommandRecord) => void;
+const listeners = new Set<CommandListener>();
+
+/** Called when a command starts, ends, or is marked background. Returns the way to stop listening. */
+export function onCommandChange(listener: CommandListener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function emit(change: CommandChange, record: CommandRecord): void {
+  for (const l of [...listeners]) {
+    try {
+      l(change, record);
+    } catch {
+      // A listener's failure must not stop the command's own bookkeeping
+    }
+  }
+}
+
+/** The person moved a foreground call to the background: it is now one. */
+export function markBackground(record: CommandRecord): void {
+  if (record.background) return;
+  record.background = true;
+  emit("changed", record);
 }
 
 const records = new Map<string, CommandRecord>();
@@ -60,6 +98,15 @@ const waiters = new Map<CommandRecord, Array<() => void>>();
 const streams = new Map<string, fs.WriteStream>();
 let folderReady: string | undefined;
 let nextId = 1;
+/**
+ * Ids restart at 1 in every window; this tag (`cmd-3-k3f`) keeps one window's
+ * command from being another's. Three characters, so the model can still carry it.
+ */
+let windowTag = Math.random().toString(36).slice(2, 5).padEnd(3, "0");
+/** Tests that compare plain `cmd-1` ids run with no tag. */
+export function setWindowTagForTests(tag: string): void {
+  windowTag = tag;
+}
 
 /** Where full outputs go; overridable for tests. */
 let outputFolder = (): string =>
@@ -93,6 +140,7 @@ function safeName(text: string): string {
 
 export function registerCommand(input: {
   toolCallId: string;
+  sessionId?: string;
   command: string;
   process?: ChildProcess;
   runawayAction?: RunawayAction;
@@ -102,7 +150,8 @@ export function registerCommand(input: {
 }): CommandRecord {
   const now = input.now ?? Date.now();
   const record: CommandRecord = {
-    id: `cmd-${nextId++}`,
+    id: `cmd-${nextId++}${windowTag ? `-${windowTag}` : ""}`,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     toolCallId: input.toolCallId,
     command: input.command,
     startedAt: now,
@@ -116,6 +165,7 @@ export function registerCommand(input: {
   };
   records.set(record.id, record);
   pruneFinished();
+  emit("started", record);
   return record;
 }
 
@@ -129,11 +179,19 @@ function pruneFinished(): void {
   }
 }
 
-/** By its id (cmd-3) or the tool call that started it. */
+/**
+ * One session's commands. A record answers only to the session that started
+ * it, so another session's id, output or end is as good as absent.
+ */
+export function commandsOf(sessionId: string | undefined): CommandRecord[] {
+  return listCommands().filter((r) => r.sessionId === sessionId);
+}
+
+/** By its id (cmd-3) or the tool call that started it (the newest, when a call id is reused). */
 export function findCommand(idOrToolCallId: string): CommandRecord | undefined {
   return (
     records.get(idOrToolCallId) ??
-    [...records.values()].find((r) => r.toolCallId === idOrToolCallId)
+    [...records.values()].reverse().find((r) => r.toolCallId === idOrToolCallId)
   );
 }
 
@@ -207,6 +265,8 @@ export function recordOutput(
 export interface CommandEnd {
   signal?: string | null;
   timedOut?: boolean;
+  /** The shell could not start: why. */
+  error?: string;
 }
 
 export function finishCommand(
@@ -219,6 +279,7 @@ export function finishCommand(
   record.exitCode = exitCode;
   if (end.signal) record.signal = end.signal;
   if (end.timedOut) record.timedOut = true;
+  if (end.error) record.startError = end.error;
   record.process = undefined;
   closeFile(record);
   pruneFinished();
@@ -227,6 +288,7 @@ export function finishCommand(
     waiters.delete(record);
     for (const wake of waiting) wake();
   }
+  emit("ended", record);
 }
 
 /**
@@ -266,6 +328,8 @@ export function waitForEnd(
 export function clearCommandsForTests(): void {
   for (const r of records.values()) closeFile(r);
   waiters.clear();
+  listeners.clear();
   records.clear();
   nextId = 1;
+  windowTag = "";
 }
