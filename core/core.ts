@@ -172,7 +172,18 @@ import { webCallContext } from "./tools/permissions/webPolicy";
 import { deputyWorkspace } from "./tools/permissions/workspaceRoots";
 import { unknownToolResult } from "./tools/unknownTool";
 import { ChatDescriber } from "./util/chatDescriber";
-import { listCommands } from "./util/commandOutputStore";
+import {
+  commandOutputOf,
+  commandsEndNotices,
+  stopCommandById,
+  watchCommands,
+} from "./util/commandHandlers";
+import {
+  listCommands,
+  markBackground,
+  findCommand,
+} from "./util/commandOutputStore";
+import { listSummaries } from "./util/commandSummary";
 import {
   compactConversation,
   summarizeConversation,
@@ -619,6 +630,7 @@ export class Core {
 
       this.registerMessageHandlers(ideSettingsPromise);
       this.registerSubagentHandlers();
+      this.registerCommandHandlers();
       this.registerModelListHandlers();
       this.registerHistoryTrashHandlers();
       this.registerMcpElicitation();
@@ -718,6 +730,27 @@ export class Core {
             })),
       });
     });
+  }
+
+  /**
+   * The commands the agent started in this window: the list the webview
+   * shows, the end notices it delivers to the agent at the next request, and
+   * the person's stop (core/util/commandHandlers.ts).
+   */
+  private registerCommandHandlers() {
+    this.messenger.on("commands/list", async () => listSummaries());
+    this.messenger.on("commands/endNotices", async (msg) =>
+      commandsEndNotices(msg.data.toolCallIds),
+    );
+    this.messenger.on("commands/stop", async (msg) =>
+      stopCommandById(msg.data.id),
+    );
+    this.messenger.on("commands/output", async (msg) =>
+      commandOutputOf(msg.data.id, msg.data.lines),
+    );
+    watchCommands(
+      () => void this.messenger.send("commands/changed", undefined),
+    );
   }
 
   /** Subagent definitions, read fresh for each run (see core/subagents). */
@@ -3285,6 +3318,8 @@ export class Core {
     // Process state handlers
     on("process/markAsBackgrounded", async ({ data: { toolCallId } }) => {
       markProcessAsBackgrounded(toolCallId);
+      const record = findCommand(toolCallId);
+      if (record) markBackground(record);
     });
 
     on(

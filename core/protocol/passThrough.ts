@@ -17,6 +17,10 @@ export const WEBVIEW_TO_CORE_PASS_THROUGH: (keyof ToCoreFromWebviewProtocol)[] =
     "history/saveDelta",
     "environment/session",
     "environment/turnContext",
+    "commands/list",
+    "commands/endNotices",
+    "commands/stop",
+    "commands/output",
     "history/clear",
     "history/trash",
     "history/restore",
@@ -231,4 +235,5 @@ export const CORE_TO_WEBVIEW_PASS_THROUGH: (keyof ToWebviewFromCoreProtocol)[] =
     "mcp/elicit/withdraw",
     "mcp/elicit/notice",
     "history/diverged",
+    "commands/changed",
   ];

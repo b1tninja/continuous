@@ -52,6 +52,42 @@ export interface CommandRecord {
   droppedBytes: number;
   /** Running on after its call returned (waitForCompletion false, moved). */
   background: boolean;
+  /** Who asked for the stop, when `stoppedFor` is "stopped". */
+  stoppedBy?: "person" | "agent";
+  /** Why the shell could not start, when it could not. */
+  startError?: string;
+  /**
+   * The agent was already told how it ended (its read_command_output or
+   * stop_command answer said so), so no end notice is sent for it.
+   */
+  seenByAgent?: boolean;
+}
+
+export type CommandChange = "started" | "ended" | "changed";
+type CommandListener = (change: CommandChange, record: CommandRecord) => void;
+const listeners = new Set<CommandListener>();
+
+/** Called when a command starts, ends, or is marked background. Returns the way to stop listening. */
+export function onCommandChange(listener: CommandListener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function emit(change: CommandChange, record: CommandRecord): void {
+  for (const l of [...listeners]) {
+    try {
+      l(change, record);
+    } catch {
+      // A listener's failure must not stop the command's own bookkeeping
+    }
+  }
+}
+
+/** The person moved a foreground call to the background: it is now one. */
+export function markBackground(record: CommandRecord): void {
+  if (record.background) return;
+  record.background = true;
+  emit("changed", record);
 }
 
 const records = new Map<string, CommandRecord>();
@@ -116,6 +152,7 @@ export function registerCommand(input: {
   };
   records.set(record.id, record);
   pruneFinished();
+  emit("started", record);
   return record;
 }
 
@@ -207,6 +244,8 @@ export function recordOutput(
 export interface CommandEnd {
   signal?: string | null;
   timedOut?: boolean;
+  /** The shell could not start: why. */
+  error?: string;
 }
 
 export function finishCommand(
@@ -219,6 +258,7 @@ export function finishCommand(
   record.exitCode = exitCode;
   if (end.signal) record.signal = end.signal;
   if (end.timedOut) record.timedOut = true;
+  if (end.error) record.startError = end.error;
   record.process = undefined;
   closeFile(record);
   pruneFinished();
@@ -227,6 +267,7 @@ export function finishCommand(
     waiters.delete(record);
     for (const wake of waiting) wake();
   }
+  emit("ended", record);
 }
 
 /**
@@ -266,6 +307,7 @@ export function waitForEnd(
 export function clearCommandsForTests(): void {
   for (const r of records.values()) closeFile(r);
   waiters.clear();
+  listeners.clear();
   records.clear();
   nextId = 1;
 }

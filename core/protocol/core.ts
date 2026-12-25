@@ -126,6 +126,8 @@ import { ConfigHandler } from "../config/ConfigHandler";
 import { ProcessedItem } from "../nextEdit/NextEditPrefetchQueue";
 import { NextEditOutcome } from "../nextEdit/types";
 import { ContinueErrorReason } from "../util/errors";
+import type { EndedCommand } from "../util/backgroundNotice";
+import type { CommandSummary } from "../util/commandSummary";
 import type { TurnContextAnswer } from "../util/environmentTurn";
 import type { ProbeStatus } from "../util/measuredFacts";
 import type { RetirementNotice } from "../util/modelRetirement";
@@ -268,6 +270,24 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   "environment/turnContext": [
     { environment: SessionEnvironment; attached?: string[] },
     TurnContextAnswer,
+  ];
+  /** Every command of this window as list rows (the webview keeps its session's). */
+  "commands/list": [undefined, CommandSummary[]];
+  /**
+   * The background commands among `toolCallIds` that ended and the agent has
+   * not been told of, and which of the ids core still has a record for (one it
+   * has not was running when the session closed).
+   */
+  "commands/endNotices": [
+    { toolCallIds: string[] },
+    { ended: EndedCommand[]; known: string[] },
+  ];
+  /** Stops a running command, as stop_command does; `by` is the person. */
+  "commands/stop": [{ id: string }, { stopped: boolean }];
+  /** The last lines of a command's output, plain and scrubbed, and its file. */
+  "commands/output": [
+    { id: string; lines?: number },
+    { lines: string[]; moreLines: number; path?: string } | undefined,
   ];
   "history/share": [{ id: string; outputDir?: string }, void];
   "history/clear": [undefined, void];

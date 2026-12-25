@@ -579,7 +579,7 @@ export const runTerminalCommandImpl: ToolImpl = async (args, extras) => {
             if (forceTimeoutId) clearTimeout(forceTimeoutId);
             if (exitTimeoutId) clearTimeout(exitTimeoutId);
             if (viewTimeoutId) clearTimeout(viewTimeoutId);
-            finishCommand(record, null);
+            finishCommand(record, null, undefined, { error: error.message });
             // Clear timeout on error
             if (timeoutId) {
               clearTimeout(timeoutId);

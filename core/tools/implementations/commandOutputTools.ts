@@ -155,6 +155,8 @@ export const readCommandOutputImpl: ToolImpl = async (args) => {
       : `[waited ${waited} s: the command is still running]\n`;
   }
   const status = record.endedAt === undefined ? "Running" : "Finished";
+  // The answer carries the end: no notice for it later
+  if (record.endedAt !== undefined) record.seenByAgent = true;
 
   let pattern: RegExp | undefined;
   if (grep) {
@@ -225,15 +227,19 @@ export function clampWaitSeconds(value: unknown): number {
 /** How long stop_command waits for the command to end before it answers. */
 export const STOP_WAIT_MS = 3_000;
 
-export const stopCommandImpl: ToolImpl = async (args) => {
-  const id = getOptionalStringArg(args, "id");
-  const record = recordFor(id);
-  if (!record) return notFound(id);
+/**
+ * Ends a running command and its children: the shell is asked to stop, and
+ * killed when it has not within STOP_WAIT_MS. `by` says who asked, which the
+ * end notice and the list show. Returns false when it was not running.
+ */
+export async function stopCommandRecord(
+  record: CommandRecord,
+  by: "person" | "agent",
+): Promise<boolean> {
   const child = record.process;
-  if (record.endedAt !== undefined || !child) {
-    return item(stateLine(record), "Not running");
-  }
+  if (record.endedAt !== undefined || !child) return false;
   record.stoppedFor ??= "stopped";
+  record.stoppedBy ??= by;
   const ended = new Promise<void>((resolve) => {
     child.once("close", () => resolve());
     child.once("exit", () => resolve());
@@ -244,6 +250,18 @@ export const stopCommandImpl: ToolImpl = async (args) => {
   );
   if ((await Promise.race([ended, timer])) === "timeout") {
     killProcessTree(child, "SIGKILL");
+  }
+  return true;
+}
+
+export const stopCommandImpl: ToolImpl = async (args) => {
+  const id = getOptionalStringArg(args, "id");
+  const record = recordFor(id);
+  if (!record) return notFound(id);
+  // The answer below tells the agent how it ended: no notice for it later
+  record.seenByAgent = true;
+  if (!(await stopCommandRecord(record, "agent"))) {
+    return item(stateLine(record), "Not running");
   }
   const tail = (fullText(record.capture) ?? record.capture.tail)
     .split("\n")
