@@ -174,3 +174,82 @@ describe("a diff rejected in a JetBrains or VS Code editor", () => {
     expect(streamResponseAfterToolCall).not.toHaveBeenCalled();
   });
 });
+
+describe("a diff accepted in part", () => {
+  const said = () =>
+    "The person accepted part of this edit of src/a.ts and rejected the rest";
+
+  it("says so, not that the file was edited, on both of the diff's closes", async () => {
+    const { store } = setup();
+    const close = { ...ids, status: "closed" as const, numDiffs: 0 };
+    const result = () =>
+      findToolCallById(store.getState().session.history, "call")!
+        .output?.map((item) => item.content)
+        .join("\n") ?? "";
+
+    await store.dispatch(
+      handleApplyStateUpdate({ ...close, partlyRejected: true }),
+    );
+    expect(result()).toContain(said());
+    expect(result()).toContain("read_file");
+    expect(result()).not.toMatch(/Successfully edited/);
+
+    // The second close races the first and may not carry the flag
+    await store.dispatch(handleApplyStateUpdate(close));
+    expect(result()).toContain(said());
+    expect(result()).not.toMatch(/Successfully edited/);
+  });
+});
+
+/**
+ * JetBrains: an apply that fails before a diff opens closes with `failed`,
+ * and `applyToFile` is answered without an error message.
+ */
+describe("an apply that fails before a diff opens", () => {
+  const failedClose = { ...ids, status: "closed" as const, failed: true };
+  const stateOf = (store: ReturnType<typeof setup>["store"]) => {
+    const state = findToolCallById(store.getState().session.history, "call")!;
+    return {
+      status: state.status,
+      result: state.output?.map((item) => item.content).join("\n") ?? "",
+    };
+  };
+
+  it("names the reason the response gives", async () => {
+    const { store, ideMessenger } = setup();
+    ideMessenger.responseHandlers["applyToFile"] = (async () => {
+      await store.dispatch(handleApplyStateUpdate(failedClose));
+      return { notApplied: "no-apply-model" };
+    }) as never;
+
+    await store.dispatch(applyForEditTool({ ...ids, text: "x" }));
+
+    expect(stateOf(store).status).toBe("errored");
+    expect(stateOf(store).result).toContain("No model is available");
+  });
+
+  it.each(["before", "after"])(
+    "ends the call when the close arrives %s a response that names no error",
+    async (order) => {
+      const { store, ideMessenger } = setup();
+      vi.mocked(streamResponseAfterToolCall).mockClear();
+      ideMessenger.responseHandlers["applyToFile"] = (async () => {
+        if (order === "before") {
+          await store.dispatch(handleApplyStateUpdate(failedClose));
+        }
+      }) as never;
+
+      await store.dispatch(applyForEditTool({ ...ids, text: "x" }));
+      if (order === "after") {
+        await store.dispatch(handleApplyStateUpdate(failedClose));
+      }
+
+      expect(stateOf(store).status).toBe("errored");
+      expect(stateOf(store).result).toContain(
+        "edit_existing_file did not change src/a.ts: the apply step failed.",
+      );
+      expect(stateOf(store).result).toContain("read_file");
+      expect(streamResponseAfterToolCall).toHaveBeenCalledTimes(1);
+    },
+  );
+});

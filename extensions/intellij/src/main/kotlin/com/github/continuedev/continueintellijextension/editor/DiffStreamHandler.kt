@@ -56,7 +56,7 @@ class DiffStreamHandler(
         initUnfinishedRangeHighlights()
     }
 
-    private fun sendUpdate(status: ApplyStateStatus, rejected: Boolean? = null) {
+    private fun sendUpdate(status: ApplyStateStatus, rejected: Boolean? = null, failed: Boolean? = null) {
         if (streamId == null) {
             return
         }
@@ -69,7 +69,8 @@ class DiffStreamHandler(
             filepath = virtualFile?.url,
             fileContent = "not implemented",
             toolCallId = toolCallId,
-            rejected = rejected
+            rejected = rejected,
+            failed = failed
         )
 
         project.getBrowser()?.sendToWebview("updateApplyState", payload)
@@ -161,7 +162,7 @@ class DiffStreamHandler(
             val diffLines = parseDiffLinesResponse(response) ?: run {
                 println("Error: Invalid response format for getDiffLines")
                 ApplicationManager.getApplication().invokeLater {
-                    setClosed()
+                    setClosed(failed = true)
                 }
                 return@request
             }
@@ -484,8 +485,12 @@ class DiffStreamHandler(
         }
     }
 
-    private fun setClosed() {
-        sendUpdate(ApplyStateStatus.CLOSED, if (rejectedByPerson && !hasAcceptedBlock) true else null)
+    private fun setClosed(failed: Boolean = false) {
+        sendUpdate(
+            ApplyStateStatus.CLOSED,
+            if (rejectedByPerson && !hasAcceptedBlock) true else null,
+            if (failed) true else null
+        )
         resetState()
     }
 }

@@ -37,8 +37,16 @@ export interface VerticalDiffHandlerOptions {
     rejected?: boolean,
     /** With "closed": the diff stopped with an error (ApplyState.failed) */
     failed?: boolean,
+    /** With "closed": some of the diff was accepted and the rest rejected */
+    partlyRejected?: boolean,
   ) => void;
   streamId?: string;
+}
+
+/** How the chat reports a diff the person resolved; neither is a plain accept. */
+export interface CloseOutcome {
+  rejected?: true;
+  partlyRejected?: true;
 }
 
 export class VerticalDiffHandler implements vscode.Disposable {
@@ -50,6 +58,15 @@ export class VerticalDiffHandler implements vscode.Disposable {
   private failed = false;
   private acceptedBlock = false;
   private rejectedBlock = false;
+  /** A clear() in progress or done: it is reverting or keeping the diff */
+  private clearing?: Promise<void>;
+  /** The person rejected the whole diff, and the revert restores every line */
+  private rejectedCleanly = false;
+  /** The document before run() wrote to it */
+  private originalContent?: string;
+  /** The document version this handler last left */
+  private ownVersion?: number;
+  private editedByOther = false;
   private newLinesAdded = 0;
   private deletionBuffer: string[] = [];
   private removedLineDecorations: RemovedLineDecorationManager;
@@ -142,10 +159,18 @@ export class VerticalDiffHandler implements vscode.Disposable {
     callback: (builder: vscode.TextEditorEdit) => void,
     options?: { undoStopBefore: boolean; undoStopAfter: boolean },
   ): Promise<boolean> {
-    return retryOnStaleEditor(
+    if (
+      this.ownVersion !== undefined &&
+      this.editor.document.version !== this.ownVersion
+    ) {
+      this.editedByOther = true;
+    }
+    const applied = await retryOnStaleEditor(
       () => this.editor.edit(callback, options),
       () => this.ensureCurrentFileIsFocused(),
     );
+    this.ownVersion = this.editor.document.version;
+    return applied;
   }
 
   public get range(): vscode.Range {
@@ -162,12 +187,44 @@ export class VerticalDiffHandler implements vscode.Disposable {
     return this.editor.document.uri.toString();
   }
 
+  /** What clear() with these arguments reports, before it has run. */
+  closeOutcome(accept: boolean, rejectedByPerson: boolean): CloseOutcome {
+    if (accept) {
+      const pending = !!this.editorToVerticalDiffCodeLens.get(this.fileUri)
+        ?.length;
+      return this.rejectedBlock && (this.acceptedBlock || pending)
+        ? { partlyRejected: true }
+        : {};
+    }
+    if (!rejectedByPerson) return {};
+    return this.acceptedBlock ? { partlyRejected: true } : { rejected: true };
+  }
+
   /**
    * `rejectedByPerson`: the person rejected the diff, which the chat reports
    * to the model. A clear that makes room for a new diff, or follows an
-   * error, is not a rejection.
+   * error, is not a rejection. `discarded`: the file was a draft that is now
+   * thrown away, so nothing accepted in it remains.
    */
-  async clear(accept: boolean, rejectedByPerson = false) {
+  clear(
+    accept: boolean,
+    rejectedByPerson = false,
+    discarded = false,
+  ): Promise<void> {
+    const outcome: CloseOutcome = discarded
+      ? { rejected: true }
+      : this.closeOutcome(accept, rejectedByPerson);
+    // Set before anything is awaited: a provider that throws when its stream
+    // is aborted reaches run()'s catch while the revert is still running.
+    // Lines removed but not yet drawn back are not restored by a reject, so
+    // that is not reported as leaving the file unchanged.
+    this.rejectedCleanly =
+      rejectedByPerson && !accept && this.deletionBuffer.length === 0;
+    this.clearing = this.resolveDiff(accept, outcome);
+    return this.clearing;
+  }
+
+  private async resolveDiff(accept: boolean, outcome: CloseOutcome) {
     vscode.commands.executeCommand(
       "setContext",
       "continuous.streamingDiff",
@@ -188,8 +245,9 @@ export class VerticalDiffHandler implements vscode.Disposable {
       "closed",
       this.editorToVerticalDiffCodeLens.get(this.fileUri)?.length ?? 0,
       this.editor.document.getText(),
-      !accept && rejectedByPerson,
+      !!outcome.rejected,
       this.failed,
+      !!outcome.partlyRejected,
     );
 
     this.cancelled = true;
@@ -232,6 +290,8 @@ export class VerticalDiffHandler implements vscode.Disposable {
 
   async run(diffLineGenerator: AsyncGenerator<DiffLine>) {
     let diffLines = [];
+    this.originalContent = this.editor.document.getText();
+    this.ownVersion = this.editor.document.version;
 
     try {
       // As an indicator of loading
@@ -275,8 +335,18 @@ export class VerticalDiffHandler implements vscode.Disposable {
       //   }
       // });
     } catch (e) {
+      if (this.rejectedCleanly) {
+        // The chat hears of the rejection first, and the call is cancelled
+        await this.clearing;
+        throw e;
+      }
       // Already cleared means the person closed the diff: that is what was said
       this.failed = !this.cancelled;
+      try {
+        if (this.failed && !this.clearing) await this.restoreOriginal();
+      } catch (restoreError) {
+        console.error("Error restoring a failed diff:", restoreError);
+      }
       try {
         // Waited for, so the chat hears what the file holds before the error
         await this.clearForFileUri(this.fileUri, false);
@@ -286,6 +356,39 @@ export class VerticalDiffHandler implements vscode.Disposable {
       throw e;
     }
     return diffLines;
+  }
+
+  /**
+   * After a stream that failed: puts the document back as it was before this
+   * diff. If someone else has edited it since, their edit is kept and only the
+   * removed lines still held back are drawn, for the reject that follows.
+   */
+  private async restoreOriginal() {
+    await this.ensureCurrentFileIsFocused();
+    const document = this.editor.document;
+    const original = this.originalContent;
+    if (
+      original !== undefined &&
+      !this.editedByOther &&
+      document.version === this.ownVersion
+    ) {
+      const restored = await this.editDocument(
+        (editBuilder) => {
+          editBuilder.replace(
+            new vscode.Range(0, 0, document.lineCount, 0),
+            original,
+          );
+        },
+        { undoStopAfter: false, undoStopBefore: false },
+      );
+      if (restored) {
+        this.deletionBuffer = [];
+        this.insertedInCurrentBlock = 0;
+        this.clearDecorations();
+        return;
+      }
+    }
+    await this.insertDeletionBuffer();
   }
 
   async acceptRejectBlock(
@@ -341,6 +444,8 @@ export class VerticalDiffHandler implements vscode.Disposable {
         this.editor.document.getText(),
         // Every change rejected one block at a time is a rejection too
         status === "closed" && this.rejectedBlock && !this.acceptedBlock,
+        false,
+        status === "closed" && this.rejectedBlock && this.acceptedBlock,
       );
     }
   }

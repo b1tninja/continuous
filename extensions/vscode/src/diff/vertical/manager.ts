@@ -18,7 +18,7 @@ import {
 import { isFastApplyModel } from "../../apply/utils";
 import { editOutcomeTracker } from "../../extension/EditOutcomeTracker";
 import EditDecorationManager from "../../quickEdit/EditDecorationManager";
-import { handleLLMError } from "../../util/errorHandling";
+import { alreadyNotified, handleLLMError } from "../../util/errorHandling";
 import { VsCodeWebviewProtocol } from "../../webviewProtocol";
 
 import { VerticalDiffHandler, VerticalDiffHandlerOptions } from "./handler";
@@ -144,7 +144,12 @@ export class VerticalDiffManager {
   ): Promise<void> {
     const handler = this.fileUriToHandler.get(fileUri);
     if (handler) {
-      await handler.clear(accept, rejectedByPerson);
+      // A rejected new file is thrown away with whatever was accepted in it
+      await handler.clear(
+        accept,
+        rejectedByPerson,
+        !accept && rejectedByPerson,
+      );
       this.fileUriToHandler.delete(fileUri);
     }
     this.disableDocumentChangeListener();
@@ -290,7 +295,14 @@ export class VerticalDiffManager {
       endLine,
       {
         instant,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected, failed) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          failed,
+          partlyRejected,
+        ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -300,6 +312,7 @@ export class VerticalDiffManager {
             toolCallId,
             ...(rejected ? { rejected } : {}),
             ...(failed ? { failed } : {}),
+            ...(partlyRejected ? { partlyRejected } : {}),
           }),
         streamId,
       },
@@ -342,7 +355,8 @@ export class VerticalDiffManager {
         if (e instanceof Error) {
           message += `: ${e.message}`;
         }
-        throw new Error(message);
+        const thrown = new Error(message);
+        throw handled ? alreadyNotified(thrown) : thrown;
       }
     } finally {
       vscode.commands.executeCommand(
@@ -387,7 +401,14 @@ export class VerticalDiffManager {
       {
         instant: true,
         expectedStamp: stamp,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected, failed) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          failed,
+          partlyRejected,
+        ) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -397,6 +418,7 @@ export class VerticalDiffManager {
             toolCallId,
             ...(rejected ? { rejected } : {}),
             ...(failed ? { failed } : {}),
+            ...(partlyRejected ? { partlyRejected } : {}),
           }),
         streamId,
       },
@@ -533,7 +555,14 @@ export class VerticalDiffManager {
       {
         instant: isFastApplyModel(llm),
         input,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected, failed) =>
+        onStatusUpdate: (
+          status,
+          numDiffs,
+          fileContent,
+          rejected,
+          failed,
+          partlyRejected,
+        ) =>
           streamId &&
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
@@ -544,6 +573,7 @@ export class VerticalDiffManager {
             toolCallId,
             ...(rejected ? { rejected } : {}),
             ...(failed ? { failed } : {}),
+            ...(partlyRejected ? { partlyRejected } : {}),
           }),
         streamId,
       },
@@ -677,7 +707,8 @@ export class VerticalDiffManager {
         if (e instanceof Error) {
           message += `: ${e.message}`;
         }
-        throw new Error(message);
+        const thrown = new Error(message);
+        throw handled ? alreadyNotified(thrown) : thrown;
       }
     } finally {
       void vscode.commands.executeCommand(
