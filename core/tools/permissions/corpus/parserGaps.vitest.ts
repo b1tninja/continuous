@@ -9,6 +9,9 @@ import { scanCommand } from "../shellScan";
  * Text a parser is known to get wrong or cannot see into. Each is not
  * understood, never read-only, and never allowed by a prefix rule, whether the
  * rule names what the text appears to start with or what it hides.
+ *
+ * These pin behaviour the checks already have, so that a change to a parser
+ * cannot lose it unnoticed.
  */
 type Gap = [command: string, prefixes: string[]];
 

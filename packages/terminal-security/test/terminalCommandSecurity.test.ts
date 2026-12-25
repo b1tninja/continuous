@@ -1900,4 +1900,16 @@ describe("deeply nested command substitution", () => {
       ),
     ).toBe("disabled");
   });
+
+  // A quoted "(" throws the parenthesis count off, so the $( ) around the
+  // backticks is not listed and only the backtick body is
+  it.each([
+    'echo $(echo "(") `echo "$(rm -rf /)"`',
+    'echo $(printf "(") `echo "$(sudo rm -rf /)"`',
+    'x=$(grep -c "(" f); echo `cat "$(rm -rf /)"`',
+  ])("still refuses a critical $( ) inside backticks: %s", (command) => {
+    expect(
+      evaluateTerminalCommandSecurity("allowedWithoutPermission", command),
+    ).toBe("disabled");
+  });
 });

@@ -154,4 +154,12 @@ describe("the time a long command takes", () => {
       "the output of gh auth token",
     );
   });
+
+  // Words that do not repeat were still each read with every word after it
+  it("takes linear time over distinct words", SLOW, () => {
+    const words = Array.from({ length: 60_000 }, (_, i) => `w${i}`);
+    const start = Date.now();
+    expect(credentialCommandLabel(words)).toBeUndefined();
+    expect(Date.now() - start).toBeLessThan(5_000);
+  });
 });

@@ -28,8 +28,8 @@ type ParsedToken = string | ShellOperator | GlobPattern | CommentToken;
  * @param basePolicy The base policy configured for the tool
  * @param command The command string to evaluate
  * @param followSubstitutions False for a command taken out of a substitution:
- * the list it came from already holds every substitution nested in it, and
- * following them again doubles the work at each level
+ * extractSubstitutedCommands already lists everything it would find in that
+ * command, and following them again doubles the work at each level
  * @returns The security policy to apply: 'disabled', 'allowedWithPermission', or 'allowedWithoutPermission'
  */
 export function evaluateTerminalCommandSecurity(
@@ -1146,15 +1146,28 @@ function hasCommandSubstitution(command: string): boolean {
 }
 
 /**
- * Extracts commands from substitution patterns
+ * Extracts commands from substitution patterns, each with everything extracted
+ * from it in turn: the caller does not follow them itself. `found` holds each
+ * command once, so the same nested text is not read again.
  */
-function extractSubstitutedCommands(command: string): string[] {
-  const commands: string[] = [];
+function extractSubstitutedCommands(
+  command: string,
+  found = new Set<string>(),
+): string[] {
+  const add = (extracted: string) => {
+    if (found.has(extracted)) return;
+    found.add(extracted);
+    // Also check for nested substitutions within this command
+    if (extracted.includes("$(") || extracted.includes("`")) {
+      extractSubstitutedCommands(extracted, found);
+    }
+  };
 
-  // Extract from backticks
+  // Extract from backticks. A $( ) inside them is followed here too: the loop
+  // below misses it when a quoted "(" earlier on throws its count off
   const backtickMatches = command.match(/`([^`]+)`/g);
   if (backtickMatches) {
-    commands.push(...backtickMatches.map((m) => m.slice(1, -1)));
+    backtickMatches.forEach((m) => add(m.slice(1, -1)));
   }
 
   // Extract from $() - handle nested parentheses
@@ -1174,18 +1187,13 @@ function extractSubstitutedCommands(command: string): string[] {
 
     if (depth === 0) {
       // Extract the command inside $()
-      const extracted = command.slice(dollarParen + 2, endIdx - 1);
-      commands.push(extracted);
-      // Also check for nested substitutions within this command
-      if (extracted.includes("$(") || extracted.includes("`")) {
-        commands.push(...extractSubstitutedCommands(extracted));
-      }
+      add(command.slice(dollarParen + 2, endIdx - 1));
     }
 
     idx = endIdx;
   }
 
-  return commands;
+  return [...found];
 }
 
 /**
