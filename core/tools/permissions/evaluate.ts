@@ -31,6 +31,7 @@ import {
   exemptionsFor,
   trustedFetchAllow,
 } from "./evaluateExtras";
+import { isGuardSource } from "./guardSources";
 import { parsePermissions, uriToPath } from "./names";
 import { outsideTargetReason } from "./outsideEdits";
 import { onlyReads, planModeVerdict } from "./planMode";
@@ -405,7 +406,10 @@ function lockRuntimeWrites(
  * permission or policy file asks, and is refused at Automatic, where nobody
  * is there to say yes to a change that undoes the other protections. That
  * holds for a path the call names. No rule or level loosens it, IDGAF
- * included: only its own switch, `protect-policy-files`, turns it off.
+ * included: only its own switch, `protect-policy-files`, turns it off. A call
+ * that already asks for an ordinary reason (the person's ask rule) is named
+ * the floor's too, since the editor lets its diff review stand in for an
+ * ordinary ask and applies that diff by itself at the open levels.
  */
 function lockPolicyFiles(
   input: EvaluateInput,
@@ -435,9 +439,12 @@ function lockPolicyFiles(
   // A scan that gave up cannot say the call is a write: it asks, never refuses.
   // Nobody is there to say yes at Automatic
   const refuse = level === "automatic" && !hit.capped;
-  if (!refuse && result.policy === "allowedWithPermission") return result;
+  const asks = result.policy === "allowedWithPermission";
+  if (!refuse && asks && isGuardSource(result.source)) return result;
+  // An ask rule that matched would read as a contradiction beside the new reason
+  const { rule: _rule, ...rest } = result;
   return {
-    ...result,
+    ...rest,
     policy: refuse ? "disabled" : "allowedWithPermission",
     source: "floor",
     reason: `${POLICY_FILE_REASON} (${hit.path})`,
