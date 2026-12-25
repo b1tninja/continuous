@@ -72,6 +72,12 @@ export function useHostAttention() {
       })
     : [];
 
+  // Before the first report: this chat may have replaced one that reported
+  useEffect(() => {
+    reported.current = new Map();
+    ideMessenger.post("attention/notify", { state: "reset" });
+  }, [ideMessenger]);
+
   useEffect(() => {
     const now = new Map(
       waiting.map((e) => [`${e.sessionId}:${e.kind}:${e.id}`, e]),

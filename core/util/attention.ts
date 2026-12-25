@@ -32,6 +32,17 @@ export interface AttentionEvent {
   action?: AttentionAction;
 }
 
+/**
+ * Sent by a chat panel as it starts, before anything it reports. The host
+ * forgets what it held: whoever reported it was reloaded or replaced and can
+ * no longer say it is over. What still waits is reported again.
+ */
+export interface AttentionReset {
+  state: "reset";
+}
+
+export type AttentionMessage = AttentionEvent | AttentionReset;
+
 const APPROVAL_OF: Record<AttentionAction, string> = {
   command: "a terminal command",
   edit: "a file edit",

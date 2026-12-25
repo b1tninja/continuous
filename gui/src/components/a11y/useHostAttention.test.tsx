@@ -89,7 +89,8 @@ async function setup(
   const events = () =>
     post.mock.calls
       .filter((c: any[]) => c[0] === "attention/notify")
-      .map((c: any[]) => c[1]);
+      .map((c: any[]) => c[1])
+      .filter((e: any) => e.state !== "reset");
   return { store, post, dispatch, setCalls, setLoop, events };
 }
 
@@ -101,6 +102,14 @@ describe("what the chat tells the editor about waiting (UX62, UJ26)", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("first tells the editor to forget what an earlier chat reported", async () => {
+    const { post } = await setup({ notifyWhenWaiting: false });
+    const sent = post.mock.calls
+      .filter((c: any[]) => c[0] === "attention/notify")
+      .map((c: any[]) => c[1]);
+    expect(sent).toEqual([{ state: "reset" }]);
   });
 
   it("reports each waiting approval once, and when it is over", async () => {

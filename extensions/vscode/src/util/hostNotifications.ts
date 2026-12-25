@@ -2,6 +2,7 @@ import {
   ATTENTION_WAIT_MS,
   attentionText,
   type AttentionEvent,
+  type AttentionMessage,
 } from "core/util/attention";
 import * as vscode from "vscode";
 
@@ -38,7 +39,11 @@ class HostNotifications {
 
   constructor(private readonly host: HostNotificationHost) {}
 
-  notify(event: AttentionEvent): void {
+  notify(event: AttentionMessage): void {
+    if (event.state === "reset") {
+      this.clear();
+      return;
+    }
     const key = `${event.sessionId}:${event.kind}:${event.id ?? ""}`;
     if (event.state === "over") {
       clearTimeout(this.items.get(key)?.timer);
@@ -121,7 +126,7 @@ export function registerHostNotifications(host: HostNotificationHost): {
 }
 
 /** The one way in: something started or stopped waiting, or ended. */
-export function notifyPerson(event: AttentionEvent): void {
+export function notifyPerson(event: AttentionMessage): void {
   current?.notify(event);
 }
 

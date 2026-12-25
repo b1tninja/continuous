@@ -57,7 +57,7 @@ class AttentionNotifier(private val project: Project) : Disposable {
 
     private fun show(event: AttentionEvent) {
         val text = AttentionRules.text(event) ?: return
-        NotificationGroupManager.getInstance().getNotificationGroup("Continue")
+        val notification = NotificationGroupManager.getInstance().getNotificationGroup("Continue")
             .createNotification(text, NotificationType.INFORMATION)
             .addAction(NotificationAction.createSimpleExpiring("Show") {
                 toolWindow()?.activate {
@@ -67,7 +67,8 @@ class AttentionNotifier(private val project: Project) : Disposable {
                     )
                 }
             })
-            .notify(project)
+        notification.notify(project)
+        rules.raised(event) { notification.expire() }
     }
 
     override fun dispose() {

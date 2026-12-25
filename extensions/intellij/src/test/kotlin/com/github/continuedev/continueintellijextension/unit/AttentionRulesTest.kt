@@ -46,6 +46,28 @@ class AttentionRulesTest : TestCase() {
         assertNull(rules.notify(ended, 2, true))
     }
 
+    fun `test forgets what was reported when a chat starts reporting afresh`() {
+        val rules = AttentionRules()
+        rules.notify(approval("waiting"), 0, true)
+        rules.notify(AttentionEvent(null, "reset", null), 1_000, true)
+        assertFalse(rules.hasPending)
+        assertTrue(rules.tick(60_000, true).isEmpty())
+        rules.notify(approval("waiting"), 60_000, true)
+        assertEquals(1, rules.tick(90_000, true).size)
+    }
+
+    fun `test withdraws a raised notification when its item is over or forgotten`() {
+        val rules = AttentionRules()
+        val withdrawn = mutableListOf<String>()
+        for (id in listOf("a", "b")) rules.notify(approval("waiting", id), 0, true)
+        rules.tick(30_000, true).forEach { due -> rules.raised(due) { withdrawn.add(due.id!!) } }
+        assertTrue(withdrawn.isEmpty())
+        rules.notify(approval("over", "a"), 40_000, false)
+        assertEquals(listOf("a"), withdrawn)
+        rules.notify(AttentionEvent(null, "reset", null), 50_000, false)
+        assertEquals(listOf("a", "b"), withdrawn)
+    }
+
     fun `test the text never carries anything from the event`() {
         assertEquals(
             "Continuous is waiting for your approval of an action.",

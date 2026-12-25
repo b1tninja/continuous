@@ -144,6 +144,17 @@ describe("host notifications (UX62)", () => {
     ]);
   });
 
+  it("forgets what was reported when a chat starts reporting afresh", async () => {
+    setPresence({ visible: false });
+    notifyPerson(approval("waiting"));
+    notifyPerson({ state: "reset" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown()).toHaveLength(0);
+    notifyPerson(approval("waiting"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(shown()).toHaveLength(1);
+  });
+
   it("never puts anything from the event in the text", async () => {
     setPresence({ visible: false });
     notifyPerson({

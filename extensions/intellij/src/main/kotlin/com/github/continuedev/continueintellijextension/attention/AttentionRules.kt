@@ -1,6 +1,9 @@
 package com.github.continuedev.continueintellijextension.attention
 
-/** One `attention/notify` message (core/util/attention.ts). */
+/**
+ * One `attention/notify` message (core/util/attention.ts). A `reset` carries
+ * only its state.
+ */
 data class AttentionEvent(
     val kind: String?,
     val state: String?,
@@ -19,7 +22,10 @@ data class AttentionEvent(
  * the 30 s again. An ended turn or loop notifies at once, or never.
  */
 class AttentionRules {
-    private class Item(val event: AttentionEvent, var awaySince: Long?, var notified: Boolean = false)
+    private class Item(val event: AttentionEvent, var awaySince: Long?, var notified: Boolean = false) {
+        /** Takes the raised notification down again. */
+        var withdraw: (() -> Unit)? = null
+    }
 
     private val items = LinkedHashMap<String, Item>()
     private val lastDone = HashMap<String, Long>()
@@ -30,9 +36,13 @@ class AttentionRules {
     /** The event to show now, if this one is shown at once. */
     @Synchronized
     fun notify(event: AttentionEvent, now: Long, away: Boolean): AttentionEvent? {
-        val key = "${event.sessionId}:${event.kind}:${event.id ?: ""}"
+        val key = key(event)
         when (event.state) {
-            "over" -> items.remove(key)
+            "reset" -> {
+                items.values.forEach { it.withdraw?.invoke() }
+                items.clear()
+            }
+            "over" -> items.remove(key)?.withdraw?.invoke()
             "waiting" -> items.getOrPut(key) { Item(event, if (away) now else null) }
             "done" -> {
                 val last = lastDone[key]
@@ -44,6 +54,14 @@ class AttentionRules {
         }
         return null
     }
+
+    /** A waiting item's notification is up: take it down when the item is gone. */
+    @Synchronized
+    fun raised(event: AttentionEvent, withdraw: () -> Unit) {
+        items[key(event)]?.withdraw = withdraw
+    }
+
+    private fun key(event: AttentionEvent) = "${event.sessionId}:${event.kind}:${event.id ?: ""}"
 
     /** The waiting items that have now waited long enough. */
     @Synchronized
