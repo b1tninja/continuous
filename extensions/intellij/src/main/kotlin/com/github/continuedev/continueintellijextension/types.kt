@@ -297,7 +297,9 @@ data class ApplyState(
     val originalFileContent: String? = null,
     val toolCallId: String? = null,
     // With status "closed": the person rejected the diff (core ApplyState.rejected)
-    val rejected: Boolean? = null
+    val rejected: Boolean? = null,
+    // With status "closed": the apply stopped with an error, not an accept (core ApplyState.failed)
+    val failed: Boolean? = null
 )
 
 data class HighlightedCodePayload(

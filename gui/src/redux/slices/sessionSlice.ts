@@ -1845,6 +1845,8 @@ export const sessionSlice = createSlice({
           payload.originalFileContent ?? applyState.originalFileContent;
         // Said of one close: a later status (a retry's diff) is not failed
         if (payload.status) applyState.failed = payload.failed;
+        // Kept: the diff's second close may not carry it
+        if (payload.partlyRejected) applyState.partlyRejected = true;
       }
 
       if (payload.status === "done") {

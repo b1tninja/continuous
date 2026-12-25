@@ -3408,6 +3408,11 @@ export interface ApplyState {
    * `applyToFile` response says why, so this status ends no tool call.
    */
   failed?: boolean;
+  /**
+   * With status "closed": the person accepted part of the diff and rejected
+   * the rest, so the file holds only some of the edit.
+   */
+  partlyRejected?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";
