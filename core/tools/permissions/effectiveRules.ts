@@ -244,6 +244,7 @@ const BUILTIN_AREAS: Record<BuiltinRuleId, PolicyArea[]> = {
   "refuse-unsafe-urls": ["tools"],
   "approve-mcp-tools": ["tools"],
   "ask-runtime-writes": ["tools"],
+  "show-whole-command": ["context", "tools", "edits"],
 };
 
 /** The area a rule's tool name belongs to, or undefined for session-only tools. */

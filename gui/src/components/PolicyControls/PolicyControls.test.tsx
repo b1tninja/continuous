@@ -345,6 +345,22 @@ describe("the settings beside the levels", () => {
     expect(saved.at(-1).builtin).toEqual({ "protect-secrets": false });
   });
 
+  it("'show whole command' is listed with its default, on", async () => {
+    const { store } = await renderWithProviders(<BuiltinRulesCard />);
+    const row = screen.getByTestId("builtin-show-whole-command");
+    expect(row).toHaveTextContent(
+      "Never hide part of a command in an approval",
+    );
+    expect(row).toHaveTextContent("Off, secrets are masked whole");
+    expect(row.querySelector("[aria-checked]")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(
+      store.getState().ui.policyExtras.builtin?.["show-whole-command"],
+    ).toBeUndefined();
+  });
+
   it("the confirmation skip is off until it is switched on, and the change is saved", async () => {
     const ideMessenger = new MockIdeMessenger();
     const saved: any[] = [];
