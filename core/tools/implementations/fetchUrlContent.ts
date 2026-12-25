@@ -1,5 +1,4 @@
-import { ToolImpl } from ".";
-import type { ContextItem } from "../..";
+import type { ContextItem, ToolExtras } from "../..";
 import { createSpotlight, type Spotlight } from "../permissions/spotlight";
 import { getUrlContextItems } from "../../context/providers/URLContextProvider";
 import { TRUNCATION_ITEM_NAME } from "../../util/fetchedText";
@@ -7,6 +6,7 @@ import {
   browserToolCandidate,
   findBrowserTool,
 } from "../../util/web/browserTools";
+import { getWebConfig } from "../../util/webConfig";
 import {
   OUTCOME_ITEM_NAME,
   outcomeItem,
@@ -20,7 +20,16 @@ import { readUserTrustedDomains } from "../permissions/userTrustedDomains";
 
 const DEFAULT_FETCH_URL_CHAR_LIMIT = 20000;
 
-export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
+/**
+ * `cutPage` is a caller's own cap on the page text (the CLI's `Fetch`). It is
+ * applied here, before the markers go on, so a cap cannot cut off the closing
+ * marker.
+ */
+export const fetchUrlContentImpl = async (
+  args: any,
+  extras: ToolExtras,
+  cutPage?: (content: string) => string,
+): Promise<ContextItem[]> => {
   const url = getStringArg(args, "url");
 
   // TODO(WB42): the repeat guard answers a repeated call from the session's
@@ -81,6 +90,10 @@ export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
     return item;
   });
 
+  // Read from the settings in force, which only the person's own config.yaml
+  // can turn off (core/util/webConfig.ts)
+  const mark = getWebConfig().spotlight;
+
   // Add truncation warning if needed
   // TODO(WB39): a page larger than the window becomes the `partial` outcome
   // (`partialOutcome`: first window, outline and a content-store id), replacing
@@ -89,16 +102,22 @@ export const fetchUrlContentImpl: ToolImpl = async (args, extras) => {
     processedItems.push({
       name: TRUNCATION_ITEM_NAME,
       description: "",
-      content: `The content from ${truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
+      // The warning is outside the markers, so it names the address asked
+      // for, not the one a redirect chose
+      content: `The content from ${mark ? url : truncatedUrls.join(", ")} was truncated because it exceeded the ${DEFAULT_FETCH_URL_CHAR_LIMIT} character limit. If you need more content, consider fetching specific sections or using a more targeted approach.`,
     });
   }
 
   const withStatus = processedItems.map((item) =>
-    item.name === TRUNCATION_ITEM_NAME ? item : { ...item, status: "ok" },
+    item.name === TRUNCATION_ITEM_NAME
+      ? item
+      : {
+          ...item,
+          content: cutPage ? cutPage(item.content) : item.content,
+          status: "ok",
+        },
   );
-  return spotlightEnabled(extras.config?.experimental?.spotlightUntrusted)
-    ? spotlightItems(withStatus, finalUrl)
-    : withStatus;
+  return mark ? spotlightItems(withStatus, finalUrl) : withStatus;
 };
 
 /**
@@ -122,11 +141,6 @@ export function browserTail(
   return found.kind === "configured"
     ? { kind: "configured", server: found.server }
     : { kind: "none" };
-}
-
-/** Off unless the setting or CONTINUOUS_SPOTLIGHT_UNTRUSTED=1 says so. */
-export function spotlightEnabled(setting: boolean | undefined): boolean {
-  return setting === true || process.env.CONTINUOUS_SPOTLIGHT_UNTRUSTED === "1";
 }
 
 /** The item's own name once the title is inside the markers. */

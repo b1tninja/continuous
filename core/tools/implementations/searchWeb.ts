@@ -1,7 +1,8 @@
 import { ToolImpl } from ".";
 import { fetchSearchResults } from "../../context/providers/webSearchBackend";
+import { getWebConfig } from "../../util/webConfig";
 import { getStringArg } from "../parseArgs";
-import { spotlightEnabled, spotlightItems } from "./fetchUrlContent";
+import { spotlightItems } from "./fetchUrlContent";
 
 const DEFAULT_WEB_SEARCH_CHAR_LIMIT = 8000;
 
@@ -13,14 +14,18 @@ export const searchWebImpl: ToolImpl = async (args, extras) => {
     callId: extras.toolCallId,
   });
 
+  const mark = getWebConfig().spotlight;
+
   // Track truncated results
   const truncatedResults: string[] = [];
 
   // Check and truncate each result
   const processedResults = webResults.map((result, index) => {
     if (result.content.length > DEFAULT_WEB_SEARCH_CHAR_LIMIT) {
+      // The warning is outside the markers, so it carries no page text
       truncatedResults.push(
-        result.name || result.description || `Result #${index + 1}`,
+        (!mark && (result.name || result.description)) ||
+          `Result #${index + 1}`,
       );
       return {
         ...result,
@@ -41,7 +46,7 @@ export const searchWebImpl: ToolImpl = async (args, extras) => {
 
   // Titles, URLs and snippets are the search engine's text, which anyone can
   // write into: they go between the session's markers like a fetched page
-  return spotlightEnabled(extras.config?.experimental?.spotlightUntrusted)
+  return mark
     ? spotlightItems(
         processedResults,
         "web search results",

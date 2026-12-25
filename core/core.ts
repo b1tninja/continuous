@@ -238,6 +238,10 @@ import {
 } from "./util/terminalEnvironment";
 import { readUserGuidance } from "./util/userGuidance";
 import { saveUserTerminalSettings } from "./util/userTerminalSettings";
+import {
+  getWebSpotlightStatus,
+  saveUserWebSpotlight,
+} from "./util/userWebSettings";
 import { getWebConfig } from "./util/webConfig";
 import { isIgnoreFile } from "./util/workspaceDirs";
 import { ideInWorkspace } from "./util/workspaceOverride";
@@ -1845,6 +1849,18 @@ export class Core {
       credentialUrlNames: credentialUrlNames(),
       platform: process.platform,
     }));
+
+    on("config/getWebSpotlight", async () => getWebSpotlightStatus());
+
+    on("config/setWebSpotlight", async (msg) => {
+      const saved = saveUserWebSpotlight(msg.data.enabled);
+      if (saved) {
+        await this.configHandler.reloadConfig(
+          "Web spotlight changed (config/setWebSpotlight message)",
+        );
+      }
+      return { saved };
+    });
 
     on("config/setTerminalEnvironment", async (msg) => {
       const update: Parameters<typeof saveUserTerminalSettings>[0] = {};
