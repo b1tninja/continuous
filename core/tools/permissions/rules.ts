@@ -139,13 +139,15 @@ export function mcpNameMatch(pattern: string, toolName: string): boolean {
 
 import type { ShellKind } from "../../util/shell";
 import { commandCandidateSet } from "./candidates";
-import { effectsOfCommand, isEffect } from "./commandSpecs";
+import { anyGate, programGate, type SuffixGate } from "./candidateStore";
+import { effectsOfCommand, hasCommandSpec, isEffect } from "./commandSpecs";
 import {
   destinationsOf,
   hostInNetSet,
   isNetSet,
   normalizeHost,
   programName,
+  readsDestinations,
   type NetSet,
 } from "./destinations";
 import {
@@ -233,6 +235,26 @@ function matchesEffectRule(pattern: string, candidates: string[]): boolean {
     const effects = effectsOfCommand(c);
     return wanted.some((w) => effects.has(w));
   });
+}
+
+/**
+ * Which suffixes a rule's pattern can match, for a command too large to write
+ * all of them out. A glob that starts with text matches only what starts with
+ * it. One that starts with `*` and matches a suffix also matches a longer
+ * candidate that ends with it, so only a suffix no candidate ends with counts.
+ */
+function gateOf(pattern: string): SuffixGate {
+  if (isDestinationPattern(pattern)) return programGate(readsDestinations);
+  if (pattern.startsWith(EFFECT_PREFIX)) return programGate(hasCommandSpec);
+  // Upper case, as a case-insensitive expression compares
+  const prefix = /^[^*?]*/.exec(pattern)![0].toUpperCase();
+  if (prefix) {
+    return (start) => start.startOfText(prefix.length).toUpperCase() === prefix;
+  }
+  if (pattern.startsWith("?")) return () => true;
+  return (start) =>
+    start.rewritten ||
+    !start.word.toUpperCase().endsWith(start.head.toUpperCase());
 }
 
 /**
@@ -332,7 +354,14 @@ export function matchTerminalCommand(
 ): RuleMatch | undefined {
   const toolRules = rules.filter((r) => r.toolName === "runTerminalCommand");
   const parsed = parseCommand(command);
-  const { list: candidates, truncated } = commandCandidateSet(command, shell);
+  const patterns = toolRules.flatMap((r) =>
+    r.decision !== "allow" && r.pattern !== undefined ? [r.pattern] : [],
+  );
+  const { list: candidates, truncated } = commandCandidateSet(
+    command,
+    shell,
+    anyGate(...patterns.map(gateOf)),
+  );
   // Deny and ask ignore case: `GIT push` is `git push` on Windows, and a
   // protection must not depend on how a command is capitalised.
   // A command too long to expand in full fails closed: any deny or ask rule

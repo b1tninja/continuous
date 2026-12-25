@@ -5,6 +5,7 @@ import {
   LEGACY_GLOBAL_DIR_NAME,
 } from "../../util/productPaths";
 import { commandCandidateSet } from "./candidates";
+import { programGate, TOO_LARGE } from "./candidateStore";
 import { isLockedProductPath } from "./lockedPaths";
 import {
   askedInPlace,
@@ -46,6 +47,8 @@ export interface PolicyFileHit {
   path: string;
   /** The scan gave up (too large or too deep): the call asks, and is not refused. */
   capped?: boolean;
+  /** The command is past what is checked (candidateStore.ts). */
+  tooLarge?: boolean;
 }
 
 export const POLICY_FILE_REASON =
@@ -104,6 +107,9 @@ function policyPathHit(
 }
 
 const NO_READERS: ReadonlySet<string> = new Set();
+
+/** Characters of searching spent telling which candidates only read. */
+const MAX_SEARCH = 2_000_000_000;
 
 /**
  * Programs that only print or test a file. `$PROFILE` keeps the parser from
@@ -176,7 +182,13 @@ function terminalHit(
 ): PolicyFileHit | undefined {
   // A command the parser vouched as only reading cannot write.
   if (classifyReadOnly(command, { cwd, shell }).vouched) return undefined;
-  const { list } = commandCandidateSet(command, shell);
+  // Only git and the readers make a candidate one that writes nothing
+  const { list, heads, tooLarge } = commandCandidateSet(
+    command,
+    shell,
+    programGate((program) => program === "git" || readers.has(program)),
+  );
+  if (tooLarge) return { path: TOO_LARGE, capped: true, tooLarge };
   const reading = new Set(
     wordsOf(list).flatMap((w, i) =>
       (w[0] === "git" && GIT_NOT_WRITING.has(w[1] ?? "")) ||
@@ -189,10 +201,13 @@ function terminalHit(
   // command without `git`, its path argument alone) are not writes either.
   // (PowerShell's candidates are also lower-cased, so the test folds case.)
   const readingLow = [...reading].map((r) => r.toLowerCase());
-  const considered = list.filter(
-    (c) => !readingLow.some((r) => r.includes(c.toLowerCase())),
-  );
-  for (const word of pathWords(considered)) {
+  // Past this much searching every candidate is taken as a write
+  const searched = readingLow.join("\u0001");
+  const considered =
+    searched.length * list.length > MAX_SEARCH
+      ? list
+      : list.filter((c) => !searched.includes(c.toLowerCase()));
+  for (const word of pathWords([...considered, ...heads])) {
     const hit = match(word, home, cwd, roots, true);
     if (hit) return hit;
   }
