@@ -192,6 +192,16 @@ export function sessionEnvironment(): SessionEnvironment {
 }
 
 /**
+ * Whether `sessionEnvironment()` is the gathered snapshot (saved with the
+ * session or gathered for it) and not yet the one without git.
+ */
+export function sessionEnvironmentGathered(): boolean {
+  const session = currentSession();
+  if (savedOf(session)) return true;
+  return !!cached && cached.sessionId === session?.sessionId;
+}
+
+/**
  * Gathers the session's snapshot once and saves it on the session. A resumed
  * session's saved snapshot is reused as it is. With the disclosure off nothing
  * is gathered and there is none.
