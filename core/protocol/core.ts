@@ -1110,6 +1110,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       rule?: string;
       /** The protection that decided, when source is protected-path. */
       protection?: string;
+      /** Set only in a tainted session or after a secret read: the call is a sink */
+      taintSink?: import("../tools/permissions/taint/taintSinks").Sink;
       /**
        * The level ran the call past an ask or a refusal: what a lower level
        * would have decided. A heads-up window set for that level shows it.

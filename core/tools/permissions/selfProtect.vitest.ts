@@ -229,3 +229,44 @@ describe("the policy files are a locked floor", () => {
     });
   });
 });
+
+describe("an edit tool on a policy file, as the editor hears it", () => {
+  const ASKS = { toolPermissions: { ask: ["writeFile(**)"] } };
+  // .continuerules is loaded as rules and is in no protected list
+  const floorOnly = ".continuerules";
+
+  it("answers from the floor when no protected path matches", () => {
+    for (const level of ["cautious", "permissive", "idgaf"] as const) {
+      expect(edit(floorOnly, at(level))).toMatchObject({
+        policy: ASK,
+        source: "floor",
+      });
+    }
+    expect(edit(floorOnly, at("automatic"))).toMatchObject({
+      policy: OFF,
+      source: "floor",
+    });
+  });
+
+  it("answers from the floor for a config file with protect-config off", () => {
+    expect(
+      edit(
+        ".continuous/permissions.yaml",
+        at("permissive", { "protect-config": false }),
+      ),
+    ).toMatchObject({ policy: ASK, source: "floor" });
+  });
+
+  it("still says floor when a person's ask rule already made it ask", () => {
+    const result = evaluateToolPolicyWithRules({
+      tool: fileTool as any,
+      toolName: "edit_existing_file",
+      basePolicy: ALLOW,
+      parsedArgs: { filepath: floorOnly },
+      permissions: ASKS.toolPermissions,
+      approval: at("permissive"),
+      cwd,
+    });
+    expect(result).toMatchObject({ policy: ASK, source: "floor" });
+  });
+});
