@@ -1641,6 +1641,29 @@ export function appendItemBudgetNote(entries: ToolResultWithStatus[]): void {
   } catch {}
 }
 
+/** A call the person stopped before it started: said, and not run. */
+function cancelIfStopped(
+  signal: AbortSignal | undefined,
+  call: PreprocessedToolCall,
+  entries: Map<number, ToolResultWithStatus>,
+  index: number,
+  callbacks?: StreamCallbacks,
+): boolean {
+  if (!signal?.aborted) return false;
+  const content = "Not run: the person stopped the turn.";
+  entries.set(index, {
+    role: "tool",
+    tool_call_id: call.id,
+    content,
+    status: "canceled",
+  });
+  callbacks?.onToolResult?.(content, call.name, "canceled", call.id);
+  try {
+    services.chatHistory.addToolResult(call.id, content, "canceled");
+  } catch {}
+  return true;
+}
+
 /**
  * Executes preprocessed tool calls, handling permissions and results
  * @param preprocessedCalls - The preprocessed tool calls ready for execution
@@ -1686,6 +1709,11 @@ export async function executeStreamedToolCalls(
 
     // PreToolUse hooks may replace the arguments, so the call can change.
     let call = originalCall;
+
+    // Stop: nothing that has not started is checked, asked about or run
+    if (cancelIfStopped(abortSignal, call, entriesByIndex, index, callbacks)) {
+      continue;
+    }
 
     try {
       // A run ended at the question cap by an earlier call runs nothing more
@@ -1795,6 +1823,13 @@ export async function executeStreamedToolCalls(
         // A call Loop mode held is not a refusal: the item goes on without it
         if (denialReason !== "loop") hasRejection = true;
         // Remaining items will be auto-cancelled in subsequent iterations
+        continue;
+      }
+
+      // Stopped while the check or the question was open
+      if (
+        cancelIfStopped(abortSignal, call, entriesByIndex, index, callbacks)
+      ) {
         continue;
       }
 

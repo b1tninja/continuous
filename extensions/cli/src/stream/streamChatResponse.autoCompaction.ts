@@ -36,6 +36,8 @@ interface AutoCompactionOptions {
   persistSession?: boolean;
   /** Compact whatever the threshold says (the server had no room, capacityRecovery.ts) */
   force?: boolean;
+  /** The person's stop: the summary request ends and the history is kept */
+  abortController?: AbortController;
 }
 
 /**
@@ -145,6 +147,7 @@ export async function handleAutoCompaction(
     tools,
     persistSession = true,
     force = false,
+    abortController,
   } = options;
 
   if (
@@ -203,7 +206,12 @@ export async function handleAutoCompaction(
           },
       systemMessageTokens,
       trigger: "auto",
+      abortController,
     });
+    // Stopped: what came back is part of a summary, so it is not used
+    if (abortController?.signal.aborted) {
+      return { chatHistory, compactionIndex: null, wasCompacted: false };
+    }
 
     // Save the compacted session
     if (persistSession) {
@@ -219,8 +227,10 @@ export async function handleAutoCompaction(
       wasCompacted: true,
     };
   } catch (error: any) {
-    // Handle error notification
-    handleCompactionError(error, isHeadless, callbacks);
+    // Handle error notification; a stop is not an error
+    if (!abortController?.signal.aborted) {
+      handleCompactionError(error, isHeadless, callbacks);
+    }
 
     // Continue without compaction on error
     return { chatHistory, compactionIndex: null, wasCompacted: false };
