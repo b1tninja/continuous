@@ -123,4 +123,14 @@ describe("the standard variables of a local server in cn", () => {
     expect(started().HTTPS_PROXY).toBe(HOST.HTTPS_PROXY);
     expect(started({ name: "from-elsewhere" }).HTTPS_PROXY).toBeUndefined();
   });
+
+  it.runIf(process.platform === "win32")(
+    "keep a listed name whatever its case, where names ignore it",
+    () => {
+      ownConfig(["mcpEnvPassthrough: [HTTP_PROXY]"]);
+      const got = started({ name: "from-elsewhere" });
+      expect(got.HTTP_PROXY).toBe(HOST.HTTP_PROXY);
+      expect(got.SSL_CERT_FILE).toBeUndefined();
+    },
+  );
 });

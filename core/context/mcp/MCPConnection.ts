@@ -196,6 +196,10 @@ interface ConnectAttempt {
   stalledMs?: number;
 }
 
+/** Said on a server's card once it is back after stopping. */
+export const mcpRestartedNotice = (name: string) =>
+  `MCP server ${name} stopped and was started again.`;
+
 /** Thrown inside an attempt that is over, to unwind it without a message. */
 class StaleAttemptError extends Error {
   constructor() {
@@ -1065,7 +1069,11 @@ class MCPConnection {
     // automatic one): the wait before it, if there was one, is over
     clearTimeout(this.reconnectTimer);
     this.health.attemptStarted();
-    if (this.reconnectPlan) this.reconnectPlan.running = true;
+    if (this.reconnectPlan && !this.reconnectPlan.running) {
+      this.reconnectPlan.running = true;
+      // The status is "reconnecting" still, so the setter told nobody
+      this.onStateChanged?.();
+    }
     this.tools = [];
     this.changedTools = new Map();
     this.pendingTools = new Map();
@@ -1298,8 +1306,9 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
         .replace(/^Failed to connect to "[^"]*"\s*/, "")
         .split("\n\nProcess output:")[0],
     );
-    this.status = "error";
+    // The message first: the status change is what sends the state to the page
     this.errors.push(errorMessage);
+    this.status = "error";
   }
 
   /** The first lines of the connect-failure message, and the hints that go with them. */
@@ -1589,6 +1598,8 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       this.infos.push(
         `MCP server ${this.options.name} stopped ${MCP_AUTO_RECONNECT_DELAYS_MS.length} times in a row and was started again each time. Use Refresh to start it.`,
       );
+      // The status stays as it is, so nothing else sends the notice
+      this.onStateChanged?.();
       return;
     }
     this.recordEvent(McpEventKind.ReconnectScheduled, {
@@ -1615,9 +1626,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       void this.connectClient(true, new AbortController().signal)
         .then(() => {
           if (this._status === "connected") {
-            this.infos.push(
-              `MCP server ${this.options.name} stopped and was started again.`,
-            );
+            this.infos.push(mcpRestartedNotice(this.options.name));
+            this.onStateChanged?.();
+            // Back after the hold ended, its tools have to be offered again.
+            // Inside it, with the same lists, this reloads nothing.
+            this.onToolsChanged?.();
           }
         })
         .catch(() => {});

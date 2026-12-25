@@ -48,12 +48,15 @@ function isOwnServer(server: StdioMcpServer): boolean {
 function namesKeptBack(
   server: StdioMcpServer,
   own: string[] | undefined,
+  key: (name: string) => string,
 ): string[] {
   if (server.envDefaults === false) {
     return [...DEFAULT_ENV_PASSTHROUGH, ...(own ?? [])];
   }
   if (!own) return [];
-  return DEFAULT_ENV_PASSTHROUGH.filter((name) => !own.includes(name));
+  // The built-in list has both spellings of the proxy names
+  const listed = new Set(own.map(key));
+  return DEFAULT_ENV_PASSTHROUGH.filter((name) => !listed.has(key(name)));
 }
 
 export function mcpServerEnvironment(
@@ -64,7 +67,7 @@ export function mcpServerEnvironment(
   // On Windows names ignore case
   const key = (name: string) =>
     platform === "win32" ? name.toLowerCase() : name;
-  const keptBack = new Set(namesKeptBack(server, own).map(key));
+  const keptBack = new Set(namesKeptBack(server, own, key).map(key));
   const inherited = Object.fromEntries(
     Object.entries(mcpStdioEnv(undefined)).filter(
       ([name]) => !keptBack.has(key(name)),
