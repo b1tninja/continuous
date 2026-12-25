@@ -728,8 +728,11 @@ export function McpServerCard({
                 </ListboxOption>
               )}
 
+              {/* While an automatic restart only waits for its time, the
+                  person can start it now */}
               {server.status !== "connecting" &&
-                server.status !== "reconnecting" && (
+                (server.status !== "reconnecting" ||
+                  server.health?.reconnect?.at !== undefined) && (
                   <ListboxOption
                     value="reconnect"
                     onClick={onRefresh}

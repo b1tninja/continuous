@@ -66,11 +66,16 @@ While a tool call's arguments arrive, its card shows the target and the size so 
 
 Every tool call card has **Arguments** under it, in every state of the call. Open, it lists each argument with its value. Text keeps its line breaks in a box that scrolls; a long value shows its first 40 lines and **Show all**. While the call streams, the argument being written is marked "still arriving".
 
-- **Raw** shows the argument text exactly as the model sent it. Read it when the arguments are malformed or cut off.
+- **Raw** shows the argument text as the model sent it, spacing included, with the same values hidden. Read it when the arguments are malformed or cut off.
 - When the tool ran with something other than what the model sent (a value read as the tool's schema declares it, or a resolved path), the view has **Sent by the model** and **Used**.
 - **Copy** copies what is shown.
 
-Credentials are hidden in the view and in the copy. A call that waits for approval has the same **Arguments** beside Accept and Reject.
+Values that look like credentials are hidden in the view, in **Raw** and in the copy, and in `cn` in the approval prompt and under `Ctrl+O`. A value is hidden in two cases:
+
+- Its name says it is a secret. The last word of the name decides (`password`, `clientSecret`, `refresh_token`, `SecretAccessKey`, `Authorization`, `cookie`, `credentials`, `api_key`), and everything under such a name is hidden, numbers included. Names such as `max_tokens`, `tokenCount`, `sessionId`, `sort_key`, `passwordPolicy` and `author` are shown.
+- It has the shape of one: a known provider key, `Authorization:` and `Cookie:` headers, `NAME=value` and `--flag value` with a secret name, `curl -u`, and a password or token in a web address.
+
+This is best effort. A secret under an ordinary name and in no known shape is shown, so read an argument before you share a screenshot of it. A call that waits for approval has the same **Arguments** beside Accept and Reject.
 
 ## Copy a reply
 

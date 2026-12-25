@@ -1,4 +1,7 @@
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask.js";
+import {
+  maskArgsForDisplay,
+  maskNamedForDisplay,
+} from "core/tools/permissions/displayMask.js";
 import { scrubDeep } from "core/util/secretScan/index.js";
 
 /**
@@ -8,9 +11,34 @@ import { scrubDeep } from "core/util/secretScan/index.js";
  * secret-named assignments), then the shared secret scanner runs over what is
  * left. Keys, numbers and shape are kept; the input is not changed.
  *
+ * A call's arguments inside it (`ARGUMENT_FIELDS`) are also hidden by their
+ * names, as every other view of arguments hides them.
+ *
  * Display only: the model and the tools always get the real text. Best
  * effort, like every pattern masker: a secret in a shape nobody listed passes.
  */
 export function maskForSupervisor<T>(value: T): T {
-  return scrubDeep(maskArgsForDisplay(value));
+  return scrubDeep(maskArgsForDisplay(maskToolArguments(value)));
+}
+
+const ARGUMENT_FIELDS = new Set([
+  "toolArgs",
+  "parsedArgs",
+  "processedArgs",
+  "rawInput",
+]);
+
+function maskToolArguments<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(maskToolArguments) as unknown as T;
+  if (!value || typeof value !== "object") return value;
+  // A Date and the like serialise themselves
+  if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => [
+      key,
+      ARGUMENT_FIELDS.has(key) ? maskNamedForDisplay(v) : maskToolArguments(v),
+    ]),
+  ) as T;
 }

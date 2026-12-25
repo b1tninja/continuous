@@ -1,10 +1,6 @@
 import type { ToolCallState } from "core";
-import {
-  MASKED_FIELD,
-  maskCommandForDisplay,
-  maskNamedForDisplay,
-} from "core/tools/permissions/displayMask";
-import { looksSecret } from "core/tools/permissions/secretCommands";
+import { maskJsonTextForDisplay } from "core/tools/permissions/displayJsonText";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask";
 import { incrementalParseJson } from "core/util/incrementalParseJson";
 
 /**
@@ -137,19 +133,14 @@ type CallForArguments = Pick<
   "toolCall" | "parsedArgs" | "processedArgs" | "status" | "sentArguments"
 >;
 
+/** `value` is already masked: see `describeArguments`. */
 function entry(name: string, value: unknown, arriving = false): ArgumentEntry {
   if (typeof value === "string") {
-    return {
-      name,
-      text: maskNamedForDisplay(value, name),
-      isText: true,
-      arriving,
-    };
+    return { name, text: value, isText: true, arriving };
   }
   let text: string;
   try {
-    text =
-      JSON.stringify(maskNamedForDisplay(value, name), null, 2) ?? "undefined";
+    text = JSON.stringify(value, null, 2) ?? "undefined";
   } catch {
     text = String(value);
   }
@@ -169,22 +160,6 @@ function same(a: unknown, b: unknown): boolean {
   }
 }
 
-/**
- * The raw text, masked. A secret whose closing quote has not arrived is in no
- * shape the masker reads, so it is cut at the quote that opens it.
- */
-function maskRaw(text: string, arrivingKey: string | undefined): string {
-  if (arrivingKey !== undefined && looksSecret(arrivingKey)) {
-    const key = JSON.stringify(arrivingKey);
-    const colon = text.indexOf(":", text.lastIndexOf(key) + key.length);
-    const quote = text.indexOf('"', colon);
-    if (colon >= 0 && quote >= 0) {
-      return `${maskCommandForDisplay(text.slice(0, quote))}"${MASKED_FIELD}`;
-    }
-  }
-  return maskCommandForDisplay(text);
-}
-
 /** The whole view. Not cheap for a long call: build it only when it is open. */
 export function describeArguments(call: CallForArguments): ArgumentsView {
   // A call that was cut off has its arguments emptied in the history, which
@@ -196,11 +171,18 @@ export function describeArguments(call: CallForArguments): ArgumentsView {
     rawText.trim() === "" ? {} : incrementalParseJson(rawText)[1];
 
   const sent: ArgumentEntry[] = isRecord(sentValue)
-    ? Object.entries(sentValue).map(([name, value]) =>
+    ? // Masked as one object, so that a name beside a value counts
+      Object.entries(maskNamedForDisplay(sentValue)).map(([name, value]) =>
         entry(name, value, streaming && name === arrival.arrivingKey),
       )
     : // Arguments that are not an object: one value without a name
-      [entry("", sentValue, streaming && arrival.truncated)];
+      [
+        entry(
+          "",
+          maskNamedForDisplay(sentValue),
+          streaming && arrival.truncated,
+        ),
+      ];
 
   // The name has arrived and nothing of its value yet: the parser of a call
   // written as text (tools in the system message) hands over a value only
@@ -232,11 +214,12 @@ export function describeArguments(call: CallForArguments): ArgumentsView {
       ([name, value]) => !same(sentValue[name], value),
     );
     if (differing.length > 0) {
-      used = differing.map(([name, value]) => entry(name, value));
+      const shown = maskNamedForDisplay(usedArgs);
+      used = differing.map(([name]) => entry(name, shown[name]));
     }
   }
 
-  return { state, raw: maskRaw(rawText, arrival.arrivingKey), sent, used };
+  return { state, raw: maskJsonTextForDisplay(rawText), sent, used };
 }
 
 function entriesText(entries: ArgumentEntry[]): string {
