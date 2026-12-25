@@ -12,6 +12,7 @@ import {
   DEFAULT_POLICY_LEVELS,
   DEFAULT_YOU_DECIDE,
   builtinIsOn,
+  builtinRuleDescription,
   POLICY_AREA_LABELS,
   POLICY_AREAS,
   POLICY_LEVEL_DESCRIPTIONS,
@@ -171,6 +172,8 @@ export interface RuleSourcesInput extends PolicyInput {
   user?: ToolPermissions;
   /** What state that file is in */
   userFile?: UserFileState;
+  /** `toolPermissions.auto.environment.largeChangeLines` of that file; absent means the default */
+  largeChangeLines?: number;
   /** `toolPermissions.auto.environment.trustedDomains` of that file (not part of `user`, which holds the rule lists) */
   trustedDomains?: string[];
   /** `toolPermissions` that came from an assistant or hub configuration */
@@ -490,7 +493,7 @@ function areaReport(
   ).map((b) => ({
     id: b.id,
     label: b.label,
-    description: b.description,
+    description: builtinRuleDescription(b, input.largeChangeLines),
     on: builtinIsOn(input.builtin, b.id),
     switchable: true,
     areas: BUILTIN_AREAS[b.id],

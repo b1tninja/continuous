@@ -30,7 +30,7 @@ export const loadPolicySettings = createAsyncThunk<void, void, ThunkApiType>(
     try {
       const res = await extra.ideMessenger.request("policy/load", undefined);
       if (res.status !== "success") return;
-      const { settings, notices } = res.content;
+      const { settings, notices, largeChangeLines } = res.content;
       dispatch(setPolicyLevels(settings.levels));
       dispatch(
         setPolicyExtras({
@@ -40,6 +40,7 @@ export const loadPolicySettings = createAsyncThunk<void, void, ThunkApiType>(
             agentDecides: settings.questions?.agentDecides,
           },
           builtin: settings.builtin,
+          largeChangeLines,
           floor: settings.floor ?? [],
           planMcpTools: settings.planMcpTools ?? [],
           backgroundMcpTools: settings.backgroundMcpTools ?? [],

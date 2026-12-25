@@ -1304,7 +1304,11 @@ export class Core {
       this.toolCallAborts.abort(toolCallId);
     });
 
-    on("policy/load", async () => readPolicyFile(policyFilePath()));
+    on("policy/load", async () => ({
+      ...readPolicyFile(policyFilePath()),
+      // From config.yaml, so the settings show the threshold in use
+      largeChangeLines: readUserLargeChangeLines(),
+    }));
 
     on("policy/save", async ({ data }) => {
       const file = policyFilePath();

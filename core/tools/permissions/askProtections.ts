@@ -1,6 +1,10 @@
 import type { ShellKind } from "../../util/shell";
 import { destinationsOf, normalizeHost } from "./destinations";
-import { builtinRuleOn, type BuiltinRuleId } from "./policy";
+import {
+  builtinRuleOn,
+  LARGE_CHANGE_LINES,
+  type BuiltinRuleId,
+} from "./policy";
 import { commandCandidateSet } from "./candidates";
 import { dependencyCommandHit, dependencyFileHit } from "./dependencyChange";
 import { destructiveCommandHit } from "./destructiveCommands";
@@ -23,8 +27,7 @@ import type { ProtectedHit } from "./protected";
  *                               person set that list in their own config
  */
 
-/** Changed lines in one call above which it asks. */
-export const LARGE_CHANGE_LINES = 300;
+export { LARGE_CHANGE_LINES };
 
 const WRITE_TOOLS_WITH_TEXT = new Set([
   "edit_existing_file",
