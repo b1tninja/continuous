@@ -58,6 +58,7 @@ import {
 import { countingSafetyBuffer, outputReserve } from "./llm/contextThresholds";
 import { countTokens } from "./llm/countTokens";
 import { fetchModels } from "./llm/fetchModels";
+import { ioMonitor } from "./llm/ioRecord";
 import {
   firstAttempt,
   rememberLearned,
@@ -172,6 +173,7 @@ import { webCallContext } from "./tools/permissions/webPolicy";
 import { deputyWorkspace } from "./tools/permissions/workspaceRoots";
 import { unknownToolResult } from "./tools/unknownTool";
 import { ChatDescriber } from "./util/chatDescriber";
+import { judgeCheckpointFile } from "./util/checkpoints";
 import { listCommands } from "./util/commandOutputStore";
 import {
   compactConversation,
@@ -335,6 +337,7 @@ import {
   createNewWorkspaceBlockFile,
 } from "./config/workspace/workspaceBlocks";
 import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
+import { serveMcpStates } from "./context/mcp/mcpStatesProtocol";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
@@ -481,6 +484,7 @@ export class Core {
           },
         ),
       );
+      serveMcpStates(this.messenger);
       MCPManagerSingleton.getInstance().onConnectionsRefreshed = () => {
         reloadForMcp();
 
@@ -790,6 +794,9 @@ export class Core {
   private registerModelListHandlers() {
     const on = this.messenger.on.bind(this.messenger);
 
+    // Counts and durations per model since the app started; memory only
+    on("ioMonitor/record", () => ioMonitor.snapshot());
+
     on("models/fetch", async (msg) => {
       try {
         const models = await fetchModels(
@@ -849,7 +856,11 @@ export class Core {
       ].some(
         (m) =>
           !!m &&
-          needsCommunityPrice({ provider: m.providerName, model: m.model }),
+          needsCommunityPrice({
+            provider: m.providerName,
+            model: m.model,
+            apiBase: m.apiBase,
+          }),
       );
     };
     if (!underTestRunner()) {
@@ -2012,6 +2023,10 @@ export class Core {
       );
       return { saved: true };
     });
+
+    on("checkpoints/judgeFile", ({ data: { uri } }) =>
+      judgeCheckpointFile(uri),
+    );
 
     on("tools/suggestAllowRule", async ({ data: { toolName, parsedArgs } }) => {
       const { config } = await this.configHandler.loadConfig();

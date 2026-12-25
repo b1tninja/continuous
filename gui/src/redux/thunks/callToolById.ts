@@ -1,5 +1,5 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
-import { ContextItem, IDE, McpUiState, ToolCallState } from "core";
+import { ContextItem, McpUiState, ToolCallState } from "core";
 import {
   editFailureCauseOf,
   editFailureResult,
@@ -17,11 +17,15 @@ import { afterNewestSummary } from "core/tools/readDedupWindow";
 import {
   CHECKPOINT_TOOL_NAMES,
   resolveCheckpointTargets,
-  snapshotFile,
 } from "core/util/checkpoints";
 import { DEDUP_FILE_READS_DEFAULT } from "core/util/constants";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 
+import {
+  announceEvictedCheckpoints,
+  snapshotForEditor,
+} from "../../util/editorCheckpoint";
+import { IIdeMessenger } from "../../context/IdeMessenger";
 import { callClientTool } from "../../util/clientTools/callClientTool";
 import {
   allowOutsideWorkspaceOf,
@@ -103,7 +107,8 @@ export const callToolById = createAsyncThunk<
   // Snapshot the files this call may change, so the turn can be rolled back
   await snapshotBeforeEdit(toolCallState, state.session.history, {
     dispatch,
-    ide: extra.ideMessenger.ide,
+    getState,
+    ideMessenger: extra.ideMessenger,
     allowOutside: allowOutsideWorkspaceOf(state),
   });
 
@@ -324,9 +329,15 @@ async function snapshotBeforeEdit(
   history: RootState["session"]["history"],
   {
     dispatch,
-    ide,
+    getState,
+    ideMessenger,
     allowOutside,
-  }: { dispatch: AppThunkDispatch; ide: IDE; allowOutside?: boolean },
+  }: {
+    dispatch: AppThunkDispatch;
+    getState: () => RootState;
+    ideMessenger: IIdeMessenger;
+    allowOutside?: boolean;
+  },
 ) {
   const toolName = toolCallState.toolCall.function.name;
   if (!CHECKPOINT_TOOL_NAMES.includes(toolName)) {
@@ -341,14 +352,23 @@ async function snapshotBeforeEdit(
     const uris = await resolveCheckpointTargets(
       toolName,
       toolCallState.parsedArgs,
-      ide,
+      ideMessenger.ide,
       { allowOutside },
     );
+    const sessionId = getState().session.id;
     for (const uri of uris) {
       dispatch(
-        addCheckpointSnapshot({ turnId, file: await snapshotFile(ide, uri) }),
+        addCheckpointSnapshot({
+          turnId,
+          file: await snapshotForEditor(ideMessenger, uri, sessionId),
+        }),
       );
     }
+    announceEvictedCheckpoints(
+      getState().session.checkpoints,
+      (text) => ideMessenger.post("showToast", ["warning", text]),
+      sessionId,
+    );
   } catch (e) {
     console.warn("Failed to snapshot file before edit", e);
   }

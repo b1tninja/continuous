@@ -122,7 +122,10 @@ import {
 import { holdForHeadsUp } from "./headsUp";
 import { applyLoopHolds, endRunAtTurnLimit } from "./loopHolds";
 import { checkToolDialectLeak } from "./noteToolDialectLeak";
-import { nudgeLeakedToolCall } from "./nudgeLeakedToolCall";
+import {
+  markUnrunTextToolCall,
+  nudgeLeakedToolCall,
+} from "./nudgeLeakedToolCall";
 import {
   preprocessToolCalls,
   refuseTruncatedToolCalls,
@@ -1118,6 +1121,11 @@ export const streamNormalInput = createAsyncThunk<
           unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
           return;
         }
+        markUnrunTextToolCall({
+          state: getState(),
+          toolNames: activeTools.map((t) => t.function.name),
+          dispatch,
+        });
         noteTurnEnded({
           history: getState().session.history,
           stopReason: lastStopReason,

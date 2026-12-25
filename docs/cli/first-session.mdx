@@ -60,8 +60,11 @@ Type a request and press Enter. The input line takes three prefixes:
 | Esc         | Cancel the reply in progress, or close suggestions |
 | Shift+Tab   | Cycle the mode: normal, plan, loop, auto          |
 | Ctrl+T      | Open or close the task list under the progress line (read-only; 12 rows, then "N more not shown") |
+| Ctrl+O      | Open or close the arguments of the current or last action above the prompt (every argument, credentials hidden; 16 rows, then "N more lines not shown") |
 | Ctrl+C      | Clear the input                                   |
 | Ctrl+D      | Exit                                              |
+
+While a reply is under way, a line above the prompt names the action in progress, with a glyph for its kind, what it acts on and its state: `$ Terminal · npm test · running 12 s · ctrl+o for arguments`. With several in progress it names one and counts the rest.
 
 ## Approve a tool call
 

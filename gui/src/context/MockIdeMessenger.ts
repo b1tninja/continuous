@@ -39,6 +39,7 @@ const DEFAULT_MOCK_CORE_RESPONSES: MockResponses = {
     "file:///Users/user/workspace2",
   ],
   "modelCatalog/status": { policy: "ask", refreshHours: 24 },
+  "ioMonitor/record": { since: 0, models: [] },
   "modelCatalog/cached": null,
   "model/retirementNotices": { notices: [] },
   "modelCatalog/communityCached": null,

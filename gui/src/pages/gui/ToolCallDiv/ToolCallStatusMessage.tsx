@@ -1,5 +1,5 @@
 import { Tool, ToolCallState } from "core";
-import { maskArgsForDisplay } from "core/tools/permissions/displayMask";
+import { maskNamedForDisplay } from "core/tools/permissions/displayMask";
 import Mustache from "mustache";
 import { useMemo } from "react";
 import { DecisionChip } from "./DecisionChip";
@@ -19,8 +19,13 @@ export function ToolCallStatusMessage({
   // credential, so it is rendered from the masked copy
   const shownArgs = useMemo(
     // Flags sent as "true"/"false" strings read as the tool reads them
-    () => templateArgs(maskArgsForDisplay(toolCallState.parsedArgs)),
-    [toolCallState.parsedArgs],
+    () =>
+      templateArgs(
+        maskNamedForDisplay(toolCallState.parsedArgs, "", {
+          open: toolCallState.status === "generating",
+        }),
+      ),
+    [toolCallState.parsedArgs, toolCallState.status],
   );
   if (!tool) return "Agent tool use";
 

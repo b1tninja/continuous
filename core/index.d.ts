@@ -352,6 +352,8 @@ export interface ModelUsage {
    * (`flex`, `priority`, ...). The cost is then the standard-tier price.
    */
   servedTier?: string;
+  /** The latest `Usage.response.sentModelId`, to price these totals again. */
+  sentModelId?: string;
 }
 
 export interface SessionUsage extends Usage {
@@ -1012,6 +1014,7 @@ export type LoopCostMark = Record<
     output: number;
     cacheRead: number;
     cacheWrite: number;
+    sentModelId?: string;
   }
 >;
 
@@ -1513,6 +1516,12 @@ export interface Usage {
      * `reserved`). Prices in the tables are standard-tier prices.
      */
     serviceTier?: string;
+    /**
+     * The model ID the request carried, where it can differ from the
+     * configured one: Bedrock, after `crossRegionInference` added a profile
+     * prefix or its `auto` fallback dropped it. It decides the price.
+     */
+    sentModelId?: string;
   };
   promptTokensDetails?: {
     cachedTokens?: number;
@@ -1867,6 +1876,13 @@ interface ToolCallState {
   argRepairs?: ToolArgRepair[];
   processedArgs?: Record<string, any>; // Added in preprocesing step
   /**
+   * The argument text as the model sent it, kept when the history's copy was
+   * replaced: a call that was cut off has its arguments emptied there, and a
+   * call bound to another tool has them rewritten. For the card's Arguments
+   * view only. Never sent to the model.
+   */
+  sentArguments?: string;
+  /**
    * The shape of the reply this call came in, when the reply was malformed (a
    * call with no name, an unknown tool, arguments that are not an object, a
    * parse failure): text the card offers as "Copy details"
@@ -2014,6 +2030,11 @@ export interface ChatHistoryItem {
    * failed, or that a reload cut off. The chat offers Resume for it.
    */
   interrupted?: TurnInterruption;
+  /**
+   * Set on a reply that ended its turn as a tool call written as text: nothing
+   * ran, and the chat says so under it. Never part of a request.
+   */
+  textToolCallNotRun?: boolean;
   /**
    * Parts of this item the person took out of the context with "Choose what
    * to keep" (gui SelectiveCompactDialog). Nothing is deleted: the request
@@ -2925,6 +2946,8 @@ export interface ModelCapability {
 }
 
 export interface ModelDescription {
+  /** Bedrock: the AWS region the model is called in */
+  region?: string;
   title: string;
   provider: string;
   underlyingProviderName: string;
@@ -2975,6 +2998,8 @@ export interface ModelDescription {
   capabilities?: ModelCapability;
   roles?: ModelRole[];
   configurationStatus?: LLMConfigurationStatuses;
+  /** Bedrock's inference profile setting, which an estimate's price follows. */
+  crossRegionInference?: string;
 
   sourceFile?: string;
   isFromAutoDetect?: boolean;
@@ -3085,7 +3110,73 @@ export type MCPConnectionStatus =
   | "connected"
   | "error"
   | "authenticating"
-  | "not-connected";
+  | "not-connected"
+  /**
+   * Connecting again after it was connected: a Refresh, a reload, or a start
+   * after the server went away. For MCP_RECONNECT_GRACE_MS from the moment it
+   * left "connected" its last tool list is still offered
+   * (`MCPServerHealth.toolsHeldUntil`).
+   */
+  | "reconnecting";
+
+/**
+ * What one MCP server did since the editor started (core/context/mcp/
+ * mcpHealth.ts). Counts, times in milliseconds since the epoch, lengths in
+ * milliseconds, tool names, and the text of the last connection error. Never a tool's
+ * arguments or its result. Held in memory only. A time or a length that does
+ * not exist yet is absent, not zero.
+ */
+export interface MCPServerHealth {
+  /** When the current state began */
+  since?: number;
+  /** Not connected, and its last tool list is offered until then */
+  toolsHeldUntil?: number;
+  /**
+   * Core is starting the server again by itself: this is try `attempt` of
+   * `of`, and it begins at `at` (absent while the try is running).
+   */
+  reconnect?: { attempt: number; of: number; at?: number };
+  /** The last connection error (a failed connect, a server that stopped) */
+  lastError?: string;
+  lastErrorAt?: number;
+  /** Times it reached "connected" */
+  connects: number;
+  /** Times it left "connected", for any reason */
+  disconnects: number;
+  /** Of those, the times it went away by itself */
+  drops: number;
+  lastConnectedAt?: number;
+  lastDisconnectedAt?: number;
+  /** The last successful connect, from its start to the lists loaded */
+  lastConnectMs?: number;
+  /** Calls sent to the server */
+  calls: number;
+  /** Of those, calls that ended in an error (a timeout included) */
+  callsFailed: number;
+  /** Of those, calls that ran out of time */
+  callsTimedOut: number;
+  /** Calls that waited for the server to finish connecting */
+  callsWaited: number;
+  /** Calls answered without reaching the server, because it was not connected */
+  callsNotSent: number;
+  /** The time all sent calls took together */
+  totalCallMs: number;
+  /** The time the last sent call took */
+  lastCallMs?: number;
+  /** The longest a call waited for the server to connect */
+  longestWaitMs?: number;
+  /** Of the latest calls; absent under five calls */
+  medianCallMs?: number;
+  /** Of all calls; absent under five calls */
+  slowestCallMs?: number;
+  /** The three tools called most */
+  topTools?: { name: string; calls: number }[];
+  /** Times the server said its tool list changed */
+  toolListChanges: number;
+  /** Of those, the times the config was reloaded for it */
+  toolListReloads: number;
+  lastToolListChangeAt?: number;
+}
 
 export type MCPPromptArgs = {
   name: string;
@@ -3234,6 +3325,11 @@ export type MCPServerStatus = InternalMcpOptions & {
    * form). A copy of the server starts those arguments empty.
    */
   maskedArgs?: number[];
+  /**
+   * In the settings page's copy of the status: what the server did since the
+   * editor started. Not part of what the config's tool list is built from.
+   */
+  health?: MCPServerHealth;
 };
 
 export interface ContinueUIConfig {
@@ -3306,6 +3402,12 @@ export interface ApplyState {
   autoFormattingDiff?: string;
   /** With status "closed": the person rejected the diff, so the file is as it was. */
   rejected?: boolean;
+  /**
+   * With status "closed": the diff stopped with an error and was closed by the
+   * editor, not by an accept. `fileContent` is what the file holds now. The
+   * `applyToFile` response says why, so this status ends no tool call.
+   */
+  failed?: boolean;
 }
 
 export type StreamDiffLinesType = "edit" | "apply";

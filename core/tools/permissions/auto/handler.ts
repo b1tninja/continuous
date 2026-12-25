@@ -135,6 +135,8 @@ const FINAL_SOURCES: DecisionSource[] = [
   "ask-rule",
   "allow-rule",
   "protected-path",
+  // The locked floors: a policy file, or a write target built when it runs
+  "floor",
   "safety-floor",
   "tainted-session",
   // B92: a secret read then a network call is the person's to approve

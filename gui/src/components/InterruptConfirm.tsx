@@ -65,9 +65,9 @@ export function describeRunningWork(work: RunningWork | undefined): string {
   if (!work) return "The agent is working in this chat.";
   const parts: string[] = [];
   if (work.streaming) parts.push("the agent is still writing its reply");
-  else if (work.running) parts.push("a tool is running");
+  else if (work.running) parts.push("an action is running");
   else if (work.awaitingApproval) {
-    parts.push("a tool call is waiting for your approval");
+    parts.push("an action is waiting for your approval");
   }
   if (work.loop) parts.push("a loop is running");
   const text = parts.join(", and ");
@@ -78,8 +78,8 @@ export function describeRunningWork(work: RunningWork | undefined): string {
 export function runningToolDetail(running: number | undefined): string {
   const what =
     !running || running === 1
-      ? "A tool is running"
-      : `${running} tools are running`;
+      ? "An action is running"
+      : `${running} actions are running`;
   return `${what}. Stopping ends it too. Or stop the reply and let it finish: its result is kept and goes with your next message.`;
 }
 

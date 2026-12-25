@@ -1,6 +1,7 @@
 import { ConfigResult, ConfigValidationError } from "@continuedev/config-yaml";
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { BrowserSerializedContinueConfig } from "core";
+import type { McpShownState } from "core/context/mcp/MCPManagerSingleton";
 import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 
 export type ConfigState = {
@@ -82,6 +83,27 @@ export const configSlice = createSlice({
     setConfigLoading: (state, { payload: loading }: PayloadAction<boolean>) => {
       state.loading = loading;
     },
+    /**
+     * Core says how the MCP servers are now (`mcp/states`): their state,
+     * messages and counts. Sent between config loads, because a server that
+     * drops inside its grace reloads nothing; the lists stay as loaded.
+     */
+    setMcpShownStates: (
+      state,
+      { payload: shown }: PayloadAction<McpShownState[]>,
+    ) => {
+      for (const next of shown) {
+        const server = state.config.mcpServerStatuses.find(
+          (s) => s.id === next.id,
+        );
+        if (!server) continue;
+        server.status = next.status;
+        server.errors = next.errors;
+        server.infos = next.infos;
+        server.health = next.health;
+        server.statusSince = next.statusSince;
+      }
+    },
   },
   selectors: {
     selectSelectedChatModelContextLength: (state): number => {
@@ -99,8 +121,12 @@ export const configSlice = createSlice({
   },
 });
 
-export const { updateConfig, setConfigResult, setConfigLoading } =
-  configSlice.actions;
+export const {
+  updateConfig,
+  setConfigResult,
+  setConfigLoading,
+  setMcpShownStates,
+} = configSlice.actions;
 
 export const {
   selectSelectedChatModelContextLength,

@@ -1365,6 +1365,10 @@ export function recordStreamTelemetry(options: {
             }),
           }
         : undefined,
+      // Bedrock's adapter says which ID it sent, which decides the price
+      ...(typeof fullUsage.x_continue_sent_model_id === "string" && {
+        response: { sentModelId: fullUsage.x_continue_sent_model_id },
+      }),
     };
 
     // Price under the config's provider. A provider with no price table

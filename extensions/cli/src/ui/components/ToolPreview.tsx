@@ -1,4 +1,5 @@
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask.js";
+import { revealHidden } from "core/util/hiddenCharacters.js";
 import { Box, Text } from "ink";
 import React from "react";
 
@@ -31,7 +32,7 @@ export const ToolPreview: React.FC<ToolPreviewProps> = ({
               <Box key={index} paddingLeft={preview.paddingLeft ?? 0}>
                 {index === 0 && <Text color="dim">⎿ </Text>}
                 <Text color={preview.color ?? "dim"}>
-                  {maskCommandForDisplay(preview.content)}
+                  {revealHidden(maskCommandForDisplay(preview.content)).text}
                 </Text>
               </Box>
             );

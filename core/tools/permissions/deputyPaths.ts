@@ -1,6 +1,6 @@
 import * as os from "node:os";
 import type { ProtectedHit } from "./protected";
-import { normalizeProtectedPath } from "./protected";
+import { askedInPlace, canonicalProtectedPath } from "./protected";
 import { hasWindowsShortName } from "./protectedPaths";
 
 /**
@@ -58,6 +58,8 @@ export interface DeputyInput {
    * relative paths.
    */
   roots?: readonly string[];
+  /** An MCP argument, which the server resolves itself; see askedInPlace. */
+  mayMove?: boolean;
   /** The tool's own answer: is the real path inside a workspace folder? */
   withinWorkspace?: boolean;
   /** Normalised global product folders (selfProtect.globalDirsFor). */
@@ -106,7 +108,7 @@ function localPathOf(p: string): string {
 function spellingHit(
   raw: string,
   flavor: PathFlavor,
-): { why: DeputyKind; text: string } | undefined {
+): { why: DeputyKind; text: string; shortName?: true } | undefined {
   const host = fileUriHost(raw);
   if (host) return { why: "network", text: `a file URI on ${host}` };
   if (/^~[^/\\]/.test(raw)) {
@@ -134,7 +136,11 @@ function spellingHit(
     };
   }
   if (hasWindowsShortName(p)) {
-    return { why: "alias", text: `${p}, an 8.3 short name` };
+    return {
+      why: "alias",
+      text: `${p}, an 8.3 short name that was not matched to a full name`,
+      shortName: true,
+    };
   }
   return undefined;
 }
@@ -161,8 +167,10 @@ function outsideLexically(
   flavor: PathFlavor,
   others: readonly string[] = [],
 ): boolean {
-  const target = normalizeProtectedPath(raw, home, cwd);
-  const roots = [cwd, ...others].map((r) => normalizeProtectedPath(r, home));
+  const target = canonicalProtectedPath(raw, home, cwd).path;
+  const roots = [cwd, ...others].map(
+    (r) => canonicalProtectedPath(r, home).path,
+  );
   if (!comparable(target) || !comparable(roots[0])) return false;
   return !roots.some((r) => comparable(r) && insideFolder(target, r, flavor));
 }
@@ -176,19 +184,29 @@ export function deputyPathHit(input: DeputyInput): DeputyHit | undefined {
   const { raw, flavor } = input;
   if (!raw?.trim()) return undefined;
   const home = input.home ?? os.homedir();
+  // Every path below is compared in one spelling: a short name that exists is
+  // the file it names, and only one not matched where it is used is "another spelling".
+  const canonical = canonicalProtectedPath(raw, home, input.cwd);
   const spelled = spellingHit(raw, flavor);
-  if (spelled) {
+  const expanded =
+    spelled?.shortName &&
+    !canonical.unresolved &&
+    askedInPlace(raw, home, input.cwd, input.mayMove);
+  if (spelled && !expanded) {
     return { kind: "file-deputy", why: spelled.why, path: spelled.text };
   }
-  const normalized = normalizeProtectedPath(
+  const normalized = canonicalProtectedPath(
     input.resolved ?? raw,
     home,
     input.cwd,
-  );
+  ).path;
   // The written path too: a tool may resolve `~` as a folder of the workspace.
-  const written = normalizeProtectedPath(raw, home, input.cwd);
-  const root = input.cwd ? normalizeProtectedPath(input.cwd, home) : undefined;
-  for (const dir of input.globalDirs ?? []) {
+  const written = canonical.path;
+  const root = input.cwd
+    ? canonicalProtectedPath(input.cwd, home).path
+    : undefined;
+  for (const rawDir of input.globalDirs ?? []) {
+    const dir = canonicalProtectedPath(rawDir, home).path;
     // A workspace that is itself inside the folder (this product's own
     // checkout) is the person's choice of where to work.
     if (root && insideFolder(root, dir, flavor)) continue;

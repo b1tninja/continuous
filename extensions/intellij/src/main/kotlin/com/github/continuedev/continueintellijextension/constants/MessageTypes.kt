@@ -72,6 +72,7 @@ class MessageTypes {
             "mcp/elicit",
             "mcp/elicit/withdraw",
             "mcp/elicit/notice",
+            "mcp/states",
             "history/diverged",
         )
 
@@ -101,6 +102,7 @@ class MessageTypes {
             "history/emptyTrash",
             "history/search",
             "devdata/log",
+            "ioMonitor/record",
             "config/addModel",
             "config/newPromptFile",
             "config/newAssistantFile",
@@ -130,6 +132,7 @@ class MessageTypes {
             "audit/shadowSettings",
             "audit/setShadowSettings",
             "tools/suggestAllowRule",
+            "checkpoints/judgeFile",
             "config/refreshProfiles",
             "config/openProfile",
             "config/updateSharedConfig",
@@ -148,6 +151,7 @@ class MessageTypes {
             "mcp/setServerEnabled",
             "mcp/approveTools",
             "mcp/getLog",
+            "mcp/getStates",
             "mcp/getEvents",
             "mcp/getPrompt",
             "mcp/listTemplates",

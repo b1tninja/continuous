@@ -164,18 +164,19 @@ export class VerticalDiffManager {
     fileUri: string | undefined,
     accept: boolean,
     rejectedByPerson = false,
-  ) {
+  ): Promise<void> {
     if (!fileUri) {
       const activeEditor = vscode.window.activeTextEditor;
       if (!activeEditor) {
-        return;
+        return Promise.resolve();
       }
       fileUri = activeEditor.document.uri.toString();
     }
 
+    let cleared = Promise.resolve();
     const handler = this.fileUriToHandler.get(fileUri);
     if (handler) {
-      handler.clear(accept, rejectedByPerson);
+      cleared = handler.clear(accept, rejectedByPerson);
       this.fileUriToHandler.delete(fileUri);
     }
 
@@ -191,6 +192,7 @@ export class VerticalDiffManager {
       "focusContinueInputWithoutClear",
       undefined,
     );
+    return cleared;
   }
 
   async acceptRejectVerticalDiffBlock(
@@ -288,7 +290,7 @@ export class VerticalDiffManager {
       endLine,
       {
         instant,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (status, numDiffs, fileContent, rejected, failed) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -297,6 +299,7 @@ export class VerticalDiffManager {
             filepath: fileUri,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(failed ? { failed } : {}),
           }),
         streamId,
       },
@@ -329,8 +332,12 @@ export class VerticalDiffManager {
       this.enableDocumentChangeListener();
     } catch (e) {
       this.disableDocumentChangeListener();
+      // The chat words the result from the reason, so it goes up as it is
+      if (e instanceof EditNotAppliedError) throw e;
       const handled = await handleLLMError(e);
-      if (!handled) {
+      // A tool call is waiting: a swallowed error would leave it with no
+      // result, the person's message having gone to a notification
+      if (!handled || toolCallId) {
         let message = "Error streaming diffs";
         if (e instanceof Error) {
           message += `: ${e.message}`;
@@ -380,7 +387,7 @@ export class VerticalDiffManager {
       {
         instant: true,
         expectedStamp: stamp,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (status, numDiffs, fileContent, rejected, failed) =>
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
             status,
@@ -389,6 +396,7 @@ export class VerticalDiffManager {
             filepath,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(failed ? { failed } : {}),
           }),
         streamId,
       },
@@ -525,7 +533,7 @@ export class VerticalDiffManager {
       {
         instant: isFastApplyModel(llm),
         input,
-        onStatusUpdate: (status, numDiffs, fileContent, rejected) =>
+        onStatusUpdate: (status, numDiffs, fileContent, rejected, failed) =>
           streamId &&
           void this.webviewProtocol.request("updateApplyState", {
             streamId,
@@ -535,6 +543,7 @@ export class VerticalDiffManager {
             filepath: fileUri,
             toolCallId,
             ...(rejected ? { rejected } : {}),
+            ...(failed ? { failed } : {}),
           }),
         streamId,
       },
@@ -658,8 +667,12 @@ export class VerticalDiffManager {
       return fileAfterEdit;
     } catch (e) {
       this.disableDocumentChangeListener();
+      // The chat words the result from the reason, so it goes up as it is
+      if (e instanceof EditNotAppliedError) throw e;
       const handled = await handleLLMError(e);
-      if (!handled) {
+      // A tool call is waiting: a swallowed error would leave it with no
+      // result, the person's message having gone to a notification
+      if (!handled || toolCallId) {
         let message = "Error streaming edit diffs";
         if (e instanceof Error) {
           message += `: ${e.message}`;

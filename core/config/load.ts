@@ -645,6 +645,10 @@ export function llmToSerializedModelDescription(llm: ILLM): ModelDescription {
     isFromAutoDetect: llm.isFromAutoDetect,
     toolOverrides: llm.toolOverrides,
     ...(llm.routeNames && { routes: llm.routeNames }),
+    ...(llm.crossRegionInference && {
+      crossRegionInference: llm.crossRegionInference,
+    }),
+    ...(llm.providerName === "bedrock" && llm.region && { region: llm.region }),
     ...((llm.contextManagement?.plannedCompaction !== undefined ||
       llm.contextManagement?.autoCompactTokens !== undefined ||
       llm.contextManagement?.prewarm !== undefined) && {

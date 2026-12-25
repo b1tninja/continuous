@@ -7,6 +7,7 @@ import type {
   IndexingStatus,
 } from "../index.js";
 import type { McpElicitRequest } from "../context/mcp/mcpElicitationIde.js";
+import type { McpShownState } from "../context/mcp/MCPManagerSingleton.js";
 import type { ProfileDescription } from "../config/ProfileLifecycleManager.js";
 
 export type ToWebviewFromIdeOrCoreProtocol = {
@@ -57,6 +58,12 @@ export type ToWebviewFromIdeOrCoreProtocol = {
    * (nobody to ask, a timeout, a level that never asks): say so.
    */
   "mcp/elicit/notice": [{ server: string; text: string }, void];
+  /**
+   * An MCP server's state changed (reconnecting, stopped, connected again).
+   * Sent beside the config, which is not reloaded for it: the server list
+   * replaces the state, messages and counts of the servers named.
+   */
+  "mcp/states": [McpShownState[], void];
   /** The server stopped waiting (or core did): take the form down */
   "mcp/elicit/withdraw": [{ requestId: string }, void];
   /**

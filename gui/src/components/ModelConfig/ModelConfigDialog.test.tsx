@@ -322,6 +322,28 @@ describe("ModelConfigDialog", () => {
     );
   });
 
+  it.each([
+    [{}, /\$4\.40? in \/ \$22(\.00)? out/],
+    [{ env: { crossRegionInference: "global" } }, /\$4(\.00)? in \/ \$20/],
+  ])(
+    "prices a Bedrock model as its requests will be: %o",
+    async (more, shown) => {
+      const { user } = await open({
+        ...BLOCK,
+        entry: {
+          name: "Daybreak",
+          provider: "bedrock",
+          model: "openai.gpt-daybreak-blue-5.6-sol",
+          ...more,
+        },
+      });
+      await user.click(
+        await screen.findByRole("tab", { name: "Context & cost" }),
+      );
+      expect(screen.getByTestId("price-note").textContent).toMatch(shown);
+    },
+  );
+
   it("names where a known price comes from, as the cost displays do", async () => {
     const { user } = await open({
       ...BLOCK,

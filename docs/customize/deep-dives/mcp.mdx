@@ -392,7 +392,16 @@ mcpEnvPassthrough: [HTTPS_PROXY, NO_PROXY, SSL_CERT_FILE]
 
 Node's own `fetch` reads the proxy variables only with `NODE_USE_ENV_PROXY=1` (Node 22.21 or 24). Continuous does not set it for you: the server dialog has a switch, or put it in the server's `env`.
 
-The terminal agent works differently: it hands its own environment, less the variables it keeps from shell commands, to every local server, so the standard list and `envDefaults` do not apply there.
+The terminal agent starts from its own environment, less the variables it keeps from shell commands, so its servers get more than the standard list. The two settings still apply to the standard variables: `envDefaults: false` keeps all of them from that server, and with `mcpEnvPassthrough` set, a standard variable it does not list is kept from every server. `envPassthrough`, `envFile` and `env` add what they name. The terminal agent reads `mcpEnvPassthrough` from your own `~/.continuous/config.yaml` only, not from a file given with `--config`. For a server written in that file, a listed variable is passed even when the terminal agent keeps it from shell commands, such as a proxy address with a password.
+
+### MCP servers in the terminal agent (`cn`)
+
+A server's page in `/mcp`, and `/mcp status`, show the two time limits in effect with the setting each comes from, and which standard variables a local server gets.
+
+- `connectionTimeout` covers connecting and the first listing of the server's prompts and tools. A server that does not finish in time is shown as failed, with the step it was on.
+- A tool call that runs past `toolTimeout` is answered with the server, the tool, the limit and what to change.
+- When a server announces that its tools or prompts changed, they are listed again, at most once in two seconds. A list with the same definitions in another order changes nothing that is sent to the model. Changed prompts are named under Warnings on the server's page, with a warning for any that read like instructions to the model. A changed or added tool follows [tool approval](/ide-extensions/agent/mcp-tool-changes).
+- The terminal agent does not list MCP resources, so it does nothing when they change.
 
 ### How to Work with Secrets in MCP Servers
 

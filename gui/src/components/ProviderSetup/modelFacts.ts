@@ -1,6 +1,7 @@
 import { isLocalApiBase } from "core/llm/localServers";
 import { PROVIDER_TOOL_SUPPORT } from "core/llm/toolSupport";
 import {
+  bedrockRegionalPriceFactor,
   findBedrockPricing,
   findModelPricing,
   findNovaPricing,
@@ -84,12 +85,11 @@ function ratesFor(
     return openAIPriceFor(model);
   }
   if (provider === "bedrock" || provider === "bedrock-mantle") {
-    return (
-      findNovaPricing(model) ??
-      findBedrockPricing(model) ??
-      findModelPricing(model) ??
-      undefined
-    );
+    // The setup saves the ID as listed, so that is the ID requests send
+    const row = findNovaPricing(model) ?? findBedrockPricing(model);
+    if (!row) return findModelPricing(model, undefined, model) ?? undefined;
+    const factor = bedrockRegionalPriceFactor(model, true);
+    return { input: row.input * factor, output: row.output * factor };
   }
   return undefined;
 }

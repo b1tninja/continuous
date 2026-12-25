@@ -4,6 +4,7 @@ import type {
   PromptProgress,
   ToolStatus,
 } from "core/index.js";
+import type { OutputReading } from "core/llm/outputRate.js";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources.mjs";
 
 import { ToolCallPreview } from "../tools/types.js";
@@ -67,6 +68,13 @@ export interface StreamCallbacks {
    * progress.
    */
   onPromptProgress?: (progress: PromptProgress | undefined) => void;
+  /**
+   * What the reply has delivered so far, for the live output rate on the
+   * status row (core/llm/outputRate.ts): counts and arrival times, never
+   * text. At most once a second while output arrives, and `undefined` once
+   * the reply has ended. Never called for a reply without output.
+   */
+  onOutputReading?: (reading: OutputReading | undefined) => void;
   /**
    * Called after a round of tool calls has finished and before the next model
    * request. A returned item (a user message the person asked to steer with)

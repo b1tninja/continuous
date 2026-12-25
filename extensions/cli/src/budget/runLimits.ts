@@ -4,6 +4,7 @@ import * as path from "path";
 import type { Command } from "commander";
 import { loadCommunityPrices } from "core/llm/communityCatalogStore.js";
 import { cacheReadShare } from "core/llm/utils/cacheStats.js";
+import { bedrockExpectedModelId } from "core/llm/utils/calculateRequestCost.js";
 import { costSince, costMarkOf } from "core/util/loopCost.js";
 import { userPriceOf, type PricedModel } from "core/util/modelPrice.js";
 
@@ -166,7 +167,18 @@ export function startRunLimits(
   }
   // A price on the model's own entry (`pricing:`) prices it ahead of the tables
   const userPrice = userPriceOf(model);
-  const costModel = { provider: model.provider, model: model.model };
+  const costModel = {
+    provider: model.provider,
+    model: model.model,
+    sentModelId: bedrockExpectedModelId({
+      provider: model.provider,
+      model: model.model,
+      crossRegionInference: (
+        model as { env?: { crossRegionInference?: string } }
+      ).env?.crossRegionInference,
+      region: (model as { env?: { region?: string } }).env?.region,
+    }),
+  };
   const problem = unpricedBudgetProblem(
     limits,
     costModel,

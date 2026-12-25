@@ -3,6 +3,8 @@ import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ContextItem, McpUiState, Tool, ToolCall, ToolExtras } from "..";
 import { MCPManagerSingleton } from "../context/mcp/MCPManagerSingleton";
 import { mcpCallReady } from "../context/mcp/mcpCallReady";
+import { holdToolMarks, toolDefinitionNow } from "../context/mcp/mcpHeldCall";
+import { countMcpCall } from "../context/mcp/mcpHealth";
 import { elicitationPending } from "../context/mcp/mcpElicitation";
 import {
   mcpToolCallTimeout,
@@ -123,29 +125,48 @@ async function callToolFromUri(
       }
       // A reconnect in progress is waited for, bounded; a server that is
       // down answers with its name and state (mcpCallReady.ts)
-      await mcpCallReady(client, toolName);
+      // A call that has to wait was approved against the held definition
+      const waited = client.status !== "connected";
+      const heldMarks = waited
+        ? holdToolMarks(client, toolName, extras.tool)
+        : undefined;
+      await mcpCallReady(client, toolName, undefined, extras.abortSignal);
+      const refusal = heldMarks?.();
+      if (refusal) throw new Error(refusal);
+      const unchanged = toolDefinitionNow(client, toolName);
       const coercedArgs = coerceArgsToSchema(
         args,
         extras.tool?.function?.parameters,
       );
       // The limit does not run while a form of this server waits for the person
-      const response = await withPausableDeadline(
-        mcpToolCallTimeout(client.options),
-        () => elicitationPending(client.options.name) > 0,
-        (signal) =>
-          client.client.callTool(
-            {
-              name: toolName,
-              arguments: coercedArgs,
-            },
-            CallToolResultSchema,
-            { timeout: SDK_NO_TIMEOUT, signal },
+      // Counted for the server's Details: that it ran, how it ended and how
+      // long it took, never what was sent or what came back (mcpHealth.ts)
+      const response = await countMcpCall(
+        client.health,
+        () =>
+          withPausableDeadline(
+            mcpToolCallTimeout(client.options),
+            () => elicitationPending(client.options.name) > 0,
+            (signal) =>
+              client.client.callTool(
+                {
+                  name: toolName,
+                  arguments: coercedArgs,
+                },
+                CallToolResultSchema,
+                { timeout: SDK_NO_TIMEOUT, signal },
+              ),
+            extras.abortSignal,
           ),
-        extras.abortSignal,
+        (answer) => answer.isError === true,
+        Date.now,
+        toolName,
       );
 
-      // It ran, so it was approved: pin its definition (mcpToolPins.ts)
-      await client.recordToolUse(toolName);
+      // It ran, so it was approved: pin its definition (mcpToolPins.ts). Not
+      // from a call made under held marks, nor one whose server has listed
+      // another definition since it was sent (mcpHeldCall.ts)
+      if (!waited && unchanged()) await client.recordToolUse(toolName);
 
       if (response.isError === true) {
         throw new Error(JSON.stringify(response.content));

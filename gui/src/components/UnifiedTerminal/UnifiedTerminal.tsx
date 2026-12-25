@@ -366,9 +366,11 @@ export function UnifiedTerminalCommand({
   // What is shown and copied is masked (the value of a secret variable
   // assignment or a credential-shaped string); "run in terminal" keeps the
   // real command, because it is an action and not a display.
+  // Only a command still arriving hides from an open quote to its end
+  const arriving = toolCallState?.status === "generating";
   const command = useMemo(
-    () => maskCommandForDisplay(rawCommand),
-    [rawCommand],
+    () => maskCommandForDisplay(rawCommand, { open: arriving }),
+    [rawCommand, arriving],
   );
   const output = useMemo(() => maskCommandForDisplay(rawOutput), [rawOutput]);
   // What is drawn: the coloured text, when there is some and nothing in the

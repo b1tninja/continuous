@@ -12,6 +12,7 @@ import {
   RecentlyEditedRange,
 } from "../autocomplete/util/types";
 import type { ElicitationResponse } from "../context/mcp/mcpElicitation";
+import type { McpShownState } from "../context/mcp/MCPManagerSingleton";
 import type {
   McpImportPreview,
   McpImportRequest,
@@ -56,6 +57,7 @@ import type {
   SaveProviderInstanceRequest,
   SaveProviderInstanceResult,
 } from "../config/providers/types";
+import type { IoSnapshot } from "../llm/ioRecord.js";
 import type { TrashSessionResult } from "../util/history.js";
 import type { SessionSearchResult } from "../util/sessionSearch.js";
 import type { TrashedSession } from "../util/sessionTrash.js";
@@ -310,6 +312,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     SessionSearchResult,
   ];
   "devdata/log": [DevDataLogEvent, void];
+  /**
+   * The I/O record since the app started (llm/ioRecord.ts): counts and
+   * durations per model, from memory. A view asks while it is open.
+   */
+  "ioMonitor/record": [undefined, IoSnapshot];
   "config/addOpenAiKey": [string, void];
   "config/addModel": [
     {
@@ -485,6 +492,15 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       | { ok: false; reason: string }
     ),
   ];
+  /**
+   * Whether a checkpoint would copy this file, judged where there is a file
+   * system: the chat webview has none, so it cannot tell an 8.3 short name
+   * that exists (MYLONG~1) from one that does not and asks here.
+   */
+  "checkpoints/judgeFile": [
+    { uri: string },
+    import("../util/checkpoints").CheckpointJudgement,
+  ];
   "config/refreshProfiles": [
     (
       | undefined
@@ -633,6 +649,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * The masked stderr a running local (stdio) server has written, for the
    * Logs panel. Empty for a remote or unknown server.
    */
+  /**
+   * Every server's state of now with its counts, scrubbed like the status
+   * (mcpStatusForWebview.ts). The open Details of a server card asks for it.
+   */
+  "mcp/getStates": [undefined, McpShownState[]];
   "mcp/getLog": [
     { id: string },
     { text: string; truncated: boolean; lines: number },
@@ -1089,6 +1110,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       rule?: string;
       /** The protection that decided, when source is protected-path. */
       protection?: string;
+      /** Set only in a tainted session or after a secret read: the call is a sink */
+      taintSink?: import("../tools/permissions/taint/taintSinks").Sink;
       /**
        * The level ran the call past an ask or a refusal: what a lower level
        * would have decided. A heads-up window set for that level shows it.

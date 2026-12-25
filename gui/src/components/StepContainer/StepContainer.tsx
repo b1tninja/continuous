@@ -111,6 +111,16 @@ export default function StepContainer(props: StepContainerProps) {
           />
         )}
         {props.isLast && <ThinkingIndicator historyItem={props.item} />}
+        {props.item.textToolCallNotRun && (
+          <div
+            role="note"
+            data-testid="text-tool-call-not-run"
+            className="px-1 py-1 text-xs text-warning"
+          >
+            This reply wrote a tool call as text, so nothing ran. Ask in other
+            words, or use a model that makes tool calls.
+          </div>
+        )}
       </div>
 
       {showResponseActions && (

@@ -46,6 +46,11 @@ import {
   isPhantomToolCall,
   matchStreamedToolCall,
 } from "core/tools/streamedToolCalls";
+import {
+  newOutputMeter,
+  noteOutputMessages,
+  type OutputMeter,
+} from "core/llm/outputRate";
 import { addRequestUsage } from "core/llm/utils/sessionUsage";
 import { addFileSnapshot } from "core/util/checkpoints";
 import { NEW_SESSION_TITLE } from "core/util/constants";
@@ -242,11 +247,20 @@ function openCallsOfReply(
   return undefined;
 }
 
-/** A batch of the current request's stream arrived (SessionState.streamActivity) */
-function noteStreamData(state: SessionState): void {
+/**
+ * A batch of the current request's stream arrived
+ * (SessionState.streamActivity). `messages` are the batch's chunks of the
+ * reply: what they add is counted for the live output rate
+ * (core/llm/outputRate.ts), sizes and times only.
+ */
+function noteStreamData(state: SessionState, messages?: ChatMessage[]): void {
   const activity = state.streamActivity;
   if (activity && activity.endedAt === undefined) {
-    activity.lastDataAt = Date.now();
+    const now = Date.now();
+    activity.lastDataAt = now;
+    if (messages?.length) {
+      noteOutputMessages((activity.output ??= newOutputMeter()), now, messages);
+    }
   }
 }
 
@@ -672,6 +686,12 @@ export interface StreamActivityState {
   /** The stream ended; tool calls may still be checked or run */
   endedAt?: number;
   /**
+   * What the reply has delivered, for the live output rate on the activity
+   * line (core/llm/outputRate.ts): counts and arrival times of the last few
+   * seconds, never text
+   */
+  output?: OutputMeter;
+  /**
    * The provider sends a tool call only once it is complete (Ollama, Gemini),
    * so a long call shows nothing until it arrives
    */
@@ -1041,6 +1061,9 @@ export const sessionSlice = createSlice({
           (tc) => tc.toolCallId === payload.toolCallId,
         );
         if (!toolCallState) continue;
+        // What the model sent stays readable in the card's Arguments view
+        toolCallState.sentArguments ??=
+          toolCallState.toolCall.function.arguments;
         toolCallState.toolCall.function.arguments = "{}";
         toolCallState.parsedArgs = {};
         if (item.message.role === "assistant") {
@@ -1273,7 +1296,9 @@ export const sessionSlice = createSlice({
       state,
       {
         payload,
-      }: PayloadAction<Omit<StreamActivityState, "lastDataAt" | "endedAt">>,
+      }: PayloadAction<
+        Omit<StreamActivityState, "lastDataAt" | "endedAt" | "output">
+      >,
     ) => {
       state.streamActivity = { ...payload };
     },
@@ -1351,7 +1376,7 @@ export const sessionSlice = createSlice({
       state.streamAborter = new AbortController();
     },
     streamUpdate: (state, action: PayloadAction<ChatMessage[]>) => {
-      noteStreamData(state);
+      noteStreamData(state, action.payload);
       if (state.history.length) {
         for (const message of action.payload) {
           let lastItem = state.history[state.history.length - 1];
@@ -1818,6 +1843,8 @@ export const sessionSlice = createSlice({
         applyState.fileContent = payload.fileContent ?? applyState.fileContent;
         applyState.originalFileContent =
           payload.originalFileContent ?? applyState.originalFileContent;
+        // Said of one close: a later status (a retry's diff) is not failed
+        if (payload.status) applyState.failed = payload.failed;
       }
 
       if (payload.status === "done") {
@@ -1925,6 +1952,11 @@ export const sessionSlice = createSlice({
         );
         if (!toolCallState) continue;
         const argumentsText = JSON.stringify(payload.args);
+        // What the model sent stays readable in the card's Arguments view
+        if (toolCallState.toolCall.function.arguments !== argumentsText) {
+          toolCallState.sentArguments ??=
+            toolCallState.toolCall.function.arguments;
+        }
         toolCallState.toolCall.function.name = payload.name;
         toolCallState.toolCall.function.arguments = argumentsText;
         toolCallState.parsedArgs = payload.args;
@@ -2268,6 +2300,10 @@ export const sessionSlice = createSlice({
       const current = state.promptCache ?? INITIAL_PROMPT_CACHE_STATE;
       state.promptCache = { ...current, dismissedColdFor: action.payload };
     },
+    markTextToolCallNotRun: (state) => {
+      const last = state.history.at(-1);
+      if (last?.message.role === "assistant") last.textToolCallNotRun = true;
+    },
     noteToolDialectLeak: (
       state,
       action: PayloadAction<{ model: string; dialect: ToolDialectSetting }>,
@@ -2532,6 +2568,7 @@ export const {
   setSentToolList,
   applyToolChangesNow,
   keepToolChangesQueued,
+  markTextToolCallNotRun,
   noteToolDialectLeak,
   dismissToolDialectNotice,
   setInlineErrorMessage,

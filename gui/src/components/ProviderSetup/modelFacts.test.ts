@@ -240,3 +240,15 @@ describe("the automatic test's inputs", () => {
     expect(plainConnectionFailure(local, rejected)).toBe(rejected);
   });
 });
+
+describe("Bedrock prices in the setup list are those of the ID sent", () => {
+  it.each([
+    ["bedrock", "openai.gpt-daybreak-blue-5.6-sol", "$4.4 / $22"],
+    ["bedrock-mantle", "openai.gpt-daybreak-blue-5.6-sol", "$4.4 / $22"],
+    ["bedrock", "us.openai.gpt-daybreak-blue-5.6-sol", "$4.4 / $22"],
+    ["bedrock", "global.openai.gpt-daybreak-blue-5.6-sol", "$4 / $20"],
+    ["bedrock", "anthropic.claude-sonnet-4-6", "$3.3 / $16.5"],
+  ])("%s %s", (provider, model, cell) => {
+    expect(modelFacts({ provider }, undefined, model).priceCell).toBe(cell);
+  });
+});

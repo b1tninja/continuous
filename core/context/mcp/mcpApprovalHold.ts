@@ -231,6 +231,14 @@ export function resetCalledTools(): void {
   historyCache = undefined;
 }
 
+/**
+ * The answer to a call whose tool got another definition between the check
+ * and the send (a reconnect, or an announced change): it was not sent.
+ */
+export function changedSinceApprovalText(server: string, tool: string): string {
+  return `${tool} did not run: its definition on MCP server "${server}" changed after this call was approved, so nothing was sent to the server. The next request lists the tool as it is now, and where tool approval is on it waits for the person first: ask them to review it (/mcp approve ${server} ${tool} in the terminal agent, Settings > Tools in the editor), or use another tool.`;
+}
+
 /** The text a pending tool's server card and `/mcp` show. */
 export function pendingApprovalText(
   server: string,

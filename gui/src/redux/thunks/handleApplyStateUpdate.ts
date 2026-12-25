@@ -102,7 +102,9 @@ export const handleApplyStateUpdate = createAsyncThunk<
           });
         }
 
-        if (applyState.status === "closed") {
+        // A diff closed because it stopped with an error is not an accept.
+        // The applyToFile response says why, or a retry follows.
+        if (applyState.status === "closed" && !applyState.failed) {
           if (toolCallState) {
             // A diff rejected in the editor (its own Reject, not the chat's)
             // arrives with the call still running. It is a cancelled call
@@ -296,9 +298,16 @@ export const applyForEditTool = createAsyncThunk<
     if (
       toolCallState &&
       applyState &&
-      applyState.status !== "closed" &&
+      (applyState.status !== "closed" || applyState.failed) &&
       toolCallState.status === "calling"
     ) {
+      // Only a diff the editor closed after an error says what the file holds:
+      // before that, `fileContent` is the proposed change
+      const fileState = !applyState.failed
+        ? undefined
+        : applyState.fileContent === applyState.originalFileContent
+          ? ("unchanged" as const)
+          : ("partly-changed" as const);
       dispatch(
         errorToolCall({
           toolCallId,
@@ -318,6 +327,7 @@ export const applyForEditTool = createAsyncThunk<
                 cause: "apply-failed",
                 ...(notApplied ? { notApplied } : {}),
                 ...(reason ? { detail: reason } : {}),
+                ...(fileState ? { fileState } : {}),
               }),
               hidden: false,
             },
