@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { evaluateTerminalCommandSecurity } from "@continuedev/terminal-security";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ShellKind } from "../../../util/shell";
@@ -13,6 +16,7 @@ import {
 import { TOO_LARGE_AUTOMATIC_REASON } from "../protected";
 import { classifyReadOnly } from "../readOnlyCommand";
 import { credentialCommandLabel } from "../secretCommands";
+import { deputyWorkspace } from "../workspaceRoots";
 
 /**
  * Commands at the edges of what the checks read: very long, deeply nested, and
@@ -324,8 +328,16 @@ const PADDINGS: Record<
         `${c} ${sep} echo x > ${"ABCDEF~1/".repeat(n)}CONTIN~1/config.yaml`,
     ],
   },
+  // These four count an MCP call's arguments, which no command text grows:
+  // their padding is MCP_SHAPES below.
   mcpArgDepth: { value: 4, pads: [] },
   mcpArgStrings: { value: 20, pads: [] },
+  mcpArgNodes: { value: 40, pads: [] },
+  mcpArgPaths: { value: 8, pads: [] },
+  // These two count the disk and a tool's schema: see "on a real folder" and
+  // "with a schema" below.
+  mcpArgDiskReads: { value: 8, pads: [] },
+  mcpSchemaAlternatives: { value: 4, pads: [] },
 };
 
 const TIMES = [0.5, 1, 2, 100];
@@ -554,18 +566,40 @@ describe("an MCP call's arguments past what is read", () => {
     }).policy;
 
   const strings = (n: number) => Array.from({ length: n }, () => "x");
+  const inside = (n: number) => Array.from({ length: n }, (_, i) => `src/${i}`);
   type Shape = (n: number, file: string) => Record<string, unknown>;
   const deep = (n: number, file: string): unknown =>
     n ? { a: deep(n - 1, file) } : file;
-  const shapes: ["mcpArgDepth" | "mcpArgStrings", Shape][] = [
+  const under = (n: number, leaf: unknown): Record<string, unknown> =>
+    n ? { a: under(n - 1, leaf) } : (leaf as Record<string, unknown>);
+  const boxed = (n: number, leaf: unknown): unknown =>
+    n ? [boxed(n - 1, leaf)] : leaf;
+  type McpCap = "mcpArgDepth" | "mcpArgStrings" | "mcpArgNodes" | "mcpArgPaths";
+  /** For each cap, the argument shapes that grow what it counts around `file` */
+  const MCP_SHAPES: [McpCap, Shape][] = [
     ["mcpArgDepth", (n, file) => ({ path: deep(n, file) })],
+    ["mcpArgDepth", (n, file) => under(n, { path: file })],
+    ["mcpArgDepth", (n, file) => ({ paths: boxed(n, [file]) })],
+    ["mcpArgDepth", (n, file) => ({ items: boxed(n, { path: file }) })],
     ["mcpArgStrings", (n, file) => ({ path: file, other: strings(n) })],
     ["mcpArgStrings", (n, file) => ({ other: strings(n), path: file })],
+    ["mcpArgStrings", (n, file) => ({ paths: [...inside(n), file] })],
+    ["mcpArgStrings", (n, file) => ({ paths: [file, ...inside(n)] })],
+    ["mcpArgNodes", (n, file) => ({ path: file, other: strings(n) })],
+    ["mcpArgNodes", (n, file) => ({ other: strings(n), path: file })],
+    ["mcpArgNodes", (n, file) => under(n, { path: file })],
+    ["mcpArgNodes", (n, file) => ({ items: boxed(n, { path: file }) })],
+    ["mcpArgPaths", (n, file) => ({ paths: [...inside(n), file] })],
+    ["mcpArgPaths", (n, file) => ({ paths: [file, ...inside(n)] })],
+    ["mcpArgPaths", (n, file) => ({ a: inside(n), path: file, b: inside(n) })],
   ];
   const cases = [
     "~/.continue/permissions.yaml",
     "~/Documents/PowerShell/profile.ps1",
-  ].flatMap((file) => shapes.map(([cap, args]) => ({ cap, file, args })));
+    // Outside the workspace (deputyTargets.ts), on either kind of host
+    "/etc/passwd",
+    "../../outside/notes.txt",
+  ].flatMap((file) => MCP_SHAPES.map(([cap, args]) => ({ cap, file, args })));
 
   it.each(cases)(
     "never loosens $file past $cap (%#)",
@@ -586,6 +620,118 @@ describe("an MCP call's arguments past what is read", () => {
       expect(found).toEqual([]);
     },
   );
+
+  it("asks about a path outside the workspace to begin with", () => {
+    // Otherwise the cases above would compare an allow with an allow.
+    expect(decide({ path: "/etc/passwd" }, "automatic")).not.toBe(
+      "allowedWithoutPermission",
+    );
+  });
+
+  /** `decide` for a tool with a schema, or in a real folder whose links are followed */
+  const decideWith = (
+    args: Record<string, unknown>,
+    level: PolicyLevel,
+    over: { parameters?: object; dir?: string },
+  ) =>
+    evaluateToolPolicyWithRules({
+      tool: {
+        ...tool,
+        function: { name: "write_file", parameters: over.parameters },
+      } as any,
+      toolName: "srv_write_file",
+      basePolicy: "allowedWithoutPermission",
+      permissions: undefined,
+      parsedArgs: args,
+      approval: {
+        levels: { ...DEFAULT_POLICY_LEVELS, tools: level },
+      } as ApprovalSettings,
+      cwd: over.dir ?? "/repo",
+      ...(over.dir ? deputyWorkspace([over.dir]) : {}),
+    }).policy;
+
+  /** Every verdict at the lowered cap that is weaker than the one at the real cap */
+  const loosenedPast = (
+    cap: "mcpArgDiskReads" | "mcpSchemaAlternatives",
+    judge: (n: number, level: PolicyLevel) => keyof typeof RANK,
+  ) => {
+    const found: string[] = [];
+    for (const level of LEVELS) {
+      Object.assign(COMMAND_LIMITS, realLimits);
+      const was = judge(1, level);
+      COMMAND_LIMITS[cap] = PADDINGS[cap].value;
+      for (const times of TIMES) {
+        const got = judge(Math.ceil(PADDINGS[cap].value * times), level);
+        if (RANK[got] < RANK[was]) {
+          found.push(`x${times} ${level}: ${was} -> ${got}`);
+        }
+      }
+    }
+    return found;
+  };
+
+  it.each(["/etc/passwd", "../../outside/notes.txt"])(
+    "never loosens %s past mcpSchemaAlternatives, with a schema",
+    (file) => {
+      // `n` schemas that say nothing beside the one that marks the path
+      const parameters = (n: number) => ({
+        type: "object",
+        properties: {
+          opt: {
+            anyOf: [
+              ...Array.from({ length: n }, () => ({ type: "number" })),
+              { type: "object", properties: { a: { format: "uri" } } },
+            ],
+          },
+        },
+      });
+      expect(
+        decideWith({ opt: { a: file } }, "automatic", {
+          parameters: parameters(1),
+        }),
+      ).not.toBe("allowedWithoutPermission");
+      expect(
+        loosenedPast("mcpSchemaAlternatives", (n, level) =>
+          decideWith({ opt: { a: file } }, level, {
+            parameters: parameters(n),
+          }),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("never loosens a path past mcpArgDiskReads, on a real folder", () => {
+    const base = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "limits-")),
+    );
+    try {
+      const dir = path.join(base, "ws");
+      fs.mkdirSync(dir);
+      const shapes: Shape[] = [
+        (n, file) => ({ paths: [...inside(n), file] }),
+        (n, file) => ({ paths: [file, ...inside(n)] }),
+        (n, file) => ({
+          a: inside(n),
+          path: file,
+          b: [`${"new/".repeat(n)}x`],
+        }),
+      ];
+      for (const file of ["../outside/notes.txt", path.join(base, "x.txt")]) {
+        expect(decideWith({ path: file }, "automatic", { dir })).not.toBe(
+          "allowedWithoutPermission",
+        );
+        for (const shape of shapes) {
+          expect(
+            loosenedPast("mcpArgDiskReads", (n, level) =>
+              decideWith(shape(n, file), level, { dir }),
+            ),
+          ).toEqual([]);
+        }
+      }
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("padding at the real caps", () => {

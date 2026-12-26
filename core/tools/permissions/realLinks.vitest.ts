@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { deputyCallHit } from "./deputyCall";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { COMMAND_LIMITS } from "./commandLimits";
+import { deputyCallHit, unexaminedText } from "./deputyCall";
+import { newLinkWalk, type LinkWalk } from "./linkWalk";
 import { localLinkResolver, resolveRealPath } from "./realPath";
 import { isCaseInsensitive, needsLink, tryLink } from "./testLinks";
 
@@ -134,4 +136,213 @@ describe("an MCP path argument through a real link", () => {
   it("stays quiet for a plain file", () => {
     expect(ask("a.txt", [ws])).toBeUndefined();
   });
+});
+
+/**
+ * `ab://../../secret.txt` is shaped like a URL. Windows opens it as the
+ * relative path it also is, and so does any server that joins it to a folder.
+ */
+describe("a relative path shaped like a URL, on the real disk", () => {
+  const ask = (filePath: string) =>
+    deputyCallHit({
+      toolName: "mcp__files__open",
+      parsedArgs: { path: filePath },
+      mcp: true,
+      cwd: ws,
+      workspaceDirs: [ws],
+      resolvePath: localLinkResolver([ws]),
+    });
+  const secret = path.join(outside, "secret.txt").replace(/\\/g, "/");
+
+  it.each(["ab://../../outside/secret.txt", "http://../../outside/secret.txt"])(
+    "asks for %s as it does for the plain spelling",
+    (shaped) => {
+      expect(path.resolve(ws, shaped)).toBe(path.join(outside, "secret.txt"));
+      const hit = ask(shaped);
+      expect(hit?.kind).toBe("file-deputy");
+      expect(hit).toEqual(ask("../outside/secret.txt"));
+      expect(hit?.path.toLowerCase()).toBe(
+        `${secret}, outside the workspace`.toLowerCase(),
+      );
+    },
+  );
+
+  it.runIf(process.platform === "win32")("is a file Windows opens", () => {
+    const was = process.cwd();
+    process.chdir(ws);
+    try {
+      expect(fs.readFileSync("ab://../../outside/secret.txt", "utf8")).toBe(
+        "x",
+      );
+    } finally {
+      process.chdir(was);
+    }
+  });
+
+  it("stays quiet when it lands inside, and for a URL", () => {
+    expect(ask("ab://../a.txt")).toBeUndefined();
+    expect(ask("https://example.com/a/../b")).toBeUndefined();
+  });
+});
+
+/**
+ * Following links reads the disk, and one call can name two thousand paths.
+ * A folder is read once for all the paths under it, and the reads of one call
+ * are bounded: past the bound the call asks, as for any path not examined.
+ */
+describe("the disk reads of one MCP call", () => {
+  const realLimits = { ...COMMAND_LIMITS };
+  afterEach(() => {
+    Object.assign(COMMAND_LIMITS, realLimits);
+  });
+
+  /** The local resolver, with the record of every call's reads kept */
+  const counted = () => {
+    const walks = new Set<LinkWalk>();
+    const follow = localLinkResolver([ws])!;
+    const resolvePath = (raw: string, walk?: LinkWalk) => {
+      if (walk) walks.add(walk);
+      return follow(raw, walk);
+    };
+    const reads = () => [...walks].reduce((n, w) => n + w.reads, 0);
+    return { resolvePath, reads, walks };
+  };
+  const ask = (
+    files: string[],
+    resolvePath: ReturnType<typeof counted>["resolvePath"],
+  ) =>
+    deputyCallHit({
+      toolName: "mcp__files__read_many",
+      parsedArgs: { edits: files.map((file) => ({ file })) },
+      mcp: true,
+      cwd: ws,
+      workspaceDirs: [ws],
+      resolvePath,
+    });
+  const many = (n: number, name: (i: number) => string) =>
+    Array.from({ length: n }, (_, i) => name(i));
+
+  it("gives every path of a call one record, and a new one to the next call", () => {
+    const { resolvePath, walks } = counted();
+    ask(["a.txt", "b.txt", "c/d.txt"], resolvePath);
+    expect(walks.size).toBe(1);
+    ask(["a.txt"], resolvePath);
+    expect(walks.size).toBe(2);
+  });
+
+  it.each([
+    ["new files in one folder", (i: number) => `src/new${i}.ts`, 1],
+    [
+      "new files 25 new folders deep",
+      (i: number) => `src/${"d/".repeat(25)}${i}`,
+      26,
+    ],
+    [
+      "new files 245 new folders deep",
+      (i: number) => `src/${"d/".repeat(245)}${i}`,
+      246,
+    ],
+  ])("reads a shared folder once: 2,000 %s", (_, name, folders) => {
+    const { resolvePath, reads } = counted();
+    const start = Date.now();
+    expect(ask(many(2_000, name), resolvePath)).toBeUndefined();
+    // Two looks at each new file, two at each new folder, one at the workspace
+    expect(reads()).toBeLessThanOrEqual(2 * 2_000 + 2 * folders + 1);
+    expect(reads()).toBeLessThan(COMMAND_LIMITS.mcpArgDiskReads);
+    expect(Date.now() - start).toBeLessThan(5_000);
+  });
+
+  it("asks, in bounded reads, for paths that share no folder", () => {
+    const { resolvePath, reads } = counted();
+    const files = many(2_000, (i) => `src/${`d${i}/`.repeat(60)}f`);
+    const start = Date.now();
+    const hit = ask(files, resolvePath);
+    expect(hit?.kind).toBe("file-deputy");
+    expect(hit?.path).toBe(
+      unexaminedText(
+        "paths that take more than 20000 looks at the disk to follow",
+      ),
+    );
+    expect(reads()).toBeLessThanOrEqual(COMMAND_LIMITS.mcpArgDiskReads);
+    expect(Date.now() - start).toBeLessThan(5_000);
+  });
+
+  it("bounds one very deep path too", () => {
+    COMMAND_LIMITS.mcpArgDiskReads = 100;
+    const { resolvePath, reads } = counted();
+    const hit = ask([`src/${"d/".repeat(5_000)}f`], resolvePath);
+    expect(hit?.path).toContain("not all examined");
+    expect(reads()).toBeLessThanOrEqual(100);
+    const walk = newLinkWalk();
+    expect(
+      resolveRealPath(`src/${"d/".repeat(5_000)}f`, ws, os.homedir(), [], walk),
+    ).toBeUndefined();
+    expect(walk.spent).toBe(true);
+  });
+
+  it("does not ask just below the bound, and asks just past it", () => {
+    // One look at each of a.txt and the workspace, two at each of the others
+    COMMAND_LIMITS.mcpArgDiskReads = 6;
+    const files = ["a.txt", "new1.txt", "new2.txt"];
+    const below = counted();
+    expect(ask(files, below.resolvePath)).toBeUndefined();
+    expect(below.reads()).toBe(6);
+    const past = counted();
+    expect(ask([...files, "new3.txt"], past.resolvePath)?.path).toBe(
+      unexaminedText("paths that take more than 6 looks at the disk to follow"),
+    );
+  });
+
+  it("names a path that can be named instead, and honours the switches", () => {
+    COMMAND_LIMITS.mcpArgDiskReads = 6;
+    const files = many(20, (i) => `new${i}.txt`);
+    const { resolvePath } = counted();
+    expect(
+      ask([...files, "../outside/secret.txt"], resolvePath)?.path,
+    ).toContain("outside the workspace");
+    const off = {
+      "ask-outside-paths": false,
+      "protect-network-paths": false,
+      "ask-odd-paths": false,
+      "protect-policy-files": false,
+    };
+    const input = {
+      toolName: "mcp__files__read_many",
+      parsedArgs: { paths: files },
+      mcp: true,
+      cwd: ws,
+      workspaceDirs: [ws],
+      resolvePath,
+    };
+    expect(deputyCallHit(input)?.kind).toBe("file-deputy");
+    expect(
+      deputyCallHit({ ...input, approval: { builtin: off } }),
+    ).toBeUndefined();
+  });
+
+  it.skipIf(!dirLink.ok)(
+    needsLink("still follows a link after many plain paths", dirLink),
+    () => {
+      const { resolvePath } = counted();
+      const files = many(1_500, (i) => `src/deep/er/new${i}.ts`);
+      expect(ask([...files, "out-dir/new.txt"], resolvePath)?.kind).toBe(
+        "file-deputy",
+      );
+      expect(ask(["out-dir/x/y/new.txt", ...files], resolvePath)?.kind).toBe(
+        "file-deputy",
+      );
+    },
+  );
+
+  it.skipIf(!dirLink.ok)(
+    needsLink("asks when the bound stops it before a link is reached", dirLink),
+    () => {
+      COMMAND_LIMITS.mcpArgDiskReads = 6;
+      const { resolvePath } = counted();
+      const files = many(20, (i) => `new${i}.txt`);
+      expect(ask([...files, "out-dir/secret.txt"], resolvePath)?.kind).toBe(
+        "file-deputy",
+      );
+    },
+  );
 });

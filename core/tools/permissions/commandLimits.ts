@@ -39,4 +39,12 @@ export const COMMAND_LIMITS = {
   mcpArgDepth: 12,
   /** Strings in an MCP call's arguments */
   mcpArgStrings: 2_000,
+  /** Values (strings, numbers, objects, arrays) of an MCP call's arguments read for paths */
+  mcpArgNodes: 1_000_000,
+  /** Different paths in an MCP call's arguments judged */
+  mcpArgPaths: 2_000,
+  /** Looks at the disk spent following links in the paths of one MCP call */
+  mcpArgDiskReads: 20_000,
+  /** Schemas that describe one argument of an MCP tool (`anyOf`, `$ref`...) that are joined */
+  mcpSchemaAlternatives: 256,
 };
