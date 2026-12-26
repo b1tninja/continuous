@@ -140,6 +140,28 @@ export type BuiltinRuleId =
   | "ask-runtime-writes"
   | "show-whole-command";
 
+/** Changed lines above which `ask-large-change` asks, unless the person sets their own. */
+export const LARGE_CHANGE_LINES = 300;
+
+/** What `ask-large-change` says it does, with the threshold in use. */
+function largeChangeDescription(configured?: number): string {
+  const limit =
+    configured === undefined
+      ? `${LARGE_CHANGE_LINES} lines (the default; set toolPermissions.auto.environment.largeChangeLines in your config.yaml to change it)`
+      : `${configured} lines (your largeChangeLines; the default is ${LARGE_CHANGE_LINES})`;
+  return `Asks before one edit that changes more than ${limit}. Turning this off is a loosening.`;
+}
+
+/** A built-in rule's description, with the person's own numbers in it. */
+export function builtinRuleDescription(
+  rule: { id: BuiltinRuleId; description: string },
+  largeChangeLines?: number,
+): string {
+  return rule.id === "ask-large-change"
+    ? largeChangeDescription(largeChangeLines)
+    : rule.description;
+}
+
 export const BUILTIN_RULES: readonly {
   id: BuiltinRuleId;
   label: string;
@@ -181,8 +203,7 @@ export const BUILTIN_RULES: readonly {
   {
     id: "ask-large-change",
     label: "Ask before a large change",
-    description:
-      "Asks before one edit that changes more than 300 lines. Turning this off is a loosening.",
+    description: largeChangeDescription(),
   },
   {
     id: "ask-dependency-change",

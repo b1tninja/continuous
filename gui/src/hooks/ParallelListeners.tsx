@@ -43,6 +43,7 @@ import { expectsStartupResume } from "../pages/gui/resumingSession";
 import { noteChangedPendingCalls } from "../redux/thunks/noteChangedPendingCalls";
 import { cancelStream } from "../redux/thunks/cancelStream";
 import { handleApplyStateUpdate } from "../redux/thunks/handleApplyStateUpdate";
+import { refreshLargeChangeLines } from "../redux/thunks/policySettings";
 import {
   migrateArchivedSessions,
   refreshSessionMetadata,
@@ -267,6 +268,9 @@ function ParallelListeners() {
       if (!update) {
         return;
       }
+      // Before the config is applied: the limit is read from config.yaml
+      // whether or not the rest of the file loads
+      void dispatch(refreshLargeChangeLines());
       await handleConfigUpdate(false, update);
     },
     [handleConfigUpdate],

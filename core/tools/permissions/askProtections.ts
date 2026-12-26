@@ -5,7 +5,11 @@ import {
   readsDestinations,
 } from "./destinations";
 import { programGate, TOO_LARGE } from "./candidateStore";
-import { builtinRuleOn, type BuiltinRuleId } from "./policy";
+import {
+  builtinRuleOn,
+  LARGE_CHANGE_LINES,
+  type BuiltinRuleId,
+} from "./policy";
 import { commandCandidateSet } from "./candidates";
 import { dependencyCommandHit, dependencyFileHit } from "./dependencyChange";
 import { destructiveCommandHit } from "./destructiveCommands";
@@ -28,8 +32,7 @@ import type { ProtectedHit } from "./protected";
  *                               person set that list in their own config
  */
 
-/** Changed lines in one call above which it asks. */
-export const LARGE_CHANGE_LINES = 300;
+export { LARGE_CHANGE_LINES };
 
 const WRITE_TOOLS_WITH_TEXT = new Set([
   "edit_existing_file",
@@ -81,11 +84,11 @@ export function changedLineCount(
 function writtenLineCount(input: AskProtectionInput): number {
   const { toolName, parsedArgs } = input;
   if (toolName !== "create_new_file") {
-    return changedLineCount(toolName, parsedArgs);
+    return input.sentLines ?? changedLineCount(toolName, parsedArgs);
   }
   const existing = existingLineCount(input.resolvedPath);
   if (existing === undefined) return 0;
-  const written = lineCount(parsedArgs.contents);
+  const written = input.sentLines ?? lineCount(parsedArgs.contents);
   return parsedArgs.append === true ? written : Math.max(written, existing);
 }
 
@@ -102,6 +105,11 @@ export interface AskProtectionInput {
   trustedDomains?: readonly string[];
   /** Changed lines above which `ask-large-change` asks, from the person's own config only. */
   largeChangeLines?: number;
+  /**
+   * Lines of text the call sends, for a surface whose `parsedArgs` do not carry
+   * that text under the names read here (the CLI's Write, Edit and MultiEdit).
+   */
+  sentLines?: number;
   /** The folder a command runs in; lets `npm install <name>` read the nearest package.json */
   cwd?: string;
   /**
