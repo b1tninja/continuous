@@ -33,6 +33,8 @@ export interface StopOutcome {
   survivors: number[];
   /** The ended shell's id, when what it started could not be listed */
   orphanedFrom?: number;
+  /** Running processes that may be the command's and were left alone */
+  maybe?: number[];
 }
 
 const hasExited = (child: ChildProcess) =>
@@ -204,6 +206,8 @@ function stopWindowsTree(
     let walking = false;
     let settled = false;
     let survivors: number[] | undefined;
+    let maybe: number[] = [];
+    let killedSome = false;
     let timer: NodeJS.Timeout;
     const done = (confirmed: boolean, orphanedFrom?: number) => {
       if (settled) return;
@@ -215,9 +219,14 @@ function stopWindowsTree(
         confirmed,
         survivors: confirmed ? [] : left,
         ...(orphanedFrom !== undefined && { orphanedFrom }),
+        ...(!confirmed && maybe.length > 0 && { maybe }),
       });
     };
-    timer = setTimeout(() => done(false), STOP_WAIT_MS);
+    timer = setTimeout(() => {
+      // A taskkill that hangs must not keep the shell alive
+      endShell();
+      done(false);
+    }, STOP_WAIT_MS);
     // "close": nothing holds the output pipes any more
     const poll = setInterval(() => {
       if (ended && hasExited(child) && closed()) done(true);
@@ -233,17 +242,22 @@ function stopWindowsTree(
         { pid: root, startedAfter, stopAt },
         endShell,
         Date.now() + WALK_WAIT_MS - 1000,
+        killedSome,
       );
       survivors = outcome.survivors;
+      maybe = outcome.maybe;
       // Without a list nobody can say the shell had started nothing
       if (!outcome.listed) done(false, root);
-      else if (outcome.survivors.length > 0) done(false);
+      else if (survivors.length > 0 || maybe.length > 0) done(false);
       else ended = true;
     };
     const killer = spawn("taskkill", ["/pid", String(root), "/T", "/F"], {
-      stdio: "ignore",
+      stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
     });
+    // It prints a line for each process it ended, and its errors elsewhere
+    killer.stdout?.on("data", () => (killedSome = true));
+    killer.stdout?.on("error", () => {});
     killer.on("error", () => void walk());
     killer.on("exit", (code) => {
       // A failure can leave part of the tree running, also when the shell is
@@ -300,7 +314,10 @@ function howToEnd(place: CommandPlace, outcome: StopOutcome): string {
   const seen = survivors.length
     ? ` Still seen running: ${survivors.join(", ")}.`
     : "";
-  return `Find what is left with \`${list}\` and end it with \`${end}\`.${seen}`;
+  const unsure = outcome.maybe?.length
+    ? ` These started while the command ran and have no parent left, so they may be its and were left alone: ${outcome.maybe.join(", ")}.`
+    : "";
+  return `Find what is left with \`${list}\` and end it with \`${end}\`.${seen}${unsure}`;
 }
 
 /** What the model reads for a command Stop was asked to end. */
