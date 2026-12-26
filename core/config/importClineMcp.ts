@@ -11,24 +11,52 @@ import { getConfigYamlPath } from "../util/paths";
 import { envFileHasValue, ensureSecretPlaceholder } from "../util/secretsFile";
 import { isValidSecretName } from "../util/unresolvedSecrets";
 
+import { analyzeLaunch } from "./mcpWizard/analyzeLaunch";
+import {
+  foreignVariablesIn,
+  looksLikeSecretValue,
+  secretLookingArgs,
+} from "./mcpWizard/valueHints";
 import { SecretStorageKind, storeSecret } from "./secretStorage";
 
 /*
-  Import MCP servers from Cline (and Roo Code, which keeps the same format) into
-  config.yaml, so servers do not have to be configured twice.
+  Import MCP servers from other tools into config.yaml, so servers do not have
+  to be configured twice. Cline and Roo Code settings files are found here; the
+  other tools' files are found and read by ./mcpImport/sources.ts.
 
-  Secret values (env vars and headers that look like credentials) are never
-  written to config.yaml. They become `${{ secrets.NAME }}` references and the
-  values go to the secret store. The values also never reach the webview: the
+  Secret values (in env vars, headers and the address) are never written to
+  config.yaml. They become `${{ secrets.NAME }}` references and the values go
+  to the secret store; a server with a credential that cannot be moved is not
+  imported and says where it is. The values also never reach the webview: the
   preview lists only names, and the import re-reads the file in core.
 */
 
-export type McpImportSourceKind = "cline" | "roo";
+export type McpImportSourceKind =
+  | "cline"
+  | "roo"
+  | "claude-desktop"
+  | "claude-code"
+  | "cursor"
+  | "vscode"
+  | "opencode";
 
 export interface McpImportSource {
   kind: McpImportSourceKind;
   label: string;
+  /** Names the source; the first of `files` when a tool keeps several. */
   path: string;
+  files?: string[];
+  /** How the files are read; a source without it is one Cline-format file. */
+  convert?: (
+    existingNames: string[],
+    readText: (p: string) => string,
+  ) => ConvertedSettings;
+}
+
+export interface ConvertedSettings {
+  servers: ConvertedServer[];
+  skipped: SkippedServer[];
+  error?: string;
 }
 
 export interface SettingsEnv {
@@ -142,18 +170,38 @@ export interface PendingSecret {
   value: string;
 }
 
+/** A value taken out of the entry into the secret store, by place and name. */
+export interface MovedSecret {
+  where: string;
+  secretName: string;
+}
+
 export interface ConvertedServer {
   name: string;
   transport: McpTransport;
   /** Entry for `mcpServers`, with secrets already replaced by references. */
   yaml: Record<string, unknown>;
   secrets: PendingSecret[];
+  moved: MovedSecret[];
   /** `toolPermissions.allow` rules from Cline's alwaysAllow / autoApprove. */
   allowRules: string[];
+  /** Secrets the other tool's file already reads by name; nothing is copied. */
+  references?: string[];
+  /** What was left behind, in words. */
+  notes?: string[];
+  /** The file in the open folder it comes from, not the person's own file. */
+  folderFile?: string;
+  /** The other tool's file does not say SSE or streamable HTTP. */
+  transportUnnamed?: boolean;
 }
 
 export type SkipReason =
-  "duplicate" | "disabled" | "invalid" | "unsupported-transport";
+  | "duplicate"
+  | "disabled"
+  | "invalid"
+  | "needs-attention"
+  | "blocked"
+  | "unsupported-transport";
 
 export interface SkippedServer {
   name: string;
@@ -193,6 +241,45 @@ function secretNameFor(server: string, key: string, taken: Set<string>) {
 }
 
 const ref = (name: string) => `\${{ secrets.${name} }}`;
+
+const URL_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*:[^/?#]*@/i;
+/** A query parameter named like a credential, whatever its value looks like. */
+const CREDENTIAL_PARAM = /key|token|secret|auth|passw/i;
+const SCHEME = /^(Bearer|Basic|Token)\s+(\S.*)$/i;
+
+function decoded(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * What in a url or its headers can be neither moved to a secret nor written
+ * as it stands. Names places and variables, never a value.
+ */
+function unmovable(url: string, headers: Record<string, string>): string[] {
+  const out: string[] = [];
+  if (URL_PASSWORD.test(url)) {
+    out.push(
+      "Could not move the user name and password in the address: a connection cannot use a password in the address. Add the server with Add MCP server and send it as an Authorization header",
+    );
+  }
+  for (const [where, text] of [
+    ["url", url],
+    ...Object.entries(headers).map(([k, v]) => [`header ${k}`, v]),
+  ]) {
+    for (const variable of foreignVariablesIn(text)) {
+      // A `:-default` can itself be a credential: only the name is shown
+      const name = variable.split(":-")[0];
+      out.push(
+        `Could not move ${where}: it reads \${${name}}, which this product does not fill in. Add the server with Add MCP server and enter the value there`,
+      );
+    }
+  }
+  return out;
+}
 
 function stringRecord(v: unknown): Record<string, string> | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
@@ -241,9 +328,11 @@ export function convertServer(
   }
 
   const secrets: PendingSecret[] = [];
-  const addSecret = (key: string, value: string) => {
+  const moved: MovedSecret[] = [];
+  const addSecret = (key: string, value: string, where: string) => {
     const secretName = secretNameFor(name, key, takenSecretNames);
     secrets.push({ name: secretName, value });
+    moved.push({ where, secretName });
     return secretName;
   };
 
@@ -255,15 +344,27 @@ export function convertServer(
     }
     yaml.command = e.command;
     if (Array.isArray(e.args)) {
-      const args = e.args.filter((a: unknown) => typeof a === "string");
-      if (args.length) yaml.args = args;
+      const args: string[] = e.args.filter(
+        (a: unknown) => typeof a === "string",
+      );
+      // A credential given as an argument, as the add form stores it
+      const secretArgs = new Set(secretLookingArgs(args));
+      if (args.length) {
+        yaml.args = args.map((a, i) => {
+          if (!secretArgs.has(i)) return a;
+          const flag = /^--?[A-Za-z]/.test(args[i - 1] ?? "")
+            ? args[i - 1]
+            : `arg${i + 1}`;
+          return ref(addSecret(flag, a, `argument ${i + 1}`));
+        });
+      }
     }
     const env = stringRecord(e.env);
     if (env) {
       yaml.env = Object.fromEntries(
         Object.entries(env).map(([k, v]) => [
           k,
-          isSecretLike(k, v) ? ref(addSecret(k, v)) : v,
+          isSecretLike(k, v) ? ref(addSecret(k, v, `env ${k}`)) : v,
         ]),
       );
     }
@@ -272,26 +373,56 @@ export function convertServer(
     if (typeof e.url !== "string" || !e.url.trim()) {
       return { name, reason: "invalid", detail: "missing url" };
     }
+    const headers = stringRecord(e.headers) ?? {};
+    const attention = unmovable(e.url, headers);
+    if (attention.length) {
+      return {
+        name,
+        reason: "needs-attention",
+        detail: [...new Set(attention)].join("; "),
+      };
+    }
     // Credentials in the query string, such as ?api_key=...
-    yaml.url = e.url.replace(
-      /([?&])([^=&#]*(?:key|token|secret|auth|passw)[^=&#]*)=([^&#]+)/gi,
+    let url = e.url.replace(
+      /([?&])([^=&#]+)=([^&#]+)/g,
       (m, sep: string, key: string, value: string) =>
-        TEMPLATE.test(value) ? m : `${sep}${key}=${ref(addSecret(key, value))}`,
+        !TEMPLATE.test(value) &&
+        (CREDENTIAL_PARAM.test(key) ||
+          looksLikeSecretValue(key, decoded(value)))
+          ? `${sep}${key}=${ref(addSecret(key, value, `url parameter ${key}`))}`
+          : m,
     );
+    // A token that is a part of the path, such as a webhook address
+    url = url.replace(
+      /^([a-z]+:\/\/[^/?#]*)([^?#]*)/i,
+      (_m, origin: string, pathPart: string) =>
+        origin +
+        pathPart
+          .split("/")
+          .map((part) =>
+            !TEMPLATE.test(part) && looksLikeSecretValue("url", part)
+              ? ref(addSecret("url_token", part, "url path"))
+              : part,
+          )
+          .join("/"),
+    );
+    yaml.url = url;
     yaml.type = transport;
-    const headers = stringRecord(e.headers);
-    if (headers) {
+    if (Object.keys(headers).length) {
       const converted: Record<string, string> = {};
       for (const [k, v] of Object.entries(headers)) {
-        if (!isSecretLike(k, v)) {
+        // Keep the scheme (Bearer, Basic) in the file; only the token is secret
+        const scheme = SCHEME.exec(v);
+        const token = scheme ? scheme[2] : v;
+        const secret =
+          isSecretLike(k, v) ||
+          (!TEMPLATE.test(v) && looksLikeSecretValue(k, token));
+        if (!secret) {
           converted[k] = v;
           continue;
         }
-        // Keep the scheme (Bearer, Basic) in the file; only the token is secret
-        const scheme = /^(Bearer|Basic|Token)\s+(\S.*)$/i.exec(v);
-        converted[k] = scheme
-          ? `${scheme[1]} ${ref(addSecret(k, scheme[2]))}`
-          : ref(addSecret(k, v));
+        const moveTo = ref(addSecret(k, token, `header ${k}`));
+        converted[k] = scheme ? `${scheme[1]} ${moveTo}` : moveTo;
       }
       yaml.requestOptions = { headers: converted };
     }
@@ -310,13 +441,90 @@ export function convertServer(
     mcpRuleName(name, tool),
   );
 
-  return { name, transport, yaml, secrets, allowRules };
+  return { name, transport, yaml, secrets, moved, allowRules };
 }
 
 export function isSkipped(
   r: ConvertedServer | SkippedServer,
 ): r is SkippedServer {
   return "reason" in r;
+}
+
+/** The launch of a converted entry, as the add dialog's safety check reads it. */
+export function analyzeConverted(server: ConvertedServer) {
+  const y = server.yaml as {
+    command?: string;
+    args?: string[];
+    cwd?: string;
+    url?: string;
+    env?: Record<string, string>;
+    requestOptions?: { headers?: Record<string, string> };
+  };
+  const values = (record: Record<string, string> | undefined) =>
+    Object.entries(record ?? {}).map(([name, value]) => ({
+      name,
+      value,
+      secret: false,
+    }));
+  return analyzeLaunch(
+    {
+      name: server.name,
+      transport:
+        server.transport === "stdio"
+          ? "stdio"
+          : server.transport === "sse"
+            ? "sse"
+            : "http",
+      command: y.command,
+      args: y.args,
+      ...(y.cwd ? { cwd: y.cwd } : {}),
+      url: y.url,
+      env: values(y.env),
+      headers: values(y.requestOptions?.headers),
+    },
+    { platform: process.platform, homeDir: os.homedir() },
+  );
+}
+
+/**
+ * Read one source. A server the add dialog would refuse to save is refused
+ * here too, for the preview and for the import alike.
+ */
+export function readSource(
+  source: McpImportSource,
+  existingNames: string[],
+  readText: (p: string) => string,
+): ConvertedSettings {
+  let converted: ConvertedSettings;
+  if (source.convert) {
+    converted = source.convert(existingNames, readText);
+  } else {
+    let text: string;
+    try {
+      text = readText(source.path);
+    } catch {
+      return { servers: [], skipped: [], error: "Could not read the file" };
+    }
+    converted = convertSettings(text, existingNames);
+  }
+  const servers: ConvertedServer[] = [];
+  const skipped = [...converted.skipped];
+  for (const server of converted.servers) {
+    const analysis = analyzeConverted(server);
+    if (!analysis.blocked) {
+      servers.push(server);
+      continue;
+    }
+    skipped.push({
+      name: server.name,
+      reason: "blocked",
+      detail: analysis.findings
+        .filter((f) => f.level === "block")
+        .map((f) => f.message.replace(/\.$/, ""))
+        .join("; "),
+    });
+  }
+  return { ...converted, servers, skipped };
 }
 
 /** Parse a settings file and convert every server, marking duplicates. */
@@ -365,10 +573,25 @@ export interface McpImportPreviewServer {
   detail?: string;
   /** Names of the secrets that would be created */
   secretNames: string[];
+  /** Where each of them is taken from */
+  moved: MovedSecret[];
   allowedToolCount: number;
+  /** The command line or address as it would be saved, credentials hidden. */
+  launch?: string;
+  /** The add dialog's safety warnings for that launch. */
+  warnings?: string[];
+  /** It runs a package with no fixed version. */
+  unpinned?: boolean;
+  /** Stored secrets the file already refers to by name. */
+  references?: string[];
+  notes?: string[];
+  folderFile?: string;
 }
 
-export interface McpImportPreviewSource extends McpImportSource {
+export interface McpImportPreviewSource extends Omit<
+  McpImportSource,
+  "convert"
+> {
   servers: McpImportPreviewServer[];
   error?: string;
 }
@@ -402,29 +625,43 @@ export function previewImport(
 ): McpImportPreview {
   return {
     sources: sources.map((source) => {
-      let text: string;
-      try {
-        text = readText(source.path);
-      } catch {
-        return { ...source, servers: [], error: "Could not read the file" };
-      }
-      const { servers, skipped, error } = convertSettings(text, existingNames);
+      const { servers, skipped, error } = readSource(
+        source,
+        existingNames,
+        readText,
+      );
+      const { convert: _convert, ...shown } = source;
       return {
-        ...source,
+        ...shown,
         error,
         servers: [
-          ...servers.map((s): McpImportPreviewServer => ({
-            name: s.name,
-            transport: s.transport,
-            status: "new",
-            secretNames: s.secrets.map((x) => x.name),
-            allowedToolCount: s.allowRules.length,
-          })),
+          ...servers.map((s): McpImportPreviewServer => {
+            const analysis = analyzeConverted(s);
+            return {
+              name: s.name,
+              transport: s.transportUnnamed ? undefined : s.transport,
+              status: "new",
+              secretNames: s.secrets.map((x) => x.name),
+              moved: s.moved,
+              allowedToolCount: s.allowRules.length,
+              launch: analysis.display,
+              warnings: analysis.findings
+                .filter((f) => f.level === "warn")
+                .map((f) => f.message),
+              unpinned: analysis.findings.some(
+                (f) => f.code === "unpinned-package",
+              ),
+              references: s.references ?? [],
+              notes: s.notes ?? [],
+              folderFile: s.folderFile,
+            };
+          }),
           ...skipped.map((s): McpImportPreviewServer => ({
             name: s.name,
             status: s.reason,
             detail: s.detail,
             secretNames: [],
+            moved: [],
             allowedToolCount: 0,
           })),
         ],
@@ -516,14 +753,15 @@ export async function importMcpServers(
   const config = deps.readConfig();
   if (!config) return fail("There is no config.yaml to add the servers to");
 
-  let text: string;
-  try {
-    text = (deps.readText ?? ((p) => fs.readFileSync(p, "utf8")))(source.path);
-  } catch {
-    return fail("Could not read the settings file");
+  const converted = readSource(
+    source,
+    existingMcpServerNames(config),
+    deps.readText ?? ((p) => fs.readFileSync(p, "utf8")),
+  );
+  // One unreadable file of several does not stop the others
+  if (converted.error && converted.servers.length === 0) {
+    return fail(converted.error);
   }
-  const converted = convertSettings(text, existingMcpServerNames(config));
-  if (converted.error) return fail(converted.error);
   result.skipped = converted.skipped;
 
   const wanted = new Set(req.names);
@@ -572,6 +810,21 @@ export async function importMcpServers(
     } else {
       result.secretsPending.push(name);
       result.warnings.push(`${name} was not stored: ${stored.error}`);
+    }
+  }
+
+  // Names the other tool read from the environment: say which have no value yet
+  for (const name of new Set(servers.flatMap((s) => s.references ?? []))) {
+    let has = envFileHasValue(deps.continueDir, name);
+    if (!has) {
+      try {
+        has = !!(await deps.ide.readSecrets([name]))?.[name];
+      } catch {
+        // treat as absent
+      }
+    }
+    if (!has && !result.secretsPending.includes(name)) {
+      result.secretsPending.push(name);
     }
   }
 
