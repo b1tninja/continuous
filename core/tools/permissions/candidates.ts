@@ -1,6 +1,6 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import { isPosixShell, type ShellKind } from "../../util/shell";
 import {
-  CANDIDATE_LIMITS,
   type Entry,
   type SuffixGate,
   notePassedSize,
@@ -46,7 +46,6 @@ const GIT_OPTS_WITH_ARG = new Set([
   "--config-env",
 ]);
 const XARGS_OPTS_WITH_ARG = new Set(["-n", "-I", "-P", "-d", "-L", "-s", "-E"]);
-const MAX_DEPTH = 4;
 /** The programs `nested` opens: only these are handed the words after them. */
 const OPENS_A_SCRIPT =
   /^(bash|sh|zsh|dash|ksh|fish|powershell|pwsh|cmd|start-process|saps|start|env|eval|iex|invoke-expression|awk|gawk|nawk|mawk)$/;
@@ -169,7 +168,11 @@ function nested(
     script: string | undefined,
     as: ShellKind | undefined = shell,
   ) => {
-    if (script) addCommand(script, depth + 1, cap, as);
+    if (!script) return;
+    // A script past the depth that is followed is not read: rules fail closed,
+    // so that wrapping a command once more never gets it past a deny rule
+    if (depth >= COMMAND_LIMITS.candidateDepth) cap.truncated = true;
+    else addCommand(script, depth + 1, cap, as);
   };
   if (POSIX_SHELLS.has(name)) {
     const k = tail.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w));
@@ -290,11 +293,11 @@ function expandKnown(text: string, vars: Record<string, string>): string {
 
 /** `{git,push}` is the words `git` and `push`. Quoted braces are left alone. */
 /** More groups than this in one word cannot be expanded: each one recurses. */
-const MAX_BRACE_GROUPS = 64;
 
 function hasTooManyBraceGroups(part: string): boolean {
   return splitRawWords(part).some(
-    (w) => (w.match(/\{[^{}]*,[^{}]*\}/g)?.length ?? 0) > MAX_BRACE_GROUPS,
+    (w) =>
+      (w.match(/\{[^{}]*,[^{}]*\}/g)?.length ?? 0) > COMMAND_LIMITS.braceGroups,
   );
 }
 
@@ -333,19 +336,21 @@ type Reading = {
   seen: Set<string>;
   /** Set when some code could not be read. Callers must fail closed. */
   truncated: boolean;
-  /** The command is past `CANDIDATE_LIMITS`: nothing more is read */
+  /** The command is past `COMMAND_LIMITS`: nothing more is read */
   tooLarge: boolean;
   chars: number;
   /** The shallowest depth each command or part was read at, per shell */
   read: Map<string, number>;
+  /** Commands seen past the depth that is followed, keyed as in `read` */
+  deeper: Set<string>;
 };
 
 /** Charge text read against the limits; false once they are passed. */
 function fits(cap: Reading, chars: number): boolean {
   cap.chars += chars;
   if (
-    cap.chars > CANDIDATE_LIMITS.readChars ||
-    cap.entries.length > CANDIDATE_LIMITS.readCount
+    cap.chars > COMMAND_LIMITS.readChars ||
+    cap.entries.length > COMMAND_LIMITS.readCount
   ) {
     cap.tooLarge = cap.truncated = true;
   }
@@ -430,10 +435,7 @@ function addPart(
     for (const name of names) {
       if (!name) continue;
       addSuffixes(run, unquoted, i, name, cap);
-      if (
-        depth < MAX_DEPTH &&
-        (OPENS_A_SCRIPT.test(name) || INTERPRETER.test(name))
-      ) {
+      if (OPENS_A_SCRIPT.test(name) || INTERPRETER.test(name)) {
         // Each such word reads every word after it
         const after = run.text.length - run.starts[i];
         if (!fits(cap, after)) return;
@@ -472,9 +474,14 @@ function addCommand(
       if (braced && braced !== text) addPart(braced, depth, cap, shell);
     }
   }
-  if (depth >= MAX_DEPTH) return;
-
   const found = scanSubstitutions(command, shell);
+  if (depth >= COMMAND_LIMITS.candidateDepth) {
+    // What the command around it also lists is read from there; the rest is
+    // counted when the reading is done
+    for (const sub of found.subs) cap.deeper.add(`${shell}\0${sub}`);
+    if (found.dynamic.length) cap.truncated = true;
+    return;
+  }
   // Code the text does not show (zsh `${(e)x}`): any rule must fail closed
   if (found.dynamic.length) cap.truncated = true;
   for (const sub of found.subs) {
@@ -583,7 +590,7 @@ function asciiLookalikes(command: string): string {
 let lastRead: { key: string; reading: Reading } | undefined;
 
 function readCandidates(command: string, shell?: ShellKind): Reading {
-  const key = `${shell}\0${JSON.stringify(CANDIDATE_LIMITS)}\0${command}`;
+  const key = `${shell}\0${JSON.stringify(COMMAND_LIMITS)}\0${command}`;
   if (lastRead?.key === key) return lastRead.reading;
   const cap: Reading = {
     entries: [command],
@@ -592,6 +599,7 @@ function readCandidates(command: string, shell?: ShellKind): Reading {
     tooLarge: false,
     chars: 0,
     read: new Map(),
+    deeper: new Set(),
   };
   if (tooNestedToRead(command)) {
     cap.tooLarge = cap.truncated = true;
@@ -606,6 +614,9 @@ function readCandidates(command: string, shell?: ShellKind): Reading {
     for (const g of grammarsToRead(ascii, shell)) {
       addCommand(ascii, 0, cap, g);
     }
+  }
+  for (const sub of cap.deeper) {
+    if (!cap.read.has(sub)) cap.truncated = true;
   }
   lastRead = { key, reading: cap };
   return cap;

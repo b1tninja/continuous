@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import { programName } from "./destinations";
 import { skipWrapperFlags } from "./wrapperWords";
 
@@ -68,8 +69,6 @@ const WRAPPERS = new Set([
 const OWN_PROGRAM = /^-(c|e|m|p|f|file|command|encodedcommand|ec)$/i;
 const DOTNET_DOWNLOAD =
   /\bDownload(?:String|Data|File)(?:Async)?\s*\(|\bInvoke-(?:WebRequest|RestMethod)\b/i;
-
-const MAX_DEPTH = 6;
 
 interface Segment {
   /** Raw text, quotes kept */
@@ -219,7 +218,7 @@ function isFetcher(s: Simple | undefined): s is Simple {
 
 /** Does the text start a download anywhere inside it, in any nesting? */
 function fetchesInside(text: string, depth: number): boolean {
-  if (depth > MAX_DEPTH) return true;
+  if (depth > COMMAND_LIMITS.fetchDepth) return true;
   if (DOTNET_DOWNLOAD.test(text) && /\bNet\.WebClient\b|\bDownload/i.test(text))
     return true;
   for (const seg of splitSegments(text)) {
@@ -365,7 +364,7 @@ function runsFile(s: Simple, files: string[]): boolean {
 }
 
 function hasFetchAndRun(text: string, depth: number): boolean {
-  if (depth > MAX_DEPTH) return true;
+  if (depth > COMMAND_LIMITS.fetchDepth) return true;
   const segs = splitSegments(text);
   const simples = segs.map((s) => simpleOf(s.text));
   for (let i = 0; i < segs.length; i++) {

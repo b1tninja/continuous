@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ShellKind } from "../../../util/shell";
 import { evaluateTerminalCommandSecurity } from "@continuedev/terminal-security";
 import { askProtectionHit } from "../askProtections";
-import { CANDIDATE_LIMITS, TOO_LARGE } from "../candidateStore";
+import { TOO_LARGE } from "../candidateStore";
+import { COMMAND_LIMITS } from "../commandLimits";
 import { dependencyCommandHit } from "../dependencyChange";
 import { destructiveCommandHit } from "../destructiveCommands";
 import { evaluateToolPolicyWithRules } from "../evaluate";
@@ -26,9 +27,9 @@ import { secretSourceOfCall, taintKindOfCall } from "../taint/taintSources";
 const HOME = "/home/u";
 const SHELLS: ShellKind[] = ["bash", "powershell", "cmd"];
 
-const limits = { ...CANDIDATE_LIMITS };
+const limits = { ...COMMAND_LIMITS };
 afterEach(() => {
-  Object.assign(CANDIDATE_LIMITS, limits);
+  Object.assign(COMMAND_LIMITS, limits);
 });
 
 const PATTERNS = [
@@ -120,9 +121,9 @@ describe.each(SHELLS)(
         `echo a b ${inside} c d`,
         `env X=1 ${inside}; echo done`,
       ]) {
-        CANDIDATE_LIMITS.fullChars = Number.POSITIVE_INFINITY;
+        COMMAND_LIMITS.fullChars = Number.POSITIVE_INFINITY;
         const whole = answers(command, shell);
-        CANDIDATE_LIMITS.fullChars = 0;
+        COMMAND_LIMITS.fullChars = 0;
         expect(answers(command, shell), command).toEqual(whole);
       }
     });
@@ -232,7 +233,7 @@ describe.each(SHELLS)("a command too large to check (%s)", (shell) => {
     "asks when the whole command is past the reading limit",
     { timeout: 120_000 },
     () => {
-      CANDIDATE_LIMITS.readChars = 100;
+      COMMAND_LIMITS.readChars = 100;
       const got = answers(command, shell);
       expect(protectedReason(got.protected!)).toBe(TOO_LARGE_REASON);
       expect(got.destructive).toBe(TOO_LARGE);

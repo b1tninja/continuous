@@ -105,8 +105,14 @@ export function evaluateTerminalCommandSecurity(
       followSubstitutions,
     );
   } catch (error) {
-    // If parsing fails, be conservative and require permission
     console.error("Failed to parse command:", error);
+    // The command is too long for the tokeniser (its stack or a string ran
+    // out): nothing was scanned, so it is refused. Asking would let padding
+    // turn a refusal into a prompt
+    if (error instanceof RangeError) {
+      return "disabled";
+    }
+    // If parsing fails, be conservative and require permission
     return "allowedWithPermission";
   }
 }

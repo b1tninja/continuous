@@ -19,6 +19,7 @@ import {
   DecisionSource,
   decideToolCall,
   findRuleMatch,
+  rulesForTool,
   type DecideInput,
   type ToolDecision,
 } from "./decide";
@@ -37,15 +38,20 @@ import { outsideTargetReason } from "./outsideEdits";
 import { onlyReads, planModeVerdict } from "./planMode";
 import { builtinRuleOn } from "./policy";
 import {
+  ARGS_TOO_LARGE_AUTOMATIC_REASON,
   type ProtectedHit,
   type ProtectedKind,
   TOO_LARGE_AUTOMATIC_REASON,
   TOO_LARGE_REASON,
   TOO_LARGE_REFUSED_REASON,
 } from "./protected";
-import { takePassedSize, tooNestedToRead } from "./candidateStore";
+import {
+  notePassedSize,
+  takePassedSize,
+  tooNestedToRead,
+} from "./candidateStore";
 import { findProtected } from "./protectedCall";
-import type { RuleSource, ToolPermissions } from "./rules";
+import type { ParsedRule, RuleSource, ToolPermissions } from "./rules";
 import { runtimeWriteTarget } from "./runtimeWriteTarget";
 import {
   POLICY_FILE_REASON,
@@ -314,19 +320,25 @@ function refuseTooLargeAtAutomatic(
 /**
  * A command the scanners cannot read in bounded time (`tooNestedToRead`) asks
  * the person. It is refused where something here would have refused: the tool
- * is off, the floor (the tool's own check reads the whole command in linear
- * time, so no cap stands in front of it), or a deny rule on commands, which
+ * is off, the floor (the tool's own check reads the whole command, and
+ * refuses one too long for its tokeniser), or a deny rule on commands, which
  * may be what it breaks. Automatic refuses it whatever it holds.
  */
 function tooNestedToCheck(input: EvaluateInput): ToolPolicyResult | undefined {
   const command = input.parsedArgs.command;
   if (input.toolName !== "run_terminal_command" || !input.tool) return;
   if (typeof command !== "string" || !tooNestedToRead(command)) return;
-  const denies = [
-    input.permissions,
-    ...Object.values(input.permissionSources ?? {}),
-    { deny: input.approval?.floor },
-  ].some((p) => p?.deny?.some((r) => r.startsWith("runTerminalCommand")));
+  // A later check that rewrites the reason (a shell hint) must not hide that
+  // the command was not read: Automatic refuses it on this flag
+  notePassedSize();
+  // Any deny rule on the tool may be what the command breaks
+  const denies = rulesForTool(
+    [
+      ...personRules(input),
+      ...parsePermissions({ deny: input.approval?.floor }, "floor"),
+    ],
+    input.toolName,
+  ).some((r) => r.decision === "deny");
   const floorRefuses =
     builtinRuleOn(input.approval, "refuse-dangerous-commands") &&
     (floorMustRefuse(command, input.shell) ||
@@ -507,9 +519,10 @@ function lockPolicyFiles(
     cwd: input.cwd,
     shell: input.shell,
   })?.level;
-  // A scan that gave up cannot say the call is a write: it asks, never refuses.
-  // Nobody is there to say yes at Automatic
-  const refuse = level === "automatic" && !hit.capped;
+  // Nobody is there to say yes at Automatic, and that holds for a scan that
+  // gave up too: what it did not read may be the write, so padding the
+  // arguments must not turn the refusal into a prompt
+  const refuse = level === "automatic";
   const asks = result.policy === "allowedWithPermission";
   if (!refuse && asks && isGuardSource(result.source)) return result;
   // An ask rule that matched would read as a contradiction beside the new reason
@@ -518,10 +531,19 @@ function lockPolicyFiles(
     ...rest,
     policy: refuse ? "disabled" : "allowedWithPermission",
     source: "floor",
-    reason: hit.tooLarge
-      ? TOO_LARGE_REASON
-      : `${POLICY_FILE_REASON} (${hit.path})`,
+    reason: cappedReason(hit, refuse),
   };
+}
+
+function cappedReason(
+  hit: NonNullable<ReturnType<typeof policyFileHit>>,
+  refuse: boolean,
+): string {
+  if (hit.tooLarge) {
+    return refuse ? TOO_LARGE_AUTOMATIC_REASON : TOO_LARGE_REASON;
+  }
+  if (hit.capped && refuse) return ARGS_TOO_LARGE_AUTOMATIC_REASON;
+  return `${POLICY_FILE_REASON} (${hit.path})`;
 }
 
 /**
@@ -556,8 +578,18 @@ function refuseProfileWrites(
     shell: input.shell,
     home: input.home,
   });
-  // A scan that gave up cannot say the call is a write: it is left as it is
-  if (!hit || hit.capped) return result;
+  // A command too large to read is refused by refuseTooLargeAtAutomatic. An
+  // MCP call whose arguments were not all read is refused here, at Automatic
+  if (!hit || hit.tooLarge) return result;
+  if (hit.capped && !isMcp) return result;
+  if (hit.capped) {
+    return {
+      ...result,
+      policy: "disabled",
+      source: "floor",
+      reason: ARGS_TOO_LARGE_AUTOMATIC_REASON,
+    };
+  }
   return {
     ...result,
     policy: "disabled",
@@ -718,6 +750,15 @@ function applySafetyFloor(
   return { evaluated, floorOn };
 }
 
+/** The person's rules that run for this call, floor rules apart. */
+function personRules(input: EvaluateInput): ParsedRule[] {
+  return input.permissionSources
+    ? Object.entries(input.permissionSources).flatMap(([origin, perms]) =>
+        parsePermissions(perms, origin as RuleSource),
+      )
+    : parsePermissions(input.permissions);
+}
+
 function evaluateRules(input: EvaluateInput): ToolPolicyResult {
   const { tool, toolName, basePolicy, parsedArgs, processedArgs } = input;
 
@@ -827,11 +868,7 @@ function evaluateRules(input: EvaluateInput): ToolPolicyResult {
     }
   }
 
-  const allRules = input.permissionSources
-    ? Object.entries(input.permissionSources).flatMap(([origin, perms]) =>
-        parsePermissions(perms, origin as RuleSource),
-      )
-    : parsePermissions(input.permissions);
+  const allRules = personRules(input);
   // Then only Always rules are read
   const rules = rulesOn
     ? allRules

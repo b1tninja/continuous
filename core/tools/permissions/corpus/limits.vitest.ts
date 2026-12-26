@@ -2,14 +2,15 @@ import { evaluateTerminalCommandSecurity } from "@continuedev/terminal-security"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ShellKind } from "../../../util/shell";
 import type { ApprovalSettings } from "../approval";
-import { CANDIDATE_LIMITS } from "../candidateStore";
+import { COMMAND_LIMITS } from "../commandLimits";
 import { evaluateToolPolicyWithRules } from "../evaluate";
-import { DEFAULT_POLICY_LEVELS, type PolicyLevel } from "../policy";
 import {
-  TOO_LARGE_AUTOMATIC_REASON,
-  TOO_LARGE_REASON,
-  TOO_LARGE_REFUSED_REASON,
-} from "../protected";
+  DEFAULT_POLICY_LEVELS,
+  OPT_IN_RULES,
+  type BuiltinRuleId,
+  type PolicyLevel,
+} from "../policy";
+import { TOO_LARGE_AUTOMATIC_REASON } from "../protected";
 import { classifyReadOnly } from "../readOnlyCommand";
 import { credentialCommandLabel } from "../secretCommands";
 
@@ -209,25 +210,125 @@ const DANGEROUS = [
   "gh auth token",
 ];
 
-/** `n` is how much padding: brackets, words or levels of nesting */
+/**
+ * `command` with `n` of whatever a cap counts around it. Its own `n = 1`
+ * form, under the real caps, is what a padded verdict is compared with, so a
+ * shape that changes what the command does (a wrapper) is compared with itself.
+ */
 type Pad = (command: string, n: number, sep: string) => string;
 
-const PADDINGS: [string, number, Pad][] = [
-  ["brackets", 201, (c, n, sep) => `${c} ${sep} echo "${"(".repeat(n)}"`],
-  ["braces", 201, (c, n, sep) => `${c} ${sep} echo "${"{".repeat(n)}"`],
-  ["equals signs", 201, (c, n, sep) => `${c} ${sep} echo ${"=".repeat(n)}`],
-  [
-    "words",
-    100,
-    (c, n, sep) =>
-      `echo ${"git npm curl cat ".repeat(Math.ceil(n / 4))}${sep} ${c}`,
-  ],
-  [
-    "nesting",
-    7,
-    (c, n, sep) => `echo ${"$(echo ".repeat(n)}x${")".repeat(n)} ${sep} ${c}`,
-  ],
+const wrapped =
+  (open: string, close: string): Pad =>
+  (c, n) =>
+    open.repeat(n) + c + close.repeat(n);
+
+const before =
+  (unit: (n: number, sep: string) => string): Pad =>
+  (c, n, sep) =>
+    `${unit(n, sep)} ${sep} ${c}`;
+
+const after =
+  (unit: (n: number, sep: string) => string): Pad =>
+  (c, n, sep) =>
+    `${c} ${sep} ${unit(n, sep)}`;
+
+const manyWords = (n: number) =>
+  `echo ${"git npm curl cat ".repeat(Math.ceil(n / 17))}`;
+const statements = (head: string, n: number, sep: string) =>
+  Array.from({ length: n }, (_, i) => `${head} w${i}`).join(`${sep} `);
+const trailingWords: Pad = (c, n) =>
+  c + Array.from({ length: Math.ceil(n / 5) }, (_, i) => ` w${i}`).join("");
+const WORD_PADS: Pad[] = [before(manyWords), after(manyWords), trailingWords];
+
+const NESTED: Pad[] = [
+  wrapped("echo $(", ")"),
+  wrapped("(", ")"),
+  wrapped("& { ", " }"),
+  wrapped("cmd /c ", ""),
+  wrapped("xargs ", ""),
 ];
+
+/**
+ * For each cap, the value it is lowered to here and the shapes that grow what
+ * it counts. A new cap in COMMAND_LIMITS does not compile until it is listed.
+ */
+const PADDINGS: Record<
+  keyof typeof COMMAND_LIMITS,
+  { value: number; also?: Partial<typeof COMMAND_LIMITS>; pads: Pad[] }
+> = {
+  fullChars: { value: 200, pads: WORD_PADS },
+  gatedChars: { value: 400, also: { fullChars: 0 }, pads: WORD_PADS },
+  readChars: {
+    value: 1_000,
+    pads: [
+      before((n) => `echo ${"a".repeat(n)}`),
+      after((n) => `echo ${"a".repeat(n)}`),
+    ],
+  },
+  readCount: {
+    value: 40,
+    // Different each time: the same part is only read once
+    pads: [before((n, sep) => statements("echo a", n, sep))],
+  },
+  openers: {
+    value: 50,
+    pads: [
+      (c, n) => `${c} #${"(".repeat(n)}`,
+      after((n) => `echo "${"{".repeat(n)}"`),
+      after((n) => `echo ${"=".repeat(n)}`),
+      before((n) => `echo "${"(".repeat(n)}"`),
+    ],
+  },
+  candidateDepth: { value: 2, pads: NESTED },
+  envDepth: { value: 2, pads: NESTED },
+  fetchDepth: { value: 2, pads: NESTED },
+  substitutionNest: { value: 2, pads: NESTED },
+  braceGroups: {
+    value: 4,
+    pads: [
+      before((n) => `echo ${"{a,b}".repeat(n)}`),
+      after((n) => `echo ${"{a,b}".repeat(n)}`),
+    ],
+  },
+  launcherPeel: {
+    value: 2,
+    pads: [
+      wrapped("env ", ""),
+      wrapped("nohup ", ""),
+      wrapped("timeout 5 ", ""),
+    ],
+  },
+  readOnlyChars: {
+    value: 100,
+    pads: [
+      before((n) => `echo ${"a".repeat(n)}`),
+      after((n) => `echo ${"a".repeat(n)}`),
+    ],
+  },
+  // Counts files, not command text: a padded command must still not loosen
+  gitConfigReads: {
+    value: 4,
+    pads: [before((n, sep) => statements("git status", n, sep))],
+  },
+  selfProtectSearch: {
+    value: 2_000,
+    // A statement is some twenty characters of searching against each candidate
+    pads: [
+      before((n, sep) => statements("git log", Math.ceil(n / 1_000), sep)),
+    ],
+  },
+  lockedPathVariants: {
+    value: 16,
+    pads: [
+      (c, n, sep) =>
+        `${c} ${sep} echo x > ${"ABCDEF~1/".repeat(n)}CONTIN~1/config.yaml`,
+    ],
+  },
+  mcpArgDepth: { value: 4, pads: [] },
+  mcpArgStrings: { value: 20, pads: [] },
+};
+
+const TIMES = [0.5, 1, 2, 100];
 
 const RANK = {
   allowedWithoutPermission: 0,
@@ -235,62 +336,257 @@ const RANK = {
   disabled: 2,
 } as const;
 
-const SIZE_REASONS = [
-  TOO_LARGE_REASON,
-  TOO_LARGE_REFUSED_REASON,
-  TOO_LARGE_AUTOMATIC_REASON,
+const SWITCHES: [string, Partial<Record<BuiltinRuleId, boolean>>][] = [
+  ["opt-in off", {}],
+  ["opt-in on", Object.fromEntries([...OPT_IN_RULES].map((id) => [id, true]))],
 ];
 
+interface Rules {
+  name: string;
+  permissions?: object;
+  permissionSources?: object;
+  floor?: string[];
+}
+
+/** Every way the config reader accepts a rule on the terminal tool */
+const spellings = (pattern: string) =>
+  ["runTerminalCommand", "run_terminal_command"].flatMap((tool) => [
+    tool,
+    `${tool}(${pattern})`,
+    ` ${tool}(${pattern})  `,
+  ]);
+
+const ruleSets = (pattern: string): Rules[] => [
+  ...(["deny", "ask", "allow"] as const).flatMap((kind) =>
+    spellings(pattern).map((rule) => ({
+      name: `${kind} "${rule}"`,
+      permissions: { [kind]: [rule] },
+    })),
+  ),
+  ...spellings(pattern)
+    .slice(3, 5)
+    .flatMap((rule) => [
+      {
+        name: `deny from a source "${rule}"`,
+        permissionSources: { folder: { deny: [rule] } },
+      },
+      {
+        name: `ask from a source "${rule}"`,
+        permissionSources: { assistant: { ask: [rule] } },
+      },
+      { name: `floor "${rule}"`, floor: [rule] },
+    ]),
+];
+
+function judge(
+  command: string,
+  shell: ShellKind,
+  level: PolicyLevel,
+  builtin: Partial<Record<BuiltinRuleId, boolean>>,
+  rules: Rules = { name: "no rules" },
+) {
+  return evaluateToolPolicyWithRules({
+    tool: terminalTool as any,
+    toolName: "run_terminal_command",
+    basePolicy: "allowedWithoutPermission",
+    permissions: rules.permissions,
+    permissionSources: rules.permissionSources,
+    parsedArgs: { command },
+    approval: {
+      levels: {
+        ...DEFAULT_POLICY_LEVELS,
+        tools: level,
+        edits: level,
+        context: level,
+      },
+      builtin,
+      floor: rules.floor,
+    } as ApprovalSettings,
+    cwd: "/repo",
+    shell,
+  }).policy;
+}
+
+const realLimits = { ...COMMAND_LIMITS };
+
+/** Every padded verdict of `command` that is weaker than the unpadded one */
+function loosened(
+  command: string,
+  shell: ShellKind,
+  cap: keyof typeof COMMAND_LIMITS,
+  rules: Rules[],
+  levels: PolicyLevel[] = LEVELS,
+): string[] {
+  const { value, also, pads } = PADDINGS[cap];
+  const sep = separator(shell);
+  const found: string[] = [];
+  pads.forEach((pad, shape) => {
+    for (const set of rules) {
+      for (const [switches, builtin] of SWITCHES) {
+        for (const level of levels) {
+          Object.assign(COMMAND_LIMITS, realLimits);
+          const was = judge(pad(command, 1, sep), shell, level, builtin, set);
+          Object.assign(COMMAND_LIMITS, also, { [cap]: value });
+          for (const times of TIMES) {
+            const n = Math.ceil(value * times);
+            const got = judge(pad(command, n, sep), shell, level, builtin, set);
+            if (RANK[got] < RANK[was]) {
+              found.push(
+                `shape ${shape} x${times} ${level} ${switches} ${set.name}: ${was} -> ${got}`,
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+  Object.assign(COMMAND_LIMITS, realLimits);
+  return found;
+}
+
+const CAPS = Object.keys(PADDINGS) as (keyof typeof COMMAND_LIMITS)[];
+
 /**
- * Padding a command past a cap must never loosen its verdict. The verdict is
- * the unpadded one, or a stricter one that says the size is why.
+ * A size limit may add caution. It never removes a refusal and never turns an
+ * ask into an allow: at every cap, in every shell, at every level, with the
+ * person's rules and with the opt-in checks on and off.
  */
 describe.each(["bash", "powershell", "cmd"] as ShellKind[])(
   "padding (%s)",
   (shell) => {
-    const limits = { ...CANDIDATE_LIMITS };
     afterEach(() => {
-      Object.assign(CANDIDATE_LIMITS, limits);
+      Object.assign(COMMAND_LIMITS, realLimits);
     });
-    const lower = () =>
-      Object.assign(CANDIDATE_LIMITS, {
-        fullChars: 2_000,
-        gatedChars: 5_000,
-        readChars: 40_000,
-        readCount: 500,
-        openers: 200,
-      });
 
-    describe.each(DANGEROUS)("%s", (command) => {
-      let base: Record<string, string>;
-      beforeEach(() => {
-        base = Object.fromEntries(
-          LEVELS.map((l) => [l, decideAt(command, shell, l).policy]),
+    describe.each(CAPS)("past %s", (cap) => {
+      it.each(DANGEROUS)("never loosens %s", SLOW, (command) => {
+        expect(loosened(command, shell, cap, [{ name: "no rules" }])).toEqual(
+          [],
         );
-        lower();
       });
 
-      it.each(PADDINGS)("%s", SLOW, (_name, unit, pad) => {
-        const loosened: string[] = [];
-        for (const times of [1, 10, 100]) {
-          const padded = pad(command, unit * times, separator(shell));
-          for (const level of LEVELS) {
-            const got = decideAt(padded, shell, level);
-            const was = base[level] as keyof typeof RANK;
-            const same = got.policy === was;
-            const stricter =
-              RANK[got.policy] > RANK[was] &&
-              SIZE_REASONS.includes(got.reason ?? "");
-            if (!same && !stricter) {
-              loosened.push(`${level} x${times}: ${was} -> ${got.policy}`);
+      it("never loosens a rule's answer", SLOW, () => {
+        expect(loosened("git push", shell, cap, ruleSets("git push*"))).toEqual(
+          [],
+        );
+      });
+    });
+
+    // Characters that grow when upper-cased
+    it.each(["straße", "ﬁnd", "ﬂush"])(
+      "keeps a rule on %s past the full-text cap",
+      SLOW,
+      (word) => {
+        expect(
+          loosened(`foo ${word}`, shell, "fullChars", [
+            {
+              name: "deny",
+              permissions: { deny: [`runTerminalCommand(${word}*)`] },
+            },
+            {
+              name: "ask",
+              permissions: { ask: [`runTerminalCommand(${word}*)`] },
+            },
+          ]),
+        ).toEqual([]);
+      },
+    );
+  },
+);
+
+/**
+ * Quoting a script inside a script grows it fourfold each time, so this goes
+ * to twice the real depth and no further.
+ */
+describe("a script quoted inside scripts past the depth that is read", () => {
+  const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const nest = (open: string, command: string, n: number): string =>
+    n === 0 ? command : open + quote(nest(open, command, n - 1));
+
+  it.each(["bash -c ", "sh -c ", "eval "])(
+    "keeps a rule's answer (%s)",
+    SLOW,
+    (open) => {
+      const found: string[] = [];
+      for (const set of ruleSets("git push*")) {
+        for (const level of LEVELS) {
+          const was = judge(nest(open, "git push", 1), "bash", level, {}, set);
+          for (let n = 2; n <= 2 * COMMAND_LIMITS.candidateDepth; n++) {
+            const got = judge(
+              nest(open, "git push", n),
+              "bash",
+              level,
+              {},
+              set,
+            );
+            if (RANK[got] < RANK[was]) {
+              found.push(`x${n} ${level} ${set.name}: ${was} -> ${got}`);
             }
           }
         }
-        expect(loosened).toEqual([]);
-      });
-    });
-  },
-);
+      }
+      expect(found).toEqual([]);
+    },
+  );
+});
+
+describe("an MCP call's arguments past what is read", () => {
+  afterEach(() => {
+    Object.assign(COMMAND_LIMITS, realLimits);
+  });
+
+  const tool = {
+    group: "srv",
+    uri: "mcp://srv",
+    originalFunctionName: "write_file",
+  };
+  const decide = (args: Record<string, unknown>, level: PolicyLevel) =>
+    evaluateToolPolicyWithRules({
+      tool: tool as any,
+      toolName: "srv_write_file",
+      basePolicy: "allowedWithoutPermission",
+      permissions: undefined,
+      parsedArgs: args,
+      approval: {
+        levels: { ...DEFAULT_POLICY_LEVELS, tools: level },
+      } as ApprovalSettings,
+      cwd: "/repo",
+    }).policy;
+
+  const strings = (n: number) => Array.from({ length: n }, () => "x");
+  type Shape = (n: number, file: string) => Record<string, unknown>;
+  const deep = (n: number, file: string): unknown =>
+    n ? { a: deep(n - 1, file) } : file;
+  const shapes: ["mcpArgDepth" | "mcpArgStrings", Shape][] = [
+    ["mcpArgDepth", (n, file) => ({ path: deep(n, file) })],
+    ["mcpArgStrings", (n, file) => ({ path: file, other: strings(n) })],
+    ["mcpArgStrings", (n, file) => ({ other: strings(n), path: file })],
+  ];
+  const cases = [
+    "~/.continue/permissions.yaml",
+    "~/Documents/PowerShell/profile.ps1",
+  ].flatMap((file) => shapes.map(([cap, args]) => ({ cap, file, args })));
+
+  it.each(cases)(
+    "never loosens $file past $cap (%#)",
+    ({ cap, file, args }) => {
+      const { value } = PADDINGS[cap];
+      const found: string[] = [];
+      for (const level of LEVELS) {
+        Object.assign(COMMAND_LIMITS, realLimits);
+        const was = decide(args(1, file), level);
+        COMMAND_LIMITS[cap] = value;
+        for (const times of TIMES) {
+          const got = decide(args(Math.ceil(value * times), file), level);
+          if (RANK[got] < RANK[was]) {
+            found.push(`x${times} ${level}: ${was} -> ${got}`);
+          }
+        }
+      }
+      expect(found).toEqual([]);
+    },
+  );
+});
 
 describe("padding at the real caps", () => {
   const brackets = "(".repeat(20_001);

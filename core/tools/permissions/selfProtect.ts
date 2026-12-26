@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import * as os from "node:os";
 import type { ShellKind } from "../../util/shell";
 import {
@@ -46,7 +47,10 @@ import { classifyReadOnly } from "./readOnlyCommand";
 export interface PolicyFileHit {
   /** The path as it was matched, for the message. */
   path: string;
-  /** The scan gave up (too large or too deep): the call asks, and is not refused. */
+  /**
+   * The scan gave up (too large or too deep): the call asks. It is refused at
+   * Automatic, where nobody can be asked (evaluate.ts).
+   */
   capped?: boolean;
   /** The command is past what is checked (candidateStore.ts). */
   tooLarge?: boolean;
@@ -108,9 +112,6 @@ function policyPathHit(
 }
 
 const NO_READERS: ReadonlySet<string> = new Set();
-
-/** Characters of searching spent telling which candidates only read. */
-const MAX_SEARCH = 2_000_000_000;
 
 /**
  * Programs that only print or test a file. `$PROFILE` keeps the parser from
@@ -205,7 +206,7 @@ function terminalHit(
   // Past this much searching every candidate is taken as a write
   const searched = readingLow.join("\u0001");
   const considered =
-    searched.length * list.length > MAX_SEARCH
+    searched.length * list.length > COMMAND_LIMITS.selfProtectSearch
       ? list
       : list.filter((c) => {
           const low = c.toLowerCase();
@@ -362,9 +363,6 @@ function besideReads(
   return { command: kept.join("\n"), redirects };
 }
 
-const MCP_MAX_DEPTH = 12;
-const MCP_MAX_STRINGS = 2000;
-
 /**
  * Every string in an MCP call's arguments, keys included. `capped` is set when
  * the tree is deeper or larger than the scan reads, which cannot be vouched for.
@@ -376,10 +374,10 @@ function stringArgs(root: unknown): { strings: string[]; capped: boolean } {
   while (stack.length > 0) {
     const [value, depth] = stack.pop()!;
     if (typeof value === "string") {
-      if (strings.length >= MCP_MAX_STRINGS) capped = true;
+      if (strings.length >= COMMAND_LIMITS.mcpArgStrings) capped = true;
       else strings.push(value);
     } else if (value && typeof value === "object") {
-      if (depth >= MCP_MAX_DEPTH) {
+      if (depth >= COMMAND_LIMITS.mcpArgDepth) {
         capped = true;
         continue;
       }

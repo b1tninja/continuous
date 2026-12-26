@@ -246,10 +246,13 @@ function matchesEffectRule(pattern: string, candidates: string[]): boolean {
 function gateOf(pattern: string): SuffixGate {
   if (isDestinationPattern(pattern)) return programGate(readsDestinations);
   if (pattern.startsWith(EFFECT_PREFIX)) return programGate(hasCommandSpec);
-  // Upper case, as a case-insensitive expression compares
-  const prefix = /^[^*?]*/.exec(pattern)![0].toUpperCase();
-  if (prefix) {
-    return (start) => start.startOfText(prefix.length).toUpperCase() === prefix;
+  const literal = /^[^*?]*/.exec(pattern)![0];
+  if (literal) {
+    // Upper case, as a case-insensitive expression compares. As many characters
+    // as the rule has are taken before folding: `ß` folds to two
+    const folded = literal.toUpperCase();
+    return (start) =>
+      start.startOfText(literal.length).toUpperCase() === folded;
   }
   if (pattern.startsWith("?")) return () => true;
   return (start) =>

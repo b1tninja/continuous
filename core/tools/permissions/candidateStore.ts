@@ -11,18 +11,7 @@
  * What still does not fit is `tooLarge`, and the check then asks the person.
  */
 
-/** Limits on the text written out. Tests lower them to compare the two readings. */
-export const CANDIDATE_LIMITS = {
-  /** Every suffix is written out while they all fit in this many characters */
-  fullChars: 400_000,
-  /** Past that, the suffixes a check asks for must fit in this many */
-  gatedChars: 1_000_000,
-  /** Commands, parts and nested scripts read, in characters and in number */
-  readChars: 8_000_000,
-  readCount: 100_000,
-  /** Brackets, or `=` in one unbroken word: see `tooNestedToRead` */
-  openers: 20_000,
-};
+import { COMMAND_LIMITS } from "./commandLimits";
 
 let passedSize = false;
 
@@ -51,9 +40,9 @@ export function tooNestedToRead(command: string): boolean {
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
     if (c === "(" || c === "{") {
-      if (++brackets > CANDIDATE_LIMITS.openers) return true;
+      if (++brackets > COMMAND_LIMITS.openers) return true;
     } else if (c === "=") {
-      if (++equals > CANDIDATE_LIMITS.openers) return true;
+      if (++equals > COMMAND_LIMITS.openers) return true;
     } else if (c === " " || c === "\n" || c === "\t") {
       equals = 0;
     }
@@ -149,7 +138,7 @@ export function writeCandidates(
 ): WrittenCandidates {
   let all = 0;
   for (const e of entries) if (typeof e !== "string") all += lengthOf(e);
-  const whole = all <= CANDIDATE_LIMITS.fullChars;
+  const whole = all <= COMMAND_LIMITS.fullChars;
   const out = new Set<string>();
   const heads = new Set<string>();
   let written = 0;
@@ -166,7 +155,7 @@ export function writeCandidates(
       !gate(startOf(e))
     ) {
       heads.add(e.head);
-    } else if (written + lengthOf(e) > CANDIDATE_LIMITS.gatedChars) {
+    } else if (written + lengthOf(e) > COMMAND_LIMITS.gatedChars) {
       tooLarge = true;
       heads.add(e.head);
     } else {

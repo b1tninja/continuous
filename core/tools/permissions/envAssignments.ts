@@ -1,3 +1,4 @@
+import { COMMAND_LIMITS } from "./commandLimits";
 import type { ShellKind } from "../../util/shell";
 import { parseCommand } from "./command";
 import { grammarsToRead } from "./candidates";
@@ -37,7 +38,6 @@ export interface EnvAssignment {
   how: "prefix" | "env" | "sudo" | "export" | "powershell" | "cmd";
 }
 
-const MAX_DEPTH = 4;
 const ASSIGN_WORD = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?(\+?)=([\s\S]*)$/;
 const DECLARERS = new Set([
   "export",
@@ -274,7 +274,7 @@ function posixPart(
       // `IFS= read -r line` sets it for the builtin that reads, not for a program
       if (name === "read") dropIfs(out, start);
       const nested = nestedScript(name, words.slice(i + 1));
-      if (nested && depth < MAX_DEPTH) {
+      if (nested && depth < COMMAND_LIMITS.envDepth) {
         scanText(nested.script, out, depth + 1, nested.shell);
       }
       return;
@@ -320,7 +320,7 @@ function cmdPart(part: string, out: Sink, depth: number): void {
     if (rest[0]) out.push({ name: rest[0], value: rest[1] ?? "", how: "cmd" });
   }
   const nested = nestedScript(commandName(words[0] ?? ""), words.slice(1));
-  if (nested && depth < MAX_DEPTH)
+  if (nested && depth < COMMAND_LIMITS.envDepth)
     scanText(nested.script, out, depth + 1, nested.shell);
 }
 
@@ -347,11 +347,11 @@ function scanText(
       if (g === "powershell") {
         const [first, ...rest] = splitRawWords(part);
         const nested = nestedScript(commandName(dequote(first ?? "")), rest);
-        if (nested && depth < MAX_DEPTH)
+        if (nested && depth < COMMAND_LIMITS.envDepth)
           scanText(nested.script, out, depth + 1, nested.shell);
       }
     }
-    if (depth < MAX_DEPTH && g !== "cmd" && g !== "powershell") {
+    if (depth < COMMAND_LIMITS.envDepth && g !== "cmd" && g !== "powershell") {
       for (const sub of scanSubstitutions(command, g).subs)
         scanText(sub, out, depth + 1, g);
     }
