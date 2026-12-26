@@ -188,22 +188,17 @@ function stopPosixTree(
   });
 }
 
-/** Whether a process has this id; an ended child of ours does not count. */
-function pidExists(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-}
-
 function stopWindowsTree(
   child: ChildProcess,
   closed: () => boolean,
+  startedAfter: number,
 ): Promise<StopOutcome> {
   return new Promise((resolve) => {
     const root = child.pid!;
+    const stopAt = Date.now();
+    const endShell = () => {
+      if (!hasExited(child)) child.kill("SIGTERM");
+    };
     // Set once the tree is known to be ended; the pipes then confirm it
     let ended = false;
     let walking = false;
@@ -228,15 +223,15 @@ function stopWindowsTree(
       if (ended && hasExited(child) && closed()) done(true);
     }, POLL_MS);
     const walk = async () => {
-      if (walking || settled) return;
+      if (walking) return;
+      // Too late to look for the rest, but never too late to end the shell
+      if (settled) return endShell();
       walking = true;
       clearTimeout(timer);
       timer = setTimeout(() => done(false), WALK_WAIT_MS);
       const outcome = await endWindowsTree(
-        root,
-        () => {
-          if (!hasExited(child)) child.kill("SIGTERM");
-        },
+        { pid: root, startedAfter, stopAt },
+        endShell,
         Date.now() + WALK_WAIT_MS - 1000,
       );
       survivors = outcome.survivors;
@@ -251,8 +246,9 @@ function stopWindowsTree(
     });
     killer.on("error", () => void walk());
     killer.on("exit", (code) => {
-      // taskkill also fails for a command that ended by itself meanwhile
-      if (code === 0 || hasExited(child) || !pidExists(root)) ended = true;
+      // A failure can leave part of the tree running, also when the shell is
+      // gone: only a listing can say that nothing is left
+      if (code === 0) ended = true;
       else void walk();
     });
   });
@@ -262,18 +258,22 @@ function stopWindowsTree(
  * Ends the command's processes and says whether they are known to be gone.
  * For WSL and a container only the client on this side can be signalled, so
  * their end is never confirmed. The caller must not pass a command whose
- * shell has already exited.
+ * shell has already exited. `startedAfter` is a time (ms since 1970) the
+ * command was not yet running at: Windows needs it to tell the command's
+ * processes from older ones that carry a reused id.
  */
 export async function stopCommandTree(
   child: ChildProcess,
   kind: CommandPlace["kind"] = "local",
+  startedAfter = 0,
 ): Promise<StopOutcome> {
   if (!child.pid) return { confirmed: false, survivors: [] };
   let isClosed = false;
   child.once("close", () => (isClosed = true));
-  const stopTree =
-    process.platform === "win32" ? stopWindowsTree : stopPosixTree;
-  const outcome = await stopTree(child, () => isClosed);
+  const closed = () => isClosed;
+  const outcome = await (process.platform === "win32"
+    ? stopWindowsTree(child, closed, startedAfter)
+    : stopPosixTree(child, closed));
   return kind === "local" ? outcome : { confirmed: false, survivors: [] };
 }
 
@@ -291,7 +291,7 @@ function howToEnd(place: CommandPlace, outcome: StopOutcome): string {
     return "Its processes in WSL may still be running. Find them with `ps -ef` and end them with `kill <pid>`.";
   }
   if (orphanedFrom !== undefined) {
-    return `Its shell (pid ${orphanedFrom}) was ended, but what it had started could not be listed and may still run. Those processes still name ${orphanedFrom} as their parent: find them with \`Get-CimInstance Win32_Process -Filter "ParentProcessId=${orphanedFrom}"\` (if that fails too, look through \`Get-Process\`) and end each with \`Stop-Process -Id <pid>\`.`;
+    return `Its shell (pid ${orphanedFrom}) was ended, but what it had started could not be listed and may still run. Those processes still name ${orphanedFrom} as their parent: find them with \`Get-CimInstance Win32_Process -Filter "ParentProcessId=${orphanedFrom}"\` (if that fails, look through \`Get-Process\`) and end each with \`Stop-Process -Id <pid>\`.`;
   }
   const [list, end] =
     process.platform === "win32"

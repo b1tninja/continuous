@@ -6,7 +6,7 @@ import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { stopCommandTree, stoppedResult } from "./stopCommand.js";
-import { addDescendants } from "./windowsProcessTree.js";
+import { addDescendants, LIST_COMMAND } from "./windowsProcessTree.js";
 
 /** Stop on Windows when `taskkill` does not do its part. */
 
@@ -27,7 +27,7 @@ vi.mock("child_process", async (importOriginal) => {
     if (command === "taskkill" && fake.taskkillFailsAfter !== undefined) {
       return failing(fake.taskkillFailsAfter);
     }
-    if (fake.listingFails && args?.join(" ").includes("Win32_Process")) {
+    if (fake.listingFails && args?.includes(LIST_COMMAND)) {
       return failing(0);
     }
     return actual.spawn(command, args, options);
@@ -71,14 +71,17 @@ const start = (script: string): ChildProcess => {
   return child;
 };
 
-/** A process with a child of its own that holds none of its pipes. */
-const startTree = async () => {
+/**
+ * A process with a child of its own that holds none of its pipes. With
+ * `lifetime` the process ends by itself after that long and the child stays.
+ */
+const startTree = async (lifetime = 120000) => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "cn-winstop-"));
   const file = path.join(dir, "child.pid");
   const child = start(
     `const c = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { stdio: "ignore" });
 require("fs").writeFileSync(${JSON.stringify(file)}, String(c.pid));
-setTimeout(() => {}, 120000);`,
+setTimeout(() => {}, ${lifetime});`,
   );
   const since = Date.now();
   while (!fs.existsSync(file) || !fs.readFileSync(file, "utf8")) {
@@ -93,13 +96,13 @@ setTimeout(() => {}, 120000);`,
 describe.skipIf(process.platform !== "win32")("Stop on Windows", () => {
   it("confirms a command that ended by itself while taskkill was failing", async () => {
     fake.taskkillFailsAfter = 1500;
+    const startedAfter = Date.now();
     const child = start("setTimeout(() => {}, 300)");
-    const since = Date.now();
 
-    const outcome = await stopCommandTree(child);
+    // Confirmed by a listing that finds nothing left, not by a time limit
+    const outcome = await stopCommandTree(child, "local", startedAfter);
 
     expect(outcome).toEqual({ confirmed: true, survivors: [] });
-    expect(Date.now() - since).toBeLessThan(4500);
   }, 60000);
 
   it("ends what the command started when taskkill fails", async () => {
@@ -110,6 +113,17 @@ describe.skipIf(process.platform !== "win32")("Stop on Windows", () => {
 
     expect(alive(grandchild)).toBe(false);
     expect(outcome.confirmed).toBe(true);
+  }, 60000);
+
+  it("ends what a command left behind when it ended by itself and taskkill failed", async () => {
+    const startedAfter = Date.now();
+    const { child, grandchild } = await startTree(1500);
+    fake.taskkillFailsAfter = 2500;
+
+    const outcome = await stopCommandTree(child, "local", startedAfter);
+
+    expect(alive(grandchild)).toBe(false);
+    expect(outcome).toEqual({ confirmed: true, survivors: [] });
   }, 60000);
 
   it("says where to look when the processes cannot be listed either", async () => {
@@ -127,14 +141,58 @@ describe.skipIf(process.platform !== "win32")("Stop on Windows", () => {
 });
 
 describe("the Windows tree walk", () => {
-  it("does not take an older process for a child of a reused id", () => {
-    const tracked = new Map([[10, 0]]);
-    addDescendants(tracked, [
-      { pid: 10, ppid: 1, created: 500 },
-      { pid: 11, ppid: 10, created: 400 },
-      { pid: 12, ppid: 10, created: 600 },
-      { pid: 13, ppid: 12, created: 700 },
-    ]);
-    expect([...tracked.keys()]).toEqual([10, 12, 13]);
+  const root = { pid: 10, startedAfter: 5000, stopAt: 9000 };
+  const walk = (rows: [number, number, number][], tracked = new Map()) => {
+    addDescendants(
+      tracked,
+      rows.map(([pid, ppid, created]) => ({ pid, ppid, created })),
+      root,
+    );
+    return [...tracked.keys()].sort((a, b) => a - b);
+  };
+
+  it("follows the shell's children and theirs", () => {
+    expect(
+      walk([
+        [10, 1, 5500],
+        [12, 10, 6000],
+        [13, 12, 7000],
+        [14, 99, 7000],
+      ]),
+    ).toEqual([10, 12, 13]);
+  });
+
+  it("does not take what an earlier holder of the shell's id started", () => {
+    // The shell is gone from the list; 11 has named id 10 as parent for days
+    expect(
+      walk([
+        [11, 10, 100],
+        [12, 10, 6000],
+      ]),
+    ).toEqual([12]);
+  });
+
+  it("does not take a later holder of the shell's id, or what that one starts", () => {
+    expect(
+      walk([
+        [10, 1, 9500],
+        [11, 10, 9600],
+        [12, 10, 6000],
+      ]),
+    ).toEqual([12]);
+  });
+
+  it("does not take what a later holder of a child's id starts", () => {
+    const tracked = new Map([[12, 6000]]);
+    expect(
+      walk(
+        [
+          [12, 1, 9700],
+          [13, 12, 9800],
+          [14, 12, 6500],
+        ],
+        tracked,
+      ),
+    ).toEqual([12, 14]);
   });
 });

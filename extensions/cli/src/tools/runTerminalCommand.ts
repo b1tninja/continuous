@@ -262,6 +262,7 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
     // Same start as the core implementation. A shell that cannot start is
     // reported as its "error" event was
     let child: Awaited<ReturnType<typeof startCommand>>;
+    const startedAfter = Date.now();
     try {
       child = await startCommand(
         command,
@@ -333,13 +334,15 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
         backgroundSignalManager.off("backgroundRequested", moveToBackground);
         noteBashEnd(context?.toolCallId, { signal: "SIGTERM" });
         // Output keeps being collected until the processes are gone
-        void stopCommandTree(child, place.kind).then((outcome) => {
-          isResolved = true;
-          releaseOutput();
-          if (!outcome.confirmed) child.unref?.();
-          const output = stdout + (stderr ? `\nStderr: ${stderr}` : "");
-          resolve(stoppedResult(limited(output), outcome, place));
-        });
+        void stopCommandTree(child, place.kind, startedAfter).then(
+          (outcome) => {
+            isResolved = true;
+            releaseOutput();
+            if (!outcome.confirmed) child.unref?.();
+            const output = stdout + (stderr ? `\nStderr: ${stderr}` : "");
+            resolve(stoppedResult(limited(output), outcome, place));
+          },
+        );
       };
 
       const moveToBackground = () => {
@@ -372,6 +375,8 @@ IMPORTANT: To edit files, use Edit/MultiEdit tools instead of bash commands (sed
 
         // It is the person's background job now: Stop leaves it running
         abortSignal?.removeEventListener("abort", onStop);
+        // An earlier refusal no longer holds
+        jobLimitNote = "";
         const outputSoFar = limited(stdout);
         resolve(
           `Command moved to background. Job ID: ${job.id}\nOutput so far:\n${outputSoFar}\nUse CheckBackgroundJob("${job.id}") to check status.`,
