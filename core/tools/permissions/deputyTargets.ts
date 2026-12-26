@@ -1,4 +1,9 @@
-import { keyIsPathBySchema, propertySchema } from "./mcpPathSchema";
+import { COMMAND_LIMITS } from "./commandLimits";
+import {
+  itemsSchema,
+  keyIsPathBySchema,
+  propertySchema,
+} from "./mcpPathSchema";
 import { fileToolTarget } from "./protectedCall";
 
 /**
@@ -10,7 +15,7 @@ import { fileToolTarget } from "./protectedCall";
  *   part before the first wildcard.
  * - An MCP tool: every string argument whose name says it is a path (`path`,
  *   `file_path`, `directory`, `uri`, `destination`...) and the strings in an
- *   array under such a name, and any string the tool's own JSON schema
+ *   array under such a name (at any nesting), and any string the tool's own JSON schema
  *   calls a path (`format: uri`, a path in its description). The tool's own
  *   `readonly` hint does not matter: a read is as much a leak as a write is
  *   a change. An argument with another name and no such schema evidence is
@@ -42,35 +47,67 @@ function pathLike(value: string): boolean {
   return !/^[a-z][a-z0-9+.-]+:\/\//i.test(value) || /^file:/i.test(value);
 }
 
-function pushIfPath(out: string[], v: unknown) {
-  if (typeof v === "string" && pathLike(v)) out.push(v);
+/** What `mcpPaths` read, and what it had to leave unread. */
+interface McpPaths {
+  paths: string[];
+  /** Set when part of the arguments was not examined: what, in words */
+  unexamined?: string;
 }
 
 /**
  * The path arguments of an MCP call: a string under a path-like name or one
  * the tool's schema calls a path (mcpPathSchema.ts), and the strings of an
- * array under such a name.
+ * array under such a name, however deeply the arrays and objects are nested.
+ *
+ * Every value is visited. The only bounds are on total work
+ * (`COMMAND_LIMITS.mcpArgNodes` values, `mcpArgPaths` different paths), and a
+ * call past either is reported as `unexamined`, which deputyCall.ts treats as
+ * it treats a path outside the workspace. Nothing is skipped without saying so.
  */
 function mcpPaths(
   args: Record<string, unknown>,
   schema?: Record<string, unknown>,
-): string[] {
-  const out: string[] = [];
-  const stack: [unknown, unknown, number][] = [[args, schema, 0]];
-  while (stack.length > 0 && out.length < 64) {
-    const [value, node, depth] = stack.pop()!;
-    if (!value || typeof value !== "object" || depth > 4) continue;
-    for (const [key, v] of Object.entries(value)) {
-      const named = PATH_KEY.test(key) || keyIsPathBySchema(node, key);
-      if (named && typeof v === "string") pushIfPath(out, v);
-      else if (named && Array.isArray(v)) {
-        for (const item of v) pushIfPath(out, item);
-      } else if (v && typeof v === "object") {
-        stack.push([v, propertySchema(node, key), depth + 1]);
+): McpPaths {
+  const paths = new Set<string>();
+  let visited = 0;
+  let unexamined: string | undefined;
+  // [an object or array, its schema, whether its own strings are under a path name]
+  const stack: [object, unknown, boolean][] = [[args, schema, false]];
+  const visit = (v: unknown, node: unknown, named: boolean): boolean => {
+    if (++visited > COMMAND_LIMITS.mcpArgNodes) {
+      unexamined = `more than ${COMMAND_LIMITS.mcpArgNodes} values`;
+      return false;
+    }
+    if (typeof v === "string") {
+      if (!named || !pathLike(v) || paths.has(v)) return true;
+      if (paths.size >= COMMAND_LIMITS.mcpArgPaths) {
+        unexamined = `more than ${COMMAND_LIMITS.mcpArgPaths} different paths`;
+        return false;
       }
+      paths.add(v);
+    } else if (v && typeof v === "object") {
+      stack.push([v, node, named]);
+    }
+    return true;
+  };
+  while (stack.length > 0 && !unexamined) {
+    const [value, node, named] = stack.pop()!;
+    if (Array.isArray(value)) {
+      // The strings of an array under a path name are paths, at any nesting.
+      const items = itemsSchema(node);
+      for (let i = 0; i < value.length; i++) {
+        if (!visit(value[i], items, named)) break;
+      }
+      continue;
+    }
+    for (const key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+      const isPath = PATH_KEY.test(key) || keyIsPathBySchema(node, key);
+      const v = (value as Record<string, unknown>)[key];
+      if (!visit(v, propertySchema(node, key), isPath)) break;
     }
   }
-  return out;
+  return { paths: [...paths], unexamined };
 }
 
 export interface DeputyTargets {
@@ -79,6 +116,11 @@ export interface DeputyTargets {
   single: boolean;
   /** The tool names no path itself (read_currently_open_file). */
   fromResolved?: boolean;
+  /**
+   * Part of an MCP call's arguments was not examined, and this says what. It
+   * may name any path, so the call is judged as one that leaves the workspace.
+   */
+  unexamined?: string;
 }
 
 export function deputyTargets(
@@ -87,7 +129,7 @@ export function deputyTargets(
   isMcp: boolean,
   schema?: Record<string, unknown>,
 ): DeputyTargets | undefined {
-  if (isMcp) return { paths: mcpPaths(parsedArgs, schema), single: false };
+  if (isMcp) return { ...mcpPaths(parsedArgs, schema), single: false };
   const target = fileToolTarget(toolName, parsedArgs);
   if (target) {
     return target.path

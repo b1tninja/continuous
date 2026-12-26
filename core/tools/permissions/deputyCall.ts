@@ -109,5 +109,23 @@ export function deputyCallHit(
     }
     return { kind: hit.kind, path: hit.path };
   }
+  // What was not examined may name any of these places, so it is a hit while
+  // any of their checks is on. It comes after the paths that were read: a
+  // path that can be named is the better thing to tell the person.
+  if (targets.unexamined && DEPUTY_RULES.some(on)) {
+    return { kind: "file-deputy", path: unexaminedText(targets.unexamined) };
+  }
   return undefined;
+}
+
+const DEPUTY_RULES: BuiltinRuleId[] = [
+  "ask-outside-paths",
+  "protect-network-paths",
+  "ask-odd-paths",
+  "protect-policy-files",
+];
+
+/** The hit's text for arguments past what is read; `what` names the bound passed. */
+export function unexaminedText(what: string): string {
+  return `arguments that were not all examined (the call holds ${what}), which may name a path outside the workspace`;
 }

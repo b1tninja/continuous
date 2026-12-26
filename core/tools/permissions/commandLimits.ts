@@ -39,4 +39,8 @@ export const COMMAND_LIMITS = {
   mcpArgDepth: 12,
   /** Strings in an MCP call's arguments */
   mcpArgStrings: 2_000,
+  /** Values (strings, numbers, objects, arrays) of an MCP call's arguments read for paths */
+  mcpArgNodes: 1_000_000,
+  /** Different paths in an MCP call's arguments judged */
+  mcpArgPaths: 2_000,
 };

@@ -324,8 +324,12 @@ const PADDINGS: Record<
         `${c} ${sep} echo x > ${"ABCDEF~1/".repeat(n)}CONTIN~1/config.yaml`,
     ],
   },
+  // These four count an MCP call's arguments, which no command text grows:
+  // their padding is MCP_SHAPES below.
   mcpArgDepth: { value: 4, pads: [] },
   mcpArgStrings: { value: 20, pads: [] },
+  mcpArgNodes: { value: 40, pads: [] },
+  mcpArgPaths: { value: 8, pads: [] },
 };
 
 const TIMES = [0.5, 1, 2, 100];
@@ -554,18 +558,40 @@ describe("an MCP call's arguments past what is read", () => {
     }).policy;
 
   const strings = (n: number) => Array.from({ length: n }, () => "x");
+  const inside = (n: number) => Array.from({ length: n }, (_, i) => `src/${i}`);
   type Shape = (n: number, file: string) => Record<string, unknown>;
   const deep = (n: number, file: string): unknown =>
     n ? { a: deep(n - 1, file) } : file;
-  const shapes: ["mcpArgDepth" | "mcpArgStrings", Shape][] = [
+  const under = (n: number, leaf: unknown): Record<string, unknown> =>
+    n ? { a: under(n - 1, leaf) } : (leaf as Record<string, unknown>);
+  const boxed = (n: number, leaf: unknown): unknown =>
+    n ? [boxed(n - 1, leaf)] : leaf;
+  type McpCap = "mcpArgDepth" | "mcpArgStrings" | "mcpArgNodes" | "mcpArgPaths";
+  /** For each cap, the argument shapes that grow what it counts around `file` */
+  const MCP_SHAPES: [McpCap, Shape][] = [
     ["mcpArgDepth", (n, file) => ({ path: deep(n, file) })],
+    ["mcpArgDepth", (n, file) => under(n, { path: file })],
+    ["mcpArgDepth", (n, file) => ({ paths: boxed(n, [file]) })],
+    ["mcpArgDepth", (n, file) => ({ items: boxed(n, { path: file }) })],
     ["mcpArgStrings", (n, file) => ({ path: file, other: strings(n) })],
     ["mcpArgStrings", (n, file) => ({ other: strings(n), path: file })],
+    ["mcpArgStrings", (n, file) => ({ paths: [...inside(n), file] })],
+    ["mcpArgStrings", (n, file) => ({ paths: [file, ...inside(n)] })],
+    ["mcpArgNodes", (n, file) => ({ path: file, other: strings(n) })],
+    ["mcpArgNodes", (n, file) => ({ other: strings(n), path: file })],
+    ["mcpArgNodes", (n, file) => under(n, { path: file })],
+    ["mcpArgNodes", (n, file) => ({ items: boxed(n, { path: file }) })],
+    ["mcpArgPaths", (n, file) => ({ paths: [...inside(n), file] })],
+    ["mcpArgPaths", (n, file) => ({ paths: [file, ...inside(n)] })],
+    ["mcpArgPaths", (n, file) => ({ a: inside(n), path: file, b: inside(n) })],
   ];
   const cases = [
     "~/.continue/permissions.yaml",
     "~/Documents/PowerShell/profile.ps1",
-  ].flatMap((file) => shapes.map(([cap, args]) => ({ cap, file, args })));
+    // Outside the workspace (deputyTargets.ts), on either kind of host
+    "/etc/passwd",
+    "../../outside/notes.txt",
+  ].flatMap((file) => MCP_SHAPES.map(([cap, args]) => ({ cap, file, args })));
 
   it.each(cases)(
     "never loosens $file past $cap (%#)",
@@ -586,6 +612,13 @@ describe("an MCP call's arguments past what is read", () => {
       expect(found).toEqual([]);
     },
   );
+
+  it("asks about a path outside the workspace to begin with", () => {
+    // Otherwise the cases above would compare an allow with an allow.
+    expect(decide({ path: "/etc/passwd" }, "automatic")).not.toBe(
+      "allowedWithoutPermission",
+    );
+  });
 });
 
 describe("padding at the real caps", () => {

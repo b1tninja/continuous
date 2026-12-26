@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { deputyCallHit } from "./deputyCall";
+import { afterEach, describe, expect, it } from "vitest";
+import { COMMAND_LIMITS } from "./commandLimits";
+import { deputyCallHit, unexaminedText } from "./deputyCall";
 import { deputyTargets, literalPrefix } from "./deputyTargets";
 
 describe("literalPrefix", () => {
@@ -119,5 +120,184 @@ describe("deputyCallHit for search and MCP calls", () => {
         ...at,
       }),
     ).toBeUndefined();
+  });
+});
+
+/**
+ * No MCP argument is left unexamined without saying so: a path is found at any
+ * nesting and after any number of others, and a call past the bound on total
+ * work is a hit of the same kind as a path outside the workspace.
+ */
+describe("MCP arguments of any depth and number", () => {
+  const realLimits = { ...COMMAND_LIMITS };
+  afterEach(() => {
+    Object.assign(COMMAND_LIMITS, realLimits);
+  });
+
+  const OUTSIDE = "/etc/passwd";
+  const call = (
+    parsedArgs: Record<string, unknown>,
+    over: { approval?: { builtin?: Record<string, boolean> } } = {},
+  ) =>
+    deputyCallHit({
+      toolName: "mcp__files__open",
+      parsedArgs,
+      mcp: true,
+      cwd: "/home/me/proj",
+      home: "/home/me",
+      flavor: "posix",
+      ...over,
+    });
+  const inside = (n: number) => Array.from({ length: n }, (_, i) => `src/${i}`);
+  /** `leaf` under `n` objects, built without recursion so that `n` can be large */
+  const under = (n: number, leaf: unknown) => {
+    let value = leaf;
+    for (let i = 0; i < n; i++) value = { a: value };
+    return value as Record<string, unknown>;
+  };
+  const boxed = (n: number, leaf: unknown) => {
+    let value = leaf;
+    for (let i = 0; i < n; i++) value = [value];
+    return value;
+  };
+  const timed = <T>(run: () => T): T => {
+    const start = Date.now();
+    const result = run();
+    expect(Date.now() - start).toBeLessThan(5_000);
+    return result;
+  };
+
+  it.each([
+    ["six objects", under(6, { path: OUTSIDE })],
+    ["six arrays", { items: boxed(6, { path: OUTSIDE }) }],
+    [
+      "objects and arrays in turn",
+      { a: [{ b: [{ c: [{ path: OUTSIDE }] }] }] },
+    ],
+    ["sixty objects", under(60, { path: OUTSIDE })],
+    ["arrays under a path name", { paths: boxed(6, OUTSIDE) }],
+    ["an object in an array under a path name", { files: [{ path: OUTSIDE }] }],
+  ])("asks for a path outside the workspace under %s", (_, args) => {
+    const hit = call(args as Record<string, unknown>);
+    expect(hit?.kind).toBe("file-deputy");
+    expect(hit?.path).toBe(`${OUTSIDE}, outside the workspace`);
+  });
+
+  it.each([70, 1_999])(
+    "asks for a path outside the workspace after %i inside it",
+    (count) => {
+      const last = call({ paths: [...inside(count), OUTSIDE] });
+      expect(last?.path).toBe(`${OUTSIDE}, outside the workspace`);
+      const laterKey = call({ paths: inside(count), target: OUTSIDE });
+      expect(laterKey?.path).toBe(`${OUTSIDE}, outside the workspace`);
+      const first = call({ target: OUTSIDE, paths: inside(count) });
+      expect(first?.path).toBe(`${OUTSIDE}, outside the workspace`);
+    },
+  );
+
+  it("reads the same path once", () => {
+    const paths = Array.from({ length: 5_000 }, () => "src/a.ts");
+    expect(deputyTargets("mcp__s__t", { paths }, true)).toEqual({
+      paths: ["src/a.ts"],
+      single: false,
+    });
+  });
+
+  it("follows the schema into the items of an array", () => {
+    const schema = {
+      properties: {
+        batch: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { where: { type: "string", format: "uri" } },
+          },
+        },
+      },
+    };
+    const parsedArgs = { batch: [{ where: "a.txt" }, { where: OUTSIDE }] };
+    expect(
+      deputyTargets("mcp__s__t", parsedArgs, true, schema)?.paths.sort(),
+    ).toEqual([OUTSIDE, "a.txt"]);
+    expect(deputyTargets("mcp__s__t", parsedArgs, true)?.paths).toEqual([]);
+  });
+
+  it("leaves ordinary small calls as they were", () => {
+    expect(call({ path: "src/a.ts", content: "/etc/passwd" })).toBeUndefined();
+    expect(
+      call({ edits: [{ file: "src/a.ts" }, { file: "docs/b.md" }] }),
+    ).toBeUndefined();
+    expect(call(under(6, { path: "src/a.ts" }))).toBeUndefined();
+    expect(call({ paths: inside(70) })).toBeUndefined();
+    expect(call({ query: "x", limit: 3, tags: ["a", "b"] })).toBeUndefined();
+    expect(call({})).toBeUndefined();
+    expect(
+      deputyTargets("mcp__s__t", { path: "src/a.ts", n: [1, 2] }, true),
+    ).toEqual({ paths: ["src/a.ts"], single: false });
+  });
+
+  it.each([
+    [
+      "very wide",
+      () => ({ path: "src/a.ts", other: new Array(1_200_000).fill(0) }),
+    ],
+    ["very deep", () => under(1_200_000, { note: "x" })],
+    [
+      "wide and deep",
+      () => ({ rows: boxed(600_000, new Array(600_000).fill("x")) }),
+    ],
+  ])("fails closed, and quickly, on %s arguments", (_, build) => {
+    const args = build();
+    const targets = timed(() => deputyTargets("mcp__s__t", args, true));
+    expect(targets?.unexamined).toBe("more than 1000000 values");
+    const hit = timed(() => call(args));
+    expect(hit?.kind).toBe("file-deputy");
+    expect(hit?.path).toBe(unexaminedText("more than 1000000 values"));
+    expect(hit?.path).toContain("not all examined");
+  });
+
+  it("fails closed, and quickly, on more different paths than are judged", () => {
+    const args = { paths: inside(50_000) };
+    const hit = timed(() => call(args));
+    expect(hit?.kind).toBe("file-deputy");
+    expect(hit?.path).toBe(unexaminedText("more than 2000 different paths"));
+    // One that can be named is named instead
+    expect(call({ target: OUTSIDE, ...args })?.path).toBe(
+      `${OUTSIDE}, outside the workspace`,
+    );
+  });
+
+  it("does not fail closed just below the bounds", () => {
+    COMMAND_LIMITS.mcpArgNodes = 50;
+    COMMAND_LIMITS.mcpArgPaths = 10;
+    // 1 key + 10 paths + 1 key + 38 numbers: fifty values
+    const most = { paths: inside(10), other: new Array(38).fill(0) };
+    expect(call(most)).toBeUndefined();
+    expect(call({ ...most, one: 1 })?.path).toBe(
+      unexaminedText("more than 50 values"),
+    );
+    expect(call({ paths: inside(11) })?.path).toBe(
+      unexaminedText("more than 10 different paths"),
+    );
+  });
+
+  it("is switched by the same checks as a path that was read", () => {
+    COMMAND_LIMITS.mcpArgNodes = 5;
+    const args = { other: new Array(10).fill(0) };
+    expect(call(args)?.kind).toBe("file-deputy");
+    const builtin = {
+      "ask-outside-paths": false,
+      "protect-network-paths": false,
+      "ask-odd-paths": false,
+      "protect-policy-files": false,
+    };
+    expect(call(args, { approval: { builtin } })).toBeUndefined();
+    // Any one of them still on is enough: what was not read may be its kind
+    for (const id of Object.keys(builtin)) {
+      expect(
+        call(args, { approval: { builtin: { ...builtin, [id]: true } } })?.kind,
+        id,
+      ).toBe("file-deputy");
+    }
   });
 });
