@@ -2221,6 +2221,16 @@ export const sessionSlice = createSlice({
         }
       }
     },
+    setToolCallChangedNote: (
+      state,
+      action: PayloadAction<{ toolCallId: string; note?: string }>,
+    ) => {
+      const toolCallState = findToolCallById(
+        state.history,
+        action.payload.toolCallId,
+      );
+      if (toolCallState) toolCallState.changedNote = action.payload.note;
+    },
     setToolCallTimer: (
       state,
       action: PayloadAction<{
@@ -2610,6 +2620,7 @@ export const {
   setToolCallCalling,
   updateSubagentRun,
   setToolCallPolicyNote,
+  setToolCallChangedNote,
   setToolCallDecision,
   setToolCallTimer,
   cancelToolCall,

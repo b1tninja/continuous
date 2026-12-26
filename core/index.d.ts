@@ -1884,6 +1884,8 @@ interface ToolCallState {
   evidence?: string;
   /** Why this call is waiting for approval, when a rule or protected path says so. */
   policyNote?: string;
+  /** Said on the card when the MCP tool changed after it was opened. */
+  changedNote?: string;
   /** The rule (as written in config.yaml) and the kind of check that made the call wait. */
   policyRule?: string;
   policySource?: string;
@@ -2853,6 +2855,11 @@ export interface Tool {
    * `approve-mcp-tools` check off it is offered and its first call pins it.
    */
   mcpPendingApproval?: "new" | "added" | "changed";
+  /**
+   * Hashes of an MCP tool's definition as this config offers it, to tell that
+   * it changed after a call to it was made or approved.
+   */
+  mcpDefinition?: import("./context/mcp/mcpToolPins").ToolParts;
 }
 
 /**

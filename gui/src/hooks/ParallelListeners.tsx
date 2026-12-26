@@ -40,6 +40,7 @@ import { selectModelUse } from "../redux/selectors/selectModelUse";
 import { getModeReasoningEffort } from "../util/modeModels";
 import { sessionReasoningAfterConfig } from "../util/sessionReasoning";
 import { expectsStartupResume } from "../pages/gui/resumingSession";
+import { noteChangedPendingCalls } from "../redux/thunks/noteChangedPendingCalls";
 import { cancelStream } from "../redux/thunks/cancelStream";
 import { handleApplyStateUpdate } from "../redux/thunks/handleApplyStateUpdate";
 import {
@@ -142,6 +143,8 @@ function ParallelListeners() {
       dispatch(setProfiles(profiles));
       dispatch(setSelectedProfile(profileId));
       dispatch(setConfigResult(configResult));
+      // An MCP tool can have changed under a card that is waiting
+      dispatch(noteChangedPendingCalls(configResult.config.tools));
 
       const isNewProfileId = profileId && profileId !== selectedProfileId;
 

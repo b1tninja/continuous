@@ -341,6 +341,10 @@ import { MCPManagerSingleton } from "./context/mcp/MCPManagerSingleton";
 import { serveMcpStates } from "./context/mcp/mcpStatesProtocol";
 import { performAuth, removeMCPAuth } from "./context/mcp/MCPOauth";
 import { oauthOptionsFromSettings } from "./context/mcp/mcpOauthSettings";
+import {
+  forgetCheckedCall,
+  noteCheckedTool,
+} from "./context/mcp/mcpCallApprovals";
 import { getToolPinStore, pinKey } from "./context/mcp/mcpToolPins";
 import {
   createMcpEventFile,
@@ -1669,11 +1673,13 @@ export class Core {
     on("audit/answer", async ({ data }) => {
       getAuditTrail().answer(data.callId, data.approved);
       recordedDecisions.answer(data.callId, data.approved);
+      if (!data.approved) forgetCheckedCall(data.callId);
       void this.shadowIde.answered(data.callId, data.approved);
     });
 
     on("audit/timer", async ({ data }) => {
       getAuditTrail().timerResolved(data.callId, data.resolved, data.held);
+      if (data.resolved.final !== "allow") forgetCheckedCall(data.callId);
       void this.shadowIde.answered(
         data.callId,
         data.resolved.final === "allow",
@@ -3202,6 +3208,10 @@ export class Core {
           basePolicy,
           result,
         );
+        // What this call is approved against (mcpCallApprovals.ts)
+        if (result.policy !== "disabled") {
+          noteCheckedTool(callId, tool, sessionId);
+        }
         // What a later loop/runCheck for this call is held to
         recordedDecisions.record(
           callId,
