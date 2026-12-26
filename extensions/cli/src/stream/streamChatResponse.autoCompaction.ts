@@ -16,6 +16,8 @@ import { logger } from "../util/logger.js";
 interface AutoCompactionCallbacks {
   // For streaming mode
   onSystemMessage?: (message: string) => void;
+  /** A failed compaction's warning, for a caller with no onSystemMessage */
+  onWarning?: (message: string) => void;
   onContent?: (content: string) => void;
 
   // For TUI mode
@@ -108,6 +110,8 @@ function handleCompactionError(
 
   if (callbacks?.onSystemMessage) {
     callbacks.onSystemMessage(warningMessage);
+  } else if (callbacks?.onWarning) {
+    callbacks.onWarning(warningMessage);
   } else if (callbacks?.setMessages) {
     callbacks.setMessages((prev: ChatHistoryItem[]) => [
       ...prev,
@@ -151,6 +155,7 @@ export async function handleAutoCompaction(
   } = options;
 
   if (
+    abortController?.signal.aborted ||
     !model ||
     (!force &&
       !shouldAutoCompact({
