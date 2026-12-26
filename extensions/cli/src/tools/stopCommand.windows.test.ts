@@ -6,7 +6,12 @@ import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { stopCommandTree, stoppedResult } from "./stopCommand.js";
-import { addDescendants, LIST_COMMAND } from "./windowsProcessTree.js";
+import {
+  addDescendants,
+  LIST_COMMAND,
+  orphansSince,
+  type TrackedSet,
+} from "./windowsProcessTree.js";
 
 /** Stop on Windows when `taskkill` does not do its part. */
 
@@ -141,14 +146,14 @@ describe.skipIf(process.platform !== "win32")("Stop on Windows", () => {
 });
 
 describe("the Windows tree walk", () => {
-  const root = { pid: 10, startedAfter: 5000, stopAt: 9000 };
-  const walk = (rows: [number, number, number][], tracked = new Map()) => {
-    addDescendants(
-      tracked,
-      rows.map(([pid, ppid, created]) => ({ pid, ppid, created })),
-      root,
-    );
-    return [...tracked.keys()].sort((a, b) => a - b);
+  const root = { pid: 10, startedAfter: 5000, stopAt: 9000, endedBy: 9200 };
+  type Row = [pid: number, ppid: number, created: number];
+  const toRows = (rows: Row[]) =>
+    rows.map(([pid, ppid, created]) => ({ pid, ppid, created }));
+  const walk = (rows: Row[], tracked: TrackedSet = new Map(), now = 9300) => {
+    const unsure = addDescendants(tracked, toRows(rows), root, now);
+    const found = [...tracked.values()].map((t) => `${t.pid}@${t.created}`);
+    return { found: found.sort(), unsure };
   };
 
   it("follows the shell's children and theirs", () => {
@@ -158,8 +163,8 @@ describe("the Windows tree walk", () => {
         [12, 10, 6000],
         [13, 12, 7000],
         [14, 99, 7000],
-      ]),
-    ).toEqual([10, 12, 13]);
+      ]).found,
+    ).toEqual(["10@5500", "12@6000", "13@7000"]);
   });
 
   it("does not take what an earlier holder of the shell's id started", () => {
@@ -168,22 +173,29 @@ describe("the Windows tree walk", () => {
       walk([
         [11, 10, 100],
         [12, 10, 6000],
-      ]),
-    ).toEqual([12]);
+      ]).found,
+    ).toEqual(["12@6000"]);
   });
 
   it("does not take a later holder of the shell's id, or what that one starts", () => {
     expect(
       walk([
-        [10, 1, 9500],
-        [11, 10, 9600],
+        [10, 1, 9100],
+        [11, 10, 9150],
         [12, 10, 6000],
-      ]),
-    ).toEqual([12]);
+      ]).found,
+    ).toEqual(["12@6000"]);
+  });
+
+  it("does not take what was started after the shell was gone", () => {
+    // A later holder of the id came and went between two listings
+    expect(walk([[20, 10, 9800]]).found).toEqual([]);
   });
 
   it("does not take what a later holder of a child's id starts", () => {
-    const tracked = new Map([[12, 6000]]);
+    const tracked: TrackedSet = new Map([
+      ["12:6000", { pid: 12, created: 6000 }],
+    ]);
     expect(
       walk(
         [
@@ -192,7 +204,49 @@ describe("the Windows tree walk", () => {
           [14, 12, 6500],
         ],
         tracked,
-      ),
-    ).toEqual([12, 14]);
+      ).found,
+    ).toEqual(["12@6000", "14@6500"]);
+  });
+
+  it("takes a child that was given an id the tree had used before", () => {
+    const tracked: TrackedSet = new Map([
+      ["12:6000", { pid: 12, created: 6000 }],
+      ["13:6000", { pid: 13, created: 6000 }],
+    ]);
+    expect(
+      walk(
+        [
+          [13, 10, 6000],
+          [12, 13, 9250],
+        ],
+        tracked,
+      ).found,
+    ).toEqual(["12@6000", "12@9250", "13@6000"]);
+  });
+
+  it("names, and does not take, a child whose start time Windows will not give", () => {
+    expect(
+      walk([
+        [10, 1, 5500],
+        [12, 10, 0],
+      ]),
+    ).toEqual({ found: ["10@5500"], unsure: [12] });
+  });
+
+  it("finds what lost its parent since the command started", () => {
+    const tracked: TrackedSet = new Map();
+    const rows = toRows([
+      [10, 1, 5500],
+      [12, 10, 6000],
+      [30, 77, 7000],
+      [31, 77, 100],
+      [40, 41, 7000],
+      [41, 1, 8000],
+      [50, 1, 7000],
+      [1, 0, 50],
+    ]);
+    addDescendants(tracked, rows, root, 9300);
+    // 30: parent gone. 40: its parent id has a younger holder. 31: too old
+    expect(orphansSince(rows, tracked, root)).toEqual([30, 40]);
   });
 });
