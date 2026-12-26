@@ -61,6 +61,26 @@ function printServer(s: McpImportPreviewServer, io: McpIo) {
   }
 }
 
+function printImported(
+  r: {
+    imported: string[];
+    secretsStored: string[];
+    secretsPending: string[];
+    warnings: string[];
+  },
+  file: string,
+  io: McpIo,
+): void {
+  io.out(`Imported ${r.imported.join(", ")} into ${file}.`);
+  for (const s of r.secretsStored) {
+    io.out(`  ${s} is stored in ~/.continuous/.env.`);
+  }
+  for (const s of r.secretsPending) {
+    io.out(`  Set ${s} in ~/.continuous/.env before the server starts.`);
+  }
+  for (const w of r.warnings) io.out(`  ${w}`);
+}
+
 export async function mcpImportCommand(
   options: McpAddOptions,
   io: McpIo,
@@ -161,14 +181,7 @@ export async function mcpImportCommand(
       io.err(`Not imported from ${source.label}: ${r.error}`);
       return 1;
     }
-    io.out(`Imported ${r.imported.join(", ")} into ${file}.`);
-    for (const s of r.secretsStored) {
-      io.out(`  ${s} is stored in ~/.continuous/.env.`);
-    }
-    for (const s of r.secretsPending) {
-      io.out(`  Set ${s} in ~/.continuous/.env before the server starts.`);
-    }
-    for (const w of r.warnings) io.out(`  ${w}`);
+    printImported(r, file, io);
   }
   io.out(
     "Their tools are not offered to the model until you approve them: /mcp in a session.",
