@@ -1,7 +1,8 @@
 import { BuiltInToolNames } from "../../builtIn";
 import { hostTrusted } from "../askProtections";
 import { commandCandidateSet } from "../candidates";
-import { programGate, TOO_LARGE } from "../candidateStore";
+import { anyGate, programGate, TOO_LARGE } from "../candidateStore";
+import { effectsOfCommand } from "../commandSpecs";
 import {
   destinationsOf,
   programName,
@@ -213,6 +214,15 @@ const SINK_GATE = programGate((program) => {
   );
 });
 
+/** The first words `writtenPaths` can name a target for: a redirect, or a program that writes or deletes. */
+const WRITE_GATE = anyGate(
+  (start) => start.head.includes(">"),
+  programGate((program) => {
+    const effects = effectsOfCommand(program);
+    return effects.has("write") || effects.has("delete");
+  }),
+);
+
 function commandSink(call: SinkCall, command: string): Sink | undefined {
   const trusted = call.trustedDomains ?? [];
   const { list, tooLarge } = commandCandidateSet(
@@ -255,9 +265,8 @@ function commandSink(call: SinkCall, command: string): Sink | undefined {
   // What was not read may send: it asks
   if (tooLarge) return { class: "network-egress", detail: TOO_LARGE };
   // Last, so it never stands in for a send: a session that holds only a secret
-  // asks on the sends alone. Any program can write a file, so this reads every
-  // candidate, and what was not read may write one: it asks too
-  const all = commandCandidateSet(command, call.shell);
+  // asks on the sends alone. What was not read may write one: it asks too
+  const all = commandCandidateSet(command, call.shell, WRITE_GATE);
   if (all.tooLarge) return { class: "instruction-write", detail: TOO_LARGE };
   return all.list
     .flatMap((c) => writtenPaths(c, call.shell))

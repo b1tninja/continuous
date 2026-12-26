@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { takePassedSize } from "../candidateStore";
 import { SUPPORTED_AGENT_FILES } from "../../../config/markdown/loadMarkdownRules";
 import { testToolCall } from "../testToolCall";
 import { applySecretEgressRule, applyTaintedSessionRule } from "./taintRule";
@@ -152,5 +153,27 @@ describe("the tainted-session rule on an instruction write", () => {
     });
     expect(r.decision).toBe("ask");
     expect(r.source).toBe("tainted-session");
+  });
+});
+
+describe("the write check on a command with many words", () => {
+  const files = Array.from({ length: 900 }, (_, i) => `src/f${i}.ts`).join(" ");
+
+  it("does not call a long command with no write too large to check", () => {
+    takePassedSize();
+    expect(command(`git add ${files}`)).toBeUndefined();
+    expect(takePassedSize()).toBe(false);
+  });
+
+  it("still finds a redirect and a writing program after many words", () => {
+    expect(command(`echo ${files} > AGENTS.md`)?.class).toBe(
+      "instruction-write",
+    );
+    expect(command(`ls ${files} && cp notes.md CLAUDE.md`)?.class).toBe(
+      "instruction-write",
+    );
+    expect(command(`ls ${files} | tee .cursorrules`)?.class).toBe(
+      "instruction-write",
+    );
   });
 });
