@@ -330,24 +330,31 @@ describe("a path the schema marks somewhere other than a plain property", () => 
         properties: {
           opt: {
             anyOf: [
-              ...Array.from({ length: n }, () => ({ type: "number" })),
+              ...Array.from({ length: n }, () => ({
+                properties: { b: { type: "number" } },
+              })),
               { properties: { a: uri } },
             ],
           },
         },
       });
-      // The node and three alternatives: all four are read
+      // Four alternatives beside the schema that holds them: all are read
       expect(
-        call({ parsedArgs: { opt: { a: OUT } }, schema: many(2) })?.path,
+        call({ parsedArgs: { opt: { a: OUT } }, schema: many(3) })?.path,
       ).toBe(`${OUT}, outside the workspace`);
       expect(
-        call({ parsedArgs: { opt: { a: "x" } }, schema: many(2) }),
+        call({ parsedArgs: { opt: { a: "x" } }, schema: many(3) }),
       ).toBeUndefined();
+      const more = unexaminedText(
+        "a schema with more than 4 alternatives in one place",
+      );
+      // Five is one more than are joined
+      expect(
+        call({ parsedArgs: { opt: { a: "x" } }, schema: many(4) })?.path,
+      ).toBe(more);
       const hit = call({ parsedArgs: { opt: { a: "x" } }, schema: many(40) });
       expect(hit?.kind).toBe("file-deputy");
-      expect(hit?.path).toBe(
-        unexaminedText("a schema with more than 4 alternatives in one place"),
-      );
+      expect(hit?.path).toBe(more);
       // A schema that large which the call never reaches costs nothing
       expect(
         call({ parsedArgs: { q: "x" }, schema: many(40) }),
@@ -485,5 +492,182 @@ describe("a multi-root workspace", () => {
         workspaceDirs: roots,
       })?.kind,
     ).toBe("file-deputy");
+  });
+});
+
+/**
+ * The bound on alternatives is on schemas that can say something about a
+ * path. A long list of fixed values (time zones, country codes) says nothing
+ * about one, however long it is, and an ordinary tool is not made to ask.
+ */
+describe("alternatives that cannot mark a path", () => {
+  const OUT = "/etc/passwd";
+  const zones = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      const: `Region/City${i}`,
+      title: `City ${i}`,
+      description: `UTC+${i % 12}`,
+    }));
+  const filler = (n: number) =>
+    Array.from({ length: n }, () => ({
+      properties: { b: { type: "number" } },
+    }));
+
+  it.each([256, 257, 600, 5_000])(
+    "does not ask for a list of %i fixed values",
+    (n) => {
+      for (const key of ["oneOf", "anyOf"]) {
+        const schema = {
+          type: "object",
+          properties: { tz: { [key]: zones(n) }, q: { type: "string" } },
+        };
+        expect(
+          call({ parsedArgs: { tz: "Region/City3", q: "x" }, schema }),
+          key,
+        ).toBeUndefined();
+        expect(
+          call({ parsedArgs: { tz: OUT, q: "x" }, schema }),
+          key,
+        ).toBeUndefined();
+      }
+    },
+  );
+
+  it.each([
+    ["enum lists", { enum: ["a", "b"] }],
+    ["a type that is no string", { type: "integer" }],
+    ["a bare title", { title: "Other" }],
+    ["a described number", { type: "number", description: "seconds to wait" }],
+  ])("does not count %s", (_, entry) => {
+    const schema = {
+      properties: {
+        v: { anyOf: Array.from({ length: 600 }, () => ({ ...entry })) },
+      },
+    };
+    expect(call({ parsedArgs: { v: "b" }, schema })).toBeUndefined();
+  });
+
+  it("still reads the entry of a long list that marks a path", () => {
+    for (const marked of [
+      { const: OUT, description: "path to the file" },
+      { type: "string", format: "uri" },
+      { properties: { a: { format: "uri" } } },
+    ]) {
+      const schema = {
+        properties: { v: { oneOf: [...zones(600), marked, ...zones(600)] } },
+      };
+      const hit =
+        call({ parsedArgs: { v: OUT }, schema }) ??
+        call({ parsedArgs: { v: { a: OUT } }, schema });
+      expect(hit?.path).toBe(`${OUT}, outside the workspace`);
+    }
+  });
+
+  it("counts an entry that could mark one, and asks past exactly the bound", () => {
+    const schema = (n: number) => ({
+      properties: {
+        opt: { anyOf: [...zones(300), ...filler(n), ...zones(300)] },
+      },
+    });
+    const parsedArgs = { opt: { a: "x" } };
+    expect(COMMAND_LIMITS.mcpSchemaAlternatives).toBe(256);
+    expect(call({ parsedArgs, schema: schema(255) })).toBeUndefined();
+    expect(call({ parsedArgs, schema: schema(256) })).toBeUndefined();
+    expect(call({ parsedArgs, schema: schema(257) })?.path).toBe(
+      unexaminedText("a schema with more than 256 alternatives in one place"),
+    );
+  });
+});
+
+/**
+ * The schema is read once for a property, not once for each key of the
+ * arguments, and reading stops when the answer is already "ask".
+ */
+describe("the work a large schema costs", () => {
+  const OUT = "/etc/passwd";
+  const keys = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, "x"]));
+  const patterns = (n: number, each: (i: number) => unknown) =>
+    Object.fromEntries(
+      Array.from({ length: n }, (_, i) => [`^p${i}_`, each(i)]),
+    );
+  const timed = (input: Parameters<typeof call>[0]) => {
+    const start = Date.now();
+    const hit = call(input);
+    return { hit, ms: Date.now() - start };
+  };
+
+  it("asks at once for more pattern schemas than are joined", () => {
+    const schema = {
+      type: "object",
+      patternProperties: patterns(5_000, () => ({ maxLength: 9 })),
+    };
+    const { hit, ms } = timed({ parsedArgs: keys(50_000), schema });
+    expect(hit?.path).toBe(
+      unexaminedText("a schema with more than 256 alternatives in one place"),
+    );
+    expect(ms).toBeLessThan(2_000);
+  });
+
+  it("reads 5,000 pattern schemas that say nothing once for 50,000 keys", () => {
+    const schema = {
+      type: "object",
+      patternProperties: patterns(5_000, () => ({ type: "number" })),
+    };
+    const { hit, ms } = timed({ parsedArgs: keys(50_000), schema });
+    expect(hit).toBeUndefined();
+    expect(ms).toBeLessThan(2_000);
+  });
+
+  it("reads 200 pattern schemas once for 50,000 keys, and still finds the path", () => {
+    const quiet = {
+      type: "object",
+      patternProperties: patterns(200, () => ({ maxLength: 9 })),
+    };
+    const first = timed({ parsedArgs: keys(50_000), schema: quiet });
+    expect(first.hit).toBeUndefined();
+    expect(first.ms).toBeLessThan(2_000);
+    const marked = {
+      type: "object",
+      patternProperties: patterns(200, (i) =>
+        i === 150 ? { format: "uri" } : { maxLength: 9 },
+      ),
+    };
+    const second = timed({
+      parsedArgs: { ...keys(50_000), last: OUT },
+      schema: marked,
+    });
+    expect(second.hit?.path).toBe(`${OUT}, outside the workspace`);
+    expect(second.ms).toBeLessThan(2_000);
+  });
+
+  it("reads 5,000 named properties beside 200 pattern schemas", () => {
+    const schema = {
+      type: "object",
+      properties: Object.fromEntries(
+        Array.from({ length: 5_000 }, (_, i) => [`k${i}`, { maxLength: 9 }]),
+      ),
+      patternProperties: patterns(200, () => ({ maxLength: 9 })),
+      additionalProperties: { format: "uri" },
+    };
+    const { hit, ms } = timed({ parsedArgs: keys(50_000), schema });
+    expect(hit).toBeUndefined();
+    expect(ms).toBeLessThan(2_000);
+  });
+
+  it("keeps a named property apart from the rest", () => {
+    const schema = {
+      type: "object",
+      properties: { note: { type: "string" }, at: { format: "uri" } },
+      additionalProperties: { description: "path to a file" },
+    };
+    expect(call({ parsedArgs: { note: OUT }, schema })).toBeUndefined();
+    expect(call({ parsedArgs: { at: OUT }, schema })?.kind).toBe("file-deputy");
+    expect(call({ parsedArgs: { a: "x", b: OUT }, schema })?.kind).toBe(
+      "file-deputy",
+    );
+    expect(
+      call({ parsedArgs: { a: "x", note: OUT, c: "y" }, schema }),
+    ).toBeUndefined();
   });
 });

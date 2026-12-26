@@ -38,22 +38,33 @@ export function literalPrefix(pattern: string): string | undefined {
 const PATH_KEY =
   /(^|_|-)(path|paths|file|files|filepath|filepaths|filename|dir|dirs|dirpath|directory|folder|uri|src|source|dest|destination|target|cwd|root)$/i;
 
+/** A segment of dots and spaces that is neither `.` nor `..` (`...`, `. .`, `.. `) */
+const isOddDots = (seg: string) =>
+  seg !== "." && seg !== ".." && /^[. ]*\.[. ]*$/.test(seg);
+
+const urlShapeSegments = (value: string) => value.split(/[\\/]+/);
+
 /**
  * Text shaped like a URL (`ab://`, `http://`), read as the relative path it
  * also is: the first folder is `ab:`, and each `..` cancels the folder before
  * it. When the `..` cancel that first folder the text names a file as any
  * relative path does, and this is that path with the cancelled parts taken
  * out (`ab://../../x` is `../x`). Undefined while it stays under its first
- * folder, as a real URL does. A segment of two or more dots and spaces counts
- * as `..`, since Windows drops a trailing dot or space.
+ * folder, as a real URL does. `odd` says what a segment of other dots and
+ * spaces (`...`, `. .`) is read as.
  */
-function relativePathInUrlShape(value: string): string | undefined {
+function relativePathInUrlShape(
+  value: string,
+  odd: "name" | "nothing" | "climb",
+): string | undefined {
   const kept: string[] = [];
   let climbed = 0;
   let leftFirst = false;
-  for (const seg of value.split(/[\\/]+/)) {
+  for (const seg of urlShapeSegments(value)) {
     if (seg === "" || seg === ".") continue;
-    if (!/^\.[. ]*\.[. ]*$/.test(seg)) kept.push(seg);
+    const isOdd = isOddDots(seg);
+    if (isOdd && odd === "nothing") continue;
+    if (seg !== ".." && !(isOdd && odd === "climb")) kept.push(seg);
     else if (kept.length > 0) {
       kept.pop();
       if (kept.length === 0) leftFirst = true;
@@ -64,16 +75,32 @@ function relativePathInUrlShape(value: string): string | undefined {
 }
 
 /**
- * The path a string argument names, or undefined when it names none. A URL
- * that is not a file URI is not a path, unless it is only shaped like one
+ * The paths a string argument names: none, or one, or the readings of a
+ * value whose meaning depends on where it is opened. A URL that is not a file
+ * URI is not a path, unless it is only shaped like one
  * (`relativePathInUrlShape`).
+ *
+ * Only a segment that is exactly `..` climbs for POSIX and for
+ * `path.resolve`, where `...` and `. .` are ordinary names: that reading
+ * comes first. Windows drops a trailing dot or space from a name, so there
+ * such a segment may be nothing or a `..`, and those readings are judged too.
+ * A value judged by one reading alone was placed in the wrong folder by the
+ * other.
  */
-function pathOf(value: string): string | undefined {
-  if (!value.trim()) return undefined;
+function pathsOf(value: string): string[] {
+  if (!value.trim()) return [];
   if (!/^[a-z][a-z0-9+.-]+:\/\//i.test(value) || /^file:/i.test(value)) {
-    return value;
+    return [value];
   }
-  return relativePathInUrlShape(value);
+  const readings = urlShapeSegments(value).some(isOddDots)
+    ? (["name", "nothing", "climb"] as const)
+    : (["name"] as const);
+  const paths = new Set<string>();
+  for (const odd of readings) {
+    const path = relativePathInUrlShape(value, odd);
+    if (path !== undefined) paths.add(path);
+  }
+  return [...paths];
 }
 
 /** What `mcpPaths` read, and what it had to leave unread. */
@@ -110,26 +137,30 @@ function mcpPaths(
       return false;
     }
     if (typeof v === "string") {
-      const path = named ? pathOf(v) : undefined;
-      if (path === undefined || paths.has(path)) return true;
-      if (paths.size >= COMMAND_LIMITS.mcpArgPaths) {
-        unexamined = `more than ${COMMAND_LIMITS.mcpArgPaths} different paths`;
-        return false;
+      for (const path of named ? pathsOf(v) : []) {
+        if (paths.has(path)) continue;
+        if (paths.size >= COMMAND_LIMITS.mcpArgPaths) {
+          unexamined = `more than ${COMMAND_LIMITS.mcpArgPaths} different paths`;
+          return false;
+        }
+        paths.add(path);
       }
-      paths.add(path);
     } else if (v && typeof v === "object") {
       stack.push([v, node, named]);
     }
     return true;
   };
-  while (stack.length > 0 && !unexamined) {
+  // Once the call is known to ask, nothing read after it changes the answer.
+  const decided = () => unexamined !== undefined || !!reader.unfollowed;
+  while (stack.length > 0 && !decided()) {
     const [value, node, named] = stack.pop()!;
     if (Array.isArray(value)) {
       // The strings of an array under a path name are paths, at any nesting,
       // and so are those of an array whose schema calls its items paths.
       for (let i = 0; i < value.length; i++) {
         const item = reader.item(node, i);
-        if (!visit(value[i], item, named || reader.saysPath(item))) break;
+        const isPath = named || reader.saysPath(item);
+        if (reader.unfollowed || !visit(value[i], item, isPath)) break;
       }
       continue;
     }
@@ -142,7 +173,7 @@ function mcpPaths(
         reader.saysPath(property) ||
         // A string where the schema describes an array of paths
         (typeof v === "string" && reader.saysPath(reader.item(property, 0)));
-      if (!visit(v, property, isPath)) break;
+      if (reader.unfollowed || !visit(v, property, isPath)) break;
     }
   }
   return { paths: [...paths], unexamined: unexamined ?? reader.unfollowed };

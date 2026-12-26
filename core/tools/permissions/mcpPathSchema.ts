@@ -42,6 +42,36 @@ function saysPathItself(s: JsonSchema): boolean {
   return typeof s.description === "string" && PATH_WORDS.test(s.description);
 }
 
+/** Keywords that hold no schema and, but for a description, say nothing of a path */
+const SAYS_NOTHING = new Set(["const", "enum", "title", "description", "type"]);
+
+/**
+ * A schema that no reading can take a path from: fixed values, a title, a
+ * type or a description without the path vocabulary, and nothing else. One
+ * entry of a list of time zones is such a schema. It holds no other schema
+ * and marks no string, so leaving it out changes no answer.
+ */
+function saysNothing(s: JsonSchema): boolean {
+  for (const key of Object.keys(s)) {
+    if (!SAYS_NOTHING.has(key)) return false;
+  }
+  return !saysPathItself(s);
+}
+
+/** What the schemas of one object value say of its properties, read once for every key */
+interface ObjectShape {
+  /** The schemas that describe the object */
+  list: JsonSchema[];
+  /** `properties` of each of them, where it has one */
+  named: (JsonSchema | undefined)[];
+  /** From `patternProperties` and `unevaluatedProperties`: schemas of every key */
+  every: Set<JsonSchema>;
+  /** `additionalProperties` of each of them that has no pattern, for a key it does not name */
+  other: (JsonSchema | undefined)[];
+  /** The schema of a key that no `properties` names, once it has been asked for */
+  rest?: { node: unknown };
+}
+
 /**
  * Reads one tool's schema: which strings it calls a path, and the schema of a
  * property and of an array item. `root` is the whole schema, which a local
@@ -67,11 +97,18 @@ export interface SchemaReader {
  * Alternatives are joined, never chosen between: any one of them that calls a
  * string a path is enough. The one bound is on the alternatives in one place
  * (`COMMAND_LIMITS.mcpSchemaAlternatives`), and passing it sets `unfollowed`.
+ * A schema that can say nothing of a path (`saysNothing`) is not an
+ * alternative that is counted or kept.
+ *
+ * What a schema says of an object's properties is read once (`ObjectShape`),
+ * not once for each key of the arguments: a key that no `properties` names
+ * has the same schema as every other such key.
  */
 export function schemaReader(root?: unknown): SchemaReader {
   const flat = new WeakMap<object, JsonSchema[]>();
   const says = new WeakMap<object, boolean>();
   const props = new WeakMap<object, Map<string, unknown>>();
+  const shapes = new WeakMap<object, ObjectShape>();
   const items = new WeakMap<object, Map<number, unknown>>();
 
   const pointed = (ref: unknown): unknown => {
@@ -90,7 +127,14 @@ export function schemaReader(root?: unknown): SchemaReader {
     return at;
   };
 
-  /** `node` and every schema that describes the same value as it does */
+  const tooMany = () => {
+    reader.unfollowed = `a schema with more than ${COMMAND_LIMITS.mcpSchemaAlternatives} alternatives in one place`;
+  };
+
+  /**
+   * `node` and every schema that describes the same value as it does, but
+   * for those that say nothing. `node` and as many more as the bound allows.
+   */
   const alternatives = (node: unknown): JsonSchema[] => {
     if (!isSchema(node)) return [];
     const known = flat.get(node);
@@ -99,9 +143,9 @@ export function schemaReader(root?: unknown): SchemaReader {
     const queue: unknown[] = [node];
     while (queue.length > 0) {
       const s = queue.pop();
-      if (!isSchema(s) || out.has(s)) continue;
-      if (out.size >= COMMAND_LIMITS.mcpSchemaAlternatives) {
-        reader.unfollowed = `a schema with more than ${COMMAND_LIMITS.mcpSchemaAlternatives} alternatives in one place`;
+      if (!isSchema(s) || out.has(s) || saysNothing(s)) continue;
+      if (out.size > COMMAND_LIMITS.mcpSchemaAlternatives) {
+        tooMany();
         break;
       }
       out.add(s);
@@ -127,22 +171,54 @@ export function schemaReader(root?: unknown): SchemaReader {
     return { anyOf: [...found] };
   };
 
-  const propertyOf = (s: JsonSchema, key: string, found: Set<unknown>) => {
-    let matched = false;
-    const add = (n: unknown) => {
-      if (!isSchema(n)) return;
-      matched = true;
-      found.add(n);
+  const shapeOf = (parent: JsonSchema): ObjectShape => {
+    const known = shapes.get(parent);
+    if (known) return known;
+    const list = alternatives(parent);
+    const shape: ObjectShape = {
+      list,
+      named: [],
+      every: new Set(),
+      other: [],
     };
-    add(own(own(s, "properties"), key));
-    // A server's pattern is not run against a name the model chose: every
-    // pattern counts as matching, which can only add a string to judge.
-    const patterns = own(s, "patternProperties");
-    if (isSchema(patterns)) {
-      for (const pattern of Object.keys(patterns)) add(patterns[pattern]);
+    // Schemas of every key are alternatives for one value: the same bound.
+    const forEvery = (n: unknown) => {
+      if (!isSchema(n) || saysNothing(n)) return;
+      shape.every.add(n);
+      if (shape.every.size > COMMAND_LIMITS.mcpSchemaAlternatives) tooMany();
+    };
+    for (const s of list) {
+      const named = own(s, "properties");
+      shape.named.push(isSchema(named) ? named : undefined);
+      // A server's pattern is not run against a name the model chose: every
+      // pattern counts as matching, which can only add a string to judge.
+      const patterns = own(s, "patternProperties");
+      let patterned = false;
+      if (isSchema(patterns)) {
+        for (const pattern of Object.keys(patterns)) {
+          if (reader.unfollowed) break;
+          patterned ||= isSchema(patterns[pattern]);
+          forEvery(patterns[pattern]);
+        }
+      }
+      forEvery(own(s, "unevaluatedProperties"));
+      const other = own(s, "additionalProperties");
+      shape.other.push(!patterned && isSchema(other) ? other : undefined);
+      if (reader.unfollowed) break;
     }
-    if (!matched) add(own(s, "additionalProperties"));
-    add(own(s, "unevaluatedProperties"));
+    shapes.set(parent, shape);
+    return shape;
+  };
+
+  /** The schema of `key` in an object of this shape; `named` is false when no `properties` names it */
+  const propertyIn = (shape: ObjectShape, key: string, named: boolean) => {
+    const found = new Set<unknown>(shape.every);
+    for (let i = 0; i < shape.other.length; i++) {
+      const mine = named ? own(shape.named[i], key) : undefined;
+      const n = isSchema(mine) ? mine : shape.other[i];
+      if (n && !saysNothing(n)) found.add(n);
+    }
+    return joined(found);
   };
 
   /** How many leading items the tuples of these schemas name one by one */
@@ -185,12 +261,15 @@ export function schemaReader(root?: unknown): SchemaReader {
     },
     property(parent, key) {
       if (!isSchema(parent)) return undefined;
+      const shape = shapeOf(parent);
+      if (!shape.named.some((named) => isSchema(own(named, key)))) {
+        shape.rest ??= { node: propertyIn(shape, key, false) };
+        return shape.rest.node;
+      }
       let byKey = props.get(parent);
       if (!byKey) props.set(parent, (byKey = new Map()));
       if (byKey.has(key)) return byKey.get(key);
-      const found = new Set<unknown>();
-      for (const s of alternatives(parent)) propertyOf(s, key, found);
-      const node = joined(found);
+      const node = propertyIn(shape, key, true);
       byKey.set(key, node);
       return node;
     },

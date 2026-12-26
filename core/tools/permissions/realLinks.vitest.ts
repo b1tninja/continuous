@@ -1,11 +1,16 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { COMMAND_LIMITS } from "./commandLimits";
 import { deputyCallHit, unexaminedText } from "./deputyCall";
 import { newLinkWalk, type LinkWalk } from "./linkWalk";
-import { localLinkResolver, resolveRealPath } from "./realPath";
+import {
+  localLinkResolver,
+  processedPathArgs,
+  resolveRealPath,
+} from "./realPath";
 import { isCaseInsensitive, needsLink, tryLink } from "./testLinks";
 
 /**
@@ -345,4 +350,144 @@ describe("the disk reads of one MCP call", () => {
       );
     },
   );
+});
+
+/**
+ * A chain of links longer than is followed has no real path: it is never
+ * remembered as followed, and the path is judged as one outside the workspace.
+ */
+describe("a chain of links longer than is followed", () => {
+  const chain = path.join(base, "chain");
+  fs.mkdirSync(chain);
+  // l1 -> l2 -> ... -> l17 -> outside/new.txt, which does not exist
+  const links = [
+    tryLink(path.join(outside, "new.txt"), path.join(chain, "l17")),
+    ...Array.from({ length: 16 }, (_, i) =>
+      tryLink(path.join(chain, `l${17 - i}`), path.join(chain, `l${16 - i}`)),
+    ),
+    // k1 -> k2 -> k3 -> new-inside.txt, which does not exist
+    tryLink(path.join(chain, "new-inside.txt"), path.join(chain, "k3")),
+    tryLink(path.join(chain, "k3"), path.join(chain, "k2")),
+    tryLink(path.join(chain, "k2"), path.join(chain, "k1")),
+    // A loop: m1 -> m2 -> m1
+    tryLink(path.join(chain, "m2"), path.join(chain, "m1")),
+    tryLink(path.join(chain, "m1"), path.join(chain, "m2")),
+  ];
+  const failed = links.find((l) => !l.ok);
+  const ask = (parsedArgs: Record<string, unknown>) =>
+    deputyCallHit({
+      toolName: "mcp__files__open",
+      parsedArgs,
+      mcp: true,
+      cwd: chain,
+      workspaceDirs: [chain],
+      resolvePath: localLinkResolver([chain]),
+    });
+
+  it.skipIf(!!failed)(
+    needsLink("asks in whichever order the links are named", failed ?? dirLink),
+    () => {
+      expect(ask({ path: "l2" })?.kind).toBe("file-deputy");
+      expect(ask({ path: "l2", file: "l1" })?.kind).toBe("file-deputy");
+      expect(ask({ path: "l1", file: "l2" })?.kind).toBe("file-deputy");
+      expect(ask({ path: "l1", file: "l9", dir: "l2" })?.kind).toBe(
+        "file-deputy",
+      );
+    },
+  );
+
+  it.skipIf(!!failed)(
+    needsLink(
+      "asks for the chain that is not followed to its end",
+      failed ?? dirLink,
+    ),
+    () => {
+      expect(ask({ path: "l1" })?.kind).toBe("file-deputy");
+      expect(resolveRealPath("l1", chain)?.isWithinWorkspace).toBe(false);
+      expect(ask({ path: "m1" })?.kind).toBe("file-deputy");
+    },
+  );
+
+  it.skipIf(!!failed)(
+    needsLink(
+      "does not remember an answer it did not reach",
+      failed ?? dirLink,
+    ),
+    () => {
+      const walk = newLinkWalk();
+      const home = os.homedir();
+      expect(
+        resolveRealPath("l1", chain, home, [], walk)?.isWithinWorkspace,
+      ).toBe(false);
+      for (let i = 1; i <= 17; i++) {
+        expect(
+          resolveRealPath(`l${i}`, chain, home, [], walk)?.isWithinWorkspace,
+          `l${i}`,
+        ).toBe(false);
+      }
+      const end = path.join(outside, "new.txt");
+      expect(walk.seen.get(path.join(chain, "l2"))).toBe(end);
+      expect(walk.seen.has(path.join(chain, "l1"))).toBe(false);
+    },
+  );
+
+  it.skipIf(!!failed)(
+    needsLink("follows a short chain to a new file inside", failed ?? dirLink),
+    () => {
+      expect(resolveRealPath("k1", chain)?.isWithinWorkspace).toBe(true);
+      expect(ask({ path: "k1", file: "k2" })).toBeUndefined();
+    },
+  );
+});
+
+/**
+ * A built-in file tool has the path followed for it (`processedPathArgs`).
+ * When following stops at the bound there is no real path, and the call is
+ * judged as one outside the workspace, not by the text of the path.
+ */
+describe("a built-in file tool whose path is not followed to its end", () => {
+  const realLimits = { ...COMMAND_LIMITS };
+  afterEach(() => {
+    Object.assign(COMMAND_LIMITS, realLimits);
+  });
+  const deep = `out-dir/${"d/".repeat(40)}f.txt`;
+  const hitFor = (filepath: string) => {
+    const parsedArgs = { filepath };
+    const resolved = processedPathArgs(
+      "read_file",
+      parsedArgs,
+      ws,
+    )?.resolvedPath;
+    return deputyCallHit({
+      toolName: "read_file",
+      parsedArgs,
+      cwd: ws,
+      workspaceDirs: [ws],
+      resolved: resolved && {
+        path: fileURLToPath(resolved.uri),
+        withinWorkspace: resolved.isWithinWorkspace,
+      },
+    });
+  };
+
+  it.skipIf(!dirLink.ok)(
+    needsLink("asks through a link that leaves the workspace", dirLink),
+    () => {
+      expect(hitFor(deep)?.kind).toBe("file-deputy");
+      COMMAND_LIMITS.mcpArgDiskReads = 20;
+      const args = processedPathArgs("read_file", { filepath: deep }, ws);
+      expect(args?.resolvedPath.isWithinWorkspace).toBe(false);
+      expect(hitFor(deep)?.kind).toBe("file-deputy");
+      expect(hitFor(deep)?.path).toContain("outside the workspace");
+    },
+  );
+
+  it("asks for a path inside too, and not below the bound", () => {
+    const inside = `src/${"d/".repeat(40)}f.txt`;
+    expect(hitFor(inside)).toBeUndefined();
+    expect(hitFor("a.txt")).toBeUndefined();
+    COMMAND_LIMITS.mcpArgDiskReads = 20;
+    expect(hitFor(inside)?.kind).toBe("file-deputy");
+    expect(hitFor("a.txt")).toBeUndefined();
+  });
 });
