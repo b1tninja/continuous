@@ -1893,6 +1893,15 @@ export class Core {
     });
   }
 
+  /** Other tools' folder files are looked for in the first open folder */
+  private async mcpImportSources() {
+    const [dir] = await this.ide.getWorkspaceDirs();
+    return discoverImportSources({
+      ...currentSettingsEnv(),
+      cwd: dir ? localPathOrUriToPath(dir) : undefined,
+    });
+  }
+
   private registerMessageHandlers(ideSettingsPromise: Promise<IdeSettings>) {
     const on = this.messenger.on.bind(this.messenger);
 
@@ -2258,18 +2267,9 @@ export class Core {
       };
     });
 
-    // Other tools' folder files are looked for in the first open folder
-    const importSources = async () => {
-      const [dir] = await this.ide.getWorkspaceDirs();
-      return discoverImportSources({
-        ...currentSettingsEnv(),
-        cwd: dir ? localPathOrUriToPath(dir) : undefined,
-      });
-    };
-
     on("config/previewMcpImport", async () => {
       return previewImport(
-        await importSources(),
+        await this.mcpImportSources(),
         existingMcpServerNames(readGlobalConfigYaml()),
       );
     });
@@ -2278,7 +2278,7 @@ export class Core {
       const result = await importMcpServers(msg.data, {
         ide: this.ide,
         continueDir: getContinueGlobalPath(),
-        sources: await importSources(),
+        sources: await this.mcpImportSources(),
         readConfig: readGlobalConfigYaml,
         editConfig: (cb) => {
           if (!fs.existsSync(getConfigYamlPath())) return false;
