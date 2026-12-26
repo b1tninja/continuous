@@ -24,7 +24,8 @@ export function callToolPausingForForms(
   server: string,
   name: string,
   args: Record<string, unknown>,
-  config: Parameters<typeof toolCallOptions>[0],
+  /** The server's config, and the turn's stop: the request is cancelled */
+  config: Parameters<typeof toolCallOptions>[0] & { stop?: AbortSignal },
 ) {
   return withPausableDeadline(
     toolCallOptions(config).timeout,
@@ -34,6 +35,7 @@ export function callToolPausingForForms(
         timeout: SDK_NO_TIMEOUT,
         signal,
       }),
+    config.stop,
   );
 }
 
@@ -47,9 +49,13 @@ export function callToolCounted(
   ...call: Parameters<typeof callToolPausingForForms>
 ) {
   const [, server, name, , config] = call;
+  // A call the person stopped is not counted against the server
+  const counted: McpHealthRecorder["call"] = (...args) => {
+    if (!config.stop?.aborted) health.call(...args);
+  };
   // Counted first, by the error's code; then said in words
   return countMcpCall(
-    health,
+    { call: counted } as McpHealthRecorder,
     () => callToolPausingForForms(...call),
     (answer) => (answer as { isError?: unknown })?.isError === true,
     Date.now,
@@ -71,4 +77,13 @@ export function enableElicitationLogged(client: Client, server: string): void {
       `Questions from ${server} are not enabled: ${elicitation.reason}`,
     );
   }
+}
+
+/** What the model reads for a call that Stop cancelled while it ran. */
+export function stoppedCallError(server: string, name: string): Error {
+  const error = new Error(
+    `${name} was stopped by the person while it ran on the MCP server "${server}". The server was asked to cancel it, but part of it may already have happened: check what changed, and do not run it again unless they ask for it.`,
+  );
+  error.name = "AbortError";
+  return error;
 }

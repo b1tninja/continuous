@@ -965,7 +965,9 @@ async function runTurn(
       systemMessage,
       tools,
       persistSession,
+      abortController,
     });
+    if (abortController.signal.aborted) return finalResponse || fullResponse;
     chatHistory = preCompactionResult.chatHistory;
     compactionOccurredThisTurn ||= preCompactionResult.wasCompacted;
 
@@ -1032,6 +1034,7 @@ async function runTurn(
           systemMessage,
           tools,
           persistSession,
+          abortController,
         },
       );
       if (!recovered.retry) throw recovered.error;
@@ -1097,7 +1100,8 @@ async function runTurn(
       model,
     });
 
-    if (shouldReturn) {
+    // Stopped while the tools ran: no compaction and no further request
+    if (shouldReturn || abortController?.signal.aborted) {
       return finalResponse || content || fullResponse;
     }
 
@@ -1137,8 +1141,10 @@ async function runTurn(
         systemMessage,
         tools,
         persistSession,
+        abortController,
       },
     );
+    if (abortController.signal.aborted) return finalResponse || content;
     chatHistory = afterTools.chatHistory;
     compactionOccurredThisTurn ||= afterTools.wasCompacted;
 

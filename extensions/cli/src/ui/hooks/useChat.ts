@@ -390,11 +390,17 @@ export function useChat({
     };
   }, []);
 
+  // Which turn owns the screen: a turn that was stopped can still be running
+  // when the next one starts, and must not clear its state when it ends
+  const turnIdRef = useRef(0);
+
   const executeStreamingResponse = async (
     newHistory: ChatHistoryItem[],
     currentCompactionIndex: number | null,
   ) => {
     busyRef.current++;
+    const turnId = ++turnIdRef.current;
+    const isCurrentTurn = () => turnIdRef.current === turnId;
     // Clean up previous abort controller if it exists
     if (abortController && !abortController.signal.aborted) {
       abortController.abort();
@@ -482,6 +488,7 @@ export function useChat({
       });
     } catch (error: any) {
       failed = true;
+      if (!isCurrentTurn()) return;
       const errorMessage = `Error: ${formatError(error)}`;
       setChatHistory((prev) => [
         ...prev,
@@ -494,42 +501,48 @@ export function useChat({
         },
       ]);
     } finally {
-      // Stop active time tracking
-      telemetryService.stopActiveTime();
-
-      setAbortController(null);
-      setIsWaitingForResponse(false);
-      setIsReadingReply(false);
-      setPromptProgress(undefined);
-      outputReading.set(undefined);
-      setLiveReasoning(null);
-      setResponseStartTime(null);
-      setInputMode(true);
-
-      // Stop and errors pause the queue: what was queued stays visible but
-      // is not sent until the person resumes or sends a new message. "Steer
-      // now" also aborts, but to send the queue right away.
-      const steeredNow = steerNowRef.current;
-      steerNowRef.current = false;
-      modelStreamingRef.current = false;
-      if (failed || (controller.signal.aborted && !steeredNow)) {
-        messageQueue.pause();
-      }
-      // A turn that failed during a loop step stops the loop, as Stop does
-      if (failed && getSessionLoop()?.current) {
-        interruptRunningLoop(
-          "A turn failed while the loop was running. Resume to go on.",
-        );
-      }
-
+      // A turn another one replaced leaves the screen and the queue to it
       try {
-        await drainQueue();
+        if (isCurrentTurn()) await endTurn(controller, failed);
       } finally {
         busyRef.current--;
       }
       flushModelNote();
       loopRunnerRef.current?.kick();
     }
+  };
+
+  /** Put the screen back after a turn, then send what is queued. */
+  const endTurn = async (controller: AbortController, failed: boolean) => {
+    // Stop active time tracking
+    telemetryService.stopActiveTime();
+
+    setAbortController(null);
+    setIsWaitingForResponse(false);
+    setIsReadingReply(false);
+    setPromptProgress(undefined);
+    outputReading.set(undefined);
+    setLiveReasoning(null);
+    setResponseStartTime(null);
+    setInputMode(true);
+
+    // Stop and errors pause the queue: what was queued stays visible but
+    // is not sent until the person resumes or sends a new message. "Steer
+    // now" also aborts, but to send the queue right away.
+    const steeredNow = steerNowRef.current;
+    steerNowRef.current = false;
+    modelStreamingRef.current = false;
+    if (failed || (controller.signal.aborted && !steeredNow)) {
+      messageQueue.pause();
+    }
+    // A turn that failed during a loop step stops the loop, as Stop does
+    if (failed && getSessionLoop()?.current) {
+      interruptRunningLoop(
+        "A turn failed while the loop was running. Resume to go on.",
+      );
+    }
+
+    await drainQueue();
   };
 
   /** Loop mode: send the loop's prompt as the next user message. */
@@ -799,6 +812,8 @@ export function useChat({
           setCompactionIndex,
           abortController: compactionController,
         });
+        // Stopped: the message compaction ran for is not sent
+        if (compactionController.signal.aborted) return;
         currentChatHistory = result.currentChatHistory;
         currentCompactionIndex = result.currentCompactionIndex;
       } catch (error) {
@@ -806,9 +821,13 @@ export function useChat({
         setPendingMessage(null);
         throw error; // Re-throw to maintain error handling
       } finally {
-        setIsCompacting(false);
-        setCompactionStartTime(null);
-        setCompactionAbortController(null);
+        // After a stop, handleInterrupt has cleared these, and they may be
+        // the next message's by now
+        if (!compactionController.signal.aborted) {
+          setIsCompacting(false);
+          setCompactionStartTime(null);
+          setCompactionAbortController(null);
+        }
       }
 
       // Add the formatted queued message to history after compaction completes
@@ -857,6 +876,8 @@ export function useChat({
           setCompactionIndex,
           abortController: compactionController,
         });
+        // Stopped: the message compaction ran for is not sent
+        if (compactionController.signal.aborted) return;
         currentChatHistory = result.currentChatHistory;
         currentCompactionIndex = result.currentCompactionIndex;
       } catch (error) {
@@ -864,9 +885,13 @@ export function useChat({
         setPendingMessage(null);
         throw error; // Re-throw to maintain error handling
       } finally {
-        setIsCompacting(false);
-        setCompactionStartTime(null);
-        setCompactionAbortController(null);
+        // After a stop, handleInterrupt has cleared these, and they may be
+        // the next message's by now
+        if (!compactionController.signal.aborted) {
+          setIsCompacting(false);
+          setCompactionStartTime(null);
+          setCompactionAbortController(null);
+        }
       }
 
       // Add the formatted user message to history
