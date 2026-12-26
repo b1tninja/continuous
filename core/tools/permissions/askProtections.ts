@@ -1,5 +1,10 @@
 import type { ShellKind } from "../../util/shell";
-import { destinationsOf, normalizeHost } from "./destinations";
+import {
+  destinationsOf,
+  normalizeHost,
+  readsDestinations,
+} from "./destinations";
+import { programGate, TOO_LARGE } from "./candidateStore";
 import { builtinRuleOn, type BuiltinRuleId } from "./policy";
 import { commandCandidateSet } from "./candidates";
 import { dependencyCommandHit, dependencyFileHit } from "./dependencyChange";
@@ -127,6 +132,8 @@ function hostOfUrl(raw: unknown): string | undefined {
   }
 }
 
+const DESTINATION_GATE = programGate(readsDestinations);
+
 /** Hosts a command contacts, and whether some destination could not be read. */
 function commandHosts(
   command: string,
@@ -134,7 +141,13 @@ function commandHosts(
 ): { hosts: string[]; unresolved: boolean } {
   const hosts = new Set<string>();
   let unresolved = false;
-  for (const c of commandCandidateSet(command, shell).list) {
+  const { list, tooLarge } = commandCandidateSet(
+    command,
+    shell,
+    DESTINATION_GATE,
+  );
+  if (tooLarge) unresolved = true;
+  for (const c of list) {
     const d = destinationsOf(c);
     if (d.unresolved.length) unresolved = true;
     for (const dest of d.destinations) hosts.add(dest.host);
@@ -182,12 +195,18 @@ export function askProtectionHit(
 
   if (command !== undefined && on("ask-destructive-commands")) {
     const why = destructiveCommandHit(command, input.shell);
-    if (why) return { kind: "destructive-command", path: why };
+    if (why) {
+      const tooLarge = why === TOO_LARGE;
+      return { kind: "destructive-command", path: why, tooLarge };
+    }
   }
   if (on("ask-dependency-change")) {
     if (command !== undefined) {
       const why = dependencyCommandHit(command, input.shell, input.cwd);
-      if (why) return { kind: "dependency-change", path: why };
+      if (why) {
+        const tooLarge = why === TOO_LARGE;
+        return { kind: "dependency-change", path: why, tooLarge };
+      }
     } else if (ALL_WRITE_TOOLS.has(toolName)) {
       const why = dependencyFileHit(
         str(parsedArgs.filepath),
