@@ -10,7 +10,7 @@ import {
   DEFAULT_AGENT_DECIDES,
   DEFAULT_MAX_NEW_PLAN_ITEMS,
   DEFAULT_POLICY_LEVELS,
-  DEFAULT_YOU_DECIDE,
+  youDecideTypes,
   builtinIsOn,
   POLICY_AREA_LABELS,
   POLICY_AREAS,
@@ -517,7 +517,7 @@ function areaReport(
     report.settings = {
       kind: "questions",
       delivery: input.questions?.delivery ?? "inbox",
-      youDecide: input.questions?.youDecide ?? [...DEFAULT_YOU_DECIDE],
+      youDecide: youDecideTypes(input.questions?.youDecide),
       agentDecides: input.questions?.agentDecides ?? [...DEFAULT_AGENT_DECIDES],
     };
   }

@@ -776,17 +776,10 @@ export type LoopQuestionKind = "blocking" | "assumption" | "approval";
 /**
  * What a wrong answer to a question would cost, as the agent labels it
  * (plans/policy-areas.md, "Questions are about who decides"). Recorded with
- * the question; the Questions level will route on it, with checks. The list
- * is QUESTION_TYPES in core/util/loopMode.ts.
+ * the question; the Questions level routes on it. The list is QUESTION_TYPES
+ * in core/tools/permissions/policy.ts.
  */
-export type QuestionType =
-  | "access"
-  | "irreversible"
-  | "security"
-  | "cost"
-  | "scope"
-  | "design"
-  | "detail";
+export type QuestionType = import("./tools/permissions/policy").QuestionType;
 
 /**
  * Something the loop decided for the person under the policy they set (a
