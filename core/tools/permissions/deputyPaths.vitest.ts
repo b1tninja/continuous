@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { deputyCallHit } from "./deputyCall";
 import { deputyPathHit, type PathFlavor } from "./deputyPaths";
 
 const WIN_HOME = "C:\\Users\\me";
@@ -216,5 +217,140 @@ describe("deputyPathHit with the tool's own answer", () => {
         globalDirs: ["~/.continue"],
       }),
     ).toBeUndefined();
+  });
+});
+
+/**
+ * A workspace opened on a whole drive or on `/` has no folder name to compare,
+ * and everything on that drive is inside it.
+ */
+describe("a workspace that is a whole drive or the file system root", () => {
+  const at = (cwd: string, flavor: PathFlavor) => (raw: string) =>
+    deputyPathHit({
+      raw,
+      flavor,
+      home: flavor === "win32" ? WIN_HOME : POSIX_HOME,
+      cwd,
+      roots: [cwd],
+    })?.why;
+
+  it.each(["src/a.txt", ".", "./a", "a/../b", "/etc/hosts", "~/notes.txt"])(
+    "%s is inside /",
+    (raw) => {
+      expect(at("/", "posix")(raw)).toBeUndefined();
+    },
+  );
+
+  it.each([
+    "src\\a.txt",
+    ".",
+    "a\\..\\b",
+    "D:\\x\\y.txt",
+    "d:/x",
+    "D:x.txt",
+    "D:",
+  ])("%s is inside D:\\", (raw) => {
+    expect(at("D:\\", "win32")(raw)).toBeUndefined();
+    expect(at("D:", "win32")(raw)).toBeUndefined();
+  });
+
+  it.each(["..", "..\\x", "a\\..\\..\\x", "C:\\x", "~\\notes.txt", "C:x.txt"])(
+    "%s is outside D:\\",
+    (raw) => {
+      expect(at("D:\\", "win32")(raw)).toBe("outside-workspace");
+    },
+  );
+
+  it("a home folder on the workspace's drive is inside it", () => {
+    expect(at("C:\\", "win32")("~\\notes.txt")).toBeUndefined();
+    expect(at("C:\\", "win32")("D:\\x")).toBe("outside-workspace");
+  });
+
+  it("an MCP path the resolver found inside / does not ask", () => {
+    const input = {
+      toolName: "mcp_fs_list",
+      mcp: true,
+      parsedArgs: { path: "src/a.txt" },
+      cwd: "/",
+      workspaceDirs: ["/"],
+      flavor: "posix" as const,
+      home: "/home/me",
+    };
+    expect(deputyCallHit(input)).toBeUndefined();
+    expect(
+      deputyCallHit({
+        ...input,
+        resolvePath: () => ({ path: "/src/a.txt", withinWorkspace: true }),
+      }),
+    ).toBeUndefined();
+    expect(
+      deputyCallHit({
+        ...input,
+        resolvePath: () => ({ path: "/mnt/x/a.txt", withinWorkspace: false }),
+      })?.kind,
+    ).toBe("file-deputy");
+  });
+
+  it("a second folder that is a whole drive holds what is on it", () => {
+    const hit = (raw: string) =>
+      deputyPathHit({
+        raw,
+        flavor: "win32",
+        home: WIN_HOME,
+        cwd: WIN_WS,
+        roots: [WIN_WS, "E:\\"],
+      })?.why;
+    expect(hit("E:\\data\\a.csv")).toBeUndefined();
+    expect(hit("D:\\data\\a.csv")).toBe("outside-workspace");
+  });
+});
+
+/**
+ * `D:secret.txt` is a file in the current folder of drive D, not a file named
+ * `D:secret.txt` in the workspace.
+ */
+describe("a Windows path relative to a drive", () => {
+  it.each(["D:secret.txt", "D:", "d:..\\x", "D:src\\a.ts", " D:secret.txt"])(
+    "%s is outside a workspace on C:",
+    (raw) => {
+      expect(why(raw, "win32")).toBe("outside-workspace");
+      expect(
+        deputyPathHit({ raw, flavor: "win32", home: WIN_HOME, cwd: "C:\\ws" })
+          ?.why,
+      ).toBe("outside-workspace");
+    },
+  );
+
+  it.each(["C:src\\a.ts", "c:a.txt", "C:", "C:.\\a\\..\\b"])(
+    "%s is inside a workspace on C:",
+    (raw) => {
+      expect(why(raw, "win32")).toBeUndefined();
+      expect(
+        deputyPathHit({ raw, flavor: "win32", home: WIN_HOME, cwd: "C:\\ws" })
+          ?.why,
+      ).toBeUndefined();
+    },
+  );
+
+  it.each(["C:..\\other\\a.txt", "C:..\\..\\..\\..\\x"])(
+    "%s climbs out of a workspace on C:",
+    (raw) => {
+      expect(why(raw, "win32")).toBe("outside-workspace");
+    },
+  );
+
+  it("is an ordinary file name where there are no drives", () => {
+    expect(why("D:secret.txt", "posix")).toBeUndefined();
+  });
+
+  it("is outside a workspace that is on no drive", () => {
+    expect(
+      deputyPathHit({
+        raw: "D:secret.txt",
+        flavor: "win32",
+        home: WIN_HOME,
+        cwd: "/srv/ws",
+      })?.why,
+    ).toBe("outside-workspace");
   });
 });

@@ -673,13 +673,17 @@ describe("an MCP call's arguments past what is read", () => {
   it.each(["/etc/passwd", "../../outside/notes.txt"])(
     "never loosens %s past mcpSchemaAlternatives, with a schema",
     (file) => {
-      // `n` schemas that say nothing beside the one that marks the path
+      // `n` schemas that mark nothing beside the one that marks the path. Each
+      // holds a schema of its own, so it is one that is counted.
       const parameters = (n: number) => ({
         type: "object",
         properties: {
           opt: {
             anyOf: [
-              ...Array.from({ length: n }, () => ({ type: "number" })),
+              ...Array.from({ length: n }, () => ({
+                type: "object",
+                properties: { b: { type: "number" } },
+              })),
               { type: "object", properties: { a: { format: "uri" } } },
             ],
           },

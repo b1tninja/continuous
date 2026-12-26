@@ -1,3 +1,4 @@
+import * as nodePath from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { COMMAND_LIMITS } from "./commandLimits";
 import { deputyCallHit, unexaminedText } from "./deputyCall";
@@ -179,6 +180,77 @@ describe("a relative path shaped like a URL", () => {
     expect(
       deputyTargets("mcp__s__t", { path: "ab://.." }, true)?.paths,
     ).toEqual(["."]);
+  });
+
+  /**
+   * Only `..` climbs for POSIX and for `path.resolve`, where `...` and `. .`
+   * are ordinary names. Windows drops a trailing dot or space, so what such a
+   * segment does there is not known from the text. Each reading is judged:
+   * the segment as a name, as nothing, and as `..`.
+   */
+  it.each([
+    "ab://.../../../../a/b/c/secret.txt",
+    "ab://. ./../../../a/b/c/secret.txt",
+    "ab://x/..././../../../../a/b/c/secret.txt",
+  ])("judges %s as path.resolve reads it", (path) => {
+    expect(deputyTargets("mcp__s__t", { path }, true)?.paths).toEqual([
+      "../a/b/c/secret.txt",
+      "../../a/b/c/secret.txt",
+      "../../../a/b/c/secret.txt",
+    ]);
+    // With the odd segment counted as a `..` and nothing else, this was
+    // /x/a/b/c/secret.txt: inside the workspace, and not asked.
+    expect(nodePath.posix.resolve("/x/a/b/c", path)).toBe(
+      "/x/a/b/a/b/c/secret.txt",
+    );
+    expect(
+      deputyCallHit({
+        toolName: "mcp__s__t",
+        parsedArgs: { path },
+        mcp: true,
+        cwd: "/x/a/b/c",
+        home: "/home/me",
+        flavor: "posix",
+      })?.path,
+    ).toBe("/x/a/b/a/b/c/secret.txt, outside the workspace");
+  });
+
+  it.each([
+    ["ab://.../../../../etc/passwd", "../etc/passwd"],
+    ["ab://.../../../../../x", "../../x"],
+    ["ab://.. /../../../x", "../x"],
+  ])("reads %s as %s where only .. climbs", (path, means) => {
+    expect(deputyTargets("mcp__s__t", { path }, true)?.paths[0]).toBe(means);
+    for (const flavor of ["posix", "win32"] as const) {
+      expect(call(path, flavor), flavor).toEqual(call(means, flavor));
+      expect(call(path, flavor)?.kind, flavor).toBe("file-deputy");
+    }
+  });
+
+  it("asks when only another reading of the segment leaves the workspace", () => {
+    // As a name this is the file `x` in the workspace; as nothing it is ../x
+    const path = "ab://.../../../x";
+    expect(deputyTargets("mcp__s__t", { path }, true)?.paths).toEqual([
+      "x",
+      "../x",
+      "../../x",
+    ]);
+    for (const flavor of ["posix", "win32"] as const) {
+      expect(call(path, flavor), flavor).toEqual(call("../x", flavor));
+    }
+  });
+
+  it("stays quiet when every reading stays inside or under the first folder", () => {
+    expect(
+      deputyTargets("mcp__s__t", { path: "ab://x/.../../y" }, true)?.paths,
+    ).toEqual(["y"]);
+    expect(
+      deputyTargets("mcp__s__t", { uri: "https://example.com/.../a" }, true)
+        ?.paths,
+    ).toEqual([]);
+    for (const flavor of ["posix", "win32"] as const) {
+      expect(call("ab://x/.../../y", flavor), flavor).toBeUndefined();
+    }
   });
 
   it.each([
