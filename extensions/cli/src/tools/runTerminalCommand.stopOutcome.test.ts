@@ -172,6 +172,9 @@ describe("Bash: how a stop ends", () => {
     const output = await result;
     expect(output).toContain("Stopped by the person");
     expect(output).toContain("still here");
+    // The key did something the person and the model can see
+    expect(output).toContain("Not moved to the background");
+    expect(output).toContain("/jobs");
   }, 30000);
 
   // Its own session would take the terminal away: no /dev/tty, and no Ctrl+C

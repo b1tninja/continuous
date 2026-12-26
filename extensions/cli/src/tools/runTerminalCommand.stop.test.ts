@@ -37,10 +37,18 @@ describe("Bash and the stop of a turn", () => {
     });
   });
 
+  // Signal 0 also reaches an ended process that nothing has reaped yet (a
+  // container whose first process is not an init), which is not running
   const alive = (pid: number) => {
     try {
       process.kill(pid, 0);
-      return true;
+    } catch {
+      return false;
+    }
+    if (process.platform !== "linux") return true;
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      return stat[stat.lastIndexOf(")") + 2] !== "Z";
     } catch {
       return false;
     }
