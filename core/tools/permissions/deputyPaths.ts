@@ -191,6 +191,9 @@ function underWholeDrive(
   const alone = canonicalProtectedPath(written, home).path;
   if (comparable(alone)) return alone;
   if (root === "/") return canonicalProtectedPath(`/${alone}`, home).path;
+  // A full path whose `..` cancel its own drive or home names no place on this drive
+  if (/^(?:[a-zA-Z]:[\\/]|[\\/]|~|file:)/i.test(written.trim()))
+    return undefined;
   if (alone === ".." || alone.startsWith("../")) return undefined;
   return root.replace(/\/?$/, "/") + (alone === "." ? "" : alone);
 }

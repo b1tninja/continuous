@@ -254,6 +254,19 @@ describe("a workspace that is a whole drive or the file system root", () => {
     expect(at("D:", "win32")(raw)).toBeUndefined();
   });
 
+  it.each([
+    "C:\\..\\Windows\\System32\\config\\SAM",
+    "C:/../secret.txt",
+    "C:\\Users\\..\\..\\secret.txt",
+    "file:///C:/../secret.txt",
+    "~/../../../secret.txt",
+  ])(
+    "%s, a full path elsewhere whose .. cancel its drive, is outside D:\\",
+    (raw) => {
+      expect(at("D:\\", "win32")(raw)).toBe("outside-workspace");
+    },
+  );
+
   it.each(["..", "..\\x", "a\\..\\..\\x", "C:\\x", "~\\notes.txt", "C:x.txt"])(
     "%s is outside D:\\",
     (raw) => {
