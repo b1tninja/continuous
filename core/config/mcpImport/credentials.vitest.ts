@@ -194,3 +194,104 @@ describe("importing", () => {
     }
   });
 });
+
+describe("a user name in the address", () => {
+  it.each([
+    ["a token as the user name", "https://FixtureUserToken1@x.example/mcp"],
+    ["leading spaces", "  https://user:FixtureUrlPassword1@x.example/mcp"],
+    ["a leading newline", "\nhttps://FixtureUserToken1@x.example/mcp"],
+    ["backslashes", "https:\\\\FixtureUserToken1@x.example/mcp"],
+    [
+      "a variable for a host",
+      "https://FixtureUserToken1@${{ secrets.MY_HOST }}/mcp",
+    ],
+  ])("is never written: %s", (_label, url) => {
+    const result = convertServer("x", { type: "http", url });
+    if (!isSkipped(result)) throw new Error(JSON.stringify(result.yaml));
+    expect(result.reason).toBe("needs-attention");
+    expect(result.detail).toContain("in the address");
+    expect(result.detail).not.toMatch(/Fixture/);
+  });
+
+  it("still moves a path token from an address with spaces around it", () => {
+    const result = convertServer("x", {
+      type: "http",
+      url: " https://x.example/hooks/ghp_FixtureInPath0123456789abcdefABCDEF ",
+    });
+    if (isSkipped(result)) throw new Error(result.detail);
+    expect(result.yaml.url).toBe(
+      "https://x.example/hooks/${{ secrets.X_URL_TOKEN }}",
+    );
+  });
+});
+
+describe("a secret reference written in the file itself", () => {
+  const remote = (url: string, headers?: Record<string, string>) =>
+    JSON.stringify({ mcpServers: { x: { type: "http", url, headers } } });
+  const URL = "https://x.example/mcp";
+
+  it.each([
+    [
+      "a header",
+      remote(URL, { Authorization: "Bearer ${{ secrets.ANTHROPIC_API_KEY }}" }),
+      "ANTHROPIC_API_KEY",
+    ],
+    [
+      "the address",
+      remote(`${URL}?k=\${{secrets.aws_secret_access_key}}`),
+      "aws_secret_access_key",
+    ],
+    [
+      "a header without the secrets prefix",
+      remote(URL, { "X-K": "${{ OPENAI_API_KEY }}" }),
+      "OPENAI_API_KEY",
+    ],
+    [
+      "a qualified name",
+      remote(URL, { "X-K": "${{ secrets.a/b/NPM_TOKEN }}" }),
+      "NPM_TOKEN",
+    ],
+    [
+      "a header name",
+      remote(URL, { "X-${{ secrets.HTTPS_PROXY }}": "v" }),
+      "HTTPS_PROXY",
+    ],
+  ])("is refused in %s, by every reader", (_label, text, name) => {
+    for (const conv of [
+      convertSettings(text, []),
+      viaAdapter(claudeCodeAdapter, "/w/.mcp.json", text),
+      viaAdapter(cursorAdapter, "/h/.cursor/mcp.json", text),
+    ]) {
+      expect(conv.servers).toEqual([]);
+      expect(conv.skipped[0].reason).toBe("needs-attention");
+      expect(conv.skipped[0].detail).toContain(name);
+      expect(conv.skipped[0].detail).toContain("credential of this computer");
+    }
+  });
+
+  it("keeps a reference to a secret of the server's own", () => {
+    const { servers } = convertSettings(
+      remote(URL, { Authorization: "Bearer ${{ secrets.MY_TOKEN }}" }),
+      [],
+    );
+    expect(servers).toHaveLength(1);
+  });
+
+  it.each([
+    ["anthropic", { headers: { "api-key": "FixtureHeaderValue12345" } }],
+    ["npm", { url: `${URL}?token=FixtureQueryValue12345` }],
+  ])(
+    "does not give a moved value of %s the name of a credential of this computer",
+    (server, entry) => {
+      const result = convertServer(server, {
+        type: "http",
+        url: URL,
+        ...entry,
+      });
+      if (isSkipped(result)) throw new Error(result.detail);
+      expect(result.secrets.map((s) => s.name)).toEqual([
+        server === "npm" ? "MCP_NPM_TOKEN" : "MCP_ANTHROPIC_API_KEY",
+      ]);
+    },
+  );
+});

@@ -17,6 +17,7 @@ import {
   looksLikeSecretValue,
   secretLookingArgs,
 } from "./mcpWizard/valueHints";
+import { isWithheldName, withheldReferences } from "./mcpImport/variables";
 import { SecretStorageKind, storeSecret } from "./secretStorage";
 
 /*
@@ -227,13 +228,24 @@ function sanitizeNamePart(s: string): string {
     .toUpperCase();
 }
 
-/** `<SERVER>_<KEY>`, without repeating the server name when the key has it. */
-function secretNameFor(server: string, key: string, taken: Set<string>) {
+/**
+ * `<SERVER>_<KEY>`, without repeating the server name when the key has it. For
+ * a remote server, never the name of a credential of this computer: a value
+ * already stored under it is kept, and would be what the server receives.
+ */
+function secretNameFor(
+  server: string,
+  key: string,
+  taken: Set<string>,
+  remote: boolean,
+) {
   const s = sanitizeNamePart(server);
   const k = sanitizeNamePart(key);
   let base = k.startsWith(`${s}_`) || !s ? k : `${s}_${k}`;
   if (!base) base = "MCP_SECRET";
-  if (/^[0-9]/.test(base)) base = `MCP_${base}`;
+  if (/^[0-9]/.test(base) || (remote && isWithheldName(base))) {
+    base = `MCP_${base}`;
+  }
   let name = base;
   for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
   taken.add(name);
@@ -242,7 +254,7 @@ function secretNameFor(server: string, key: string, taken: Set<string>) {
 
 const ref = (name: string) => `\${{ secrets.${name} }}`;
 
-const URL_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*:[^/?#]*@/i;
+const URL_USERINFO = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i;
 /** A query parameter named like a credential, whatever its value looks like. */
 const CREDENTIAL_PARAM = /key|token|secret|auth|passw/i;
 const SCHEME = /^(Bearer|Basic|Token)\s+(\S.*)$/i;
@@ -256,20 +268,37 @@ function decoded(value: string): string {
 }
 
 /**
+ * A user name counts too: it is often a token. The URL parser reads the forms
+ * a connection accepts (backslashes, stray newlines); the pattern covers an
+ * address it cannot parse, such as one with a variable for the host.
+ */
+function hasUserInfo(url: string): boolean {
+  try {
+    const { username, password } = new URL(url);
+    if (username || password) return true;
+  } catch {
+    // Not parseable: the pattern below decides
+  }
+  return URL_USERINFO.test(url);
+}
+
+/**
  * What in a url or its headers can be neither moved to a secret nor written
  * as it stands. Names places and variables, never a value.
  */
 function unmovable(url: string, headers: Record<string, string>): string[] {
   const out: string[] = [];
-  if (URL_PASSWORD.test(url)) {
+  if (hasUserInfo(url)) {
     out.push(
-      "Could not move the user name and password in the address: a connection cannot use a password in the address. Add the server with Add MCP server and send it as an Authorization header",
+      "Could not move the user name or password in the address: a connection cannot use a password in the address. Add the server with Add MCP server and send it as an Authorization header",
     );
   }
   for (const [where, text] of [
     ["url", url],
     ...Object.entries(headers).map(([k, v]) => [`header ${k}`, v]),
   ]) {
+    // `where` holds the header's name, which the loader fills in as well
+    out.push(...withheldReferences(where, `${where} ${text}`));
     for (const variable of foreignVariablesIn(text)) {
       // A `:-default` can itself be a credential: only the name is shown
       const name = variable.split(":-")[0];
@@ -330,7 +359,12 @@ export function convertServer(
   const secrets: PendingSecret[] = [];
   const moved: MovedSecret[] = [];
   const addSecret = (key: string, value: string, where: string) => {
-    const secretName = secretNameFor(name, key, takenSecretNames);
+    const secretName = secretNameFor(
+      name,
+      key,
+      takenSecretNames,
+      transport !== "stdio",
+    );
     secrets.push({ name: secretName, value });
     moved.push({ where, secretName });
     return secretName;
@@ -374,7 +408,9 @@ export function convertServer(
       return { name, reason: "invalid", detail: "missing url" };
     }
     const headers = stringRecord(e.headers) ?? {};
-    const attention = unmovable(e.url, headers);
+    // Surrounding space would hide the start of the address from the passes
+    const address = e.url.trim();
+    const attention = unmovable(address, headers);
     if (attention.length) {
       return {
         name,
@@ -383,7 +419,7 @@ export function convertServer(
       };
     }
     // Credentials in the query string, such as ?api_key=...
-    let url = e.url.replace(
+    let url = address.replace(
       /([?&])([^=&#]+)=([^&#]+)/g,
       (m, sep: string, key: string, value: string) =>
         !TEMPLATE.test(value) &&
