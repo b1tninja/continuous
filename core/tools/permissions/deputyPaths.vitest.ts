@@ -46,6 +46,9 @@ describe("deputyPathHit on Windows paths", () => {
     ["D:\\elsewhere\\a.txt", "outside-workspace"],
     ["..\\other\\a.txt", "outside-workspace"],
     ["src\\..\\..\\other\\a.txt", "outside-workspace"],
+    // More `..` than there are folders above the workspace: Windows stops at the drive
+    ["..\\..\\..\\..\\etc\\passwd", "outside-workspace"],
+    ["..\\..\\..\\..\\..\\..\\Windows\\win.ini", "outside-workspace"],
     ["C:\\Users\\me\\projects-other\\a.txt", "outside-workspace"],
     ["C:\\Users\\me\\.continue\\config.yaml", "own-config"],
     ["~\\.continuous\\permissions.yaml", "own-config"],

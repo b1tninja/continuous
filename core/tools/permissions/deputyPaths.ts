@@ -171,7 +171,10 @@ function outsideLexically(
   const roots = [cwd, ...others].map(
     (r) => canonicalProtectedPath(r, home).path,
   );
-  if (!comparable(target) || !comparable(roots[0])) return false;
+  if (!comparable(roots[0])) return false;
+  // Joined to a full folder, only a path whose `..` climb past the drive
+  // itself stops being a full path, and that one has left the workspace.
+  if (!comparable(target)) return true;
   return !roots.some((r) => comparable(r) && insideFolder(target, r, flavor));
 }
 

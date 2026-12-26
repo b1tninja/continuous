@@ -124,6 +124,75 @@ describe("deputyCallHit for search and MCP calls", () => {
 });
 
 /**
+ * `ab://../../x` is shaped like a URL and is a relative path as well: joined
+ * to a folder, its `..` cancel `ab:` and then climb out. It is judged as the
+ * path it is. A real URL, which stays under its own first segment, is not.
+ */
+describe("a relative path shaped like a URL", () => {
+  const at = (flavor: "posix" | "win32") =>
+    flavor === "posix"
+      ? ({ cwd: "/home/me/proj", home: "/home/me", flavor } as const)
+      : ({ cwd: "C:/Users/me/proj", home: "C:/Users/me", flavor } as const);
+  const call = (path: string, flavor: "posix" | "win32") =>
+    deputyCallHit({
+      toolName: "mcp__s__t",
+      parsedArgs: { path },
+      mcp: true,
+      ...at(flavor),
+    });
+
+  it.each([
+    ["ab://../../secret.txt", "../secret.txt"],
+    ["http://../../secret.txt", "../secret.txt"],
+    ["https://example.com/../../../etc/passwd", "../etc/passwd"],
+    ["ab://..\\..\\secret.txt", "../secret.txt"],
+    ["ab://x/../../../secret.txt", "../secret.txt"],
+    ["ab://.. /.. /secret.txt", "../secret.txt"],
+    ["s3://bucket/../../..", ".."],
+    ["ab://../../../../../etc/passwd", "../../../../etc/passwd"],
+  ])("asks for %s, which is %s", (path, means) => {
+    expect(deputyTargets("mcp__s__t", { path }, true)?.paths).toEqual([means]);
+    for (const flavor of ["posix", "win32"] as const) {
+      expect(call(path, flavor)?.kind, flavor).toBe("file-deputy");
+      expect(call(path, flavor), flavor).toEqual(call(means, flavor));
+    }
+  });
+
+  it("names where it lands", () => {
+    expect(call("ab://../../../etc/passwd", "posix")?.path).toBe(
+      "/home/etc/passwd, outside the workspace",
+    );
+    expect(call("ab://../../../../etc/passwd", "posix")?.path).toBe(
+      "/etc/passwd, outside the workspace",
+    );
+  });
+
+  it("is the file inside the workspace when that is where it lands", () => {
+    expect(deputyTargets("mcp__s__t", { path: "ab://../a.ts" }, true)).toEqual({
+      paths: ["a.ts"],
+      single: false,
+    });
+    for (const flavor of ["posix", "win32"] as const) {
+      expect(call("ab://../src/a.ts", flavor), flavor).toBeUndefined();
+      expect(call("ab://x/../../src/../a.ts", flavor), flavor).toBeUndefined();
+    }
+    expect(
+      deputyTargets("mcp__s__t", { path: "ab://.." }, true)?.paths,
+    ).toEqual(["."]);
+  });
+
+  it.each([
+    "https://example.com/a",
+    "https://example.com/a/../b",
+    "http://localhost:3000/x/./y",
+    "s3://bucket/key/..",
+    "postgres://db/..hidden/x",
+  ])("leaves the URL %s alone", (uri) => {
+    expect(deputyTargets("mcp__s__t", { uri }, true)?.paths).toEqual([]);
+  });
+});
+
+/**
  * No MCP argument is left unexamined without saying so: a path is found at any
  * nesting and after any number of others, and a call past the bound on total
  * work is a hit of the same kind as a path outside the workspace.
