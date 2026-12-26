@@ -990,6 +990,7 @@ async function decideToolApproval(
       matchedPolicy: permissionCheck.matchedPolicy,
       hookAsked: hookDecision === "ask",
       webLevelAsked,
+      builtin: approvalExtras(mode).builtin,
     });
 
   // Then the rules in config.yaml (deny, protected paths, ask, allow) and the
