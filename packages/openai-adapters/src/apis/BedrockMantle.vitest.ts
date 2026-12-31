@@ -52,6 +52,30 @@ describe("BedrockMantleApi setup", () => {
 });
 
 describe("path prefix auto-detection", () => {
+  it("learns the prefix once when several first requests fail at the same time", async () => {
+    const api = make();
+    const spy = vi
+      .spyOn(OpenAIApi.prototype, "chatCompletionNonStream")
+      .mockImplementation(async function (this: any) {
+        // The base is fixed when a request is sent, as a real client's is
+        const sentTo: string = this.apiBase;
+        await new Promise((r) => setTimeout(r, 5));
+        if (sentTo.includes("/openai/v1")) return { id: "ok" } as any;
+        throw wrongRoute();
+      });
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () =>
+        api.chatCompletionNonStream(body(), signal),
+      ),
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(6).fill("fulfilled"));
+    expect(api.apiBase).toBe(
+      "https://bedrock-mantle.us-east-1.api.aws/openai/v1/",
+    );
+    // Six rejected, six retried: nobody swapped it back
+    expect(spy).toHaveBeenCalledTimes(12);
+  });
+
   it("retries once on the other prefix when the route is wrong", async () => {
     const api = make();
     const spy = vi
@@ -144,6 +168,29 @@ const weatherTool = {
 };
 
 describe("learned refusals", () => {
+  it("retries every parallel request refused for the same new quirk, not only the first", async () => {
+    const api = make();
+    const spy = vi
+      .spyOn(OpenAIApi.prototype, "chatCompletionNonStream")
+      .mockImplementation(async function () {
+        // All six are sent before any answer; the refusal comes a tick later
+        const learned = !!api.quirksFor(DAYBREAK)?.toolsNeedReasoningOff;
+        await new Promise((r) => setTimeout(r, 5));
+        if (!learned) throw toolsNeedReasoningOff();
+        return { id: "ok" } as any;
+      });
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () =>
+        api.chatCompletionNonStream(
+          body({ model: DAYBREAK, tools: [weatherTool] }),
+          signal,
+        ),
+      ),
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(6).fill("fulfilled"));
+    expect(spy).toHaveBeenCalledTimes(12);
+  });
+
   it("drops a refused stop and retries", async () => {
     const api = make();
     const spy = vi

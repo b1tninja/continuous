@@ -53,9 +53,16 @@ export function alternateMantlePrefix(prefix: string): string {
   return normalizeMantlePrefix(prefix) === "/openai/v1" ? "/v1" : "/openai/v1";
 }
 
-/** Mantle rejects a model requested on the wrong prefix with this message. */
+/**
+ * Mantle rejects a model requested on the wrong prefix with this message. On
+ * `/v1/responses` the same rejection reads "does not support the
+ * '/v1/responses' API" (Daybreak Blue, us-east-2, 2026-12-28).
+ */
 export function isWrongRouteError(message: string): boolean {
-  return /isn.?t supported on this route/i.test(message);
+  return (
+    /isn.?t supported on this route/i.test(message) ||
+    /does not support the '[^']*\/responses' API/i.test(message)
+  );
 }
 
 export type MaxTokensParam = "max_tokens" | "max_completion_tokens";

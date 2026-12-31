@@ -20,6 +20,24 @@ export function wholeTokens<T>(value: T): T {
 }
 
 /**
+ * The body with every token-limit field at most `ceiling` (the most output a
+ * model said it takes). Never raises a field, and never adds one. Returns the
+ * same object.
+ */
+export function capTokenLimits<T extends object>(
+  body: T,
+  ceiling: number | undefined,
+): T {
+  if (ceiling === undefined) return body;
+  const fields = body as Record<string, unknown>;
+  for (const key of TOKEN_LIMIT_FIELDS) {
+    const value = fields[key];
+    if (typeof value === "number" && value > ceiling) fields[key] = ceiling;
+  }
+  return body;
+}
+
+/**
  * The body with every token-limit field a whole number. Returns the same
  * object when nothing needed changing, and never adds a field.
  */

@@ -310,7 +310,7 @@ export class OpenAIApi implements BaseLlmApi {
    * The body's effort, or the config's (the Responses request is built from
    * the body alone), as OpenAI's API takes it (openaiReasoningEffort).
    */
-  private withResponsesEffort<T extends ChatCompletionCreateParams>(
+  protected withResponsesEffort<T extends ChatCompletionCreateParams>(
     body: T,
   ): T {
     const effort = openaiReasoningEffort(

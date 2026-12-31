@@ -21,7 +21,8 @@ import {
   toolsNeedReasoningOffFromError,
 } from "./bedrockMantleHelpers.js";
 import { OpenAIApi } from "./OpenAI.js";
-import { withWholeTokenLimits } from "./wholeTokenLimits.js";
+import { requestedReasoningEffort } from "./reasoningSwitch.js";
+import { capTokenLimits, withWholeTokenLimits } from "./wholeTokenLimits.js";
 
 /** Enough for the token parameter, a dropped field and reasoning off. */
 const MAX_ADAPT_RETRIES = 4;
@@ -35,6 +36,13 @@ interface MantleQuirks {
   dropped: Set<DroppableMantleParam>;
   /** Send reasoning_effort "none" with function tools (Daybreak Blue). */
   toolsNeedReasoningOff: boolean;
+  /**
+   * Counts lessons learned for this model. A request notes it when it is
+   * sent: a refusal that comes back after it moved was sent without a lesson
+   * another request has learned since, so it is retried, not given up on as
+   * a repeat.
+   */
+  lessons: number;
 }
 
 /**
@@ -163,6 +171,45 @@ export class BedrockMantleApi extends OpenAIApi {
     return modified;
   }
 
+  /**
+   * Chat Completions refuses function tools together with reasoning on
+   * (Daybreak Blue), so `modifyChatBody` turns reasoning off for such a
+   * request. `/v1/responses` takes both. It is opt-in per model
+   * (`useResponsesApi: true`) and never the default: the base class would
+   * only use it for api.openai.com.
+   */
+  protected shouldUseResponsesEndpoint(_model: string): boolean {
+    return this.config.useResponsesApi === true;
+  }
+
+  /**
+   * The body for a Responses request. The base version keeps the effort only
+   * for OpenAI's own model names (`gpt-5`, `o3`), which would drop it for
+   * every Mantle model id; Mantle takes it as the person set it. The Chat
+   * Completions fixes that apply to any request body are made here too:
+   * whole-number token limits and the model's learned output maximum.
+   */
+  protected withResponsesEffort<T extends ChatCompletionCreateParams>(
+    body: T,
+  ): T {
+    const effort = requestedReasoningEffort(
+      body,
+      this.config.requestOptions?.extraBodyProperties,
+    );
+    const { reasoning_effort: _requested, ...rest } = body;
+    const fitted = capTokenLimits(
+      withWholeTokenLimits({ ...rest }),
+      this.quirksFor(body.model)?.maxOutputTokens,
+    );
+    // A coding agent's conversation is not kept by the provider: the request
+    // is not stored (Responses keeps a response unless told not to)
+    return (
+      effort
+        ? { ...fitted, store: false, reasoning_effort: effort }
+        : { ...fitted, store: false }
+    ) as T;
+  }
+
   private quirksKey(model: string): string {
     return `${this.region}|${this.endpointId}|${model}`;
   }
@@ -175,10 +222,16 @@ export class BedrockMantleApi extends OpenAIApi {
     const key = this.quirksKey(model);
     let quirks = learnedQuirks.get(key);
     if (!quirks) {
-      quirks = { dropped: new Set(), toolsNeedReasoningOff: false };
+      quirks = { dropped: new Set(), toolsNeedReasoningOff: false, lessons: 0 };
       learnedQuirks.set(key, quirks);
     }
+    quirks.lessons++;
     return quirks;
+  }
+
+  /** What has been learned for this model so far, as a request is sent. */
+  private lessonsFor(model: string): number {
+    return this.quirksFor(model)?.lessons ?? 0;
   }
 
   /** Use the path a model was found on, so a new adapter skips the wrong one. */
@@ -190,11 +243,24 @@ export class BedrockMantleApi extends OpenAIApi {
     this.openai = this.createOpenAIClient();
   }
 
-  /** Adjust settings in response to a recognised rejection. True means "retry". */
-  private adaptToError(e: unknown, model: string): boolean {
+  /**
+   * Adjust settings in response to a recognised rejection. True means "retry".
+   * `sent` is what the rejected request was sent with: its path prefix and the
+   * lesson count. Several requests can be in flight when the first of them is
+   * refused. Only the first rejection of a prefix may swap it, and a refusal
+   * that arrives after another request already learned something is retried
+   * with that lesson. Counting each as new gave up on a model that works once
+   * it is set up, after a burst of parallel first requests.
+   */
+  private adaptToError(
+    e: unknown,
+    model: string,
+    sent: { prefix: string; lessons: number },
+  ): boolean {
     const message = e instanceof Error ? e.message : String(e);
 
     if (isWrongRouteError(message) && !this.prefixIsFixed) {
+      if (sent.prefix !== this.prefix) return true;
       this.prefix = alternateMantlePrefix(this.prefix);
       this.apiBase = mantleBaseUrl(this.region, this.prefix);
       this.openai = this.createOpenAIClient();
@@ -246,7 +312,14 @@ export class BedrockMantleApi extends OpenAIApi {
       return true;
     }
 
-    return false;
+    // A refusal this adapter already has the lesson for: retry only when the
+    // request was sent before that lesson was learned
+    const recognised =
+      !!tokenParam ||
+      maxOutput !== undefined ||
+      !!dropped ||
+      toolsNeedReasoningOffFromError(message);
+    return recognised && sent.lessons !== this.lessonsFor(model);
   }
 
   private withHint(e: unknown): unknown {
@@ -264,10 +337,17 @@ export class BedrockMantleApi extends OpenAIApi {
   ): Promise<ChatCompletion> {
     this.useLearnedPrefix(body.model);
     for (let attempt = 0; ; attempt++) {
+      const sent = {
+        prefix: this.prefix,
+        lessons: this.lessonsFor(body.model),
+      };
       try {
         return await super.chatCompletionNonStream(body, signal);
       } catch (e) {
-        if (attempt >= MAX_ADAPT_RETRIES || !this.adaptToError(e, body.model)) {
+        if (
+          attempt >= MAX_ADAPT_RETRIES ||
+          !this.adaptToError(e, body.model, sent)
+        ) {
           throw this.withHint(e);
         }
       }
@@ -281,6 +361,10 @@ export class BedrockMantleApi extends OpenAIApi {
     this.useLearnedPrefix(body.model);
     for (let attempt = 0; ; attempt++) {
       let yielded = false;
+      const sent = {
+        prefix: this.prefix,
+        lessons: this.lessonsFor(body.model),
+      };
       try {
         for await (const chunk of super.chatCompletionStream(body, signal)) {
           yielded = true;
@@ -292,7 +376,7 @@ export class BedrockMantleApi extends OpenAIApi {
         if (
           yielded ||
           attempt >= MAX_ADAPT_RETRIES ||
-          !this.adaptToError(e, body.model)
+          !this.adaptToError(e, body.model, sent)
         ) {
           throw this.withHint(e);
         }

@@ -11,7 +11,6 @@ import {
   ChatCompletionCreateParams,
   ChatCompletionCreateParamsStreaming,
   ChatCompletionMessageParam,
-  ChatCompletionMessageToolCall,
   ChatCompletionTool,
 } from "openai/resources/index.js";
 import {
@@ -407,6 +406,10 @@ export function toResponsesParams(
   }
   if (params.prompt_cache_key !== undefined) {
     responsesParams.prompt_cache_key = params.prompt_cache_key;
+  }
+  // Whether the provider keeps the response: only said when the caller said
+  if (params.store !== undefined && params.store !== null) {
+    responsesParams.store = params.store;
   }
   const maxOutputTokens =
     params.max_completion_tokens ?? params.max_tokens ?? null;

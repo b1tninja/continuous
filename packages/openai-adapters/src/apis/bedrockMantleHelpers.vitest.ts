@@ -121,6 +121,28 @@ describe("error classification", () => {
     expect(isWrongRouteError("some other error")).toBe(false);
   });
 
+  it("recognises the same rejection on /responses, from either prefix", () => {
+    expect(
+      isWrongRouteError(
+        "400 The model 'openai.gpt-daybreak-blue-5.6-sol' does not support the '/v1/responses' API",
+      ),
+    ).toBe(true);
+    expect(
+      isWrongRouteError(
+        "The model 'openai.gpt-x' does not support the '/openai/v1/responses' API",
+      ),
+    ).toBe(true);
+  });
+
+  it("does not take another unsupported-API message for a wrong prefix", () => {
+    expect(
+      isWrongRouteError("The model 'x' does not support the 'tools' feature"),
+    ).toBe(false);
+    expect(isWrongRouteError("does not support the '/v1/embeddings' API")).toBe(
+      false,
+    );
+  });
+
   it("detects an unsupported token-limit parameter", () => {
     expect(
       maxTokensParamFromError(
