@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   announcesNextStep,
+  announcesStepInChat,
   stopAllowsEmptyRetry,
   stopWasFiltered,
   stopWasOutputLimit,
@@ -49,6 +50,61 @@ describe("announcesNextStep", () => {
   test("empty or plain text is not an announcement", () => {
     expect(announcesNextStep("")).toBe(false);
     expect(announcesNextStep("The function reverses words.")).toBe(false);
+  });
+});
+
+describe("announcesStepInChat", () => {
+  test.each([
+    // Daybreak Blue's own stalls, as they were written in recorded sessions
+    "I'll start with the source call sites and client implementations.",
+    "I'll inspect only the named workflow directories rather than searching broadly.",
+    "I haven't written it yet. I'll write it now as a new file.",
+    "I'll separate external addresses into three groups: accounts that really exist, accounts that got approval or recovery mail, and domain probes.\n\nThen I'll look for recurring local-parts or naming patterns that may tie back to the operator.",
+    "I'll locate the actual repository and files before designing against the wrong copy.",
+    "Let me check the existing structure of the src directory.",
+    "Here is what I will do:",
+  ])("still catches an announcement: %s", (text) => {
+    expect(announcesStepInChat(text)).toBe(true);
+  });
+
+  test.each([
+    "The fix is in place.\n\nLet me know if you want me to run the full suite.",
+    "I changed the parser.\n\nIf you'd like, I'll add a test for the edge case next.",
+    "Both options work. Which would you prefer? I'll go with the first unless you say otherwise.",
+    "I'll wait for your go-ahead before touching the config.",
+    "Let me ask: do you want the migration in this PR?",
+    "That covers it. Shall I start on the second repository?",
+    "If the design looks right, say go and I'll start.",
+  ])(
+    "leaves alone a reply that hands the next move to the person: %s",
+    (text) => {
+      expect(announcesStepInChat(text)).toBe(false);
+    },
+  );
+
+  test("agrees with announcesNextStep where nothing hands over", () => {
+    for (const text of [
+      "",
+      "The function reverses words.",
+      "All three items are now done.",
+      "Summary: added reverseWords and its test; tests pass.",
+      "I created src/a.js. I could not run npm test because a rule refused it.",
+    ]) {
+      expect(announcesStepInChat(text)).toBe(announcesNextStep(text));
+    }
+  });
+
+  test("only the last paragraph can hand over", () => {
+    expect(
+      announcesStepInChat(
+        "Let me know if you disagree.\n\nNow I need to add the test for it.",
+      ),
+    ).toBe(true);
+    expect(
+      announcesStepInChat(
+        "Now I need to add the test for it.\n\nLet me know if that is fine.",
+      ),
+    ).toBe(false);
   });
 });
 

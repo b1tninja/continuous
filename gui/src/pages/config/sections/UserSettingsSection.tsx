@@ -61,6 +61,7 @@ export function UserSettingsSection() {
   const continueAfterToolRejection =
     config.ui?.continueAfterToolRejection ?? false;
   const nudgeLeakedToolCalls = config.ui?.nudgeLeakedToolCalls ?? true;
+  const nudgeAnnouncedSteps = config.ui?.nudgeAnnouncedSteps ?? true;
   const dedupFileReads = config.ui?.dedupFileReads ?? DEDUP_FILE_READS_DEFAULT;
   const sessionLogStorage =
     config.ui?.sessionLogStorage ?? SESSION_LOG_STORAGE_DEFAULT;
@@ -348,6 +349,15 @@ export function UserSettingsSection() {
                     value={nudgeLeakedToolCalls}
                     onChange={(value) =>
                       handleUpdate({ nudgeLeakedToolCalls: value })
+                    }
+                  />
+                  <UserSetting
+                    type="toggle"
+                    title="Ask again when the agent names its next step and stops"
+                    description={` in Agent mode, if a reply says what it will do next ("I'll start with...") and makes no tool call, ask it once to go ahead, as typing "continue" would. A reply that offers or asks something is left alone. At most once in a row and 4 per turn.`}
+                    value={nudgeAnnouncedSteps}
+                    onChange={(value) =>
+                      handleUpdate({ nudgeAnnouncedSteps: value })
                     }
                   />
                   <UserSetting

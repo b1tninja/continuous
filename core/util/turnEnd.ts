@@ -71,6 +71,40 @@ export function announcesNextStep(text: string): boolean {
   return ANNOUNCES.some((r) => r.test(last));
 }
 
+/**
+ * Last paragraphs that hand the next move to the person: an offer, a
+ * question or an invitation. In a chat with someone there, these are how a
+ * reply is meant to end, so they are not an announcement even when they say
+ * "let me" or "I'll" ("let me know", "I'll wait for your go-ahead").
+ */
+const HANDS_OVER = [
+  /\?\s*$/,
+  /\blet me know\b/i,
+  /\b(?:if|whenever|when) you(?:'d| would|'re| are)?\s*(?:like|want|prefer|ready|happy|okay)\b/i,
+  /\b(?:would|do) you (?:like|want|prefer)\b/i,
+  /\b(?:should|shall) i\b/i,
+  /\bwant me to\b/i,
+  /\bi(?:'ll| will) wait\b/i,
+  /\bsay (?:the word|go|so)\b/i,
+];
+
+/**
+ * `announcesNextStep` for a chat with a person present. The headless check
+ * can afford to read every "let me" as an announcement; a chat cannot, as a
+ * reply that offers or asks is a finished turn. Daybreak Blue ended 13 of 80
+ * agent turns on an announcement ("I'll start with the source call sites"),
+ * which the person then had to answer with "continue".
+ */
+export function announcesStepInChat(text: string): boolean {
+  if (!announcesNextStep(text)) return false;
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const last = paragraphs.at(-1) ?? "";
+  return !HANDS_OVER.some((r) => r.test(last));
+}
+
 /** The nudge for an agent turn that announced a step and stopped. */
 export const ACT_TURN_NUDGE =
   "You named the next step and then stopped. Take it now: call the tool. If the request is done, say what you changed and what you ran; if you are blocked on something only the person has, say exactly what.";

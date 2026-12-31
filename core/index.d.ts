@@ -3159,6 +3159,11 @@ export interface ContinueUIConfig {
   /** Leave the model's thinking open after the answer starts, instead of folding it to "Thought for Ns". Default false. */
   keepThinkingExpanded?: boolean;
   /** Show the time beside each message and tool call in the chat, with the full date on hover. Default true. */
+  /**
+   * Ask the agent once to carry on when its reply names the next step and
+   * stops with no tool call (Daybreak Blue does this). Default true.
+   */
+  nudgeAnnouncedSteps?: boolean;
   showMessageTimes?: boolean;
   /** Read `$…$` in a reply as a formula. `\(…\)` and `$$…$$` are formulas either way. Default true. */
   inlineMath?: boolean;

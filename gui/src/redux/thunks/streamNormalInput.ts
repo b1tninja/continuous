@@ -1,5 +1,6 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
 import { LLMFullCompletionOptions, Usage } from "core";
+import { failuresInARow } from "core/edit/editRepeat";
 import {
   describePromptDivergence,
   promptDivergenceLogLine,
@@ -10,11 +11,11 @@ import { totalInputTokens } from "core/llm/utils/cacheStats";
 import { ToCoreProtocol } from "core/protocol";
 import { builtinIsOn } from "core/tools/permissions/policy";
 import { renderChatMessage } from "core/util/messageContent";
-import { failuresInARow } from "core/edit/editRepeat";
 import {
   interruptedResultPrefix,
   interruptedToolCallResult,
 } from "core/util/truncatedJson";
+import { stopWasOutputLimit } from "core/util/turnEnd";
 import { buildLedgerEntry } from "../../util/cacheLedger";
 import {
   detectCacheMiss,
@@ -24,14 +25,15 @@ import {
 } from "../../util/cacheSafeguards";
 import {
   noteAgentCut,
+  noteChatDebug,
   noteCompiledRequest,
   noteCompileFailure,
   noteContextWindow,
   noteRequestSent,
   noteTurnEnded,
 } from "../../util/chatDebugLog";
-import { stopWasOutputLimit } from "core/util/turnEnd";
 import { emptyStopDetail, shouldRetryEmptyTurn } from "../../util/emptyStop";
+import { planFilterQuarantine } from "../../util/filterQuarantine";
 import { sentHistoryItems } from "../../util/forkCost";
 import { localCacheWarmMs } from "../../util/localWarmWindow";
 import {
@@ -55,6 +57,7 @@ import {
   abortStream,
   addPromptCompletionPair,
   addRequestUsageToSession,
+  applyContextRemovals,
   clearContextRemovalUndo,
   dropTrailingEmptyAssistant,
   errorToolCall,
@@ -90,8 +93,8 @@ import { interceptSystemToolCalls } from "core/tools/systemMessageTools/intercep
 import { countingSafetyBuffer } from "core/llm/contextThresholds";
 import { isLocalApiBase } from "core/llm/localServers";
 import { localOutputLimit } from "core/llm/outputLimit";
-import { noteSymptom, outputLimitSymptom } from "../../util/observedSymptoms";
 import { fitCompiledRequest, windowIsStandIn } from "core/llm/requestFit";
+import { noteSymptom, outputLimitSymptom } from "../../util/observedSymptoms";
 import { allowOutsideWorkspaceOf } from "../../util/outsideEdits";
 import { withheldTools } from "../../util/toolListHold";
 import {
@@ -111,6 +114,7 @@ import {
 import { holdForHeadsUp } from "./headsUp";
 import { applyLoopHolds, endRunAtTurnLimit } from "./loopHolds";
 import { checkToolDialectLeak } from "./noteToolDialectLeak";
+import { nudgeAnnouncedStep } from "./nudgeAnnouncedStep";
 import { nudgeLeakedToolCall } from "./nudgeLeakedToolCall";
 import {
   preprocessToolCalls,
@@ -140,12 +144,22 @@ export const streamNormalInput = createAsyncThunk<
     depth?: number;
     /** This request is the one retry of a turn that came back empty. */
     emptyRetry?: boolean;
+    /**
+     * This request is the one retry of a turn a provider's filter held back,
+     * sent without the tool result it was answering.
+     */
+    filterRetry?: boolean;
   },
   ThunkApiType
 >(
   "chat/streamNormalInput",
   async (
-    { legacySlashCommandData, depth = 0, emptyRetry = false },
+    {
+      legacySlashCommandData,
+      depth = 0,
+      emptyRetry = false,
+      filterRetry = false,
+    },
     { dispatch, extra, getState },
   ) => {
     if (process.env.NODE_ENV === "test" && depth > 50) {
@@ -948,6 +962,32 @@ export const streamNormalInput = createAsyncThunk<
 
     // 4. Execute remaining tool calls
     if (originalToolCalls.length === 0) {
+      // A provider's filter held the reply back, so the same request would be
+      // held again: withhold the tool result it was answering (the originals
+      // stay in the session, and "Choose what to keep" puts them back) and
+      // ask once more. A second filtered stop ends the turn as before.
+      const quarantine = planFilterQuarantine({
+        history: getState().session.history,
+        stopReason: lastStopReason,
+        alreadyTried: filterRetry,
+      });
+      if (quarantine) {
+        noteChatDebug(
+          "turn",
+          `The reply was filtered (stop=${lastStopReason}). Asking again once without ${quarantine.toolCallIds.length} tool result${quarantine.toolCallIds.length === 1 ? "" : "s"} it answered, which stay in the chat.`,
+        );
+        dispatch(dropTrailingEmptyAssistant());
+        dispatch(setInlineErrorMessage(undefined));
+        dispatch(
+          applyContextRemovals({ marks: quarantine.marks, removedTokens: 0 }),
+        );
+        unwrapResult(
+          await dispatch(
+            streamNormalInput({ depth: depth + 1, filterRetry: true }),
+          ),
+        );
+        return;
+      }
       // The model answered a tool result with nothing: ask once more, the way
       // typing "resume" did, before the turn is shown as ended
       if (
@@ -980,6 +1020,25 @@ export const streamNormalInput = createAsyncThunk<
           ideMessenger: extra.ideMessenger,
         })
       ) {
+        unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
+        return;
+      }
+      // The reply named the next step and stopped (Daybreak Blue does this):
+      // ask once to carry on, as the person's "continue" did
+      if (
+        await nudgeAnnouncedStep({
+          state: getState(),
+          toolCount: activeTools.length,
+          stopReason: lastStopReason,
+          dispatch,
+          getState,
+          ideMessenger: extra.ideMessenger,
+        })
+      ) {
+        noteChatDebug(
+          "turn",
+          `The reply named its next step and stopped with no tool call (stop=${lastStopReason ?? "not reported"}). Asking it once to carry on.`,
+        );
         unwrapResult(await dispatch(streamNormalInput({ depth: depth + 1 })));
         return;
       }
