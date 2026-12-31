@@ -11,12 +11,10 @@ import {
 import type {
   EasyInputMessage,
   Response as OpenAIResponse,
-  ResponseFunctionCallArgumentsDeltaEvent,
   ResponseFunctionToolCall,
   ResponseInput,
   ResponseInputItem,
   ResponseInputMessageContentList,
-  ResponseOutputItem,
   ResponseOutputItemAddedEvent,
   ResponseOutputItemDoneEvent,
   ResponseOutputMessage,
@@ -862,14 +860,39 @@ export function fromResponsesChunk(
   return handleResponsesFinal(event as OpenAIResponse);
 }
 
+/** A reasoning block's position in the reply, when the provider numbers its blocks (OpenRouter). */
+function reasoningBlockIndex(item: any): number | undefined {
+  return typeof item?.index === "number" && Number.isFinite(item.index)
+    ? item.index
+    : undefined;
+}
+
+/**
+ * Folds one streamed `reasoning_details` delta into what the reply has so far.
+ * A provider that takes the reasoning back wants the sequence of blocks as the
+ * model produced it, unreordered and unmodified (OpenRouter's reasoning-tokens
+ * guide), so:
+ * - a block that carries a numeric `index` is joined only to the block with the
+ *   same `type` and `index`: its `text`, `signature` and `summary` fragments
+ *   concatenate, every other field takes the newest value. A different index
+ *   is a different block, kept after the others in arrival order;
+ * - an entry with no `index` (Anthropic's and Bedrock's `reasoning.encrypted`
+ *   and `{ signature }`, the Responses API's `summary_text`) joins the first
+ *   un-numbered entry of its type, as it always has;
+ * - an entry with no `type` is kept only as the first delta of a reply (a
+ *   Claude signature) and left out of later ones, as it always has been.
+ * The inputs are never changed and the result shares no object with them: the
+ * first delta of a reply used to be merged into itself (a chat item made from
+ * a chunk kept the chunk's own array), which doubled its text and signature.
+ */
 export function mergeReasoningDetails(
   existing: any[] | undefined,
   delta: any[] | undefined,
 ): any[] | undefined {
   if (!delta) return existing;
-  if (!existing) return delta;
+  if (!existing || existing === delta) return delta.map((d) => ({ ...d }));
 
-  const result = [...existing];
+  const result = existing.map((d) => ({ ...d }));
 
   for (const deltaItem of delta) {
     // Skip items without a type
@@ -877,16 +900,17 @@ export function mergeReasoningDetails(
       continue;
     }
 
-    // Find existing item with the same type
+    const index = reasoningBlockIndex(deltaItem);
     const existingIndex = result.findIndex(
-      (item) => item.type === deltaItem.type,
+      (item) =>
+        item.type === deltaItem.type && reasoningBlockIndex(item) === index,
     );
 
     if (existingIndex === -1) {
-      // No existing item with this type, add new item
+      // No block like this yet: it starts a new one, after the others
       result.push({ ...deltaItem });
     } else {
-      // Merge with existing item of the same type
+      // Another fragment of the same block
       const existingItem = result[existingIndex];
 
       for (const [key, value] of Object.entries(deltaItem)) {

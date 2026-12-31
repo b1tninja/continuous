@@ -1256,6 +1256,12 @@ export const sessionSlice = createSlice({
               message: {
                 ...message,
                 content: "", // Start with empty content, let accumulation logic handle it
+                // Same for the reasoning blocks: they are folded in below. Kept
+                // here they were folded into themselves, doubling the first
+                // chunk's text and signature.
+                ...(message.role === "thinking" && message.reasoning_details
+                  ? { reasoning_details: undefined }
+                  : {}),
                 id: uuidv4(),
               },
               contextItems: [],
