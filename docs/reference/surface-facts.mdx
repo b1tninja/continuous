@@ -14,7 +14,16 @@ Each fact is resolved on its own, so a provider that is known to lack `tool_choi
 - a **source** (URL, file or run id) and the date it was **read**;
 - optionally `expires`, `clientPath` and a note.
 
-The facts are `toolsHonoured`, `toolChoice` (auto, required, named, none), `parallelCalls`, `streamingToolArgs`, `reasoningField`, `serverParses`, `quantization` (declared only), `toolForce`, `toolForceThinking`, `toolStrictArgs` and `samplingParams` (whether `temperature`, `top_p` and `top_k` may be sent). A fact that has no source is absent, not guessed.
+The facts are `toolsHonoured`, `toolChoice` (auto, required, named, none), `parallelCalls`, `streamingToolArgs`, `reasoningField`, `serverParses`, `quantization` (declared only), `toolForce`, `toolForceThinking`, `toolStrictArgs`, `samplingParams` (whether `temperature`, `top_p` and `top_k` may be sent) and `reasoningReplay`. A fact that has no source is absent, not guessed.
+
+### What `reasoningReplay` says
+
+Whether a model's reasoning goes back on the next request is a property of the surface and the model family together, and no provider API reports it: model lists say which models exist and whether they think, not what to do with their reasoning. The value has two parts:
+
+- **form**: `none` (not sent back), `content` (`reasoning_content` on the assistant message), `details` (`reasoning_details`), `items` (Responses reasoning items, encrypted when nothing is stored) or `signed` (signed thinking blocks).
+- **need**, the surface's stance, weakest first: `refused` (an error if sent), `accepted` (taken, nothing asked), `recommended` (the vendor says quality drops without it) or `required` (an error, or the vendor's own "must", without it).
+
+A test can show `accepted` or `refused`. `recommended` comes from vendor documents only: nothing an endpoint returns says whether replay helps. Today the shipped rows are OpenAI Responses (`items`, `required`, declared from OpenAI's function-calling guide), Anthropic Messages (`signed`, `required`, derived from a code comment that quotes Anthropic's documents) OpenRouter's Chat Completions surface (`details`, `recommended`, declared from OpenRouter's reasoning-tokens guide, which says to pass `reasoning_details` back and calls it useful specifically for tool calling, without saying a request lacking it is refused), and Bedrock Mantle's Responses surface for Daybreak Blue (`items`, `accepted`, measured: 16 of 16 loops finished with reasoning left out or sent back, see `plans/live-reasoning-replay-findings.md`). The last one differs from OpenAI's "must" on purpose: Mantle took history without reasoning, accepted it with reasoning, and refused a damaged item with HTTP 400, so a replayed item that is stale or from another model is a risk. Ollama and the local servers have no row, so for them the fact is unknown. Nothing reads it yet: it changes no request.
 
 ## Resolution order
 

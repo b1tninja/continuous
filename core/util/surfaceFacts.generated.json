@@ -500,6 +500,34 @@
           "source": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
           "readOn": "2026-11-11",
           "note": "output_config.format type json_schema; schema subset (no recursion, no numeric or length constraints), first use compiles a grammar; listed for Claude 4.5 and later"
+        },
+        "reasoningReplay": {
+          "value": { "form": "signed", "need": "required" },
+          "level": "derived",
+          "source": "core/llm/index.ts",
+          "readOn": "2026-12-29",
+          "note": "A code comment quotes the extended-thinking docs: during tool use, thinking and redacted_thinking blocks must be passed back complete and unmodified. The docs page itself was not read for this row."
+        }
+      }
+    },
+    {
+      "id": "bedrock-mantle-responses",
+      "provider": "bedrock-mantle",
+      "engine": "*",
+      "api": "responses",
+      "modelFamily": "daybreak-blue",
+      "facts": {
+        "reasoningReplay": {
+          "value": { "form": "items", "need": "accepted" },
+          "level": "measured",
+          "source": "plans/live-reasoning-replay-findings.md",
+          "readOn": "2026-12-29",
+          "k": 16,
+          "n": 16,
+          "runId": "live-bedrock-mantle-2026-12-29",
+          "clientPath": "raw POST /openai/v1/responses, store false, include reasoning.encrypted_content, effort medium, 8-turn tool loop; 8 loops with reasoning items left out and 8 with them sent back",
+          "expires": "2027-03-29",
+          "note": "Both were taken with no error, so Mantle neither requires nor refuses replay for Daybreak Blue. A damaged encrypted_content is refused (400 invalid encrypted reasoning, 8 of 8). This says nothing about whether replay improves long sessions, and a model other than Daybreak Blue could not be tried (access denied)."
         }
       }
     },
@@ -736,6 +764,13 @@
           "source": "https://openrouter.ai/docs/guides/routing/provider-selection",
           "readOn": "2026-11-10",
           "note": "Each upstream endpoint lists its own supported_parameters (live at /api/v1/models/{id}/endpoints); provider.require_parameters decides whether an unsupported parameter is ignored or the route refused."
+        },
+        "reasoningReplay": {
+          "value": { "form": "details", "need": "recommended" },
+          "level": "declared",
+          "source": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens",
+          "readOn": "2026-12-30",
+          "note": "Chat Completions: pass reasoning back on the assistant message as reasoning_details (the full block, for encrypted or summarized types) or as the plain reasoning string (reasoning_content is an alias). The guide calls this useful specifically for tool calling, and says the whole run of consecutive reasoning blocks must match what the model produced, unreordered and unmodified. It does not say a request without them is refused, so the stance is recommended; for Claude models Anthropic's own rule (thinking blocks required during tool use) may make it required, which was not tested here. The Responses API form (reasoning items in input) was read too and is not recorded."
         }
       }
     },
@@ -820,6 +855,13 @@
           "source": "https://developers.openai.com/api/docs/guides/structured-outputs",
           "readOn": "2026-11-11",
           "note": "text.format json_schema with strict true; a refusal may not follow the schema; Chat Completions response_format was not read"
+        },
+        "reasoningReplay": {
+          "value": { "form": "items", "need": "required" },
+          "level": "declared",
+          "source": "https://developers.openai.com/api/docs/guides/function-calling",
+          "readOn": "2026-12-29",
+          "note": "For reasoning models, reasoning items returned with tool calls must be passed back with the tool call outputs; with store false they come back as encrypted_content (include reasoning.encrypted_content). The prefix guide (keep-prefix-unchanged) says the API drops reasoning items that follow a changed prefix and quality may drop. Read for the GPT-6 and GPT-5.6 families; per-model need on Bedrock Mantle is not stated by AWS and was not measured."
         }
       }
     },

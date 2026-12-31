@@ -23,12 +23,15 @@ export const FACT_NAMES = [
   "schemaOutput",
   "grammar",
   "samplingParams",
+  "reasoningReplay",
 ];
 const ENUMS = {
   schemaOutput: ["json-schema", "json-object", "per-model", "none"],
   grammar: ["gbnf", "grammar", "none"],
   samplingParams: ["accepted", "refused"],
 };
+const REPLAY_FORMS = ["none", "content", "details", "items", "signed"];
+const REPLAY_NEEDS = ["refused", "accepted", "recommended", "required"];
 const LEVELS = ["declared", "measured", "derived"];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MODES = ["auto", "required", "named", "none"];
@@ -82,6 +85,20 @@ function checkFact(where, name, f, errors) {
         );
       }
     }
+  }
+  if (name === "reasoningReplay" && f.value && typeof f.value === "object") {
+    if (!REPLAY_FORMS.includes(f.value.form)) {
+      errors.push(
+        `${where}: reasoningReplay.form must be one of ${REPLAY_FORMS.join(", ")}`,
+      );
+    }
+    if (!REPLAY_NEEDS.includes(f.value.need)) {
+      errors.push(
+        `${where}: reasoningReplay.need must be one of ${REPLAY_NEEDS.join(", ")}`,
+      );
+    }
+  } else if (name === "reasoningReplay" && f.value !== undefined) {
+    errors.push(`${where}: reasoningReplay must be {form, need}`);
   }
   if (ENUMS[name] && !ENUMS[name].includes(f.value)) {
     errors.push(`${where}: ${name} must be one of ${ENUMS[name].join(", ")}`);

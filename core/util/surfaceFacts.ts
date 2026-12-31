@@ -53,7 +53,35 @@ export interface FactValues {
    * so the request leaves them out (core/util/anthropicSamplingGuard.ts).
    */
   samplingParams: "accepted" | "refused";
+  /**
+   * How the model's reasoning goes back on the next request, and what the
+   * surface does about it. `form`: not sent (`none`), the assistant message's
+   * `reasoning_content` (`content`) or `reasoning_details` (`details`),
+   * Responses reasoning items (`items`), signed thinking blocks (`signed`).
+   * `need` is the surface's stance, weakest to strongest: `refused` (an error
+   * if sent), `accepted` (taken, nothing asked), `recommended` (the vendor
+   * says quality drops without it), `required` (an error without it). A probe
+   * can show `accepted` or `refused`; `recommended` comes from vendor docs.
+   */
+  reasoningReplay: { form: ReasoningReplayForm; need: ReasoningReplayNeed };
 }
+
+export const REASONING_REPLAY_FORMS = [
+  "none",
+  "content",
+  "details",
+  "items",
+  "signed",
+] as const;
+export type ReasoningReplayForm = (typeof REASONING_REPLAY_FORMS)[number];
+
+export const REASONING_REPLAY_NEEDS = [
+  "refused",
+  "accepted",
+  "recommended",
+  "required",
+] as const;
+export type ReasoningReplayNeed = (typeof REASONING_REPLAY_NEEDS)[number];
 
 export type FactName = keyof FactValues;
 
@@ -290,6 +318,7 @@ export const FACT_NAMES: FactName[] = [
   "schemaOutput",
   "grammar",
   "samplingParams",
+  "reasoningReplay",
 ];
 
 export type ResolvedFacts = { [N in FactName]: ResolvedFact<N> };
@@ -398,6 +427,17 @@ function phrase(r: ResolvedFact): string | undefined {
       return r.value === "rejected"
         ? "forced tool choice is rejected"
         : undefined;
+    case "reasoningReplay": {
+      const v = r.value as FactValues["reasoningReplay"];
+      if (v.form === "none") return undefined;
+      return v.need === "required"
+        ? `reasoning must be sent back (${v.form})`
+        : v.need === "recommended"
+          ? `sending reasoning back is recommended (${v.form})`
+          : v.need === "refused"
+            ? `reasoning sent back is refused (${v.form})`
+            : undefined;
+    }
     default:
       return undefined;
   }
@@ -470,11 +510,15 @@ export function surfaceForProvider(
 const CLAUDE_5_5 =
   /claude[-.]?(?:opus|sonnet)[-.]5[-.]5|fable[-.]5|mythos[-.]5/i;
 
-/** The family key rows use: the preset id, or the named Claude generation (5.5, or 4.7 up to 5.4). */
+/** Daybreak Blue on Bedrock (Mantle ids like `openai.gpt-daybreak-blue-5.6-sol`; runtime profile ids carry a region prefix). */
+const DAYBREAK_BLUE = /gpt-daybreak-blue/i;
+
+/** The family key rows use: the preset id, or the named Claude generation (5.5, or 4.7 up to 5.4), or Daybreak Blue. */
 export function surfaceFamily(
   presetId: string | undefined,
   modelId: string | undefined,
 ): string | undefined {
+  if (modelId && DAYBREAK_BLUE.test(modelId)) return "daybreak-blue";
   if (modelId && CLAUDE_5_5.test(modelId)) return "claude-5.5-generation";
   if (modelId && claudeRefusesSampling(modelId)) return "claude-4.7-generation";
   return presetId;
