@@ -734,13 +734,23 @@ export class CodebaseIndexer {
     const localController = new AbortController();
     this.indexingCancellationController = localController;
 
-    for await (const update of this.waitForDBIndex()) {
-      this.updateProgress(update);
-    }
+    try {
+      for await (const update of this.waitForDBIndex()) {
+        this.updateProgress(update);
+      }
 
-    await IndexLock.lock(paths.join(", ")); // acquire the index lock to prevent multiple windows to begin indexing
+      await IndexLock.lock(paths.join(", ")); // acquire the index lock to prevent multiple windows to begin indexing
+    } catch (e: any) {
+      // Callers start this in the background, and a rejection nobody handles
+      // ends the JetBrains core process
+      await this.handleLockError(e, localController);
+      return;
+    }
     const indexLockTimestampUpdateInterval = setInterval(
-      () => void IndexLock.updateTimestamp(),
+      () =>
+        void IndexLock.updateTimestamp().catch((e) =>
+          console.log(`Failed to refresh indexing lock: ${e}`),
+        ),
       5_000,
     );
 
@@ -781,6 +791,24 @@ export class CodebaseIndexer {
     }
     if (this.indexingCancellationController === localController) {
       this.indexingCancellationController.abort();
+      this.pausedEdits.drain();
+    }
+  }
+
+  /** The index database could not be opened or locked. */
+  private async handleLockError(e: any, controller: AbortController) {
+    console.log(`Failed to start refreshing the codebase index: ${e}`);
+    if (this.indexingCancellationController !== controller) {
+      return;
+    }
+    // Core starts a refresh for every config; say nothing when none was needed
+    if (plannedIndexTypes(this.config).length > 0) {
+      await this.handleIndexingError(e).catch((handleError) =>
+        console.log(`Failed to report indexing error: ${handleError}`),
+      );
+    }
+    if (this.indexingCancellationController === controller) {
+      controller.abort();
       this.pausedEdits.drain();
     }
   }
