@@ -67,6 +67,14 @@ export function looksLikeSecretValue(name: string, value: string): boolean {
   return SECRET_KEY.test(name) || isSecretName(name);
 }
 
+/** `{ scheme }` when `value` is one word, such as `Bearer`, before a reference. */
+function schemeOf(value: string): { scheme?: string } {
+  const m = /^([A-Za-z][\w-]{1,30})\s+(\$\{\{[^}]*\}\}|\$\{[^}]*\})$/.exec(
+    value.trim(),
+  );
+  return m ? { scheme: m[1] } : {};
+}
+
 /** Classify one pasted environment variable or header. */
 export function namedValue(
   name: string,
@@ -90,7 +98,13 @@ export function namedValue(
       (reference.kind === "vscode-input" && secretInputs.has(reference.name)) ||
       SECRET_KEY.test(name) ||
       SECRET_KEY.test(reference.name);
-    return { name, reference, secretLooking: secret, placeholder: false };
+    return {
+      name,
+      reference,
+      ...schemeOf(value),
+      secretLooking: secret,
+      placeholder: false,
+    };
   }
   const placeholder = isPlaceholderValue(value);
   return {

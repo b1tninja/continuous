@@ -110,6 +110,29 @@ describe("the audit detail: how a command ended", () => {
     expect(outcome.textContent).toContain("SIGTERM");
   });
 
+  it("a cancelled subagent says so, with its status and call count", async () => {
+    const outcome = await open({
+      ts: TS,
+      ran: true,
+      cancelled: true,
+      subagent: { status: "cancelled", calls: 4 },
+    });
+    expect(outcome.textContent).toContain("Cancelled");
+    expect(outcome.textContent).toContain("cancelled, 4 tool calls");
+  });
+
+  it("a failed edit shows the kind of failure", async () => {
+    const outcome = await open({
+      ts: TS,
+      ran: true,
+      exit: 1,
+      errType: "apply-failed",
+      errSig: "the apply step failed",
+    });
+    expect(outcome.textContent).toContain("Error type");
+    expect(outcome.textContent).toContain("apply-failed");
+  });
+
   it("an exit code of 0 is still shown", async () => {
     const outcome = await open({ ts: TS, ran: true, exit: 0 });
     expect(outcome.textContent).toContain("Exit code");

@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 
+import { getEnvVar, setEnvVar } from "./envNames";
+
 const FLAG = "--use-system-ca";
 
 /**
@@ -9,20 +11,21 @@ const FLAG = "--use-system-ca";
  * `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`.
  *
  * Never overrides what the user set: an existing mention of the flag is kept
- * as is, and other options are preserved.
+ * as is, and other options are preserved. On Windows that holds for
+ * `node_options` and every other spelling too.
  */
 export function withSystemCaNodeOption(
   env: Record<string, string>,
   enable: boolean,
   nodeSupportsFlag: boolean,
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   if (!enable || !nodeSupportsFlag) return env;
-  const existing = env.NODE_OPTIONS ?? "";
+  const existing = getEnvVar(env, "NODE_OPTIONS", platform) ?? "";
   if (existing.includes(FLAG)) return env;
-  return {
-    ...env,
-    NODE_OPTIONS: `${existing} ${FLAG}`.trim(),
-  };
+  const out = { ...env };
+  setEnvVar(out, "NODE_OPTIONS", `${existing} ${FLAG}`.trim(), platform);
+  return out;
 }
 
 const supportCache = new Map<string, Promise<boolean>>();
@@ -34,15 +37,18 @@ const supportCache = new Map<string, Promise<boolean>>();
  */
 export function nodeSupportsSystemCa(
   env: Record<string, string | undefined>,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<boolean> {
-  const key = env.PATH ?? env.Path ?? "";
+  const key = getEnvVar(env, "PATH", platform) ?? "";
   let result = supportCache.get(key);
   if (!result) {
+    const probeEnv = { ...env };
+    setEnvVar(probeEnv, "NODE_OPTIONS", "", platform);
     result = new Promise<boolean>((resolve) => {
       execFile(
         "node",
         [FLAG, "-e", "0"],
-        { env: { ...env, NODE_OPTIONS: "" }, timeout: 5000, windowsHide: true },
+        { env: probeEnv, timeout: 5000, windowsHide: true },
         (error) => resolve(!error),
       );
     });

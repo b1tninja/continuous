@@ -56,7 +56,7 @@ async function clickEditFile(
   });
   await act(async () => {
     fireEvent.click(
-      await screen.findByRole("option", { name: /Edit the\s+file/ }),
+      await screen.findByRole("menuitem", { name: /Edit the\s+file/ }),
     );
   });
 }

@@ -49,6 +49,16 @@ export function listChangeNotice<T>(
   return `MCP server ${safeName(server)} changed its ${kind} list while connected. ${parts.join(". ")}.`;
 }
 
+/** Whether two listings hold the same tool definitions, in whatever order. */
+export function sameToolDefinitions(
+  before: readonly { name: string }[],
+  after: readonly { name: string }[],
+): boolean {
+  if (before.length !== after.length) return false;
+  const old = new Map(before.map((t) => [t.name, canonicalJson(t)]));
+  return after.every((t) => old.get(t.name) === canonicalJson(t));
+}
+
 /**
  * A warning naming the prompts whose listed definition reads like instructions
  * to the model, or undefined. A hint for the person, not a verdict: nothing is

@@ -48,6 +48,7 @@ import {
   SESSION_RUN_FIELDS,
   sessionFromReplay,
   SessionLogWriter,
+  type KeptItems,
   type ReplayResult,
   type SessionDelta,
   type SessionDivergedEvent,
@@ -79,6 +80,14 @@ import {
   type SessionHistoryRange,
 } from "./sessionRange.js";
 import { slimHistory, slimItem } from "./slimHistory.js";
+import { findInUnloaded } from "./unloadedFindStore.js";
+import { withoutSavedStubMarks } from "./unloadedHistory.js";
+import {
+  UNLOADED_NOT_READ,
+  UnloadedHistoryStore,
+  versionsInLog,
+  type SavedLog,
+} from "./unloadedHistoryStore.js";
 
 export type { TrashedSession } from "./sessionTrash.js";
 
@@ -554,6 +563,16 @@ function updateSessionsList(
   });
 }
 
+/** `session` with every stub replaced by the item it stands for. */
+function filledWhole<T extends Session>(session: T, onDisk: KeptItems): T {
+  return {
+    ...session,
+    history: session.history.map((item, i) =>
+      onDisk.hashAt(i) === undefined ? item : onDisk.itemAt(i),
+    ),
+  };
+}
+
 const writersToFlushOnExit = new Set<SessionLogWriter>();
 
 /** One exit hook per process writes what every writer still has queued. */
@@ -573,6 +592,11 @@ export class HistoryManager {
     blobDir: getSessionBlobFolderPath,
   });
   private useLog = false;
+  private readonly unloaded = new UnloadedHistoryStore({
+    resolve: (id) => this.log.resolve(id),
+    read: (id) => this.readSavedLog(id),
+    blobDir: getSessionBlobFolderPath,
+  });
   private readonly warnedOverBudget = new Set<string>();
   /** Sessions whose file is from a newer build: never saved to by this process. */
   private readonly readOnlySessions = new Set<string>();
@@ -1284,6 +1308,13 @@ export class HistoryManager {
     sessionId: string,
     options: { markOpen?: boolean } = {},
   ): SessionLoadResult {
+    return this.readSession(sessionId, options).result;
+  }
+
+  private readSession(
+    sessionId: string,
+    options: { markOpen?: boolean },
+  ): { result: SessionLoadResult; adopted?: SessionLogRead } {
     const logFile = getSessionLogFilePath(sessionId);
     const overlay = this.log.overlay(sessionId);
     const useLogFile = !!overlay || fs.existsSync(logFile);
@@ -1306,26 +1337,31 @@ export class HistoryManager {
       console.log(
         `Error loading session: Session file ${sessionFile} does not exist`,
       );
-      return { session: empty };
+      return { result: { session: empty } };
     }
-    if ("damaged" in read) return { session: empty, damaged: read.damaged };
+    if ("damaged" in read) {
+      return { result: { session: empty, damaged: read.damaged } };
+    }
     if ("newerFormat" in read) {
       this.readOnlySessions.add(sessionId);
-      return { session: empty, newerFormat: read.newerFormat };
+      return { result: { session: empty, newerFormat: read.newerFormat } };
     }
     read.session.sessionId = sessionId;
     // What the session file holds that nothing reads back (slimHistory.ts) is
     // not kept in memory either: a file saved before it was dropped is slimmed
     // as it is loaded
-    read.session.history = slimHistory(read.session.history);
+    read.session.history = withoutSavedStubMarks(
+      slimHistory(read.session.history),
+    );
     if (!useLogFile) this.takeListedStatus(read.session);
     // A cleanup run in another process leaves an open session alone
     if (options.markOpen !== false) markSessionOpen(sessionId);
     this.runFields.set(sessionId, runFieldsOf(read.session));
     if (read.log && !overlay) {
       this.continueLog(sessionId, logFile, read.log, read.session.history);
+      return { result: { session: read.session }, adopted: read.log };
     }
-    return { session: read.session };
+    return { result: { session: read.session } };
   }
 
   /**
@@ -1333,31 +1369,74 @@ export class HistoryManager {
    * checkpoint is returned from that checkpoint, with earlier turns left as
    * stubs. The log is still adopted from the full decode, so a later save
    * cannot drop the prefix. `history/load` still returns the whole session.
+   *
+   * Like `history/load`, it does not mark the session open. A session is
+   * returned whole whenever stubs could be unsafe: a `.json` file, a log
+   * with missing or unreadable parts, writes still queued, saves that go to
+   * a copy, a Loop. `damaged` and `newerFormat` are as `loadWithStatus`
+   * reports them.
    */
-  loadOpen(sessionId: string): {
-    session: Session;
-    rev: string | null;
-    from: number;
-  } {
-    const loaded = this.loadWithStatus(sessionId);
-    const partial = partialHistoryForOpen(loaded.session.history);
+  loadOpen(
+    sessionId: string,
+    options: { liveCommands?: ReadonlySet<string> } = {},
+  ): SessionLoadResult & { rev: string | null; from: number } {
+    const { result, adopted } = this.readSession(sessionId, {
+      markOpen: false,
+    });
+    const whole = { ...result, rev: null, from: 0 };
+    const { session } = result;
+    if (
+      !adopted ||
+      adopted.missingBlobs ||
+      adopted.replay.badLines ||
+      session.loop ||
+      session.loopRequested ||
+      session.parent !== undefined
+    ) {
+      return whole;
+    }
+    const keys = this.log.heldHashes(sessionId);
+    if (!keys || keys.length !== session.history.length) return whole;
+    const partial = partialHistoryForOpen(session.history, {
+      sessionId,
+      keyOf: (i) => keys[i]!,
+      liveCommands: options.liveCommands,
+    });
+    if (partial.from === 0) return whole;
+    const rev = this.log.revOfRead(sessionId, session.history);
+    if (rev === undefined) return whole;
+    this.unloaded.hold(
+      sessionId,
+      partial.history.flatMap((item, i) =>
+        item.historyUnloaded
+          ? [{ key: keys[i]!, encoded: adopted.replay.items[i] }]
+          : [],
+      ),
+    );
     return {
-      session: { ...loaded.session, history: partial.history },
-      rev: this.log.currentRev(sessionId) ?? null,
+      session: { ...session, history: partial.history },
+      rev,
       from: partial.from,
     };
   }
 
-  /** Replaces unloaded stubs with the turns still on disk. */
-  private fillUnloaded(session: Session): Session {
-    if (!historyHasUnloaded(session.history)) return session;
-    const disk = this.loadWithStatus(session.sessionId, { markOpen: false })
-      .session.history;
+  /** A log as it is now, queued writes included. Adopts and moves nothing. */
+  private readSavedLog(sessionId: string): SavedLog | undefined {
+    const file = getSessionLogFilePath(sessionId);
+    const overlay = this.log.overlay(sessionId);
+    let raw = "";
+    if (overlay?.replaceText === undefined && fs.existsSync(file)) {
+      raw = fs.readFileSync(file, "utf8");
+    }
+    const replay = replayWithOverlay(raw, overlay);
+    if ("reason" in replay) return undefined;
+    const text =
+      (overlay?.replaceText ?? raw) + "\n" + (overlay?.pendingText ?? "");
     return {
-      ...session,
-      history: session.history.map((item, i) =>
-        item.historyUnloaded && disk[i] ? disk[i] : item,
-      ),
+      items: replay.items,
+      blobDir: blobDirOfLog(file),
+      blobs: overlay?.blobs,
+      versions: versionsInLog(text),
     };
   }
 
@@ -1365,12 +1444,21 @@ export class HistoryManager {
    * Items `[from, to)` of a session. A `.jsonl` is replayed for its item
    * index and only that range is decoded. Does not adopt the log or mark
    * the session open: `history/load` still returns the full session.
+   *
+   * With `expect`, one handle per item of the range (null for an item the
+   * caller has), each stub is answered with the very item it stands for,
+   * and the read throws when one cannot be found. An item the caller has
+   * comes back as it is on disk, or as an empty stand-in.
    */
   loadRange(
     sessionId: string,
     from: unknown,
     to: unknown,
+    expect?: unknown,
   ): SessionHistoryRange {
+    if (expect !== undefined) {
+      return this.loadExpected(sessionId, from, to, expect);
+    }
     const empty: SessionHistoryRange = {
       sessionId,
       from: 0,
@@ -1379,16 +1467,16 @@ export class HistoryManager {
       items: [],
       checkpoints: [],
     };
-    const logFile = getSessionLogFilePath(sessionId);
-    const overlay = this.log.overlay(this.log.resolve(sessionId));
+    // After a divergence this client's turns are in its copy
+    const saved = this.log.resolve(sessionId);
+    const logFile = getSessionLogFilePath(saved);
+    const overlay = this.log.overlay(saved);
     const useLogFile = !!overlay || fs.existsSync(logFile);
     try {
       if (useLogFile) {
-        let raw = "";
-        if (!(overlay && !fs.existsSync(logFile))) {
-          if (!fs.existsSync(logFile)) return empty;
-          raw = fs.readFileSync(logFile, "utf8");
-        }
+        const raw = fs.existsSync(logFile)
+          ? fs.readFileSync(logFile, "utf8")
+          : "";
         const replay = replayWithOverlay(raw, overlay);
         if ("reason" in replay) return empty;
         const range = clampRange(from, to, replay.items.length);
@@ -1409,12 +1497,78 @@ export class HistoryManager {
           checkpoints: replay.checkpoints ?? checkpointsOfHistory(items),
         };
       }
-      const read = readSessionFile(getSessionFilePath(sessionId));
-      if (!read || !("session" in read)) return empty;
+      // Read only: a damaged file is left for a load to set aside and report
+      const read = parseSessionText(
+        stripPromptsFromSessionBytes(
+          fs.readFileSync(getSessionFilePath(saved)),
+        ).toString("utf8"),
+      );
+      if (!("session" in read)) return empty;
       return sliceHistoryRange(sessionId, read.session.history ?? [], from, to);
     } catch {
       return empty;
     }
+  }
+
+  /** Which stubs of `[from, to)` hold a query (unloadedFindStore.ts). */
+  findInRange(
+    sessionId: string,
+    from: unknown,
+    to: unknown,
+    expect: unknown,
+    find: unknown,
+  ): Promise<SessionHistoryRange> {
+    return findInUnloaded(this.unloaded, sessionId, from, to, expect, find);
+  }
+
+  private loadExpected(
+    sessionId: string,
+    from: unknown,
+    to: unknown,
+    expect: unknown,
+  ): SessionHistoryRange {
+    if (
+      !Number.isInteger(from) ||
+      !Number.isInteger(to) ||
+      (from as number) < 0 ||
+      !Array.isArray(expect) ||
+      expect.length !== (to as number) - (from as number)
+    ) {
+      throw new Error(UNLOADED_NOT_READ);
+    }
+    const find = this.unloaded.finder(sessionId);
+    const items = expect.map((handle): Session["history"][number] => {
+      if (handle === null) {
+        return {
+          message: { role: "system", content: "" },
+          contextItems: [],
+          historyUnloaded: true,
+        };
+      }
+      const item = find(handle);
+      if (!item) throw new Error(UNLOADED_NOT_READ);
+      return item;
+    });
+    const saved = this.log.resolve(sessionId);
+    return {
+      sessionId,
+      from: from as number,
+      to: to as number,
+      length: this.log.heldHashes(saved)?.length ?? (to as number),
+      items,
+      checkpoints: (this.log.summaries(saved) ?? []).flatMap((s, index) =>
+        s
+          ? [
+              {
+                index,
+                ...(typeof s.conversationSummaryHistoryLength === "number" && {
+                  historyLength: s.conversationSummaryHistoryLength,
+                }),
+              },
+            ]
+          : [],
+      ),
+    };
   }
 
   /**
@@ -1468,41 +1622,52 @@ export class HistoryManager {
   ): (ItemSummary | undefined)[] | undefined {
     const resolved = this.log.resolve(sessionId);
     const overlay = this.log.overlay(resolved);
+    // What this process holds is what the file holds only while nobody
+    // else wrote it, or when a queued snapshot is about to replace it
     if (
       this.log.has(resolved) &&
-      (overlay || this.log.diskUnchanged(resolved))
+      (overlay?.replaceText !== undefined || this.log.diskUnchanged(resolved))
     ) {
       const held = this.log.summaries(resolved);
       if (held) return held;
     }
-    const logFile = getSessionLogFilePath(sessionId);
+    const logFile = getSessionLogFilePath(resolved);
     const useLogFile = !!overlay || fs.existsSync(logFile);
+    const file = useLogFile ? logFile : getSessionFilePath(resolved);
     try {
-      if (useLogFile) {
-        let raw = "";
-        if (overlay && !fs.existsSync(logFile)) {
-          raw = "";
-        } else if (fs.existsSync(logFile)) {
-          raw = fs.readFileSync(logFile, "utf8");
-        } else {
-          return undefined;
-        }
-        const replay = replayWithOverlay(raw, overlay);
+      if (!fs.existsSync(file)) {
+        if (!overlay) return undefined;
+        const replay = replayWithOverlay("", overlay);
         if ("reason" in replay) return undefined;
         return summariesOfEncodedItems(
           replay.items,
-          blobReader(blobDirOfLog(logFile), overlay?.blobs),
+          blobReader(blobDirOfLog(logFile), overlay.blobs),
         );
       }
-      const file = getSessionFilePath(sessionId);
-      if (!fs.existsSync(file)) return undefined;
-      const parsed = parseSessionText(
-        stripPromptsFromSessionBytes(fs.readFileSync(file)).toString("utf8"),
-      );
-      if (!("session" in parsed) || !Array.isArray(parsed.session.history)) {
-        return undefined;
+      if (useLogFile) {
+        const replay = replayWithOverlay(
+          fs.readFileSync(file, "utf8"),
+          overlay,
+        );
+        if (!("reason" in replay)) {
+          return summariesOfEncodedItems(
+            replay.items,
+            blobReader(blobDirOfLog(logFile), overlay?.blobs),
+          );
+        }
+      } else {
+        const parsed = parseSessionText(
+          stripPromptsFromSessionBytes(fs.readFileSync(file)).toString("utf8"),
+        );
+        if ("session" in parsed) {
+          return Array.isArray(parsed.session.history)
+            ? summariesOfDecodedItems(parsed.session.history)
+            : undefined;
+        }
       }
-      return summariesOfDecodedItems(parsed.session.history);
+      // A damaged file is set aside before this save writes over it
+      readSessionFile(file, overlay);
+      return undefined;
     } catch {
       return undefined;
     }
@@ -1520,7 +1685,11 @@ export class HistoryManager {
     let changed = false;
     const history = session.history.map((item, i) => {
       const summary = held[i];
-      if (summary?.conversationSummary && !item.conversationSummary) {
+      if (
+        summary?.conversationSummary &&
+        !item.conversationSummary &&
+        !item.historyUnloaded
+      ) {
         changed = true;
         return {
           ...item,
@@ -1598,7 +1767,16 @@ export class HistoryManager {
     if (this.readOnlySessions.has(full.sessionId)) {
       return { rev: null, refused: true };
     }
-    full = this.fillUnloaded(full);
+    // Stubs are filled with the items they stand for, or the save is
+    // refused. The log is not adopted here: another window's turns are
+    // still told apart from this one's
+    let onDisk = historyHasUnloaded(full.history)
+      ? this.unloaded.keptForSave(full.sessionId, full.history)
+      : undefined;
+    if (onDisk && !this.savesToLog(full.sessionId)) {
+      full = filledWhole(full, onDisk);
+      onDisk = undefined;
+    }
     if (!this.skipKeepSummaries) full = this.keepDiskSummaries(full);
     // The run fields the client sent; those it left out are kept as they
     // were (SessionRunFields), not removed
@@ -1607,7 +1785,7 @@ export class HistoryManager {
     // No prompt is written: each repeats the conversation before it, so
     // keeping them made the file grow with the square of its length. Nor is
     // what nothing reads back (slimHistory.ts)
-    const session = {
+    let session = {
       ...full,
       ...kept,
       history: slimHistory(withoutPrompts(full.history)),
@@ -1615,7 +1793,7 @@ export class HistoryManager {
     if (this.savesToLog(session.sessionId)) {
       flushOnExit(this.log);
       const started = Date.now();
-      const result = this.log.saveFull(session);
+      const result = this.log.saveFull(session, onDisk);
       // A client behind a file another window wrote (rev null) is saved too
       const savedAs = this.log.resolve(session.sessionId);
       if (result.rev !== null || this.log.has(savedAs)) {
@@ -1634,6 +1812,7 @@ export class HistoryManager {
         return { ...result, fileBytes };
       }
     }
+    if (onDisk) session = filledWhole(session, onDisk);
     this.runFields.set(session.sessionId, kept);
     const fileBytes = this.saveJson(session);
     if (Object.keys(sent).length > 0) {
@@ -1667,6 +1846,10 @@ export class HistoryManager {
       return { rev: null, refused: true };
     }
     if (!this.useLog && !this.log.has(this.log.resolve(delta.sessionId))) {
+      return { rev: null, needFull: true };
+    }
+    // Only a whole save can place an item that was left on disk
+    if (delta.items?.some((d) => d?.item?.historyUnloaded)) {
       return { rev: null, needFull: true };
     }
     if (!this.skipKeepSummaries) delta = this.keepDiskSummariesOnDelta(delta);

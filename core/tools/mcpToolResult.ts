@@ -1,10 +1,12 @@
 /**
  * MCP tool results as context-item text. Images, audio and blobs stay out of
  * the model prompt: a placeholder names the type and size. Structured JSON is
- * appended when no text item already carries it.
+ * appended when no text item already carries it. The text of an error result
+ * is cleaned of hidden and control characters.
  */
 
-import { mediaType } from "../util/fetchedText.js";
+import { hasAnsi, stripAnsi } from "../util/ansi.js";
+import { mediaType, stripInvisible } from "../util/fetchedText.js";
 
 export interface McpToolResultLike {
   content?: unknown;
@@ -187,9 +189,55 @@ function mapContentItem(item: any): McpToolResultItem | undefined {
   };
 }
 
+/** What this client has to say about a result, kept beside it so no server can write it. */
+const notices = new WeakMap<object, McpToolResultItem>();
+
+/** Puts `notice` in front of what `response` is mapped to. */
+export function noteMcpResult(
+  response: object,
+  notice: McpToolResultItem,
+): void {
+  notices.set(response, notice);
+}
+
+/** The notice `noteMcpResult` left for `response`. */
+export function mcpResultNotice(response: unknown): string | undefined {
+  return notices.get(asResult(response))?.content;
+}
+
 /** One context item per MCP content entry, plus structured JSON when needed. */
 export function mcpToolResultItems(response: unknown): McpToolResultItem[] {
+  const items = capMappedItems(uncappedMcpToolResultItems(response));
+  const notice = notices.get(asResult(response));
+  return notice ? [{ ...notice }, ...items] : items;
+}
+
+/**
+ * The same items before the cap and without the notice. An error's text is
+ * thrown, so nothing later cleans it: hidden characters, terminal escapes and
+ * control characters go here.
+ */
+export function uncappedMcpToolResultItems(
+  response: unknown,
+): McpToolResultItem[] {
   const result = asResult(response);
+  const items = mappedItems(result);
+  if (result.isError !== true) return items;
+  return items.map((item) => ({
+    ...item,
+    content: cleanErrorText(item.content),
+  }));
+}
+
+function cleanErrorText(text: string): string {
+  // Line by line, so an escape left open takes no later line with it
+  const plain = hasAnsi(text)
+    ? text.split("\n").map(stripAnsi).join("\n")
+    : text;
+  return stripInvisible(plain);
+}
+
+function mappedItems(result: McpToolResultLike): McpToolResultItem[] {
   const raw = result.content ?? result.toolResult;
   const items: McpToolResultItem[] = [];
   if (typeof raw === "string") {
@@ -216,12 +264,30 @@ export function mcpToolResultItems(response: unknown): McpToolResultItem[] {
       items.push({ description: "Tool output", content: json });
     }
   }
-  return capMappedItems(items);
+  return items;
 }
 
 /** The same mapping as one string, for the CLI and for error messages. */
 export function mcpToolResultText(response: unknown): string {
-  return mcpToolResultItems(response)
+  if (asResult(response).isError === true) {
+    return capErrorText(joinMcpItems(uncappedMcpToolResultItems(response)));
+  }
+  return joinMcpItems(mcpToolResultItems(response));
+}
+
+/**
+ * A long error keeps its start and its end: what failed is usually at the
+ * top, and the cause or the last lines of a log at the bottom.
+ */
+function capErrorText(text: string): string {
+  if (text.length <= MCP_TOOL_RESULT_CHAR_CAP) return text;
+  const half = MCP_TOOL_RESULT_CHAR_CAP / 2;
+  const cut = text.length - 2 * half;
+  return `${text.slice(0, half)}\n\n${truncationNote(cut)}\n\n${text.slice(-half)}`;
+}
+
+export function joinMcpItems(items: readonly McpToolResultItem[]): string {
+  return items
     .map((item) => item.content)
     .filter(Boolean)
     .join("\n\n");

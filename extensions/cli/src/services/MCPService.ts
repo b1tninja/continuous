@@ -53,6 +53,7 @@ import {
   McpSignInNotAllowedError,
   signInWarnings,
 } from "./mcpRemoteFallback.js";
+import { serverLogOf } from "./mcpServerLog.js";
 import {
   callToolCounted,
   enableElicitationLogged,
@@ -306,6 +307,11 @@ export class MCPService
   /** Every tool waiting for approval, by server. */
   public listPendingApproval(): PendingMcpTool[] {
     return listPendingTools(this.connections as never);
+  }
+
+  /** A local server's masked stderr in this run (`/mcp log`). */
+  public getServerLog(serverName: string) {
+    return serverLogOf(this.connections.get(serverName));
   }
 
   /** The `/mcp` line for a server with tools waiting, or undefined. */

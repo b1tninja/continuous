@@ -1,5 +1,7 @@
 import { stopLoop } from "core/util/loopMode.js";
 
+import { activeRunBudget } from "../budget/runLimits.js";
+
 import {
   commitLoop,
   getSessionLoop,
@@ -22,5 +24,17 @@ export function stopLoopForRunLimit(detail: string): boolean {
   if (after && after.status !== "stopped") {
     commitLoop(stopLoop(after, "stopped", detail));
   }
+  return true;
+}
+
+/**
+ * A wave's workers spent, and their usage is counted: ends the wave when the
+ * run's dollar or time limit is reached. The host then ends the process, as
+ * after any run limit. Returns whether the limit was reached.
+ */
+export function stopWaveAtRunLimit(): boolean {
+  const stop = activeRunBudget()?.afterCall();
+  if (!stop) return false;
+  stopLoopForRunLimit(`A run limit was reached: ${stop.detail}`);
   return true;
 }

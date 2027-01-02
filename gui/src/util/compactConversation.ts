@@ -15,7 +15,15 @@ import {
 import type { RootState } from "../redux/store";
 import { selectRuntime, withSession } from "../redux/sessions/scope";
 import {
-  currentCompactionPlan,
+  finishFlight,
+  flightAt,
+  MANUAL_STALE,
+  manualPlan,
+  manualSpan,
+  manualSpanChanged,
+} from "./manualCompactionSpan";
+import { stopRequest } from "../redux/thunks/compactionFlights";
+import {
   isLocalModel,
   summaryPrefix,
   usablePreparedCompaction,
@@ -25,6 +33,13 @@ import {
   saveCurrentSession,
   saveSessionNow,
 } from "../redux/thunks/session";
+import {
+  afterLoadingHistory,
+  changeNeedsHistory,
+  loadHistoryForRequest,
+  withoutSummaryAt,
+} from "../redux/thunks/unloadedHistory";
+import { chatRequestNeedsHistory } from "../redux/util/buildChatRequest";
 import { summaryIndexOf } from "../redux/util/constructMessages";
 import { compactionPrefix, type CompactionPrefix } from "./compactionPrefix";
 
@@ -37,6 +52,7 @@ export function abortCompactionRequest(
   ideMessenger: IIdeMessenger,
   requestId: string,
 ): void {
+  if (stopRequest(requestId)) return;
   if (compactNowIds.has(requestId)) {
     cancelledCompactIds.add(requestId);
   }
@@ -101,11 +117,18 @@ export const useCompactConversation = () => {
     // Compact now on the last item, with a plan and no prepared summary,
     // still keeps the planned tail: summarise up to the plan's boundary
     const last = store.getState().session.history.length - 1;
-    const planForIndex = currentCompactionPlan(store.getState());
+    const planForIndex = manualPlan(store.getState());
     const index =
       requestedIndex === last && planForIndex
         ? planForIndex.spanEnd - 1
         : requestedIndex;
+    // The same summary is already being made in the background: wait for it
+    const flight = flightAt(store.getState(), index);
+    if (flight) {
+      const waited = await finishFlight(flight, dispatch, store.getState);
+      if (waited !== "failed") return waited === "saved";
+      if (store.getState().session.id !== currentSessionId) return false;
+    }
     const running = store.getState().session.preparedCompaction;
     if (running?.status === "running" && running.requestId) {
       ideMessenger.post("abort", undefined, running.requestId);
@@ -128,7 +151,15 @@ export const useCompactConversation = () => {
         }),
       );
 
+      if (chatRequestNeedsHistory(store.getState())) {
+        await dispatch(
+          withSession(currentSessionId, (d, now) =>
+            loadHistoryForRequest(d, now, ideMessenger),
+          ),
+        );
+      }
       // Core reads the span from the saved session
+      const span = manualSpan(store.getState(), currentSessionId, index);
       await saveSessionNow(() => store.getState(), ideMessenger);
       if (cancelledCompactIds.has(requestId)) {
         return false;
@@ -179,6 +210,28 @@ export const useCompactConversation = () => {
         ]);
         return false;
       }
+      if (manualSpanChanged(store.getState(), currentSessionId, span)) {
+        // Take core's copy back off the disk
+        await ideMessenger.request("history/deleteCompaction", {
+          sessionId: currentSessionId,
+          index,
+        });
+        await dispatch(
+          withSession(currentSessionId, (d) =>
+            d(
+              saveCurrentSession({
+                openNewSession: false,
+                generateTitle: false,
+              }),
+            ),
+          ),
+        );
+        ideMessenger.post("showToast", [
+          "error",
+          `Compacting failed, so the conversation was not changed: ${MANUAL_STALE}`,
+        ]);
+        return false;
+      }
       dispatch(
         withSession(currentSessionId, (d) => {
           d(applyPreparedSummary({ index, summary }));
@@ -225,18 +278,29 @@ export const useDeleteCompaction = () => {
   const ideMessenger = useContext(IdeMessengerContext);
   const currentSessionId = useAppSelector((state) => state.session.id);
 
-  return (index: number) => {
-    // Disk first: a later save would otherwise put the summary back
-    void ideMessenger.request("history/deleteCompaction", {
-      sessionId: currentSessionId,
-      index,
-    });
-    dispatch(deleteCompaction(index));
+  return (index: number) =>
     dispatch(
-      saveCurrentSession({
-        openNewSession: false,
-        generateTitle: false,
-      }),
+      // What the summary replaced is sent again: read it from disk first
+      afterLoadingHistory(
+        (state) =>
+          changeNeedsHistory(
+            state,
+            withoutSummaryAt(state.session.history, index),
+          ),
+        (d) => {
+          // Disk first: a later save would otherwise put the summary back
+          void ideMessenger.request("history/deleteCompaction", {
+            sessionId: currentSessionId,
+            index,
+          });
+          d(deleteCompaction(index));
+          void d(
+            saveCurrentSession({
+              openNewSession: false,
+              generateTitle: false,
+            }),
+          );
+        },
+      ),
     );
-  };
 };

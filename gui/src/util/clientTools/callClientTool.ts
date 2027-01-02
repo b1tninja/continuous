@@ -1,4 +1,4 @@
-import { ContextItem, ToolCallState } from "core";
+import { ContextItem, SubagentRunState, ToolCallState } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
 import { ContinueError, ContinueErrorReason } from "core/util/errors";
 import { IIdeMessenger } from "../../context/IdeMessenger";
@@ -19,6 +19,8 @@ export interface ClientToolExtras {
   getState: () => RootState;
   dispatch: AppThunkDispatch;
   ideMessenger: IIdeMessenger;
+  /** Told how a subagent's run ended, for the audit trail */
+  onSubagentEnd?: (run: SubagentRunState) => void;
 }
 
 export interface ClientToolOutput {

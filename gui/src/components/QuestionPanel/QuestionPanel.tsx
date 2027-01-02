@@ -15,7 +15,11 @@ import {
   type LoopAnswerInput,
 } from "../../redux/thunks/loop";
 import { answerLimitQuestionThunk } from "../../redux/thunks/loopBudget";
-import { autoAnswerPlanFile, recordPlanAnswer } from "../../util/planDecisions";
+import {
+  autoAnswerPlanFile,
+  keepEarlyAutoAnswers,
+  recordPlanAnswer,
+} from "../../util/planDecisions";
 import { policyLevelLabel } from "core/tools/permissions/policy";
 import { autoAnsweredLine } from "core/util/autoAnswer";
 import { AnswerChoices } from "./AnswerChoices";
@@ -310,8 +314,10 @@ export function QuestionPanel() {
     let cancelled = false;
     void autoAnswerPlanFile(ideMessenger.ide, fileUri, true)
       .then((answers) => {
-        if (cancelled || answers.length === 0) return;
         const source = `Questions: ${policyLevelLabel("questions", level)}`;
+        // The file holds them even when this view has moved on
+        if (answers.length) keepEarlyAutoAnswers(fileUri, source, answers);
+        if (cancelled || answers.length === 0) return;
         setFileDecisions((previous) =>
           answeredDecisions(previous ?? [], answers),
         );
@@ -325,6 +331,7 @@ export function QuestionPanel() {
             question: a.question,
             answer: a.answer,
             source,
+            basis: a.basis,
           });
         });
       })

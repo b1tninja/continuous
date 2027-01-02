@@ -18,6 +18,9 @@ import {
 } from "./sessionBlobs.js";
 import type { ReplayResult } from "./sessionLog.js";
 import { slimHistory, slimItem } from "./slimHistory.js";
+import type { UnloadedFound } from "./unloadedFind.js";
+import { hasUnloaded, withoutSavedStubMark } from "./unloadedHistory.js";
+import { openFromCheckpoint, type OpenOptions } from "./unloadedHistoryOpen.js";
 
 /** A conversation summary on one history item: a compaction checkpoint. */
 export interface CompactionCheckpoint {
@@ -46,6 +49,8 @@ export interface SessionHistoryRange {
   items: ChatHistoryItem[];
   /** Compaction checkpoints in the session, oldest first. */
   checkpoints: CompactionCheckpoint[];
+  /** With `find`: the matches in the range. `items` is then empty. */
+  found?: UnloadedFound;
 }
 
 /** An encoded object, unwrapped if it was escaped (`sessionBlobs.ts`). */
@@ -57,14 +62,13 @@ function unwrap(encoded: unknown): any {
 
 /** The summary on a decoded history item, if it has one. */
 export function summaryOfDecodedItem(item: unknown): ItemSummary | undefined {
+  // Whatever a file holds there is kept as it is, as a whole read kept it
   const summary = (item as ChatHistoryItem | undefined)?.conversationSummary;
-  if (typeof summary !== "string" || summary === "") return undefined;
+  if (!summary) return undefined;
   const length = (item as ChatHistoryItem).conversationSummaryHistoryLength;
   return {
     conversationSummary: summary,
-    ...(typeof length === "number"
-      ? { conversationSummaryHistoryLength: length }
-      : {}),
+    ...(length !== undefined && { conversationSummaryHistoryLength: length }),
   };
 }
 
@@ -81,14 +85,15 @@ export function summaryOfEncodedItem(
   if (!obj || typeof obj !== "object") return undefined;
   if (obj.conversationSummary === undefined) return undefined;
   const summary = decodeItem<unknown>(obj.conversationSummary, readBlob, stats);
-  if (typeof summary !== "string" || summary === "") return undefined;
-  const length = obj.conversationSummaryHistoryLength;
-  return {
+  if (!summary) return undefined;
+  return summaryOfDecodedItem({
     conversationSummary: summary,
-    ...(typeof length === "number"
-      ? { conversationSummaryHistoryLength: length }
-      : {}),
-  };
+    conversationSummaryHistoryLength: decodeItem<unknown>(
+      obj.conversationSummaryHistoryLength,
+      readBlob,
+      stats,
+    ),
+  });
 }
 
 /** Summaries of every item, from items as the log stores them. */
@@ -195,7 +200,9 @@ export function decodeReplayRange(
   const items: ChatHistoryItem[] = [];
   for (let i = from; i < to; i++) {
     items.push(
-      slimItem(decodeItem<ChatHistoryItem>(replay.items[i], readBlob, stats)),
+      withoutSavedStubMark(
+        slimItem(decodeItem<ChatHistoryItem>(replay.items[i], readBlob, stats)),
+      ),
     );
   }
   return items;
@@ -215,61 +222,39 @@ export function sliceHistoryRange(
     from: range.from,
     to: range.to,
     length: slim.length,
-    items: slim.slice(range.from, range.to),
+    items: slim.slice(range.from, range.to).map(withoutSavedStubMark),
     checkpoints: checkpointsOfHistory(slim),
   };
 }
 
-/** Prefix length at which opening from the newest checkpoint is worth it. */
-export const OPEN_FROM_CHECKPOINT_MIN = 80;
-
-/** A stand-in for a turn still on disk. Never saved. */
-export function historyStub(role: string): ChatHistoryItem {
-  const message: ChatHistoryItem["message"] =
-    role === "tool"
-      ? { role: "tool", content: "", toolCallId: "" }
-      : role === "user"
-        ? { role: "user", content: "" }
-        : role === "thinking"
-          ? { role: "thinking", content: "" }
-          : role === "system"
-            ? { role: "system", content: "" }
-            : { role: "assistant", content: "" };
-  return {
-    message,
-    contextItems: [],
-    historyUnloaded: true,
-  };
-}
+export { OPEN_FROM_CHECKPOINT_MIN } from "./unloadedHistoryOpen.js";
 
 /**
  * History for opening a session: from the newest compaction checkpoint to
  * the end, plus the person's earlier messages so standing constraints can
- * still be read. Other earlier turns stay stubs until a range is loaded.
- * A short prefix, or no checkpoint, is returned whole.
+ * still be read. Other earlier turns stay stubs until a range is loaded
+ * (unloadedHistoryOpen.ts). A short prefix, or no checkpoint, is returned whole.
  */
-export function partialHistoryForOpen(history: ChatHistoryItem[]): {
+export function partialHistoryForOpen(
+  history: ChatHistoryItem[],
+  options?: OpenOptions,
+): {
   history: ChatHistoryItem[];
   from: number;
 } {
-  const last = checkpointsOfHistory(history).at(-1);
-  if (!last || last.index < OPEN_FROM_CHECKPOINT_MIN) {
-    return { history, from: 0 };
-  }
-  return {
-    from: last.index,
-    history: history.map((item, i) => {
-      if (i >= last.index || item.message.role === "user") return item;
-      return historyStub(item.message.role);
-    }),
-  };
+  return openFromCheckpoint(history, options);
 }
 
 /** True when any item is still a stub. */
 export function historyHasUnloaded(
   history: readonly ChatHistoryItem[],
 ): boolean {
-  return history.some((item) => item.historyUnloaded);
+  return Array.isArray(history) && hasUnloaded(history);
+}
+
+/** The message of an item as stored. */
+export function encodedItemMessage(item: unknown): unknown {
+  return unwrap(item)?.message;
 }
 
 /** Role of an item as stored, without decoding blobs. */

@@ -1,29 +1,36 @@
 import type { ModelDescription } from "core";
-import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import {
   computeContextBreakdown,
   farBelowThreshold,
 } from "core/llm/contextBreakdown";
 import { contextClassFor, contextLimits } from "core/llm/contextThresholds";
+import { summaryRetryFor } from "core/util/compactionFallback";
 import type { CompactionPlan } from "core/util/compactionPlan";
+import { continuedPast, continueKey } from "core/util/compactionSpan";
 import { renderChatMessage } from "core/util/messageContent";
-import { v4 as uuidv4 } from "uuid";
-import { noteAgentCut, noteContextWindow } from "../../util/chatDebugLog";
+import { noteContextWindow } from "../../util/chatDebugLog";
+import {
+  type BlockedFacts,
+  blockedMessage,
+  settingsHelp,
+} from "../../util/compactionBlocked";
 import type { CompactionPrefix } from "../../util/compactionPrefix";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import {
-  applyPreparedSummary,
-  restoreAppliedSummary,
   dropTrailingEmptyAssistant,
   pauseQueuedMessages,
-  setCompactionLoading,
-  setCompactionPlan,
   setInactive,
   setInlineErrorMessage,
-  setPreparedCompaction,
 } from "../slices/sessionSlice";
 import type { AppThunkDispatch, RootState, ThunkExtrasType } from "../store";
-import { buildChatRequest } from "../util/buildChatRequest";
+import { clearingFor } from "./compactionClearing";
+import { errorText, failureOf, noteFailure } from "./compactionFlights";
+import { type CompactionRun, runCompaction } from "./compactionRun";
+import {
+  buildChatRequest,
+  chatRequestNeedsHistory,
+} from "../util/buildChatRequest";
+import { loadHistoryForRequest } from "./unloadedHistory";
 import {
   currentCompactionPlan,
   forceAtTokens,
@@ -35,9 +42,7 @@ import {
   unscaledPlanIgnoringSetting,
   usableLastRequest,
   usablePreparedCompaction,
-  withQuotedRequest,
 } from "./prepareCompaction";
-import { persistAppliedCompaction, saveSessionNow } from "./session";
 
 /**
  * Compaction between tool rounds (plans/research/cache-friendly-context-trimming.md
@@ -73,42 +78,15 @@ import { persistAppliedCompaction, saveSessionNow } from "./session";
  * conversation. When it cannot (a cloud model with no summary prepared, or
  * the summary request failed), the next request is not sent: dropping the
  * oldest block in silence is what made a full window look like an empty
- * reply. The person is told the window and where to change it.
+ * reply. The person is told why and offered ways on (compactionRecovery.ts).
+ * The steps of one compaction are in compactionRun.ts.
  */
 export type ToolRoundCompaction =
   "none" | "applied-prepared" | "summarized" | "aborted" | "failed";
 
-function snapshotBeforeSummary(state: RootState, index: number) {
-  const item = state.session.history[index];
-  if (!item) return undefined;
-  return {
-    index,
-    item,
-    usage: state.session.usage,
-    promptCache: state.session.promptCache,
-    contextPercentage: state.session.contextPercentage,
-    sentToolList: state.session.sentToolList,
-    applyToolChangesNext: state.session.applyToolChangesNext,
-    toolChangeChoiceMade: state.session.toolChangeChoiceMade,
-    thinkingCutAt: state.session.thinkingCutAt,
-    isPruned: state.session.isPruned,
-    contextRemovalUndo: state.session.contextRemovalUndo,
-    compactionPlan: state.session.compactionPlan,
-    preparedCompaction: state.session.preparedCompaction,
-    compactionHold: state.session.compactionHold,
-  };
-}
-
-/** Why the last tool-round summary failed, for the message the person sees. */
-let lastCompactionFailure: string | undefined;
-
-export function compactionFailureReason(): string | undefined {
-  return lastCompactionFailure;
-}
-
-function failCompaction(reason: string): "failed" {
-  lastCompactionFailure = reason;
-  return "failed";
+/** Why this session's last tool-round compaction failed. */
+export function compactionFailureReason(sessionId: string): string | undefined {
+  return failureOf(sessionId)?.reason;
 }
 
 export interface ToolRoundCompactionNeed {
@@ -116,6 +94,19 @@ export interface ToolRoundCompactionNeed {
   model: ModelDescription;
   /** A summary ready for the plan, saved with no request. */
   prepared?: { index: number; summary: string };
+}
+
+/** Where core starts dropping the oldest block. */
+export function pruneLine(model: ModelDescription, window: number): number {
+  // Same line as the hold and the meter: local 85% less the 5% headroom,
+  // cloud contextLimits.forceAt.
+  return isLocalModel(model)
+    ? forceAtTokens({ window }, model)
+    : contextLimits(
+        window,
+        model.completionOptions?.maxTokens,
+        contextClassFor(model.apiBase),
+      ).forceAt;
 }
 
 /**
@@ -132,15 +123,7 @@ export function coreWouldPrune(
 ): boolean {
   const window = planningWindow(model);
   if (!window || window <= 0) return false;
-  // Same line as the hold and the meter: local 85% less the 5% headroom,
-  // cloud contextLimits.forceAt.
-  const forceAt = isLocalModel(model)
-    ? forceAtTokens({ window }, model)
-    : contextLimits(
-        window,
-        model.completionOptions?.maxTokens,
-        contextClassFor(model.apiBase),
-      ).forceAt;
+  const forceAt = pruneLine(model, window);
   const cheap =
     computeContextBreakdown({
       segments: [],
@@ -190,8 +173,10 @@ export function toolRoundCompactionNeed(
     (prune ? unscaledCompactionPlan(state) : undefined) ??
     (prune ? unscaledPlanIgnoringSetting(state) : undefined);
   if (!plan) return undefined;
-  // The person chose the drop for this plan at the hold
-  if (state.session.compactionHoldContinued === plan.id) return undefined;
+  // The person chose the drop for this stretch of the conversation
+  if (continuedPast(state.session.compactionHoldContinued, plan)) {
+    return undefined;
+  }
   const total = plan.tokens.total + extra;
   // Core prunes from its own count of the compiled request, which can sit
   // over the drop line while the planner's provider-scaled total is still
@@ -248,130 +233,57 @@ export function lastRequestPrefix(
  * Callers check the need first, so a round with nothing to do stays
  * synchronous.
  */
-export async function compactAtToolRound(args: {
-  need: ToolRoundCompactionNeed;
-  dispatch: AppThunkDispatch;
-  getState: () => RootState;
-  extra: ThunkExtrasType;
-  signal?: AbortSignal;
-}): Promise<ToolRoundCompaction> {
-  const { need, dispatch, getState, extra, signal } = args;
-  lastCompactionFailure = undefined;
-  if (need.prepared) {
-    const snapshot = snapshotBeforeSummary(getState(), need.prepared.index);
+export async function compactAtToolRound(
+  args: {
+    need: ToolRoundCompactionNeed;
+    dispatch: AppThunkDispatch;
+    getState: () => RootState;
+    extra: ThunkExtrasType;
+    signal?: AbortSignal;
+  } & Pick<CompactionRun, "asked" | "single">,
+): Promise<ToolRoundCompaction> {
+  const { need, dispatch, getState, extra, signal, asked, single } = args;
+  const sessionId = getState().session.id;
+  noteFailure(sessionId, undefined);
+  let current = need;
+  if (chatRequestNeedsHistory(getState())) {
     try {
-      dispatch(applyPreparedSummary(need.prepared));
+      await loadHistoryForRequest(dispatch, getState, extra.ideMessenger);
     } catch (error) {
-      return failCompaction(
-        error instanceof Error ? error.message : String(error),
-      );
+      noteFailure(sessionId, { kind: "storage", reason: errorText(error) });
+      return "failed";
     }
-    if (!getState().session.history[need.prepared.index]?.conversationSummary) {
-      return failCompaction("the prepared summary was not saved on the item");
-    }
-    try {
-      await persistAppliedCompaction(getState, extra.ideMessenger);
-    } catch (error) {
-      if (snapshot) dispatch(restoreAppliedSummary(snapshot));
-      return failCompaction(
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-    return "applied-prepared";
-  }
-  // A cloud summary costs money; only a ready one is used (C114). Planned
-  // compaction off is the same: the loop stops rather than pruning in silence.
-  if (!isLocalModel(need.model) || !plannedCompactionEnabled(need.model)) {
-    return "none";
-  }
-
-  // A background prepare for this plan may still be running. Compact now
-  // already aborts it; the tool-round path must too, or two summaries race.
-  const running = getState().session.preparedCompaction;
-  if (running?.status === "running" && running.requestId) {
-    extra.ideMessenger.post("abort", undefined, running.requestId);
-    if (
-      getState().session.preparedCompaction?.requestId === running.requestId
-    ) {
-      dispatch(setPreparedCompaction(undefined));
-    }
-  }
-
-  const { plan } = need;
-  const index = plan.spanEnd - 1;
-  const state = getState();
-  const sessionId = state.session.id;
-  const prefix = lastRequestPrefix(state);
-  const requestId = uuidv4();
-  const onAbort = () => extra.ideMessenger.post("abort", undefined, requestId);
-  signal?.addEventListener("abort", onAbort);
-  dispatch(setCompactionPlan(plan));
-  dispatch(
-    setCompactionLoading({
-      index,
-      loading: true,
-      startedAt: Date.now(),
-      spanTokens: plan.tokens.span,
-      requestId,
-    }),
-  );
-  try {
-    // Core reads the span's last message from the saved session
-    await saveSessionNow(getState, extra.ideMessenger);
     if (signal?.aborted) return "aborted";
-    const response = await extra.ideMessenger.request(
-      "conversation/summarize",
-      { sessionId, index, prefix, requestId },
-    );
-    if (signal?.aborted) return "aborted";
-    const content =
-      response.status === "success" ? response.content : undefined;
-    if (!content || !("summary" in content) || !content.summary.trim()) {
-      if (content && "aborted" in content && content.aborted) return "aborted";
-      const reason =
-        response.status === "error"
-          ? response.error
-          : content && "error" in content && content.error
-            ? content.error
-            : "the model returned no summary";
-      return failCompaction(reason);
-    }
-    // Nothing should move the span during the request, but if it did the
-    // summary describes another one
-    const after = getState();
-    if (
-      after.session.id !== sessionId ||
-      currentCompactionPlan(after, plan.window)?.id !== plan.id
-    ) {
-      return failCompaction(
-        "the conversation changed while the summary was made",
-      );
-    }
-    const snapshot = snapshotBeforeSummary(getState(), index);
-    dispatch(
-      applyPreparedSummary({
-        index,
-        summary: withQuotedRequest(after, plan, content.summary),
-      }),
-    );
-    if (!getState().session.history[index]?.conversationSummary) {
-      return failCompaction("the summary was not saved on the item");
-    }
-    try {
-      await persistAppliedCompaction(getState, extra.ideMessenger);
-    } catch (error) {
-      if (snapshot) dispatch(restoreAppliedSummary(snapshot));
-      throw error;
-    }
-    return "summarized";
-  } catch (error) {
-    return failCompaction(
-      error instanceof Error ? error.message : String(error),
-    );
-  } finally {
-    signal?.removeEventListener("abort", onAbort);
-    dispatch(setCompactionLoading({ index, loading: false }));
+    // Planned from stubs: plan again from what was loaded
+    if (!single) current = toolRoundCompactionNeed(getState()) ?? need;
   }
+  return runCompaction({
+    ...current,
+    dispatch,
+    getState,
+    extra,
+    signal,
+    prefix: lastRequestPrefix,
+    asked,
+    single,
+  });
+}
+
+function blockedFacts(
+  result: "failed" | "none",
+  model: ModelDescription,
+  plan: CompactionPlan,
+): BlockedFacts {
+  const window = planningWindow(model) ?? plan.window;
+  return {
+    result,
+    model,
+    plan,
+    window,
+    forceAt: Math.min(forceAtTokens(plan, model), pruneLine(model, window)),
+    local: isLocalModel(model),
+    enabled: plannedCompactionEnabled(model),
+  };
 }
 
 /**
@@ -384,25 +296,32 @@ export function compactionBlockedDetail(
   plan: CompactionPlan,
   reason?: string,
 ): string {
-  const tokens =
-    planningWindow(model) ?? model.contextLength ?? DEFAULT_CONTEXT_LENGTH;
-  const unknown =
-    model.contextLengthSource === "unknown" || model.contextLength == null;
-  const percent =
-    tokens > 0 ? Math.round((100 * plan.tokens.total) / tokens) : 0;
-  const standIn = unknown
-    ? ` No published window is known for this model, so ${tokens.toLocaleString()} is in use until you set one.`
-    : "";
-  const window = `The context window in use is ${tokens.toLocaleString()} tokens (about ${percent}% full).${standIn}`;
-  const where =
-    "Change the context length under Models → Configure → Context & cost.";
-  if (result === "none") {
-    return `The agent stopped after a tool result so the prompt would not be re-read from the start. Compaction was not run because this is a cloud model and no summary is prepared. Compaction did not free enough room. ${window} ${where}`;
-  }
-  const why = reason?.trim()
-    ? ` The summary could not be built: ${reason.trim()}`
-    : " The summary could not be built.";
-  return `The agent stopped after a tool result so the prompt would not be re-read from the start. Compaction failed and did not free enough room.${why} ${window} ${where}`;
+  return blockedMessage({
+    ...blockedFacts(result, model, plan),
+    ...(reason && { failure: { kind: "summary", reason } }),
+  });
+}
+
+/** The larger of the counts coreWouldPrune decides from. */
+function measuredFill(state: RootState, model: ModelDescription): number {
+  const estimated =
+    computeContextBreakdown({
+      segments: [],
+      history: state.session.history,
+      modelName: model.model,
+    }).estimatedTokens + planHeadTokens(state, model, false);
+  const last = usableLastRequest(state, model);
+  return Math.max(estimated, last ? last.inputTokens + last.outputTokens : 0);
+}
+
+/** The notice after the summary was stopped while the turn went on. */
+export function compactionStoppedNotice(need: ToolRoundCompactionNeed) {
+  return {
+    kind: "out-of-context" as const,
+    detail:
+      "The agent stopped because compaction was aborted before the next request. Nothing was sent after that.",
+    compaction: { planId: need.plan.id, compact: "retry" as const },
+  };
 }
 
 /** Stop the turn and say why, instead of pruning and sending anyway. */
@@ -411,14 +330,20 @@ export function explainCompactionBlocked(
   result: "failed" | "none",
   need: ToolRoundCompactionNeed,
   getState: () => RootState,
+  options: { resume?: boolean } = {},
 ): void {
-  const detail = compactionBlockedDetail(
-    result,
-    need.model,
-    need.plan,
-    result === "failed" ? lastCompactionFailure : undefined,
-  );
-  lastCompactionFailure = undefined;
+  const state = getState();
+  const failure = result === "failed" ? failureOf(state.session.id) : undefined;
+  noteFailure(state.session.id, undefined);
+  const facts: BlockedFacts = {
+    ...blockedFacts(result, need.model, need.plan),
+    failure,
+    measured: measuredFill(state, need.model),
+    pruned: !!state.session.isPruned,
+    actions: true,
+  };
+  const detail = blockedMessage(facts);
+  const clearing = clearingFor(state, need.model);
   noteContextWindow(detail);
   dispatch(dropTrailingEmptyAssistant());
   dispatch(setInactive());
@@ -426,6 +351,17 @@ export function explainCompactionBlocked(
     setInlineErrorMessage({
       kind: "out-of-context",
       detail,
+      compaction: {
+        planId: continueKey(need.plan, state.session.history),
+        compact: result === "failed" ? "retry" : "compact",
+        ...(failure?.kind === "summary" &&
+          summaryRetryFor(failure.reason) === "lighter" && { lighter: true }),
+        ...(clearing && {
+          clear: { count: clearing.count, tokens: clearing.tokens },
+        }),
+        ...(settingsHelp(facts) && { settings: true }),
+        ...(options.resume && { resume: true }),
+      },
     }),
   );
   // Same as Stop: chips wait until the person sends

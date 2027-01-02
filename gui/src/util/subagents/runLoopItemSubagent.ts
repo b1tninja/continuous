@@ -26,6 +26,10 @@ import {
   LOOP_LIMITS,
 } from "core/util/loopMode";
 import { selectActiveTools } from "../../redux/selectors/selectActiveTools";
+import {
+  stopWaveBeforeRequest,
+  waveCapNotes,
+} from "../../redux/thunks/loopCaps";
 import type { ClientToolExtras } from "../clientTools/callClientTool";
 import { localPathUri } from "../loopWorktrees";
 import { registerLoopWorker, WORKERS_STOPPED_WITH_LOOP } from "./loopWorkers";
@@ -308,6 +312,7 @@ export async function runLoopItemSubagent(
     update({ model: input.model.title });
     release = await acquireSubagentSlots(ideMessenger, input.model, signal);
     update({ status: "running", startedAt: Date.now() });
+    const capNote = waveCapNotes(getState, sessionId, input.itemId);
     const maxTurns =
       (input.maxItemTurns ?? DEFAULT_LOOP_BUDGET.maxItemTurns) +
       LOOP_ITEM_TURN_GRACE;
@@ -321,6 +326,12 @@ export async function runLoopItemSubagent(
       tools,
       ...prepared,
       maxTurns,
+      stopBeforeRequest: () =>
+        stopWaveBeforeRequest(dispatch, getState, sessionId, input.itemId),
+      noteAfterTools: () => {
+        const note = capNote();
+        return note ? item("Loop mode", "Loop budget", note) : undefined;
+      },
       onUpdate: update,
       approvalScope: `loop-item-${input.itemId}`,
       approvals: "refuse",

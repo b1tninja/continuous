@@ -43,6 +43,12 @@ export class MockRevisionServer {
   /** tools/call attempts of the "ask" tool before it answers. */
   askRounds = 1;
   private asked = 0;
+  /** The `ttlMs` every tools/list page carries; none when undefined. */
+  ttlMs: number | undefined;
+  /** tools/list fails while this is set. */
+  failList = false;
+  /** What every tools/call answers, when set. */
+  callResult: Record<string, unknown> | undefined;
 
   constructor(private o: RevisionOptions) {}
 
@@ -144,8 +150,15 @@ export class MockRevisionServer {
       });
     }
 
-    if (msg.method === "tools/list")
-      return reply(this.listPage(msg.params?.cursor));
+    if (msg.method === "tools/list") {
+      if (this.failList) return this.send(res, 500);
+      const page = this.listPage(msg.params?.cursor);
+      return reply(
+        this.ttlMs === undefined
+          ? page
+          : { ...page, ttlMs: this.ttlMs, cacheScope: "private" },
+      );
+    }
     if (msg.method === "tools/call") return this.call(msg, reply);
     return this.send(res, 404, {
       jsonrpc: "2.0",
@@ -176,6 +189,7 @@ export class MockRevisionServer {
   }
 
   private call(msg: any, reply: (r: unknown) => void) {
+    if (this.callResult) return reply(this.callResult);
     if (msg.params?.name === "ask") {
       const answered = msg.params.inputResponses?.who;
       if (this.asked < this.askRounds && !answered) {

@@ -27,6 +27,7 @@ import {
 } from "../../util/editorCheckpoint";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 import { callClientTool } from "../../util/clientTools/callClientTool";
+import { beginClientCall } from "../../util/clientTools/clientOutcomes";
 import { withClientStuckNote } from "../../util/clientTools/stuckNote";
 import {
   allowOutsideWorkspaceOf,
@@ -82,8 +83,15 @@ export const callToolById = createAsyncThunk<
   }
 
   const selectedChatModel = selectSelectedChatModel(state);
+  // The audit outcome of a call this page runs (clientOutcomes.ts)
+  const outcome = beginClientCall(
+    { getState, ideMessenger: extra.ideMessenger },
+    toolCallState,
+    isAutoApproved,
+  );
 
   if (!selectedChatModel) {
+    outcome.abandoned("No model selected");
     throw new Error("No model selected");
   }
 
@@ -125,6 +133,7 @@ export const callToolById = createAsyncThunk<
     findToolCallById(getState().session.history, toolCallId)?.status ===
     "canceled"
   ) {
+    outcome.abandoned();
     return;
   }
 
@@ -145,16 +154,20 @@ export const callToolById = createAsyncThunk<
     )
   ) {
     // Tool is called on client side
+    outcome.started();
+    const clientResult = await callClientTool(toolCallState, {
+      dispatch,
+      ideMessenger: extra.ideMessenger,
+      getState,
+      onSubagentEnd: outcome.subagentEnded,
+    });
+    outcome.returned(clientResult);
     const {
       output: clientToolOutput,
       respondImmediately,
       error: clientToolError,
       endTurn: clientEndTurn,
-    } = await callClientTool(toolCallState, {
-      dispatch,
-      ideMessenger: extra.ideMessenger,
-      getState,
-    });
+    } = clientResult;
     if (
       findToolCallById(getState().session.history, toolCallId)?.status ===
       "canceled"

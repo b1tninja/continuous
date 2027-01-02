@@ -8,6 +8,7 @@ import {
 import { DEFAULT_CONTEXT_LENGTH } from "../llm/constants";
 import { contextClassFor, contextLimits } from "../llm/contextThresholds";
 import { countTokens } from "../llm/countTokens";
+import { LIGHTER_BUDGET_SHARE, lighterClip } from "./compactionFallback";
 import { firstRequestToQuote, withQuotedFirstRequest } from "./compactionPlan";
 import {
   summariseSpan,
@@ -43,6 +44,11 @@ export interface CompactionParams {
   };
   /** Cancels the summary request (a background summary, on activity). */
   signal?: AbortSignal;
+  /**
+   * The second try after a failed one (compactionFallback.ts): no system
+   * message or tools, long tool results cut, smaller parts.
+   */
+  lighter?: boolean;
 }
 
 export interface ApplyCompactionParams extends CompactionParams {
@@ -51,6 +57,8 @@ export interface ApplyCompactionParams extends CompactionParams {
    * saved as it is, with no summary request.
    */
   summary?: string;
+  /** `summary` was made just now and still needs the first request quoted. */
+  quoteFirstRequest?: boolean;
 }
 
 /**
@@ -73,7 +81,7 @@ export async function compactConversation(
   // A short first request is quoted word for word, as planned compaction
   // does (compactionPlan.ts). A summary made earlier was quoted then.
   const written =
-    params.summary ??
+    (params.quoteFirstRequest ? undefined : params.summary) ??
     withQuotedFirstRequest(
       made,
       firstRequestToQuote(session.history, index + 1, (text) =>
@@ -237,13 +245,15 @@ export async function summarizeConversationWithRecord({
   index,
   historyManager,
   currentModel,
-  conversationPrefix,
+  conversationPrefix: givenPrefix,
   signal = new AbortController().signal,
+  lighter = false,
 }: CompactionParams): Promise<SummariseSpanResult> {
   const session = historyManager.load(sessionId);
   if (!session.history[index]) {
     throw new Error(`No message ${index} in this session to summarise`);
   }
+  const conversationPrefix = lighter ? undefined : givenPrefix;
   const span = summarySpan(session.history, index);
 
   // The checkpoint: the chat's own system message and tools, so the start of
@@ -271,7 +281,9 @@ export async function summarizeConversationWithRecord({
   // Below the prune threshold, so no block of the summary request is dropped
   const requestTokens = Math.max(
     1_024,
-    Math.floor(limits.forceAt * REQUEST_MARGIN) - headTokens,
+    Math.floor(
+      limits.forceAt * REQUEST_MARGIN * (lighter ? LIGHTER_BUDGET_SHARE : 1),
+    ) - headTokens,
   );
 
   // Our estimate of the request last sent, for what a refusal teaches
@@ -298,6 +310,7 @@ export async function summarizeConversationWithRecord({
     (budget) =>
       summariseSpan({
         previousSummary: span.previousSummary,
+        ...(lighter && { clip: lighterClip }),
         messages: span.messages,
         requestTokens: budget,
         countTokens: count,

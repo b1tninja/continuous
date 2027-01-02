@@ -6,6 +6,7 @@ import chalk from "chalk";
 import type { Express, Request, Response } from "express";
 
 import { currentRunStop, reportRunStop } from "../budget/runLimits.js";
+import type { ContextRecord } from "../contextView/record.js";
 import {
   describePromptBlocked,
   runUserPromptSubmitHooks,
@@ -29,6 +30,7 @@ import {
   MessageQueue,
   messageQueue,
 } from "../stream/messageQueue.js";
+import { loopStallStop, serveStallMessage } from "../stream/stallReport.js";
 import {
   cacheTallySnapshot,
   type CacheTallySnapshot,
@@ -48,6 +50,7 @@ import {
 } from "../util/pendingQuestions.js";
 import { formatReplyTally, getTruncatedReplies } from "../util/replyTally.js";
 
+import { getContextStateSnapshot } from "./serve.context.js";
 import {
   getEnvironmentStateSnapshot,
   type EnvironmentStateSnapshot,
@@ -136,6 +139,11 @@ export interface RunTallySnapshot {
    * which facts are sent (ENV31). See ./serve.environment.ts.
    */
   environment: EnvironmentStateSnapshot;
+  /**
+   * What fills the context window, names and counts only (J0); null before
+   * the session's first model request. See ./serve.context.ts.
+   */
+  context: ContextRecord | null;
 }
 
 export function getServeStateSnapshot(
@@ -170,6 +178,7 @@ export function getServeStateSnapshot(
     // Inside the mask like every other field: it carries a folder, a branch
     // and, at detail full, the git remote
     environment: getEnvironmentStateSnapshot(),
+    context: getContextStateSnapshot(state),
   });
 }
 
@@ -402,13 +411,15 @@ export function registerMessageRoutes(
 
 async function reportTurnError(state: ServerState, e: unknown) {
   logger.error(`Error: ${formatError(e)}`);
-  // A turn that failed during a loop step stops the loop, as /pause does
+  // A turn that failed during a loop step stops the loop, as /pause does.
+  // A stalled stream is named as one and not retried (stallReport.ts)
   interruptRunningLoop(
-    "A turn failed while the loop was running. Resume to go on.",
+    loopStallStop(e) ??
+      "A turn failed while the loop was running. Resume to go on.",
   );
 
   // Add error message via ChatHistoryService
-  const errorMessage = `Error: ${formatError(e)}`;
+  const errorMessage = serveStallMessage(e) ?? `Error: ${formatError(e)}`;
   try {
     services.chatHistory.addAssistantMessage(errorMessage);
   } catch {

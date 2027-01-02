@@ -1,7 +1,7 @@
-import { ContinueError, ContinueErrorReason } from "core/util/errors";
 import { buildTaskPlan, taskPlanConfirmation } from "core/util/taskPlan";
 import { setTaskPlan } from "../../redux/slices/sessionSlice";
 import { ClientToolImpl } from "./callClientTool";
+import { invalidArgumentsError } from "./outcomeReport";
 
 /**
  * The task_list tool: validates the whole list, stores it on the session
@@ -37,7 +37,7 @@ export const taskListImpl: ClientToolImpl = async (
     lockChecks: extras.getState().session.loop?.current?.kind === "item",
   });
   if (!result.ok) {
-    throw new ContinueError(ContinueErrorReason.Unspecified, result.error);
+    throw invalidArgumentsError(result.error);
   }
 
   extras.dispatch(setTaskPlan(result.plan));

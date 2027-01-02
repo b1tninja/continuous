@@ -69,6 +69,15 @@ export interface SummariseSpanInput {
   taskPlan?: TaskPlan;
   /** The active item's text, when the caller has it and not the whole plan. */
   activeTaskItem?: string;
+  /**
+   * Shortens the deduplicated span for a second try after a failure
+   * (compactionFallback.ts). Its note goes into the record, and the reply
+   * gets twice the usual room.
+   */
+  clip?: (messages: readonly ChatMessage[]) => {
+    messages: ChatMessage[];
+    note: string;
+  };
 }
 
 export interface CompactionRecord {
@@ -452,11 +461,23 @@ export async function summariseSpan(
     ? withoutRecord(input.previousSummary)
     : undefined;
   const { messages, stats } = dedupeForSummary(input.messages);
-  const entries = renderTranscript(messages);
+  const clipped = input.clip?.(messages);
+  const entries = renderTranscript(clipped?.messages ?? messages);
   const transcript = entries.filter(Boolean).join("\n\n");
   const previousTokens = previous ? countTokens(previous) : 0;
   const promptTokens = countTokens(singlePrompt("", previous));
   const transcriptTokens = countTokens(transcript);
+  const replyFor = (tokens: number, before: number) =>
+    clipped
+      ? Math.max(
+          summaryReplyTokens(tokens, before, requestTokens),
+          Math.min(
+            32_768,
+            2 * summaryReplyTokens(tokens, before, requestTokens),
+            Math.floor(requestTokens / 2),
+          ),
+        )
+      : summaryReplyTokens(tokens, before, requestTokens);
   let requests = 0;
   const ask = async (request: SummaryRequest) => {
     requests++;
@@ -467,11 +488,7 @@ export async function summariseSpan(
 
   let summary: string;
   let parts = 1;
-  const singleReply = summaryReplyTokens(
-    transcriptTokens,
-    previousTokens,
-    requestTokens,
-  );
+  const singleReply = replyFor(transcriptTokens, previousTokens);
   if (promptTokens + transcriptTokens + singleReply <= requestTokens) {
     summary = await ask({
       prompt: singlePrompt(transcript, previous),
@@ -480,7 +497,7 @@ export async function summariseSpan(
     });
   } else {
     const fixed = countTokens(partPrompt("", 0, 1));
-    const partReply = summaryReplyTokens(requestTokens / 2, 0, requestTokens);
+    const partReply = replyFor(requestTokens / 2, 0);
     // 2% for the separators between entries and counting error
     const budget = Math.max(
       256,
@@ -514,7 +531,9 @@ export async function summariseSpan(
     parts,
     requests,
     dedup: stats,
-    notes: input.notes ?? [],
+    notes: clipped
+      ? [...(input.notes ?? []), clipped.note]
+      : (input.notes ?? []),
     touchedPaths: facts.touchedPaths,
     ...(facts.failingTest && { failingTest: facts.failingTest }),
     ...(facts.assertion && { assertion: facts.assertion }),

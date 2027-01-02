@@ -22,7 +22,7 @@ import { getGlobalDirPath } from "./paths.js";
 import { stripPromptsFromSessionBytes } from "./promptLogsFile.js";
 import { decodeItem } from "./sessionBlobs.js";
 import { replaySessionLog } from "./sessionLog.js";
-import { encodedItemRole } from "./sessionRange.js";
+import { encodedItemMessage, encodedItemRole } from "./sessionRange.js";
 
 export const SEARCH_MAX_SESSIONS = 200;
 export const SEARCH_MAX_RESULTS = 50;
@@ -57,6 +57,8 @@ export interface SessionSearchHit {
   snippet: string;
   /** Who wrote the message the snippet is from. */
   role: "user" | "assistant";
+  /** That message's index in the session's history. */
+  index?: number;
 }
 
 export interface SessionSearchResult {
@@ -161,9 +163,10 @@ export function scoreSession(
         text: string;
         at: number;
         len: number;
+        index: number;
       }
     | undefined;
-  for (const item of history) {
+  for (const [index, item] of history.entries()) {
     const m = messageText(item);
     if (!m) continue;
     const lower = m.text.toLowerCase();
@@ -192,6 +195,7 @@ export function scoreSession(
         text: m.text,
         at,
         len: atPhrase === -1 ? term.length : phrase.length,
+        index,
       };
     }
   }
@@ -201,6 +205,7 @@ export function scoreSession(
     matches,
     snippet: snippetAround(best.text, best.at, best.len),
     role: best.role,
+    index: best.index,
   };
 }
 
@@ -231,11 +236,16 @@ async function readHistory(
         "blobs",
       );
       const read = smallBlobReader(blobs);
-      const history: ChatHistoryItem[] = [];
+      // Each at its own index, so a hit can say where it is. Only the
+      // message is decoded: an assistant item also holds its tools' output
+      const history: ChatHistoryItem[] = new Array(replay.items.length);
       for (const [i, item] of replay.items.entries()) {
         const role = encodedItemRole(item);
         if (role !== "user" && role !== "assistant") continue;
-        history.push(decodeItem<ChatHistoryItem>(item, read));
+        history[i] = {
+          message: decodeItem(encodedItemMessage(item), read),
+          contextItems: [],
+        };
         if (i > 0 && i % 256 === 0) await yieldToLoop();
       }
       const titleRaw = replay.meta.get("title");

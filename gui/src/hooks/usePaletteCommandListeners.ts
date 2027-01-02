@@ -19,6 +19,7 @@ import {
   selectCanStop,
 } from "../redux/thunks/interruptConfirm";
 import { pinToShown } from "../redux/thunks/sendSessionInput";
+import { filledHistory } from "../redux/thunks/unloadedHistory";
 import { isJetBrains } from "../util";
 import {
   beginCopy,
@@ -51,7 +52,20 @@ export function usePaletteCommandListeners() {
 
   const copyByKey = async (key: string | undefined): Promise<boolean> => {
     if (!key) return false;
-    const item = findMessageToCopy(store.getState().session.history, key);
+    let item = findMessageToCopy(store.getState().session.history, key);
+    if (item?.historyUnloaded) {
+      // Left on disk: copied from the saved message
+      try {
+        [item] = await filledHistory(
+          ideMessenger,
+          store.getState().session.id,
+          [item],
+        );
+      } catch {
+        announce("Could not copy. That message could not be loaded.");
+        return false;
+      }
+    }
     if (!item) return false;
     const markdown = messageAsMarkdown(item, {
       title: store.getState().session.title,

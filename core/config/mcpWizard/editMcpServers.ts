@@ -34,6 +34,12 @@ import {
 } from "./valueHints";
 
 export { secretLookingArgs };
+export {
+  findPlaintextSecrets,
+  type MoveSecretsResult,
+  moveServerSecretsToStore,
+  type PlaintextSecretSite,
+} from "./moveToSecrets";
 
 /*
   Edit, move and copy servers that are already saved, for the MCP servers tab.
@@ -401,13 +407,15 @@ function collectLiteralSecrets(out: Record<string, unknown>): LiteralSecret[] {
   }
   if (Array.isArray(out.args)) {
     const args = out.args.map(String);
-    for (const i of secretLookingArgs(args)) {
+    const secretArgs = secretLookingArgs(args);
+    for (const i of secretArgs) {
       const prev = args[i - 1] ?? "";
+      // Only a bare flag names the argument: `--token=value` before it holds a value
+      const named =
+        /^--?[A-Za-z][A-Za-z0-9_-]*$/.test(prev) && !secretArgs.includes(i - 1);
       found.push({
         where: "args",
-        key: /^--?[A-Za-z]/.test(prev)
-          ? prev.replace(/^-+/, "")
-          : `arg${i + 1}`,
+        key: named ? prev.replace(/^-+/, "") : `arg${i + 1}`,
         value: args[i],
         set: (ref) => {
           (out.args as unknown[])[i] = ref;
@@ -449,25 +457,6 @@ function collectLiteralSecrets(out: Record<string, unknown>): LiteralSecret[] {
   return found;
 }
 
-/** Where a saved entry holds a credential, without the value. */
-export interface PlaintextSecretSite {
-  where: LiteralSecret["where"];
-  /** The variable, header or flag name; `API_KEY` or `CLIENT_SECRET` for the two fixed keys. */
-  key: string;
-}
-
-/**
- * The credentials an entry holds directly in its file. Names only: a value
- * never leaves this function. Pure.
- */
-export function findPlaintextSecrets(
-  entry: Record<string, unknown>,
-): PlaintextSecretSite[] {
-  return collectLiteralSecrets(structuredClone(entry)).map(
-    ({ where, key }) => ({ where, key }),
-  );
-}
-
 /**
  * A copy of `entry` with each credential written in it stored as a secret
  * and replaced by a reference. Used before an entry goes to a folder's file,
@@ -504,11 +493,17 @@ async function literalSecretsToReferences(
     const base = suggestedSecretName(serverName, f.key);
     let n = base;
     // Never overwrite a secret that is already there: it may be another server's
-    for (
-      let i = 2;
-      used.has(n) || inSecure[n] || envFileHasValue(secrets.continueDir, n);
-      i++
-    ) {
+    for (let i = 2; ; i++) {
+      let taken = used.has(n) || envFileHasValue(secrets.continueDir, n);
+      if (!taken && names.includes(n)) taken = !!inSecure[n];
+      else if (!taken) {
+        try {
+          taken = !!(await secrets.ide.readSecrets([n]))?.[n];
+        } catch {
+          taken = false;
+        }
+      }
+      if (!taken) break;
       n = `${base}_${i}`;
     }
     used.add(n);
@@ -529,88 +524,6 @@ async function literalSecretsToReferences(
     f.set(`\${{ secrets.${n} }}`);
   }
   return { ok: true, entry: out, stored };
-}
-
-export type MoveSecretsResult =
-  | { ok: true; secretsStored: string[]; file: string }
-  | {
-      ok: false;
-      reason: "nothing" | "no-file" | "unparseable" | "secret" | "write";
-      error: string;
-    };
-
-/**
- * "Move to secrets": store each credential an existing server holds in its
- * file and write a `${{ secrets.NAME }}` reference in its place, in the same
- * file, keeping comments and the other servers. Call it only after the person
- * agreed. If a secret cannot be stored nothing is written.
- */
-export async function moveServerSecretsToStore(
-  target: McpServerListing,
-  secrets: AddMcpServerOptions["secrets"],
-): Promise<MoveSecretsResult> {
-  let text: string;
-  try {
-    text = fs.readFileSync(target.file, "utf8");
-  } catch {
-    return {
-      ok: false,
-      reason: "no-file",
-      error: `There is no ${path.basename(target.file)} at ${target.file}.`,
-    };
-  }
-  const problem = parseProblem(text);
-  if (problem) {
-    return {
-      ok: false,
-      reason: "unparseable",
-      error: `${path.basename(target.file)} does not parse (${problem}). It was not changed.`,
-    };
-  }
-  if (!findPlaintextSecrets(target.entry).length) {
-    return {
-      ok: false,
-      reason: "nothing",
-      error: `${target.name} has no credential written in its file.`,
-    };
-  }
-  const converted = await literalSecretsToReferences(target.entry, secrets);
-  if (!converted.ok) {
-    return { ok: false, reason: "secret", error: converted.error };
-  }
-  let found = false;
-  let edit;
-  try {
-    edit = editConfigYamlFile(target.file, (c: ConfigYaml) => ({
-      ...c,
-      mcpServers: (c.mcpServers ?? []).map((s) => {
-        if (
-          !found &&
-          isRecord(s) &&
-          sameName((s as { name?: unknown }).name, target.name)
-        ) {
-          found = true;
-          return converted.entry as never;
-        }
-        return s;
-      }),
-    }));
-  } catch (e) {
-    edit = {
-      ok: false as const,
-      error: e instanceof Error ? e.message : String(e),
-    };
-  }
-  if (!edit.ok || !found) {
-    return {
-      ok: false,
-      reason: "write",
-      error: edit.ok
-        ? `${target.name} is no longer in ${path.basename(target.file)}. It was not changed.`
-        : edit.error,
-    };
-  }
-  return { ok: true, secretsStored: converted.stored, file: target.file };
 }
 
 /**

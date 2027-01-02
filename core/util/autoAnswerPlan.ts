@@ -1,10 +1,20 @@
-import { autoAnswerFor } from "./autoAnswer.js";
+import type { QuestionType } from "../index.js";
+import { autoAnswerFor, type AutoAnswer } from "./autoAnswer.js";
+import { typeField } from "./autoAnswerReview.js";
 import {
   answeredDecisions,
   parsePlanFile,
   serializePlanFile,
 } from "./planFile.js";
 import { buildTaskPlan } from "./taskPlan.js";
+
+/** A plan decision answered for the person, and which rule chose the answer. */
+export interface AutoAnsweredDecision {
+  question: string;
+  answer: string;
+  basis: AutoAnswer["basis"];
+  type?: QuestionType;
+}
 
 /**
  * The answers for a plan's open decisions (present_plan `decisions`): each
@@ -22,14 +32,37 @@ export function autoAnswerDecisions(
     answer?: string;
   }[],
   nobodyIsAsked = false,
-): { question: string; answer: string }[] {
+): AutoAnsweredDecision[] {
   return decisions
     .filter((d) => !d.answer?.trim())
     .filter((d) => nobodyIsAsked || d.type !== "access")
-    .map((d) => ({
-      question: d.question,
-      answer: autoAnswerFor(d.options, d.pick, d.type).text,
-    }));
+    .map((d) => {
+      const { text, basis } = autoAnswerFor(d.options, d.pick, d.type);
+      return {
+        question: d.question,
+        answer: text,
+        basis,
+        ...typeField(d.type),
+      };
+    });
+}
+
+/**
+ * Of the answers given to a plan before its loop read it, those the file
+ * still holds: one the person changed since is theirs.
+ */
+export function stillAnswered<A extends { question: string; answer: string }>(
+  answers: readonly A[],
+  markdown: string,
+): A[] {
+  if (answers.length === 0) return [];
+  const held = new Map(
+    parsePlanFile(markdown).decisions.map((d) => [
+      d.question,
+      d.answer?.trim(),
+    ]),
+  );
+  return answers.filter((a) => held.get(a.question) === a.answer.trim());
 }
 
 /**
@@ -42,7 +75,7 @@ export function autoAnswerPlanText(
   markdown: string,
   nobodyIsAsked = false,
 ):
-  | { ok: true; text: string; answers: { question: string; answer: string }[] }
+  | { ok: true; text: string; answers: AutoAnsweredDecision[] }
   | { ok: false; error: string } {
   const doc = parsePlanFile(markdown);
   const answers = autoAnswerDecisions(doc.decisions, nobodyIsAsked);

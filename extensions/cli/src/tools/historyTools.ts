@@ -4,7 +4,11 @@ import { searchHistoryAnswer } from "core/util/historySearch.js";
 
 import { services } from "../services/index.js";
 
-import type { Tool } from "./types.js";
+import {
+  hasSpilledMcpResults,
+  recallSpilledMcpResult,
+} from "./mcpResultSpill.js";
+import type { Tool, ToolRunContext } from "./types.js";
 
 /**
  * The session's own history as tools: SearchHistory finds what was said or
@@ -54,6 +58,8 @@ function resultChars(item: ChatHistoryItem): number {
 export function historyToolsOffered(
   history: readonly ChatHistoryItem[] = sessionHistory(),
 ): boolean {
+  // A subagent's long MCP result is not in this history
+  if (hasSpilledMcpResults()) return true;
   if (history.some((item) => !!item.conversationSummary)) return true;
   return history.some((item) => resultChars(item) >= CLEAR_MIN_RESULT_CHARS);
 }
@@ -120,15 +126,18 @@ export const recallTool: Tool = {
       },
     ],
   }),
-  run: async (args: { id?: unknown; line?: unknown }): Promise<string> => {
+  run: async (
+    args: { id?: unknown; line?: unknown },
+    context?: ToolRunContext,
+  ): Promise<string> => {
     const line = Number(args?.line);
-    return recallFromHistory(
-      sessionHistory(),
-      {
-        id: typeof args?.id === "string" ? args.id : String(args?.id ?? ""),
-        ...(Number.isFinite(line) && line > 0 && { line }),
-      },
-      NAMES,
+    const request = {
+      id: typeof args?.id === "string" ? args.id : String(args?.id ?? ""),
+      ...(Number.isFinite(line) && line > 0 && { line }),
+    };
+    return (
+      recallSpilledMcpResult(request, NAMES, context?.sessionId) ??
+      recallFromHistory(sessionHistory(), request, NAMES)
     );
   },
 };

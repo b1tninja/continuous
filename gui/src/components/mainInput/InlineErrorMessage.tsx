@@ -5,15 +5,8 @@ import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import { setInlineErrorMessage } from "../../redux/slices/sessionSlice";
 import { retryEmptyReply } from "../../redux/thunks/retryEmptyReply";
 import { pinToShown } from "../../redux/thunks/sendSessionInput";
-
-export type InlineErrorMessageType =
-  | "out-of-context"
-  | {
-      kind: "out-of-context";
-      detail: string;
-      /** The turn ended with no reply and asking again can help: show Retry. */
-      retry?: boolean;
-    };
+import type { InlineErrorMessageType } from "../../util/inlineError";
+import { CompactionRecoveryActions } from "./CompactionRecoveryActions";
 
 function outOfContextDetail(
   message: InlineErrorMessageType | undefined,
@@ -58,6 +51,12 @@ export default function InlineErrorMessage() {
         >
           {detail}
         </p>
+        {typeof inlineErrorMessage === "object" &&
+          inlineErrorMessage.compaction && (
+            <CompactionRecoveryActions
+              recovery={inlineErrorMessage.compaction}
+            />
+          )}
         <div className="flex flex-row items-center justify-center gap-1.5 px-3 text-description">
           {canRetry && (
             <>

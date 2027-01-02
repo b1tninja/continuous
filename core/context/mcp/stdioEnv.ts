@@ -5,6 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import dotenv from "dotenv";
 
 import { DEFAULT_ENV_PASSTHROUGH } from "./envDefaults";
+import { deleteEnvVar, envNameKey, getEnvVar, setEnvVar } from "./envNames";
 
 /**
  * The environment a local MCP server is started with, apart from PATH and the
@@ -24,48 +25,6 @@ export const CA_BUNDLE_VARS = [
   "NODE_EXTRA_CA_CERTS",
   "CURL_CA_BUNDLE",
 ] as const;
-
-/** A variable of `source` by name; names ignore case on Windows. */
-function lookup(
-  source: NodeJS.ProcessEnv,
-  name: string,
-  platform: NodeJS.Platform,
-): string | undefined {
-  if (platform !== "win32") return source[name];
-  const wanted = name.toLowerCase();
-  const key = Object.keys(source).find((k) => k.toLowerCase() === wanted);
-  return key === undefined ? undefined : source[key];
-}
-
-/** Whether `target` has `name`; on Windows a name of another case counts. */
-function hasNamed(
-  target: Record<string, string>,
-  name: string,
-  platform: NodeJS.Platform,
-): boolean {
-  if (platform !== "win32") return target[name] !== undefined;
-  const wanted = name.toLowerCase();
-  return Object.keys(target).some((k) => k.toLowerCase() === wanted);
-}
-
-/**
- * Sets `name`, keeping this spelling. On Windows a name of another case is the
- * same variable, so it goes: the child never gets both.
- */
-function setNamed(
-  target: Record<string, string>,
-  name: string,
-  value: string,
-  platform: NodeJS.Platform,
-): void {
-  if (platform === "win32") {
-    const wanted = name.toLowerCase();
-    for (const k of Object.keys(target)) {
-      if (k !== name && k.toLowerCase() === wanted) delete target[k];
-    }
-  }
-  target[name] = value;
-}
 
 /**
  * A path a person wrote for a server: a leading `~` is the home folder, and a
@@ -177,9 +136,9 @@ export function stdioServerEnv(
   const out: Record<string, string> = {};
   const taken = new Set<string>();
   const copy = (name: string) => {
-    const value = lookup(source, name, platform);
+    const value = getEnvVar(source, name, platform);
     // On Windows `https_proxy` and `HTTPS_PROXY` are one variable
-    const key = platform === "win32" ? name.toLowerCase() : name;
+    const key = envNameKey(name, platform);
     if (value === undefined || taken.has(key)) return false;
     taken.add(key);
     out[name] = value;
@@ -197,16 +156,21 @@ export function stdioServerEnv(
 
   /** What the person wrote for this server, which nothing below replaces. */
   const chosen: Record<string, string> = {};
+  const choose = (name: string, value: string) =>
+    setEnvVar(chosen, name, value, platform);
   for (const name of options.envPassthrough ?? []) {
-    const value = lookup(source, name, platform);
-    if (value !== undefined) chosen[name] = value;
+    const value = getEnvVar(source, name, platform);
+    if (value !== undefined) choose(name, value);
   }
   if (options.envFile) {
-    Object.assign(chosen, readEnvFile(options.envFile, context.cwd, platform));
+    const read = readEnvFile(options.envFile, context.cwd, platform);
+    for (const [name, value] of Object.entries(read)) choose(name, value);
   }
-  Object.assign(chosen, options.env ?? {});
+  for (const [name, value] of Object.entries(options.env ?? {})) {
+    choose(name, value);
+  }
   for (const [name, value] of Object.entries(chosen)) {
-    setNamed(out, name, value, platform);
+    setEnvVar(out, name, value, platform);
   }
 
   const bundle = caBundleFile(
@@ -216,21 +180,13 @@ export function stdioServerEnv(
   );
   if (bundle) {
     // The folder of certificates is not the bundle's: only the person's own stays
-    if (!hasNamed(chosen, "SSL_CERT_DIR", platform)) {
-      const wanted = "ssl_cert_dir";
-      for (const k of Object.keys(out)) {
-        if (
-          k === "SSL_CERT_DIR" ||
-          (platform === "win32" && k.toLowerCase() === wanted)
-        ) {
-          delete out[k];
-        }
-      }
+    const isChosen = (name: string) =>
+      getEnvVar(chosen, name, platform) !== undefined;
+    if (!isChosen("SSL_CERT_DIR")) {
+      deleteEnvVar(out, "SSL_CERT_DIR", platform);
     }
     for (const name of CA_BUNDLE_VARS) {
-      if (!hasNamed(chosen, name, platform)) {
-        setNamed(out, name, bundle, platform);
-      }
+      if (!isChosen(name)) setEnvVar(out, name, bundle, platform);
     }
   }
   return out;

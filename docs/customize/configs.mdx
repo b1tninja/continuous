@@ -38,4 +38,4 @@ In **Settings > Configs**:
 
 ## Keys in plain text
 
-When a config or `providers.yaml` contains an `apiKey` written out in full, **Settings > Configs** lists it and offers to move it. Each key is stored in the editor's secure storage (or in `~/.continue/.env` when there is none) and replaced in the file with a `${{ secrets.NAME }}` reference. Placeholders such as `YOUR_API_KEY_HERE` are ignored. After a config loads, the editor also offers this once per session; choose **Don't ask again** to stop the prompt.
+When a config or `providers.yaml` contains an `apiKey` written out in full, **Settings > Configs** lists it and offers to move it. Each key is stored in the editor's secure storage (or in `~/.continue/.env` when there is none) and replaced in the file with a `${{ secrets.NAME }}` reference. Placeholders such as `YOUR_API_KEY_HERE` are ignored. After a config loads, the editor also offers this once per session; choose **Don't ask again** to stop the prompt. For MCP servers, see [Move plain-text credentials to secrets](/customize/deep-dives/mcp#move-plain-text-credentials-to-secrets).

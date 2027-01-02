@@ -69,8 +69,6 @@ The terminal agent's inbox has a **Level** row that names an autonomy level. Cha
 - **Tokens** are counted for the loop only: output tokens plus the input tokens the provider did not serve from its cache.
 - **Time** is wall-clock time since the loop started or was last resumed.
 
-Two more loop-wide limits exist and are off unless set: a cost limit (US dollars, counted at list price) and a limit on model requests for the whole loop. Only `continuous serve` can set them so far: send `loopBudget: { maxCostUsd, maxTurns }` in the request body (`0` means no limit; `maxCostUsd` is 0.01 to 10,000, `maxTurns` is 10 to 100,000). The loop stops when either is reached and says which one and by how much. A loop whose model has no price stops instead of running past its cost limit. The IDE has no control for them yet. A to-do can also have a dollar budget of its own; see [Loop budgets](/ide-extensions/agent/loop-budgets).
-
 In the IDE, a loop that reaches one of its own limits stops before the next model request, not after the current to-do, and the loop report names the limit, the amount used and the maximum.
 
 You can change limits while the loop runs, in the loop controls. The allowed ranges:
@@ -82,8 +80,32 @@ You can change limits while the loop runs, in the loop controls. The allowed ran
 | Time                   | 1 minute to 24 hours, or no limit      |
 | Attempts               | 1 to 5                                 |
 | Failures in a row      | 1 to 10                                |
+| Cost                   | $0.01 to $10,000, or no limit          |
+| Requests               | 10 to 100,000, or no limit             |
 
 A limit lowered below what the loop has already used stops it at its next step. Changing a permission level while a loop runs changes who decides and leaves the limits and the strategy as they are.
+
+### Cost and request limits
+
+A loop can also stop at a cost in US dollars or after a number of model requests. Both limits are off until you set one, and `0` turns one off again.
+
+In the extension, open the loop settings with the gear on the loop's status line, choose **Set a budget…**, fill in **Cost in $** or **Requests**, and choose **Apply**. You can change either while the loop runs. The settings then show a meter for each limit, and the status line shows what is used, for example `$1.84 of $5.00 · 212 of 600 requests`.
+
+With `continuous serve`, send `loopBudget: { maxCostUsd, maxTurns }` in the request body.
+
+- **Cost** is an estimate at list price. It needs a price for every model the loop uses. When a model has none, the extension disables the cost field and says why. A loop that already has a cost limit and then uses a model without a price stops.
+- **Requests** counts the model requests made in the session since the loop started, including those of subagents and parallel items.
+- Both limits are checked before each request of a to-do and between to-dos. Parallel items share them and stop together, and each request already under way can take the total a little past the limit. A re-plan that is under way finishes first.
+- When a limit is reached the loop stops and names it with the figures. **Resume** starts the counts again.
+- A to-do that reports its result on the request that reaches the limit keeps that result, as long as the reply calls no other tool. If that finishes the plan, the loop runs any remaining check and ends as done.
+
+A to-do can also have a dollar budget of its own; see [Loop budgets](/ide-extensions/agent/loop-budgets).
+
+### Warning at 80%
+
+Once a loop has used 80% of its cost, request, token or time limit, a note under its status names the limit closest to running out, for example `The loop has used 80% of its cost budget ($4.02 of $5.00).` The extension shows the note in the loop panel and the loop settings; the terminal agent shows it above the prompt and in `/loop`. Raise the limit if the loop needs more.
+
+For a cost or request limit the agent is told as well, once in each to-do's run, at the end of a tool result. Parallel items are told separately. The note asks the agent to work toward a point where it can report, to report a to-do done only when it is finished, and otherwise to say what is left. It is told again after you change that limit or resume the loop.
 
 ## Strategy
 
@@ -130,7 +152,11 @@ When a to-do needs something only you can say, the agent holds a question instea
 
 That column is the Questions level **Cautious**, the default. At Manual you decide every question. At Automatic and Permissive the agent decides, except `access` and the types you put on your own "you decide" list. At Delegate the agent decides everything and nothing is held, but an `access` question is not answered: the agent is told nobody can supply it and goes on without it. The two lists are `questions.youDecide` and `questions.agentDecides` in [`permissions.yaml`](/reference/permissions-yaml).
 
-In the terminal agent the loop panel says how many questions were answered for you and how many of those took the first option (for example "3 questions answered for you, 1 of them by taking the first option"). The audit line of such an answer says which rule chose it: the labelled option, the first, or neither.
+The loop panel in the extension and in the terminal agent says how many questions were answered for you and how many of those took the first option (for example "3 questions answered for you, 1 of them by taking the first option"). The count includes a plan's decisions that were answered this way, also those answered at Delegate when the plan was presented, as long as the window was not reloaded or the terminal agent restarted before the loop started. The audit line of such an answer says which rule chose it: the labelled option, the agent's pick, the first option, or none.
+
+**Show answers** in the extension, or `a` in the terminal agent's `/loop`, lists every answer with its type, the rule that chose it and the setting behind it, for example `Drop the table? -> drop (irreversible · agent's pick · Questions: Delegate)`.
+
+When the loop stops, answers to `access`, `irreversible`, `security` and `cost` questions are listed for review under `Review 2 high-stakes questions answered for you`. The terminal agent also points to them above the prompt. The type is the one the agent gave the question. The loop keeps its last 50 automatic decisions and drops these last.
 
 A question that is yours waits until you answer it; there is no timer. Other to-dos go on meanwhile. When every open to-do is waiting on you, the loop's status reads `paused until you answer`, and an answer starts it again. A to-do can hold up to 4 open questions and a loop 40.
 
@@ -147,6 +173,8 @@ In the extension the panel offers **Answer**, the agent's own options, **Keep th
 ## Parallel items in the terminal agent
 
 Items whose `files:` do not overlap can run at the same time at the levels that do not ask; `loopParallel` in `continuous serve` turns this on or off. Each parallel item runs in a git worktree on a `continued/loop-<plan>-<item>` branch cut from your current state (HEAD plus your uncommitted changes), and the worktree is removed when the item ends. Its change is refused, not merged, when it touches a file that you or an earlier item of the same wave changed. It works when `cn` is started in a subfolder of the repository. An approval you gave to one parallel item is not reused by the next.
+
+When the model stops sending during a parallel item, the request is ended and not retried. The item's report begins `The worker ended without reporting: The model's stream stalled`, the changes of that run are dropped, and the run counts as one attempt. The loop runs the item again only while it has attempts left. See [Stop, Resume and recovering a turn](/ide-extensions/agent/stop-and-resume) for the silence limits.
 
 A `.worktreeinclude` file in the repository root, in gitignore syntax, names ignored files such as `.env` that the new worktree gets a copy of. Only files git already ignores are copied, and without the file nothing extra is copied.
 
@@ -165,7 +193,7 @@ Inside the loop's limits, each to-do can have its own budget in turns, tokens, m
 - **Stop now** ends the running to-do at once. It goes back to pending. Edits it had already made stay on disk.
 - Choosing Chat, Plan or Agent in the mode picker pauses the loop; see [Leave and resume a loop](/ide-extensions/agent/leave-and-resume-loop).
 
-**Resume** on a stopped loop starts it again. The limits restart from that moment: the time and token counts begin at the resume, not at the original start, and the no-progress and failure counts are cleared. A loop that stopped at its rounds limit would stop there again, so in place of **Resume** the panel shows the current limit and a new one (the level's own number of rounds more, at most 50) with **Raise and resume**. The terminal agent's `/loop` offers **Resume with the rounds limit raised from 5 to 10** and **Resume with another rounds limit**. `continuous serve` refuses `loopAction: "resume"` for such a loop unless the same message carries a higher `loopBudget.maxRounds`.
+**Resume** on a stopped loop starts it again. The limits restart from that moment: the time, token, cost and request counts begin at the resume, not at the original start, and the no-progress and failure counts are cleared. A loop that stopped at its rounds limit would stop there again, so in place of **Resume** the panel shows the current limit and a new one (the level's own number of rounds more, at most 50) with **Raise and resume**. The terminal agent's `/loop` offers **Resume with the rounds limit raised from 5 to 10** and **Resume with another rounds limit**. `continuous serve` refuses `loopAction: "resume"` for such a loop unless the same message carries a higher `loopBudget.maxRounds`.
 
 A loop is saved with its session. If the window reloads, or the terminal agent is killed, while the loop is running, any to-do in flight goes back to pending and the loop comes back stopped with `The session ended while the loop was running. Resume to go on.` A loop is never restored as running, so it does not start work by itself.
 
@@ -192,8 +220,8 @@ A finished loop has no **Resume**. **Close** removes its record from the session
 | `The loop reached its limit of N rounds.`                        | Rounds limit                                                        |
 | `The loop used N tokens; its budget is M.`                       | Tokens limit                                                        |
 | `The loop ran for N minutes; its budget is M.`                   | Time limit                                                          |
-| `The loop cost $X; its limit is $Y.`                             | Cost limit (`continuous serve` only)                                |
-| `The loop made N model requests; its limit is M.`                | Request limit (`continuous serve` only)                             |
+| `The loop cost $X; its limit is $Y.`                             | Cost limit                                                          |
+| `The loop made N model requests; its limit is M.`                | Request limit                                                       |
 | `N rounds in a row finished no item.`                            | No progress                                                         |
 | `N items in a row failed.`                                       | Failures in a row                                                   |
 | `You stopped the loop.`                                          | You stopped it                                                      |
@@ -201,6 +229,7 @@ A finished loop has no **Resume**. **Close** removes its record from the session
 | `paused: you left Loop mode; its items and budgets are kept.`    | You switched to another mode                                        |
 | `The re-plan ended without presenting a plan.`                   | The planning turn produced no plan                                  |
 | `The model request failed: ...`                                  | A provider error during a to-do                                     |
+| `The model's stream stalled: ..., so the loop stopped.`          | The model stopped sending during a to-do in the terminal agent      |
 
 ## What always holds
 

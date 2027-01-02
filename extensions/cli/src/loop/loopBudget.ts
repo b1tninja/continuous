@@ -6,6 +6,8 @@ import {
   type BreachKind,
   type ItemBudgetBreach,
 } from "core/util/itemBudget.js";
+import { loopCapNoteDue } from "core/util/loopBudgetWarning.js";
+import { hasLoopCap, reportPassesCap } from "core/util/loopCap.js";
 import { loopBudgetStop, stopLoop } from "core/util/loopMode.js";
 
 import { services } from "../services/index.js";
@@ -14,6 +16,7 @@ import { getSessionLoop, getSessionTaskPlan } from "../session.js";
 import {
   CLI_LOOP_TOOL_NAMES,
   commitLoop,
+  isMainHistory,
   sessionCostMark,
   sessionTokens,
 } from "./loopSession.js";
@@ -75,6 +78,42 @@ export function stopLoopItemOverBudget(now = new Date()): boolean {
   if (!stop) return false;
   commitLoop(stopLoop(loop, stop.reason, stop.detail, stop.budget));
   return true;
+}
+
+/** Whether a reply's only call is FinishItem, which ends the run. */
+export function onlyReports(calls: readonly { name: string }[]): boolean {
+  return calls.length === 1 && calls[0].name === CLI_LOOP_TOOL_NAMES.finishItem;
+}
+
+/**
+ * stopLoopItemOverBudget after a reply: a reply that reached a cost or
+ * request limit and only reports still hands in its report. The check before
+ * the next request, or between items, stops the loop.
+ */
+export function stopLoopItemAfterReply(
+  calls: readonly { name: string }[],
+  now = new Date(),
+): boolean {
+  const loop = getSessionLoop();
+  if (loop?.current?.kind === "item" && onlyReports(calls)) {
+    const stop = loopBudgetStop(loop, {
+      now,
+      sessionTokens: sessionTokens(),
+      costMark: sessionCostMark(),
+    });
+    if (
+      stop &&
+      isMainHistory(false) &&
+      reportPassesCap(
+        stop.reason,
+        [calls[0].name],
+        CLI_LOOP_TOOL_NAMES.finishItem,
+      )
+    ) {
+      return false;
+    }
+  }
+  return stopLoopItemOverBudget(now);
 }
 
 /** Model requests the running item has made so far in this run. */
@@ -163,4 +202,24 @@ export function itemBudgetNoteNow(now = new Date()): string | undefined {
     },
   });
   return due.note;
+}
+
+/**
+ * Every 80% note due for the batch of tool results just made: the item's
+ * own, then the loop's cost or request limit (core/util/loopBudgetWarning.ts).
+ */
+export function budgetNotesNow(now = new Date()): string | undefined {
+  const item = itemBudgetNoteNow(now);
+  const loop = getSessionLoop();
+  const due =
+    loop && hasLoopCap(loop)
+      ? loopCapNoteDue(loop, {
+          costMark: sessionCostMark(),
+          now,
+          finishTool: CLI_LOOP_TOOL_NAMES.finishItem,
+        })
+      : undefined;
+  if (!due) return item;
+  commitLoop(due.loop);
+  return item ? `${item}\n\n${due.note}` : due.note;
 }

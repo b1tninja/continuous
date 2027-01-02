@@ -233,6 +233,28 @@ export function renderTranscriptCounted(
   };
 }
 
+/**
+ * One message's text as the transcript has it: reasoning left out and
+ * secrets masked the same way. `clean` runs before the masking, so a
+ * character it removes cannot hide a secret from the masker.
+ */
+export function messageTextCounted(
+  item: ChatHistoryItem,
+  options: { raw?: boolean; clean?: (text: string) => string } = {},
+): RenderedTranscript {
+  const m = new Masker(options.raw);
+  const source = textOf(item.message.content);
+  const text = stripThink(options.clean ? options.clean(source) : source);
+  return {
+    text: m.text(text).trim(),
+    masked: m.count,
+  };
+}
+
+/** How many values masking replaced in `after`, given the text `before`. */
+export const maskedBetween = (before: string, after: string) =>
+  Math.max(0, marks(after) - marks(before));
+
 /** The format a file name asks for: `.html` and `.htm` give HTML, anything else Markdown. */
 export function formatForPath(file: string): TranscriptFormat {
   return /\.html?$/i.test(file) ? "html" : "md";

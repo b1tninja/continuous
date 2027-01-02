@@ -12,7 +12,11 @@ import { selectCacheSetting } from "../selectors/selectCacheSetting";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import { clearSideQuestion, setSideQuestion } from "../slices/uiSlice";
 import { ThunkApiType } from "../store";
-import { buildChatRequest } from "../util/buildChatRequest";
+import {
+  buildChatRequest,
+  chatRequestNeedsHistory,
+} from "../util/buildChatRequest";
+import { loadHistoryForRequest } from "./unloadedHistory";
 
 let sideAbort: AbortController | undefined;
 
@@ -84,7 +88,14 @@ export const askSideQuestion = createAsyncThunk<
   }
 
   try {
-    const built = buildChatRequest(state);
+    let built;
+    if (chatRequestNeedsHistory(state)) {
+      await loadHistoryForRequest(dispatch, getState, extra.ideMessenger);
+      if (aborter.signal.aborted) return;
+      built = buildChatRequest(getState());
+    } else {
+      built = buildChatRequest(state);
+    }
     // Same conversation prefix as the last turn, tools left off, instruction
     // after the history so a cache point on the conversation still matches.
     const cacheResolution = resolvePromptCache(

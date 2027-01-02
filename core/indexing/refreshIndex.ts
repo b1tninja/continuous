@@ -9,6 +9,7 @@ import { FileStatsMap, IndexTag, IndexingProgressUpdate } from "../index.js";
 import { getIndexSqlitePath } from "../util/paths.js";
 import { openSqliteDatabase } from "../util/sqlite.js";
 
+import { isTooLargeToIndex } from "./largeFiles.js";
 import {
   CodebaseIndex,
   IndexResultType,
@@ -89,20 +90,42 @@ export class SqliteDb {
   }
 
   private static indexSqlitePath = getIndexSqlitePath();
+  private static opening: Promise<DatabaseConnection> | null = null;
 
-  static async get() {
+  /**
+   * The shared connection, with its tables in place. Callers that arrive
+   * while it is being opened wait for that same open: at startup two index
+   * refreshes ask at once, and handing out the connection early made one of
+   * them fail with "no such table".
+   */
+  static async get(): Promise<DatabaseConnection> {
+    if (SqliteDb.opening) {
+      return SqliteDb.opening;
+    }
     if (SqliteDb.db && fs.existsSync(SqliteDb.indexSqlitePath)) {
       return SqliteDb.db;
     }
 
-    SqliteDb.indexSqlitePath = getIndexSqlitePath();
-    SqliteDb.db = await openSqliteDatabase(SqliteDb.indexSqlitePath);
+    SqliteDb.opening = SqliteDb.open().finally(() => {
+      SqliteDb.opening = null;
+    });
+    return SqliteDb.opening;
+  }
 
-    await SqliteDb.db.exec("PRAGMA busy_timeout = 3000;");
+  private static async open(): Promise<DatabaseConnection> {
+    const indexSqlitePath = getIndexSqlitePath();
+    const db = await openSqliteDatabase(indexSqlitePath);
+    try {
+      await db.exec("PRAGMA busy_timeout = 3000;");
+      await SqliteDb.createTables(db);
+    } catch (error) {
+      await db.close().catch(() => {});
+      throw error;
+    }
 
-    await SqliteDb.createTables(SqliteDb.db);
-
-    return SqliteDb.db;
+    SqliteDb.indexSqlitePath = indexSqlitePath;
+    SqliteDb.db = db;
+    return db;
   }
 }
 
@@ -130,9 +153,6 @@ enum AddRemoveResultType {
   Compute = "compute",
 }
 
-// Don't attempt to index anything over 5MB
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
-
 async function getAddRemoveForTag(
   tag: IndexTag,
   currentFiles: FileStatsMap,
@@ -149,7 +169,8 @@ async function getAddRemoveForTag(
   const files = { ...currentFiles };
 
   for (const path in files) {
-    if (files[path].size > MAX_FILE_SIZE_BYTES) {
+    // Don't attempt to index anything over 5MB
+    if (isTooLargeToIndex(files[path].size)) {
       delete files[path];
     }
   }

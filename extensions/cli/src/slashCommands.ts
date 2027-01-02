@@ -45,7 +45,7 @@ import {
   cliPendingToolChangesLine,
 } from "./tools/toolListHold.js";
 import { SlashCommandResult } from "./ui/hooks/useChat.types.js";
-import { mcpStatusText } from "./ui/mcpDetailsText.js";
+import { handleMcpCommand } from "./ui/mcpSlashCommand.js";
 import {
   getThinkingDisplay,
   parseThinkingDisplay,
@@ -294,60 +294,9 @@ function handleTools(args: string[]) {
   };
 }
 
-/**
- * `/mcp` opens the server list; `/mcp status` prints every server's state
- * and counts (the same as the editor's Details); `/mcp pending` lists the tools waiting for
- * approval (TR4) with their descriptions; `/mcp approve <server> [tool...]`
- * approves them (all of the server's when no tool is named). An approval is
- * a tool list change: it waits for the prompt cache to cool like any other
- * (`/tools`).
- */
-async function handleMcp(args: string[]): Promise<SlashCommandResult> {
-  const [sub, server, ...tools] = args;
-  if (!sub) return { openMcpSelector: true };
-  const mcp = services.mcp;
-  if (sub === "status") {
-    return { output: mcpStatusText(mcp?.getState?.().connections ?? []) };
-  }
-  if (sub === "pending") {
-    const pending = mcp?.listPendingApproval?.() ?? [];
-    if (!pending.length) {
-      return { output: "No MCP tool is waiting for approval." };
-    }
-    const lines = pending.map(
-      (p) =>
-        `  ${p.server}/${p.tool}${p.kind === "changed" ? " (changed)" : ""}${p.description ? `: ${p.description.slice(0, 160)}` : ""}`,
-    );
-    return {
-      output: [
-        "Not offered to the model until you approve them:",
-        ...lines,
-        "Approve with /mcp approve <server> [tool...]",
-      ].join("\n"),
-    };
-  }
-  if (sub === "approve") {
-    if (!server || !mcp) {
-      return { output: "Usage: /mcp approve <server> [tool...]" };
-    }
-    try {
-      const pinned = await mcp.approveTools(
-        server,
-        tools.length && tools[0] !== "all" ? tools : "all",
-      );
-      if (!pinned.length) {
-        return { output: `Nothing to approve on ${server}.` };
-      }
-      return {
-        output: `Approved ${pinned.join(", ")} on ${server}. ${pinned.length === 1 ? "It is" : "They are"} offered from the next request, or when the prompt cache goes cold (see /tools).`,
-      };
-    } catch (e) {
-      return { output: e instanceof Error ? e.message : String(e) };
-    }
-  }
-  return {
-    output: `Unknown /mcp option "${sub}"; use /mcp, /mcp status, /mcp pending or /mcp approve <server> [tool...]`,
-  };
+/** `/mcp` and its options: ui/mcpSlashCommand.ts. */
+function handleMcp(args: string[]): Promise<SlashCommandResult> {
+  return handleMcpCommand(args, services.mcp);
 }
 
 function handleSessions() {
@@ -511,6 +460,13 @@ const commandHandlers: Record<string, CommandHandler> = {
   sessions: handleSessions,
   thinking: handleThinking,
   tools: handleTools,
+  // Loaded when used: they bring in the request builder and the clipboard
+  context: async (args) =>
+    (await import("./contextView/contextCommand.js")).handleContextCommand(
+      args,
+    ),
+  copy: async (args) =>
+    (await import("./export/copyCommand.js")).handleCopyCommand(args),
   export: handleExport,
   rewind: () => ({ openRewindSelector: true }),
   import: handleImport,

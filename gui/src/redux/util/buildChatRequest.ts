@@ -49,6 +49,8 @@ import { constructMessages, summaryIndexOf } from "./constructMessages";
 import { restoreEnvironmentCheckpoint } from "./environmentCheckpoint";
 import { environmentInUse } from "./environmentInUse";
 import { getBaseSystemMessage } from "./getBaseSystemMessage";
+import { hasUnloaded } from "core/util/unloadedHistory";
+import { HistoryNotLoadedError, requestNeedsUnloaded } from "./unloadedContext";
 
 const NOTICE_SEPARATOR = "\n\n";
 
@@ -173,6 +175,31 @@ export function requestContextStart(
   return start;
 }
 
+/**
+ * Whether items left on disk must be loaded before `buildChatRequest` can
+ * build this request (unloadedContext.ts).
+ */
+export function chatRequestNeedsHistory(
+  state: RootState,
+  history: RootState["session"]["history"] = state.session.history,
+): boolean {
+  if (!hasUnloaded(history)) return false;
+  const model = selectSelectedChatModel(state);
+  const config = state.config.config;
+  const systemTools =
+    !!config.experimental?.onlyUseSystemMessageTools ||
+    (!!model && !modelSupportsNativeTools(model));
+  const rules = rulesEnabledForUse(config.rulesByMode, selectModelUse(state))
+    ? config.rules
+    : [];
+  return requestNeedsUnloaded(
+    history,
+    rules,
+    state.ui.ruleSettings,
+    systemTools,
+  );
+}
+
 export function buildChatRequest(
   state: RootState,
   history = state.session.history,
@@ -182,6 +209,9 @@ export function buildChatRequest(
   const model = selectSelectedChatModel(state);
   if (!model) {
     throw new Error("No chat model selected");
+  }
+  if (chatRequestNeedsHistory(state, history)) {
+    throw new HistoryNotLoadedError();
   }
 
   // The tools the settings give, or while the prompt cache is warm the list

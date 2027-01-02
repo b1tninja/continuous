@@ -28,6 +28,7 @@ import {
   outputFilterShellOf,
   withTerminalToolSentence,
 } from "core/tools/definitions/terminalToolText";
+import { SESSION_TOOL_NAMES } from "core/tools/permissions/audit/clientOutcomeReport";
 import { subagentAuditAgent } from "core/tools/permissions/audit/identity";
 import type { AuditAgent } from "core/tools/permissions/audit/record";
 import { maskCommandForDisplay } from "core/tools/permissions/displayMask";
@@ -94,6 +95,11 @@ import type {
   ClientToolExtras,
   ClientToolOutput,
 } from "../clientTools/callClientTool";
+import {
+  invalidArgumentsError,
+  reportClientOutcome,
+  type CallEnding,
+} from "../clientTools/outcomeReport";
 import { allowOutsideWorkspaceOf, allowSecretFilesOf } from "../outsideEdits";
 import {
   INITIAL_PROMPT_CACHE_STATE,
@@ -273,10 +279,7 @@ function parseArgs(args: any): RunArgs {
   const agent = typeof args?.agent === "string" ? args.agent.trim() : "";
   const prompt = typeof args?.prompt === "string" ? args.prompt.trim() : "";
   if (!agent || !prompt) {
-    throw new ContinueError(
-      ContinueErrorReason.Unspecified,
-      'The subagent tool needs "agent" and "prompt"',
-    );
+    throw invalidArgumentsError('The subagent tool needs "agent" and "prompt"');
   }
   return {
     agent,
@@ -343,6 +346,13 @@ export interface SubagentDriveInput {
    * worker, which has its own turn-limit report.
    */
   wrapUpAtLimit?: boolean;
+  /**
+   * Asked before each model call: true ends the run as cancelled without
+   * sending it (a Loop worker whose loop reached a limit).
+   */
+  stopBeforeRequest?: () => boolean;
+  /** A note for the end of the last tool result of a round, if one is due. */
+  noteAfterTools?: () => ContextItem | undefined;
   /** The run's live state: the parent's card, or a Loop worker's inbox row */
   onUpdate: (patch: Partial<SubagentRunState>) => void;
   /** Ids of this run's approvals start with it (the parent's tool call id) */
@@ -642,6 +652,9 @@ async function driveSubagentTurns(
     try {
       // Stopped while waiting for the gate: send nothing
       if (signal.aborted) return result("cancelled", reasonOf(signal));
+      if (input.stopBeforeRequest?.()) {
+        return result("cancelled", "Stopped at the loop's limit");
+      }
       let options = completionOptions;
       if (autoCacheTtl) {
         const next = nextSubagentAutoTtl(model, autoCacheState);
@@ -689,6 +702,7 @@ async function driveSubagentTurns(
                 provider: model.provider,
                 model: model.model,
                 usage: message.usage,
+                side: true,
               }),
             );
           }
@@ -762,6 +776,7 @@ async function driveSubagentTurns(
       }
       if (await runChildToolCall(call)) ended = true;
     }
+    if (!ended) addNoteAfterTools();
     addToolMessages();
     if (ended) return result("completed");
     // Tool boundary: "Send now" messages go in after the tool results, before
@@ -770,6 +785,19 @@ async function driveSubagentTurns(
     if (input.inboxId && !signal.aborted && turn < maxTurns) {
       deliver(takeInbox(input.inboxId, hold.interrupted ? "all" : "steer"));
     }
+  }
+
+  function addNoteAfterTools() {
+    const last = lastToolCalls(local).at(-1);
+    const note = last?.output && input.noteAfterTools?.();
+    if (!last || !note) return;
+    reduce(
+      updateToolCallOutput({
+        toolCallId: last.toolCallId,
+        contextItems: [...(last.output ?? []), note],
+        mcpUiState: last.mcpUiState,
+      }),
+    );
   }
 
   /** Calls that have not run are cancelled, with their tool messages. */
@@ -880,6 +908,21 @@ async function driveSubagentTurns(
       return false;
     }
 
+    // The audit outcome of a call this page answers; core writes the others
+    const answeredHere = !!input.localCall && SESSION_TOOL_NAMES.includes(name);
+    let approved = false;
+    let answeringSince: number | undefined;
+    const report = (ending: CallEnding) => {
+      if (!answeredHere) return;
+      reportClientOutcome(ideMessenger, call.toolCallId, name, {
+        approved,
+        ...(answeringSince === undefined
+          ? { started: false }
+          : { durMs: Date.now() - answeringSince }),
+        ...ending,
+      });
+    };
+
     try {
       const handled = await input.handleCall?.(call);
       if (handled) {
@@ -907,7 +950,12 @@ async function driveSubagentTurns(
         fail(argumentsCheckTimedOut(name));
         return false;
       }
-      if (pre.status === "success") {
+      // Core's config does not list the tools this page answers
+      const unknownToCore =
+        answeredHere &&
+        pre.status === "success" &&
+        pre.content.errorReason === ContinueErrorReason.ToolNotFound;
+      if (pre.status === "success" && !unknownToCore) {
         if (pre.content.errorMessage) {
           fail(pre.content.errorMessage);
           return false;
@@ -973,19 +1021,32 @@ async function driveSubagentTurns(
         const allowed = await waitForSubagentApproval(approvalId, turnSignal);
         update({ pendingApproval: undefined });
         if (!allowed) {
+          report(
+            turnSignal.aborted
+              ? { result: "cancelled", error: reasonOf(turnSignal) }
+              : { result: "declined" },
+          );
           reduce(cancelToolCall({ toolCallId: call.toolCallId }));
           setCallStatus("canceled");
           return false;
         }
+        approved = true;
       }
 
+      if (turnSignal.aborted) {
+        report({ result: "cancelled", error: reasonOf(turnSignal) });
+      } else {
+        answeringSince = Date.now();
+      }
       const answered = turnSignal.aborted
         ? undefined
         : await input.localCall?.(current);
       if (answered) {
+        report({ result: "done", output: answered });
         succeed(answered);
         return false;
       }
+      answeringSince = undefined;
 
       // Stop does not wait for the call: core cannot cancel a tool call, so
       // its result is dropped, and a terminal command is killed as the
@@ -1038,7 +1099,11 @@ async function driveSubagentTurns(
       });
       succeed(items);
     } catch (e) {
-      fail(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      if (answeringSince !== undefined) {
+        report({ result: "errored", error: message });
+      }
+      fail(message);
     }
     return false;
   }
@@ -1172,7 +1237,7 @@ export function prepareSubagentRequests(
 export async function runSubagentTool(
   rawArgs: any,
   toolCallId: string,
-  { dispatch, getState, ideMessenger }: ClientToolExtras,
+  { dispatch, getState, ideMessenger, onSubagentEnd }: ClientToolExtras,
 ): Promise<ClientToolOutput> {
   const args = parseArgs(rawArgs);
 
@@ -1232,6 +1297,11 @@ export async function runSubagentTool(
         c.status === "calling" ? { ...c, status: "canceled" } : c,
       ),
     });
+    try {
+      onSubagentEnd?.(run);
+    } catch {
+      // the audit never breaks a run
+    }
   };
 
   try {

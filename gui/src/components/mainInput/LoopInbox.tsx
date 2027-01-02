@@ -6,6 +6,7 @@ import {
 import { useState } from "react";
 import { useAppSelector } from "../../redux/hooks";
 import { selectModeEntry } from "../../redux/selectors/selectModeEntry";
+import { AutoAnswerTally } from "../loop/AutoAnswerTally";
 import {
   LoopSettingsDialog,
   useLoopNoteDraft,
@@ -80,16 +81,7 @@ export function LoopInbox() {
           </div>
         )}
         <LoopControls loop={loop} taskPlan={taskPlan} showUsage={showUsage} />
-        {(loop.autoDecisions ?? []).slice(-3).map((d, i) => (
-          <div
-            key={`${d.at}-${i}`}
-            data-testid="loop-auto-decision"
-            title={`By the system, under ${d.source}`}
-            className="mt-0.5 truncate text-description"
-          >
-            {d.text}
-          </div>
-        ))}
+        <AutoAnswerTally loop={loop} />
         {standingNotes.length > 0 && (
           <ul
             data-testid="loop-standing-list"

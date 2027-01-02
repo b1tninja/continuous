@@ -1,6 +1,7 @@
 import {
   type Offender,
   type PromptSegment,
+  type SegmentSpec,
   canonicalTools,
   makeSegment,
 } from "core/llm/promptSegments.js";
@@ -30,7 +31,18 @@ export interface CliRequestFacts {
   history: unknown;
   /** Text a subagent's executor appends after the base message. */
   subagentPrompt?: string;
+  /** Told each segment's text as it is made, for a caller that counts it again. */
+  onText?: (id: string, text: string) => void;
 }
+
+type MakeSegment = (spec: SegmentSpec) => PromptSegment;
+
+const maker =
+  (onText: CliRequestFacts["onText"]): MakeSegment =>
+  (spec) => {
+    onText?.(spec.id, spec.text);
+    return makeSegment(spec);
+  };
 
 const BUILT_IN_NAMES = new Set(ALL_BUILT_IN_TOOLS.map((t) => t.name));
 const REGISTRY_TOOLS = new Set(["Subagent", "Skills"]);
@@ -38,6 +50,7 @@ const REGISTRY_TOOLS = new Set(["Subagent", "Skills"]);
 function toolSegments(
   tools: readonly ChatCompletionFunctionTool[],
   mode: "plan" | "agent",
+  makeSegment: MakeSegment,
 ): PromptSegment[] {
   if (tools.length === 0) return [];
   const names = tools.map(
@@ -82,7 +95,8 @@ function toolSegments(
 function systemSegments(
   text: string,
   profile: string,
-  subagentPrompt?: string,
+  subagentPrompt: string | undefined,
+  makeSegment: MakeSegment,
 ): { segments: PromptSegment[]; mode: "plan" | "agent" } {
   const cuts: { id: string; at: number; offenders?: Offender[] }[] = [];
   let cursor = 0;
@@ -150,12 +164,17 @@ function systemSegments(
 
 /** The manifest of the request `buildChatRequestBody(facts)` builds. */
 export function describeCliRequest(facts: CliRequestFacts): PromptSegment[] {
+  const makeSegment = maker(facts.onText);
   const { segments: system, mode } = systemSegments(
     facts.systemMessage,
     facts.profile ?? "full",
     facts.subagentPrompt,
+    makeSegment,
   );
-  const out: PromptSegment[] = [...toolSegments(facts.tools, mode), ...system];
+  const out: PromptSegment[] = [
+    ...toolSegments(facts.tools, mode, makeSegment),
+    ...system,
+  ];
   if (facts.environmentBlock) {
     out.push(
       makeSegment({

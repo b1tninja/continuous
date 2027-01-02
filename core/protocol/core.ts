@@ -37,6 +37,11 @@ import type {
   McpWizardUpdateRequest,
 } from "../config/mcpWizard/protocolHandlers";
 import type {
+  McpExportResponse,
+  McpMoveToSecretsRequest,
+  McpMoveToSecretsResponse,
+} from "../config/mcpWizard/savedServerActions";
+import type {
   McpEnvPassthroughResponse,
   McpEnvPassthroughSaveRequest,
   McpEnvPassthroughSaveResponse,
@@ -268,7 +273,7 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * Opens a session for the chat. A large session with a compaction
    * checkpoint comes back from that checkpoint; earlier turns are stubs
    * until `history/loadRange` fills them. `rev` is what the next save
-   * continues from.
+   * continues from, given only with a session opened in part.
    */
   "history/loadOpen": [
     { id: string },
@@ -277,9 +282,18 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
   /**
    * Items `[from, to)` of a session. `history/load` still returns the whole
    * session; this is the range a later load can use for a sealed prefix.
+   * `expect` names the saved item each stub of the range stands for (null
+   * where the caller has the item); the read fails unless each is found.
+   * `find` searches those stubs' messages and answers with `found` only.
    */
   "history/loadRange": [
-    { id: string; from: number; to: number },
+    {
+      id: string;
+      from: number;
+      to: number;
+      expect?: (import("../util/unloadedHistory").UnloadedHandle | null)[];
+      find?: import("../util/unloadedFind").UnloadedFind;
+    },
     SessionHistoryRange,
   ];
   "history/save": [Session, SessionSaveResult | void];
@@ -828,6 +842,10 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
    * folder. From a folder to all projects only when `consent` is exactly true.
    */
   "mcp/move": [McpWizardMoveRequest, McpWizardMoveResponse];
+  /** One saved server as `mcpServers` JSON; credentials written in its file come as references. */
+  "mcp/exportJson": [McpWizardTarget, McpExportResponse];
+  /** Store the credentials written in one saved server's file as secrets, only when `consent` is exactly true. */
+  "mcp/moveToSecrets": [McpMoveToSecretsRequest, McpMoveToSecretsResponse];
   "context/getSymbolsForFiles": [{ uris: string[] }, FileSymbolMap];
   "context/loadSubmenuItems": [{ title: string }, ContextSubmenuItem[]];
   "autocomplete/complete": [AutocompleteInput, string[]];
@@ -1249,6 +1267,11 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
     },
     void,
   ];
+  /** How a tool call the chat page ran ended, for the audit trail (tools/permissions/audit/clientOutcome.ts) */
+  "audit/outcome": [
+    import("../tools/permissions/audit/clientOutcomeReport").ClientOutcomeReport,
+    void,
+  ];
   /** The chat has put an MCP server's form on screen (core/context/mcp/mcpElicitationIde.ts) */
   "mcp/elicit/ack": [{ requestId: string }, void];
   /** The person's answer to that form; dismissing it is `cancel` */
@@ -1263,7 +1286,7 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
       question: string;
       answer: string;
       source: string;
-      basis?: "recommended" | "first" | "none";
+      basis?: "recommended" | "pick" | "first" | "none";
     },
     void,
   ];
@@ -1432,6 +1455,8 @@ export type ToCoreFromIdeOrWebviewProtocol = AuditListProtocol & {
         options: LLMFullCompletionOptions;
       };
       requestId?: string;
+      /** A second try after a failure: a smaller, plainer request. */
+      lighter?: boolean;
     },
     { summary: string } | { error: string; aborted: boolean },
   ];

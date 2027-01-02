@@ -66,7 +66,7 @@ import {
   removeQueuedMessage,
   steerQueuedMessages,
 } from "../../redux/slices/sessionSlice";
-import { loadHistoryRange, loadLastSession } from "../../redux/thunks/session";
+import { loadLastSession } from "../../redux/thunks/session";
 import { askSideQuestion } from "../../redux/thunks/askSideQuestion";
 import { isSideQuestion, parseSideQuestion } from "../../util/sideQuestion";
 import {
@@ -105,6 +105,13 @@ import { ResumingSessionBody } from "./ResumingSessionBody";
 import { ExploreDialogWatcher } from "./ExploreDialogWatcher";
 import { ChatDebugLog } from "./ChatDebugLog";
 import { ChatTranscript, useScrollBox } from "./ChatTranscript";
+import {
+  EarlierMessages,
+  RevealLoading,
+  useEarlierMessages,
+  useRevealRow,
+} from "./EarlierMessages";
+import { FindInEarlier } from "./FindInEarlier";
 import { JumpToLatest } from "./JumpToLatest";
 import { MessageErrorFallback } from "./MessageErrorFallback";
 import { TranscriptMessage } from "./TranscriptMessage";
@@ -206,16 +213,29 @@ export function Chat() {
   // differ from its place in the history. Nothing here writes one, but a
   // loaded session file is taken as it is, and Delete, Edit and "is last"
   // all act on the history index.
-  const { transcriptItems, historyIndexOfRow } = useMemo(() => {
+  const {
+    paused: autoScrollPaused,
+    scrollToLatest,
+    pauseAutoScroll,
+  } = useAutoScroll(stepsDivRef, history);
+  // Everything before the end of what was left on disk is behind one control
+  const earlier = useEarlierMessages(history, pauseAutoScroll);
+  const shownSessionId = useAppSelector((state) => state.session.id);
+  const { transcriptItems, historyIndexOfRow, rowsBefore } = useMemo(() => {
     const transcriptItems: typeof history = [];
     const historyIndexOfRow: number[] = [];
+    let rowsBefore = 0;
     history.forEach((item, index) => {
       if (item.message.role === "system") return;
+      if (index < earlier.end) {
+        rowsBefore++;
+        return;
+      }
       transcriptItems.push(item);
       historyIndexOfRow.push(index);
     });
-    return { transcriptItems, historyIndexOfRow };
-  }, [history]);
+    return { transcriptItems, historyIndexOfRow, rowsBefore };
+  }, [history, earlier.end]);
   const showChatScrollbar = useAppSelector(
     (state) => state.config.config.ui?.showChatScrollbar,
   );
@@ -250,16 +270,25 @@ export function Chat() {
     (state) => state.ui.hasDismissedExploreDialog,
   );
 
-  const { paused: autoScrollPaused, scrollToLatest } = useAutoScroll(
-    stepsDivRef,
-    history,
+  const { reveal, onRevealed } = useRevealRow(
+    historyIndexOfRow,
+    pauseAutoScroll,
   );
 
   const {
     widget,
     highlights,
     open: findOpen,
-  } = useFindWidget(stepsDivRef, tabsRef, isStreaming);
+  } = useFindWidget(
+    stepsDivRef,
+    tabsRef,
+    isStreaming,
+    earlier.end
+      ? (query) => <FindInEarlier state={earlier} query={query} />
+      : undefined,
+    earlier.end,
+    reveal,
+  );
 
   const sendInput = useCallback(
     async (
@@ -489,21 +518,6 @@ export function Chat() {
         toolCallStates,
       } = item;
 
-      if (item.historyUnloaded) {
-        return (
-          <button
-            type="button"
-            className="mx-2 my-1 cursor-pointer border-none bg-transparent p-0 text-left text-xs text-description hover:underline"
-            onClick={() => {
-              const from = Math.max(0, index - 199);
-              void dispatch(loadHistoryRange({ from, to: index + 1 }));
-            }}
-          >
-            Load earlier messages
-          </button>
-        );
-      }
-
       // Calculate once for the entire function
       const latestSummaryIndex = findLatestSummaryIndex(history);
       const isBeforeLatestSummary =
@@ -659,13 +673,18 @@ export function Chat() {
         className={`pt-[8px] ${showScrollbar ? "thin-scrollbar" : "no-scrollbar"} ${history.length > 0 ? "min-h-0 flex-[1_1_96px] overflow-y-scroll" : "shrink-0"}`}
       >
         {highlights}
+        <EarlierMessages state={earlier} />
         <ChatTranscript
           scrollElement={scrollElement}
           items={transcriptItems}
           stickToEnd={!autoScrollPaused && !findOpen}
           suspend={findOpen}
+          origin={rowsBefore}
+          listId={shownSessionId}
+          reveal={reveal}
+          onRevealed={onRevealed}
           itemKey={(item, index) =>
-            item.message.id ?? `${item.message.role}-${index}`
+            item.message.id ?? `${item.message.role}-${index + rowsBefore}`
           }
           renderItem={(item, row) => {
             const index = historyIndexOfRow[row] ?? row;
@@ -679,7 +698,7 @@ export function Chat() {
                     <MessageErrorFallback
                       error={error}
                       item={item}
-                      position={row + 1}
+                      position={row + rowsBefore + 1}
                     />
                   )}
                 >
@@ -695,6 +714,7 @@ export function Chat() {
         <ToolDialectNotice />
       </StepsDiv>
       <JumpToLatest paused={autoScrollPaused} scrollToLatest={scrollToLatest} />
+      <RevealLoading />
       {/* The height budget of a short panel. With a chat on screen the parts
           below are laid out by the page itself ("contents"). The chat keeps
           96 px while these give way, in this order: what only informs, down

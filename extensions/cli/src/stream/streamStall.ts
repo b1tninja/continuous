@@ -148,7 +148,31 @@ export function stallFailure(error: unknown): Error | undefined {
     silentMs: error.silentMs,
     sawChunk: error.sawChunk,
   });
-  const failure = new Error(stallMessage(error));
+  const failure = Object.assign(new Error(stallMessage(error)), {
+    silentMs: error.silentMs,
+    sawChunk: error.sawChunk,
+  });
   failure.name = "StreamStalledError";
   return failure;
+}
+
+/** What is known of a stall; empty when the error did not carry it. */
+export interface StallFacts {
+  silentMs?: number;
+  sawChunk?: boolean;
+}
+
+/**
+ * The stall a turn failed with, or undefined for any other error. Callers of
+ * a turn see stallFailure's error, which core's isStreamStalled does not
+ * know, so it is told by its name.
+ */
+export function stallOf(error: unknown): StallFacts | undefined {
+  if (!(error instanceof Error) || error.name !== "StreamStalledError") {
+    return undefined;
+  }
+  const { silentMs, sawChunk } = error as Error & StallFacts;
+  return typeof silentMs === "number"
+    ? { silentMs, sawChunk: sawChunk === true }
+    : {};
 }

@@ -172,7 +172,9 @@ runTest("Bundle size is reasonable", () => {
 
   // This is arbitrary. We might go over at some point,
   // in which case you can just increase this.
-  if (sizeInMB > 20) {
+  // Raised from 20 in 2.94.0: 2.92.0 was at 19.91 MB and about 90 KB of new
+  // code crossed it. `ls -lh` rounds up, so 20.01 MB reads as 21M there.
+  if (sizeInMB > 22) {
     throw new Error(`Bundle too large: ${sizeInMB.toFixed(1)}M`);
   }
 });

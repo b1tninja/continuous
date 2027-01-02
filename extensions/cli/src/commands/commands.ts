@@ -69,6 +69,12 @@ export const SYSTEM_SLASH_COMMANDS: SystemCommand[] = [
     category: "system",
   },
   {
+    name: "context",
+    description:
+      "Show what fills the context window and the session's memory: /context, /context all, or /context memory",
+    category: "system",
+  },
+  {
     name: "resume",
     description: "Resume a previous chat session",
     category: "system",
@@ -152,6 +158,12 @@ export const SYSTEM_SLASH_COMMANDS: SystemCommand[] = [
     name: "rewind",
     description:
       "Restore files the agent wrote, rewind the conversation, or both; redo the last rewind",
+    category: "system",
+  },
+  {
+    name: "copy",
+    description:
+      "Copy the last reply as masked Markdown: /copy [n] [code [k]] [--raw] [--file]; /copy 2 copies the one before, /copy code its last code block",
     category: "system",
   },
   {

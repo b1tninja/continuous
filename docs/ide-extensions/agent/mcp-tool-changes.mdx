@@ -52,6 +52,8 @@ Tools you already use stay approved. A server was pinned on its first approved c
 
 The check runs when the server connects and again on every `tools/list_changed` notification, so a change made mid-session is held the same way. A tool that changes mid-session while the prompt cache is warm stays in the request's tool list until the cache goes cold, and a call to it is refused with a result that says it waits for approval.
 
+Continuous does not receive that notification from a remote server on MCP revision 2026-07-28. Its tool list says how long it stays fresh (`ttlMs`). After that time the list is read again when your next turn starts (in the terminal agent, on any model request), or before a call to one of its tools, at most once a minute per server. A server that gives no `ttlMs`, or 0, is read again every time that minute has passed, and no list counts as fresh for more than 24 hours. A call the server rejects as an unknown method or with invalid parameters makes the list stale at once. The turn does not wait for the answer; a call waits up to 5 seconds. A changed tool is held as above. If the list cannot be read, the previous one stays.
+
 In the terminal agent and in the editor, a call is also refused when the tool's definition changes between the permission check and the send, because the server reconnected or announced a change while you were looking at the approval card. Nothing is sent, and the new definition is not recorded as approved.
 
 ## What you see

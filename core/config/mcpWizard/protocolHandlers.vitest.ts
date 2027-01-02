@@ -51,6 +51,8 @@ const MESSAGES = [
   "mcp/getDraft",
   "mcp/update",
   "mcp/move",
+  "mcp/exportJson",
+  "mcp/moveToSecrets",
 ] as const;
 
 const MOCK = path.join(

@@ -46,11 +46,44 @@ A level change is written as one line per area plus one `preset` line. An edit m
 
 Decision, outcome and turn records carry an `agent` field: `id` (`main-<session>`, `sub-<toolCallId>`, `worker-<itemId>` or `bg-<taskId>`), `kind` (`main`, `subagent`, `loop-worker` or `background`), and optionally `role` (the subagent definition's name, such as `Explore`, or `item 3` for a Loop worker), `mode` (the permission mode) and `parentId` (the agent that started it). Each value is masked and clipped to 80 characters, and no prompt is stored. Records written before this field existed have none and read as unknown. Stuck-agent detection counts each agent's turns on its own.
 
-In the IDE, a call is recorded when it is evaluated and when it runs. Edit tools are recorded as allowed unless a rule or protected path stops them; the diff you accept or reject is not part of the audit.
+In the IDE, a call is recorded when it is evaluated and when it runs. Edit tools are recorded as allowed unless a rule or protected path stops them.
+
+### Tools the chat runs
+
+In the IDE, the chat itself runs the edit tools (`multi_edit`, `single_find_and_replace`, `edit_existing_file`), `subagent`, `task_list`, `present_plan`, the Loop tools and the `list_sessions` and `send_message` calls between subagents. Each of these calls gets an `outcome` line too, and its details show under **What happened** on the Permissions page.
+
+| How the call ended                | Outcome                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Succeeded                         | `ran: true`, duration, output size and hash. An edit succeeds when its diff is accepted.                  |
+| Failed                            | `ran: true`, `exit: 1` and the first error line in `errSig`, masked and clipped to 200 characters         |
+| Cancelled, or its diff rejected   | `"cancelled": true`. `ran` says whether the call had started. Stuck detection leaves these calls out.     |
+| Held by Loop mode before it ran   | `ran: false` and the reason                                                                               |
+| A `subagent` run ended            | Also `"subagent": {"status": "completed", "calls": 7}`: how the run ended and how many tool calls it made |
+
+A subagent's `status` is `completed`, `partial` (it reached its turn limit), `failed`, `cancelled` or `interrupted`. A failed run is recorded as a failure, and a cancelled or interrupted one as cancelled.
+
+A call to one of these tools that fails while its arguments are checked, before any decision, still gets an `outcome` line, marked `"undecided": true`. This covers arguments that are cut off or are not valid JSON, an `old_string` that is not in the file, and an identical edit sent again after it failed. Stuck detection reads these lines. `continuous audit show <session> --json` prints them; `continuous audit list` and the Permissions page leave them out because they have no decision.
+
+A failed call also records the kind of failure in `errType`. The value comes from a fixed list and holds no path or text from the call, so you can count failures by kind. An identical edit sent again has the kind of the failure it repeats.
+
+| `errType`           | Meaning                                                                  |
+| ------------------- | ------------------------------------------------------------------------ |
+| `not-found`         | `old_string` is not in the file                                          |
+| `not-unique`        | `old_string` is in the file more than once                               |
+| `file-changed`      | The file changed after the edit read it                                  |
+| `file-missing`      | No file is at that path                                                  |
+| `invalid-arguments` | The arguments could not be read, or an edit tool, `task_list` or `subagent` refused them |
+| `apply-failed`      | Writing the edit into the editor failed                                  |
+| `timeout`           | The argument check did not answer in time                                |
+| `not-started`       | The call was allowed and then stopped before it started, as by Loop mode |
+| `subagent-failed`   | The subagent's run failed                                                |
+| `other`             | Any other failure, including most refusals by `present_plan`, the Loop tools and `send_message` |
+
+For an edit, `errSig` keeps the line that names the file and the cause. It leaves out the file lines and `old_string` or `new_string` values that the tool's result quotes.
 
 ## What is masked
 
-Arguments, reasons and error lines are masked before they are written or hashed. Recognised credentials (API keys, cloud and GitHub tokens, private keys, JWTs, secrets on a command line) become `«masked:kind»`. Masking is best effort: a secret in a shape that is not recognised is written as typed, which is why the files are private to your user (`0600`) and local.
+Arguments, reasons and error lines are masked before they are written or hashed. An error line is masked before its numbers are replaced with `#`, and terminal colour codes and control characters are removed from it. Recognised credentials (API keys, cloud and GitHub tokens, private keys, JWTs, secrets on a command line) become `«masked:kind»`. Masking is best effort: a secret in a shape that is not recognised is written as typed, which is why the files are private to your user (`0600`) and local.
 
 ## Where it is stored
 

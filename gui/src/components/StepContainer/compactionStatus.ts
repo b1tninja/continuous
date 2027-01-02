@@ -11,9 +11,13 @@ export function compactionStatusText(
   progress: CompactionProgress,
   now: number,
 ): string {
-  const { startedAt, spanTokens } = progress;
+  const { startedAt, spanTokens, note } = progress;
   const time = formatElapsed(now - startedAt);
-  return spanTokens !== undefined && spanTokens > 0
-    ? `Summarizing ${formatTokens(spanTokens)} tokens, ${time}`
-    : `Summarizing conversation, ${time}`;
+  const what =
+    spanTokens !== undefined && spanTokens > 0
+      ? `${formatTokens(spanTokens)} tokens`
+      : "conversation";
+  return note
+    ? `${note}: summarizing ${what}, ${time}`
+    : `Summarizing ${what}, ${time}`;
 }

@@ -84,9 +84,12 @@ export interface CallDetail extends ListedCall {
     exit?: number;
     signal?: string;
     timedOut?: true;
+    cancelled?: true;
+    subagent?: OutcomeEvent["subagent"];
     durMs?: number;
     outBytes?: number;
     errSig?: string;
+    errType?: string;
     changed?: string[];
   };
 }
@@ -223,9 +226,19 @@ function listedOutcome(o: OutcomeEvent): NonNullable<CallDetail["outcome"]> {
     exit: o.exit,
     signal: o.signal,
     timedOut: o.timedOut,
+    cancelled: o.cancelled === true ? true : undefined,
+    subagent: o.subagent
+      ? {
+          status: safe(String(o.subagent.status), 40) as NonNullable<
+            OutcomeEvent["subagent"]
+          >["status"],
+          calls: Number(o.subagent.calls) || 0,
+        }
+      : undefined,
     durMs: o.durMs,
     outBytes: o.outBytes,
     errSig: safe(o.errSig),
+    errType: typeof o.errType === "string" ? safe(o.errType, 40) : undefined,
     changed: o.changed?.slice(0, 20).map((c) => safe(c.path, 200) as string),
   });
 }

@@ -8,6 +8,7 @@ import {
 } from "@reduxjs/toolkit";
 import { JSONContent } from "@tiptap/react";
 import type { CompactionPlan } from "core/util/compactionPlan";
+import type { CompactionSpan } from "core/util/compactionSpan";
 import {
   ApplyState,
   AssistantChatMessage,
@@ -80,7 +81,7 @@ import { isTaskPlan } from "core/util/taskPlan";
 import { findUriInDirs, getUriPathBasename } from "core/util/uri";
 import { findLastIndex } from "lodash";
 import { v4 as uuidv4 } from "uuid";
-import { type InlineErrorMessageType } from "../../components/mainInput/InlineErrorMessage";
+import type { InlineErrorMessageType } from "../../util/inlineError";
 import { toolCallCtxItemToCtxItemWithId } from "../../pages/gui/ToolCallDiv/utils";
 import { appendLedger, type CacheLedgerEntry } from "../../util/cacheLedger";
 import {
@@ -106,6 +107,10 @@ import { RootState } from "../store";
 import { streamResponseThunk } from "../thunks/streamResponse";
 import type { ToolCheckStep } from "../thunks/toolCheck";
 import { findChatHistoryItemByToolCallId, findToolCallById } from "../util";
+import {
+  endInterruptedToolCalls,
+  prepareEarlierItems,
+} from "../util/loadedHistory";
 
 /**
  * Helper function to filter out duplicate edit/search-replace tool calls.
@@ -347,12 +352,14 @@ export function handleStreamingToolCallUpdates(
 /**
  * Planned compaction (C105): the summary of a plan's span, made in the
  * background while the person was idle (thunks/prepareCompaction.ts). It is
- * used only while `planId` is the current plan's id, so any edit to the span
- * makes it unusable.
+ * used only while `span` is unchanged (core/util/compactionSpan.ts), so any
+ * edit to the span makes it unusable. Without `span`, `planId` must be the
+ * current plan's id.
  */
 export interface PreparedCompaction {
   sessionId: string;
   planId: string;
+  span?: CompactionSpan;
   spanStart: number;
   spanEnd: number;
   status: "running" | "ready";
@@ -476,6 +483,8 @@ export interface CompactionProgress {
   spanTokens?: number;
   /** The summary request Stop aborts; absent when none was sent. */
   requestId?: string;
+  /** What this attempt is, when it is not the first plain one. */
+  note?: string;
 }
 
 /**
@@ -1248,13 +1257,29 @@ export const sessionSlice = createSlice({
         };
       }
     },
+    /**
+     * Puts items read from disk in place of their stubs. `keys` names the
+     * stub each was read for: a stub that is another one now is left.
+     */
     fillHistoryRange: (
       state,
-      { payload }: PayloadAction<{ from: number; items: ChatHistoryItem[] }>,
+      {
+        payload,
+      }: PayloadAction<{
+        from: number;
+        items: ChatHistoryItem[];
+        keys?: (string | null)[];
+      }>,
     ) => {
-      payload.items.forEach((item, offset) => {
+      const prepared = prepareEarlierItems(payload.items);
+      prepared.forEach((item, offset) => {
         const index = payload.from + offset;
-        if (!state.history[index]?.historyUnloaded) return;
+        const stub = state.history[index];
+        if (!stub?.historyUnloaded || !item?.message || item.historyUnloaded) {
+          return;
+        }
+        if (payload.keys && payload.keys[offset] !== stub.unloadedHistory?.key)
+          return;
         state.history[index] = item as ChatHistoryItemWithMessageId;
       });
     },
@@ -1820,28 +1845,8 @@ export const sessionSlice = createSlice({
         // A turn the window closed on is offered Resume (reads the tool
         // calls' saved status, so it runs before they are ended below)
         markTurnCutOffOnLoad(state.history);
-        // A session saved mid-turn (the queue saves it at once) can hold a
-        // tool call that was running or still being generated. Nothing
-        // finishes it after a reload or crash, and a tool that looks running
-        // holds the input in the queue, so end it as interrupted.
-        for (const item of state.history) {
-          for (const toolCall of item.toolCallStates ?? []) {
-            if (toolCall.status === "generating") {
-              toolCall.status = "canceled";
-            } else if (toolCall.status === "calling") {
-              toolCall.status = "errored";
-              toolCall.output = [
-                {
-                  icon: "problems",
-                  name: "Interrupted",
-                  description: "The tool's run was interrupted",
-                  content:
-                    "The tool was running when the window closed or reloaded, so its result is unknown.",
-                },
-              ];
-            }
-          }
-        }
+        // A tool call saved while it ran is ended as interrupted
+        endInterruptedToolCalls(state.history);
         state.title = payload.title;
         state.id = payload.sessionId;
         state.checkpoints = payload.checkpoints ?? [];
@@ -2659,17 +2664,19 @@ export const sessionSlice = createSlice({
             startedAt: number;
             spanTokens?: number;
             requestId?: string;
+            note?: string;
           }
         | { index: number; loading: false }
       >,
     ) => {
       const { index } = action.payload;
       if (action.payload.loading) {
-        const { startedAt, spanTokens, requestId } = action.payload;
+        const { startedAt, spanTokens, requestId, note } = action.payload;
         state.compactionLoading[index] = {
           startedAt,
           ...(spanTokens !== undefined && { spanTokens }),
           ...(requestId !== undefined && { requestId }),
+          ...(note !== undefined && { note }),
         };
       } else {
         delete state.compactionLoading[index];
@@ -2689,10 +2696,19 @@ export const sessionSlice = createSlice({
     },
     addRequestUsageToSession: (
       state,
-      action: PayloadAction<{ provider: string; model: string; usage: Usage }>,
+      action: PayloadAction<{
+        provider: string;
+        model: string;
+        usage: Usage;
+        /** A subagent's request: it counts, but is not this chat's fill. */
+        side?: boolean;
+      }>,
     ) => {
-      const { provider, model, usage } = action.payload;
-      state.usage = addRequestUsage(state.usage, provider, model, usage);
+      const { provider, model, usage, side } = action.payload;
+      const next = addRequestUsage(state.usage, provider, model, usage);
+      state.usage = side
+        ? { ...next, lastRequest: state.usage?.lastRequest }
+        : next;
     },
   },
   selectors: {

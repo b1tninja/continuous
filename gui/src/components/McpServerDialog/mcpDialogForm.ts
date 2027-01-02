@@ -5,6 +5,7 @@ import type {
 } from "core/config/mcpWizard/protocolHandlers";
 import { joinShellWords } from "core/config/mcpWizard/shellWords";
 import type {
+  McpAround,
   McpDraftValue,
   McpServerDraft,
 } from "core/config/mcpWizard/types";
@@ -35,6 +36,8 @@ export interface ValueRow {
   stored?: StoredAs;
   /** Copied from a server whose value the page never held: it must be filled in. */
   required?: boolean;
+  /** Text put around what is entered: `Bearer ` from a pasted `Bearer ${TOKEN}`. */
+  around?: McpAround;
 }
 
 export interface ArgRow {
@@ -43,6 +46,28 @@ export interface ArgRow {
   stored?: StoredAs;
   /** A credential that was hidden in a copy: it must be filled in, and is stored as a secret. */
   required?: boolean;
+  /** Text put around what is entered: `--api-key=` from `--api-key=${KEY}`. */
+  around?: McpAround;
+}
+
+/** `value` inside its fixed text. A scheme the person typed too is not doubled. */
+function wrapped(value: string, around: McpAround | undefined): string {
+  if (!around || value === "" || storedAs(value)) return value;
+  const scheme = around.before.trim().toLowerCase();
+  if (
+    scheme &&
+    !around.after &&
+    around.before.endsWith(" ") &&
+    value.toLowerCase().startsWith(`${scheme} `)
+  ) {
+    return value;
+  }
+  return `${around.before}${value}${around.after}`;
+}
+
+/** What an empty box with fixed text around it says. */
+export function aroundHint(around: McpAround): string {
+  return `${around.before}${around.variable ?? "value"}${around.after}`;
 }
 
 export interface McpForm {
@@ -138,6 +163,7 @@ function rows(values: McpDraftValue[] | undefined): ValueRow[] {
     secret: v.secret || looksLikeCredentialName(v.name),
     ...(storedAs(v.value) ? { stored: storedAs(v.value) } : {}),
     ...(v.required ? { required: true } : {}),
+    ...(v.around ? { around: v.around } : {}),
   }));
 }
 
@@ -152,14 +178,17 @@ export function formFromDraft(
     name: draft.name ?? "",
     kind: remote ? "url" : "command",
     command: draft.command ?? "",
-    args: (draft.args ?? []).map((value, i) => ({
-      id: rowId(),
-      value,
-      ...(storedAs(value) ? { stored: storedAs(value) } : {}),
-      ...(value === "" && draft.secretArgs?.includes(i)
-        ? { required: true }
-        : {}),
-    })),
+    args: (draft.args ?? []).map((value, i) => {
+      const around = draft.argsAround?.find((a) => a.index === i);
+      return {
+        id: rowId(),
+        value,
+        ...(storedAs(value) ? { stored: storedAs(value) } : {}),
+        ...(value === "" && draft.secretArgs?.includes(i)
+          ? { required: true, ...(around ? { around } : {}) }
+          : {}),
+      };
+    }),
     env: rows(draft.env),
     url: draft.url ?? "",
     headers: rows(draft.headers),
@@ -238,7 +267,11 @@ export function formProblems(form: McpForm): FormProblems {
     const env = rowProblem(form.env, "variable");
     if (env) p.env = env;
   } else {
-    if (!/^https?:\/\/\S+$/i.test(form.url.trim())) {
+    // A reference has spaces in it; the address around it may not
+    const url = form.url
+      .trim()
+      .replace(new RegExp(SECRET_REF.source, "g"), "x");
+    if (!/^https?:\/\/\S+$/i.test(url)) {
       p.url = "Enter an address that starts with https:// or http://.";
     }
     const headers = rowProblem(form.headers, "header");
@@ -265,7 +298,7 @@ function values(list: ValueRow[]): McpDraftValue[] {
     .filter((r) => r.name.trim())
     .map((r) => ({
       name: r.name.trim(),
-      value: r.value,
+      value: wrapped(r.value, r.around),
       secret: r.secret || r.stored !== undefined,
       ...(r.required ? { required: true } : {}),
     }));
@@ -273,7 +306,7 @@ function values(list: ValueRow[]): McpDraftValue[] {
 
 /** The arguments as they will be passed: a trailing empty row is not one. */
 export function argsOf(form: McpForm): string[] {
-  const list = form.args.map((a) => a.value);
+  const list = form.args.map((a) => wrapped(a.value, a.around));
   while (list.length && list[list.length - 1] === "") list.pop();
   return list;
 }

@@ -82,6 +82,41 @@ function prefixSums(
   return prefix;
 }
 
+/** Where row `index` starts, in px from the top of the list. */
+export function chatRowOffset(
+  index: number,
+  heights: readonly (number | undefined)[] | undefined,
+  estimate: number,
+): number {
+  let top = 0;
+  for (let i = 0; i < index; i++) top += sizeAt(heights, i, estimate);
+  return top;
+}
+
+/**
+ * The measured heights after `added` rows were put in front of the list.
+ * The new rows are not measured yet.
+ */
+export function heightsAfterPrepend(
+  heights: readonly (number | undefined)[],
+  added: number,
+): (number | undefined)[] {
+  return [...new Array<number | undefined>(Math.max(0, added)), ...heights];
+}
+
+/**
+ * The scroll position that shows a row: in the middle of the view when it
+ * fits, else with its top at the top of the view.
+ */
+export function revealScrollTop(
+  rowTop: number,
+  rowHeight: number,
+  viewport: number,
+): number {
+  if (viewport <= 0 || rowHeight >= viewport) return Math.max(0, rowTop);
+  return Math.max(0, rowTop - (viewport - rowHeight) / 2);
+}
+
 const EMPTY: ChatWindowRange = {
   start: 0,
   end: 0,

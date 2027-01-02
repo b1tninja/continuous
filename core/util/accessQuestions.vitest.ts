@@ -101,7 +101,7 @@ describe("a plan's access decision", () => {
 
   it("is left open below Delegate", () => {
     expect(autoAnswerDecisions(decisions)).toEqual([
-      { question: "Database?", answer: "sqlite" },
+      { question: "Database?", answer: "sqlite", basis: "first" },
     ]);
     const file = [
       "# Plan",

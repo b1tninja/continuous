@@ -3,8 +3,16 @@ import {
   indexResults,
   resultId,
   staleResults,
+  type HistoryResult,
   type ResultKind,
+  type StaleInput,
 } from "./historyIndex";
+import {
+  hasUnloaded,
+  shortArgKey,
+  unloadedCalls,
+  type UnloadedResult,
+} from "./unloadedHistory";
 
 /**
  * The checkpoint index: a short list, written after a conversation summary,
@@ -118,6 +126,84 @@ const size = (chars: number) =>
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 3)}...` : text;
 
+/** What the index needs of one result. */
+interface IndexEntry extends StaleInput {
+  at: number;
+  label: string;
+  chars: number;
+  failed: boolean;
+  removed: boolean;
+}
+
+/** The facts of a result that a stub keeps for a later index. */
+export function unloadedResultOf(r: HistoryResult): UnloadedResult {
+  return {
+    kind: r.kind,
+    argKey: shortArgKey(r.argKey),
+    ...(r.pathKey !== undefined && { pathKey: r.pathKey }),
+    ...(r.startLine !== undefined && { startLine: r.startLine }),
+    ...(r.endLine !== undefined && { endLine: r.endLine }),
+    label: clip(r.label, CHECKPOINT_LABEL_CHARS),
+    chars: r.text.length,
+    ...(r.error && { error: true as const }),
+    ...(looksLikeFailedResult(r.text) && { looksFailed: true as const }),
+    ...(r.note && { note: true as const }),
+    ...(r.removed && { removed: true as const }),
+  };
+}
+
+function entryOf(r: HistoryResult): IndexEntry {
+  return {
+    ordinal: r.ordinal,
+    kind: r.kind,
+    argKey: r.argKey,
+    pathKey: r.pathKey,
+    startLine: r.startLine,
+    endLine: r.endLine,
+    error: r.error,
+    note: r.note,
+    at: r.at,
+    label: r.label,
+    chars: r.text.length,
+    failed: r.error || looksLikeFailedResult(r.text),
+    removed: r.removed,
+  };
+}
+
+/** Every result of the history, those left on disk from their stubs. */
+function indexEntries(history: readonly ChatHistoryItem[]): IndexEntry[] {
+  const loaded = indexResults(history).map(entryOf);
+  if (!hasUnloaded(history)) return loaded;
+  const all = loaded.map((e) => ({ ...e, argKey: shortArgKey(e.argKey) }));
+  let ordinal = 0;
+  history.forEach((item, at) => {
+    if (!item.historyUnloaded) {
+      ordinal += item.toolCallStates?.length ?? 0;
+      return;
+    }
+    for (const { result: r } of unloadedCalls(item)) {
+      ordinal++;
+      if (!r) continue;
+      all.push({
+        ordinal,
+        kind: r.kind,
+        argKey: r.argKey,
+        pathKey: r.pathKey,
+        startLine: r.startLine,
+        endLine: r.endLine,
+        error: !!r.error,
+        note: !!r.note,
+        at,
+        label: r.label,
+        chars: r.chars,
+        failed: !!r.error || !!r.looksFailed,
+        removed: !!r.removed,
+      });
+    }
+  });
+  return all.sort((a, b) => a.ordinal - b.ordinal);
+}
+
 /**
  * The index for a summary that replaces `history[0..upTo]`, or "" when
  * nothing in that span is worth a line.
@@ -128,7 +214,7 @@ export function checkpointIndex(
   names: CheckpointToolNames,
   options: CheckpointOptions = {},
 ): string {
-  const all = indexResults(history);
+  const all = indexEntries(history);
   // Stale against the whole history: a read replaced after the summary is
   // in the request again, and needs no line here
   const stale = staleResults(all, { edited: false });
@@ -140,8 +226,8 @@ export function checkpointIndex(
         kind: r.kind,
         pathKey: r.pathKey,
         argKey: r.argKey,
-        chars: r.text.length,
-        error: r.error || looksLikeFailedResult(r.text),
+        chars: r.chars,
+        error: r.failed,
         stale: stale.has(r.ordinal),
       })),
       options.maxEntries ?? CHECKPOINT_MAX_ENTRIES,
@@ -161,16 +247,14 @@ export function checkpointIndex(
   // printed oldest first
   const listed = covered.filter((c) => picked.has(c.ordinal));
   const failedFirst = [
-    ...listed.filter((r) => r.error || looksLikeFailedResult(r.text)).reverse(),
-    ...listed
-      .filter((r) => !(r.error || looksLikeFailedResult(r.text)))
-      .reverse(),
+    ...listed.filter((r) => r.failed).reverse(),
+    ...listed.filter((r) => !r.failed).reverse(),
   ];
   const lines: string[] = [];
   let used = head.length;
   for (const r of failedFirst) {
-    const failed = r.error || looksLikeFailedResult(r.text);
-    const line = `${resultId(r.ordinal)} ${clip(r.label, CHECKPOINT_LABEL_CHARS)}, ${size(r.text.length)}${failed ? " (failed)" : ""}`;
+    const failed = r.failed;
+    const line = `${resultId(r.ordinal)} ${clip(r.label, CHECKPOINT_LABEL_CHARS)}, ${size(r.chars)}${failed ? " (failed)" : ""}`;
     const closing = tail(total - lines.length - 1);
     if (used + line.length + 1 + closing.length + 1 > maxChars) break;
     lines.push(line);

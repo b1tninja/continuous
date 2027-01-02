@@ -17,14 +17,19 @@ import { findUriInDirs, getUriPathBasename } from "../util/uri.js";
 
 import { ConfigResult } from "@continuedev/config-yaml";
 import { ContinueServerClient } from "../continueServer/stubs/client";
+import { DEFAULT_MAX_CHUNK_SIZE } from "../llm/constants.js";
 import { LLMError } from "../llm/index.js";
 import { getRootCause } from "../util/errors.js";
+import { rememberBranch } from "./branchLookup.js";
 import { ChunkCodebaseIndex } from "./chunk/ChunkCodebaseIndex.js";
 import { shouldClearIndexesOn } from "./clearIndexErrors.js";
 import { CodeSnippetsCodebaseIndex } from "./CodeSnippetsIndex.js";
 import { embedModelsAreEqual } from "./docs/DocsService.js";
 import { FullTextSearchCodebaseIndex } from "./FullTextSearchCodebaseIndex.js";
+import { plannedIndexTypes, requestedIndexTypes } from "./indexPlan.js";
 import { LanceDbIndex } from "./LanceDbIndex.js";
+import { SkippedLargeFiles } from "./largeFiles.js";
+import { PausedEdits } from "./pausedEdits.js";
 import { getComputeDeleteAddRemove, IndexLock } from "./refreshIndex.js";
 import {
   CodebaseIndex,
@@ -63,6 +68,16 @@ export class CodebaseIndexer {
   private codebaseIndexingState: IndexingProgressUpdate;
   private readonly pauseToken: PauseToken;
   private builtIndexes: CodebaseIndex[] = [];
+  private readonly skippedLargeFiles = new SkippedLargeFiles();
+  private readonly pausedEdits = new PausedEdits({
+    isPaused: () => this.pauseToken.paused,
+    isBusy: () => !this.indexingCancellationController.signal.aborted,
+    isEnabled: async () => (await this.getIndexesToBuild()).length > 0,
+    exists: (file) => this.ide.fileExists(file),
+    refreshFiles: (files) => this.refreshCodebaseIndexFiles(files),
+    refreshAll: async () =>
+      this.refreshCodebaseIndex(await this.ide.getWorkspaceDirs()),
+  });
 
   private getUserFriendlyIndexName(artifactId: string): string {
     if (artifactId === FullTextSearchCodebaseIndex.artifactId)
@@ -106,6 +121,14 @@ export class CodebaseIndexer {
 
   set paused(value: boolean) {
     this.pauseToken.paused = value;
+    if (!value) {
+      this.pausedEdits.drain();
+    }
+  }
+
+  /** Settles when edits queued during a pause or another job are applied. */
+  get pausedEditsPromise(): Promise<void> {
+    return this.pausedEdits.settled;
   }
 
   get paused(): boolean {
@@ -141,8 +164,11 @@ export class CodebaseIndexer {
       return [];
     }
 
-    const embeddingsModel = config.selectedModelByRole.embed;
-    if (!embeddingsModel) {
+    const embeddingsModel = config.selectedModelByRole?.embed;
+    // In dependency order; embeddings only with an embed model
+    const indexTypesToBuild = plannedIndexTypes(config);
+    if (indexTypesToBuild.length === 0) {
+      this.builtIndexes = [];
       return [];
     }
 
@@ -154,17 +180,6 @@ export class CodebaseIndexer {
       ideSettings.remoteConfigServerUrl,
       ideSettings.userToken,
     );
-    if (!continueServerClient) {
-      return [];
-    }
-
-    const indexTypesToBuild = new Set(
-      // use set to remove duplicates
-      config.contextProviders
-        .map((provider) => provider.description.dependsOnIndexing)
-        .filter((indexType) => Array.isArray(indexType)) // remove undefined indexTypes
-        .flat(),
-    );
 
     const indexTypeToIndexerMapping: Record<
       ContextIndexingType,
@@ -174,11 +189,14 @@ export class CodebaseIndexer {
         new ChunkCodebaseIndex(
           this.ide.readFile.bind(this.ide),
           continueServerClient,
-          embeddingsModel.maxEmbeddingChunkSize,
+          embeddingsModel?.maxEmbeddingChunkSize ?? DEFAULT_MAX_CHUNK_SIZE,
         ),
       codeSnippets: async () => new CodeSnippetsCodebaseIndex(this.ide),
       fullTextSearch: async () => new FullTextSearchCodebaseIndex(),
       embeddings: async () => {
+        if (!embeddingsModel) {
+          return null;
+        }
         const lanceDbIndex = await LanceDbIndex.create(
           embeddingsModel,
           this.ide.readFile.bind(this.ide),
@@ -190,11 +208,9 @@ export class CodebaseIndexer {
     const indexes: CodebaseIndex[] = [];
     // not parallelizing to avoid race conditions in sqlite
     for (const indexType of indexTypesToBuild) {
-      if (indexType && indexType in indexTypeToIndexerMapping) {
-        const index = await indexTypeToIndexerMapping[indexType]();
-        if (index) {
-          indexes.push(index);
-        }
+      const index = await indexTypeToIndexerMapping[indexType]();
+      if (index) {
+        indexes.push(index);
       }
     }
 
@@ -236,8 +252,7 @@ export class CodebaseIndexer {
     workspaceDirs: string[],
   ): Promise<void> {
     if (this.pauseToken.paused) {
-      // FIXME: by returning here, there is a chance that while paused a file is modified and
-      // then after unpausing the file is not reindexed
+      this.pausedEdits.add([file]);
       return;
     }
     const { foundInDir } = findUriInDirs(file, workspaceDirs);
@@ -245,10 +260,14 @@ export class CodebaseIndexer {
       return;
     }
     const branch = await this.ide.getBranch(foundInDir);
+    rememberBranch(foundInDir, branch);
     const repoName = await this.ide.getRepoName(foundInDir);
     const indexesToBuild = await this.getIndexesToBuild();
     const stats = await this.ide.getFileStats([file]);
     const filePath = Object.keys(stats)[0];
+    if (indexesToBuild.length > 0) {
+      this.skippedLargeFiles.recordFiles(stats);
+    }
     for (const index of indexesToBuild) {
       const tag = {
         directory: foundInDir,
@@ -314,11 +333,11 @@ export class CodebaseIndexer {
         }
       }
 
-      yield {
+      yield this.skippedLargeFiles.annotate({
         progress: 1,
         desc: "Indexing Complete",
         status: "done",
-      };
+      });
     } catch (err) {
       yield this.handleErrorAndGetProgressUpdate(err);
     }
@@ -396,6 +415,7 @@ export class CodebaseIndexer {
       }
 
       const branch = await this.ide.getBranch(directory);
+      rememberBranch(directory, branch);
       const repoName = await this.ide.getRepoName(directory);
       let nextLogThreshold = 0;
 
@@ -437,7 +457,7 @@ export class CodebaseIndexer {
     }
 
     // Final completion message with preserved warnings
-    yield {
+    yield this.skippedLargeFiles.annotate({
       progress: 1,
       desc:
         collectedWarnings.length > 0
@@ -445,7 +465,7 @@ export class CodebaseIndexer {
           : "Indexing Complete",
       status: "done",
       warnings: collectedWarnings.length > 0 ? collectedWarnings : undefined,
-    };
+    });
     this.logProgress(beginTime, 0, 1);
   }
 
@@ -539,6 +559,10 @@ export class CodebaseIndexer {
   ): AsyncGenerator<IndexingProgressUpdate> {
     const stats = await this.ide.getFileStats(files);
     const indexesToBuild = await this.getIndexesToBuild();
+    this.skippedLargeFiles.recordDirectory(
+      directory,
+      indexesToBuild.length > 0 ? stats : {},
+    );
     let completedIndexCount = 0;
     let progress = 0;
     const warnings: string[] = [];
@@ -710,13 +734,23 @@ export class CodebaseIndexer {
     const localController = new AbortController();
     this.indexingCancellationController = localController;
 
-    for await (const update of this.waitForDBIndex()) {
-      this.updateProgress(update);
-    }
+    try {
+      for await (const update of this.waitForDBIndex()) {
+        this.updateProgress(update);
+      }
 
-    await IndexLock.lock(paths.join(", ")); // acquire the index lock to prevent multiple windows to begin indexing
+      await IndexLock.lock(paths.join(", ")); // acquire the index lock to prevent multiple windows to begin indexing
+    } catch (e: any) {
+      // Callers start this in the background, and a rejection nobody handles
+      // ends the JetBrains core process
+      await this.handleLockError(e, localController);
+      return;
+    }
     const indexLockTimestampUpdateInterval = setInterval(
-      () => void IndexLock.updateTimestamp(),
+      () =>
+        void IndexLock.updateTimestamp().catch((e) =>
+          console.log(`Failed to refresh indexing lock: ${e}`),
+        ),
       5_000,
     );
 
@@ -757,12 +791,36 @@ export class CodebaseIndexer {
     }
     if (this.indexingCancellationController === localController) {
       this.indexingCancellationController.abort();
+      this.pausedEdits.drain();
+    }
+  }
+
+  /** The index database could not be opened or locked. */
+  private async handleLockError(e: any, controller: AbortController) {
+    console.log(`Failed to start refreshing the codebase index: ${e}`);
+    if (this.indexingCancellationController !== controller) {
+      return;
+    }
+    // Core starts a refresh for every config; say nothing when none was needed
+    if (plannedIndexTypes(this.config).length > 0) {
+      await this.handleIndexingError(e).catch((handleError) =>
+        console.log(`Failed to report indexing error: ${handleError}`),
+      );
+    }
+    if (this.indexingCancellationController === controller) {
+      controller.abort();
+      this.pausedEdits.drain();
     }
   }
 
   public async refreshCodebaseIndexFiles(files: string[]) {
-    // Can be cancelled by codebase index but not vice versa
-    if (!this.indexingCancellationController.signal.aborted) {
+    // While paused, or while another job runs, remember the files and apply
+    // them afterwards. The running job may already have read them.
+    if (
+      this.pauseToken.paused ||
+      !this.indexingCancellationController.signal.aborted
+    ) {
+      this.pausedEdits.add(files);
       return;
     }
     const localController = new AbortController();
@@ -789,6 +847,7 @@ export class CodebaseIndexer {
     }
     if (this.indexingCancellationController === localController) {
       this.indexingCancellationController.abort();
+      this.pausedEdits.drain();
     }
   }
 
@@ -814,18 +873,19 @@ export class CodebaseIndexer {
   }
 
   private hasIndexingContextProvider() {
-    return !!this.config.contextProviders?.some(
-      ({ description: { dependsOnIndexing } }) => dependsOnIndexing,
-    );
+    return requestedIndexTypes(this.config).length > 0;
   }
 
   private isIndexingConfigSame(
     config1: ContinueConfig | undefined,
     config2: ContinueConfig,
   ) {
-    return embedModelsAreEqual(
-      config1?.selectedModelByRole.embed,
-      config2.selectedModelByRole.embed,
+    return (
+      embedModelsAreEqual(
+        config1?.selectedModelByRole?.embed,
+        config2.selectedModelByRole?.embed,
+      ) &&
+      plannedIndexTypes(config1).join() === plannedIndexTypes(config2).join()
     );
   }
 
@@ -849,9 +909,9 @@ export class CodebaseIndexer {
         return;
       }
 
-      // Skip codebase indexing if not supported
-      // No warning message here because would show on ANY config update
-      if (!this.config.selectedModelByRole.embed) {
+      // Nothing to build: indexing is disabled, or only embeddings were asked
+      // for and no embed model is selected
+      if (plannedIndexTypes(this.config).length === 0) {
         return;
       }
 

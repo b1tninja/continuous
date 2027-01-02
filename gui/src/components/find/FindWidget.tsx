@@ -4,6 +4,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
+  ReactNode,
   RefObject,
   useCallback,
   useEffect,
@@ -47,6 +48,12 @@ const HighlightOverlay = (props: HighlightOverlayProps) => {
 
 type ScrollToMatchOption = "closest" | "first" | "none";
 
+/** What find is searching for, once typing has settled. */
+export interface FindQuery {
+  term: string;
+  caseSensitive: boolean;
+}
+
 /*
     useFindWidget takes a container ref and returns
     1. A widget that can be placed anywhere to search the contents of that container
@@ -59,6 +66,15 @@ export const useFindWidget = (
   searchRef: RefObject<HTMLDivElement | null>,
   headerRef: RefObject<HTMLDivElement | null>,
   disabled: boolean,
+  /** Under the bar: a way to search what is not loaded. */
+  more?: ReactNode | ((query: FindQuery) => ReactNode),
+  /** Changes when content was added, so the results are found again. */
+  contentKey?: number,
+  /**
+   * The transcript row the chat just jumped to. The results found again
+   * after that start in this row.
+   */
+  jump?: { row: number; seq: number },
 ) => {
   // Search input, debounced
   const inputRef = useRef<HTMLInputElement>(null);
@@ -95,8 +111,17 @@ export const useFindWidget = (
     [searchRef],
   );
 
+  // The row a jump went to, kept while the query and the content hold
+  const jumped = useRef<{
+    seq: number;
+    row?: number;
+    term: string;
+    contentKey?: number;
+  }>({ seq: 0, term: "" });
+
   const nextMatch = useCallback(() => {
     if (!currentMatch || matches.length === 0) return;
+    jumped.current.row = undefined;
     const newIndex = (currentMatch.index + 1) % matches.length;
     const newMatch = matches[newIndex];
     scrollToMatch(newMatch);
@@ -104,11 +129,14 @@ export const useFindWidget = (
 
   const previousMatch = useCallback(() => {
     if (!currentMatch || matches.length === 0) return;
+    jumped.current.row = undefined;
     const newIndex =
       currentMatch.index === 0 ? matches.length - 1 : currentMatch.index - 1;
     const newMatch = matches[newIndex];
     scrollToMatch(newMatch);
   }, [scrollToMatch, currentMatch, matches]);
+
+  const moreRef = useRef<HTMLDivElement>(null);
 
   // Handle keyboard shortcuts for navigation
   useEffect(() => {
@@ -125,7 +153,14 @@ export const useFindWidget = (
         } else if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
-          if (event.shiftKey) previousMatch();
+          if (matches.length === 0) {
+            // Nothing here: on to the matches in what is not loaded
+            if (inputRef.current?.value === searchTerm) {
+              moreRef.current
+                ?.querySelector<HTMLButtonElement>("[data-find-more]")
+                ?.click();
+            }
+          } else if (event.shiftKey) previousMatch();
           else nextMatch();
         }
       }
@@ -135,7 +170,7 @@ export const useFindWidget = (
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [inputRef, matches, nextMatch]);
+  }, [inputRef, matches, nextMatch, searchTerm]);
 
   // Handle container resize changes - highlight positions must adjust
   const { clientHeight: headerHeight, isResizing: headerResizing } =
@@ -187,14 +222,47 @@ export const useFindWidget = (
     ],
   );
 
+  if (jump && jump.seq !== jumped.current.seq) {
+    jumped.current = {
+      seq: jump.seq,
+      row: jump.row,
+      term: searchTerm,
+      contentKey,
+    };
+  }
+
   // Triggers that should cause immediate refresh of results to closest search value:
   useEffect(() => {
     if (disabled || isResizing || !open) {
       setMatches([]);
-    } else {
-      refreshSearch("closest");
+      if (!open) jumped.current.row = undefined;
+      return;
     }
-  }, [refreshSearch, open, disabled, isResizing]);
+    const { row, term } = jumped.current;
+    if (
+      row === undefined ||
+      term !== searchTerm ||
+      jumped.current.contentKey !== contentKey
+    ) {
+      jumped.current.row = undefined;
+      refreshSearch("closest");
+      return;
+    }
+    const { results } = searchWithinContainer(searchRef, searchTerm, {
+      caseSensitive,
+      useRegex,
+      offsetHeight: headerHeight,
+    });
+    setMatches(results);
+    const inRow = results.find(
+      (match) =>
+        match.textNode.parentElement?.closest<HTMLElement>("[data-chat-index]")
+          ?.dataset.chatIndex === String(row),
+    );
+    // With no match drawn in that row the view stays on the row
+    if (inRow) scrollToMatch(inRow);
+    else setCurrentMatch(results[0]);
+  }, [refreshSearch, open, disabled, isResizing, contentKey, jump?.seq]);
 
   // Clicks in search div can cause content changes that for some reason don't trigger resize
   // Refresh clicking within container
@@ -284,6 +352,17 @@ export const useFindWidget = (
       >
         <XMarkIcon className="h-4 w-4" />
       </HeaderButton>
+      {/* On a row of its own under the bar, which fills a narrow sidebar */}
+      {open && !disabled && more && (
+        <div
+          ref={moreRef}
+          className="absolute top-full right-0 flex rounded-bl-lg border-0 border-b border-l border-solid border-zinc-700 bg-vsc-background px-2 py-1"
+        >
+          {typeof more === "function"
+            ? more({ term: searchTerm, caseSensitive })
+            : more}
+        </div>
+      )}
     </div>
   );
 

@@ -1,7 +1,6 @@
 import { toolCallUsage } from "core/tools/callUsage.js";
 import { limitMcpTool } from "core/tools/mcpDescriptionLimits.js";
 import { assignMcpToolNames } from "core/tools/mcpToolName.js";
-import { mcpToolResultText } from "core/tools/mcpToolResult.js";
 import { effectiveWebLevel } from "core/tools/permissions/webPolicy.js";
 import {
   stableToolOrder,
@@ -42,6 +41,7 @@ import {
 } from "./historyTools.js";
 import { listFilesTool } from "./listFiles.js";
 import { finishItemTool, holdQuestionTool, remindMeTool } from "./loopTools.js";
+import { cliMcpResultText } from "./mcpResultSpill.js";
 import { cliTrustedMcpServers } from "./mcpTrust.js";
 import { multiEditTool } from "./multiEdit.js";
 import { presentPlanTool } from "./presentPlan.js";
@@ -361,7 +361,11 @@ export function convertMcpToolToContinueTool(
             undefined,
             context?.abortSignal,
           );
-      const mapped = mcpToolResultText(result ?? {});
+      // A long result is cut here and kept whole for Recall
+      const mapped = cliMcpResultText(result, {
+        tool: serverName ? `${serverName}: ${mcpTool.name}` : mcpTool.name,
+        sessionId: context?.sessionId,
+      });
       if (result?.isError) {
         throw new Error(mapped || "MCP tool failed");
       }

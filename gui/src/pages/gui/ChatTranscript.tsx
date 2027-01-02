@@ -8,7 +8,19 @@ import {
   useState,
 } from "react";
 import { KeptOpenScope } from "../../hooks/useKeptOpenState";
-import { chatWindowRange, windowEstimate } from "./chatWindow";
+import {
+  listStart,
+  REVEALED_ROW_STYLE,
+  settleOnRow,
+  useRevealMark,
+} from "./chatReveal";
+import {
+  chatRowOffset,
+  chatWindowRange,
+  heightsAfterPrepend,
+  revealScrollTop,
+  windowEstimate,
+} from "./chatWindow";
 
 /**
  * The scroll node's ref is attached after its children's layout effects.
@@ -43,6 +55,15 @@ interface ChatTranscriptProps<T> {
   suspend?: boolean;
   itemKey: (item: T, index: number) => string;
   renderItem: (item: T, index: number) => ReactNode;
+  /**
+   * Where `items[0]` sits in a longer list named `listId`. When it drops,
+   * rows were added in front, and the view stays on what it showed.
+   */
+  origin?: number;
+  listId?: string;
+  /** A row to bring into view and mark for a moment, once per `seq`. */
+  reveal?: { row: number; seq: number };
+  onRevealed?: () => void;
 }
 
 /**
@@ -57,10 +78,19 @@ export function ChatTranscript<T>({
   suspend = false,
   itemKey,
   renderItem,
+  origin = 0,
+  listId,
+  reveal,
+  onRevealed,
 }: ChatTranscriptProps<T>) {
   const heights = useRef<(number | undefined)[]>([]);
   const [version, setVersion] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
+  const placed = useRef({ origin, listId });
+  // Rows added in front in this render, and how far that moves the view
+  const prepended = useRef<number | undefined>(undefined);
+  // Where the list started before those rows were added
+  const startBefore = useRef<number | undefined>(undefined);
   const [viewport, setViewport] = useState(0);
   const [layoutReady, setLayoutReady] = useState(false);
 
@@ -90,11 +120,25 @@ export function ChatTranscript<T>({
   const estimate = useMemo(() => windowEstimate(heights.current), [version]);
   const estimateRef = useRef(estimate);
 
+  // Before the range is worked out, so the rows in view stay mounted
+  if (placed.current.origin !== origin || placed.current.listId !== listId) {
+    const added = placed.current.origin - origin;
+    if (placed.current.listId === listId && added > 0) {
+      heights.current = heightsAfterPrepend(heights.current, added);
+      if (scrollElement && !stickToEnd) {
+        prepended.current = scrollElement.scrollTop + added * estimate;
+        startBefore.current = listStart(scrollElement);
+      }
+    }
+    placed.current = { origin, listId };
+  }
+  const viewTop = prepended.current ?? scrollTop;
+
   const range = useMemo(
     () =>
       chatWindowRange({
         count: items.length,
-        scrollTop,
+        scrollTop: viewTop,
         // A zero viewport mounts every row. Suspend does that on purpose
         // while find is searching the rendered conversation.
         viewport: suspend ? 0 : viewport,
@@ -102,8 +146,65 @@ export function ChatTranscript<T>({
         estimate,
         stickToEnd: stickToEnd && !suspend,
       }),
-    [items.length, scrollTop, viewport, stickToEnd, suspend, version, estimate],
+    [items.length, viewTop, viewport, stickToEnd, suspend, version, estimate],
   );
+
+  useLayoutEffect(() => {
+    let top = prepended.current;
+    if (top === undefined || !scrollElement) return;
+    prepended.current = undefined;
+    // The control above the list may have shrunk or gone. The browser's
+    // own anchoring is off here, so that change is made up for here too.
+    const before = startBefore.current;
+    const after = before === undefined ? undefined : listStart(scrollElement);
+    if (before !== undefined && after !== undefined && !suspend) {
+      top = Math.max(0, top + after - before);
+    }
+    scrollElement.scrollTop = top;
+    setScrollTop(top);
+  });
+
+  const revealed = useRef<number | undefined>(undefined);
+  const [marked, markRow] = useRevealMark();
+  const keyOfRow = useRef<(row: number) => string | undefined>(() => undefined);
+  keyOfRow.current = (row) =>
+    row < items.length ? itemKey(items[row], row) : undefined;
+  useLayoutEffect(() => {
+    const el = scrollElement;
+    if (!reveal || !el || !layoutReady || stickToEnd) return;
+    if (revealed.current === reveal.seq) return;
+    revealed.current = reveal.seq;
+    const top = revealScrollTop(
+      (listStart(el) ?? 0) +
+        chatRowOffset(reveal.row, heights.current, estimate),
+      heights.current[reveal.row] ?? estimate,
+      el.clientHeight,
+    );
+    el.scrollTop = top;
+    setScrollTop(top);
+    const key = keyOfRow.current(reveal.row);
+    if (key !== undefined) markRow(key);
+    if (suspend) {
+      // Every row is mounted, and find moves on to the match in this one
+      settleOnRow(el, reveal.row);
+    } else {
+      // Once the rows around it are mounted and measured, unless a later
+      // jump came first
+      requestAnimationFrame(() => {
+        if (revealed.current === reveal.seq) settleOnRow(el, reveal.row);
+      });
+    }
+    onRevealed?.();
+  }, [
+    reveal,
+    suspend,
+    scrollElement,
+    layoutReady,
+    stickToEnd,
+    estimate,
+    onRevealed,
+    markRow,
+  ]);
 
   // The browser keeps the view in place too when something above it changes
   // height (scroll anchoring). onHeight below does that itself, and with both
@@ -145,7 +246,15 @@ export function ChatTranscript<T>({
         prevMeasured === undefined ? estimateRef.current : prevMeasured;
       heights.current[index] = height;
       const el = scrollElement;
-      if (el && !stickToEnd && !suspend) {
+      if (prepended.current !== undefined) {
+        // Rows measure before the view is moved for the rows added in front
+        if (
+          chatRowOffset(index, heights.current, estimateRef.current) <
+          prepended.current
+        ) {
+          prepended.current += height - prev;
+        }
+      } else if (el && !stickToEnd && !suspend) {
         let top = 0;
         for (let i = 0; i < index; i++) {
           const measured = heights.current[i];
@@ -198,6 +307,7 @@ export function ChatTranscript<T>({
         item={item}
         renderItem={renderItem}
         onHeight={onHeight}
+        marked={key === marked}
       />,
     );
   }
@@ -231,6 +341,7 @@ interface MeasuredRowProps<T> {
   item: T;
   renderItem: (item: T, index: number) => ReactNode;
   onHeight: (index: number, height: number) => void;
+  marked?: boolean;
 }
 
 function MeasuredRowInner<T>({
@@ -239,6 +350,7 @@ function MeasuredRowInner<T>({
   item,
   renderItem,
   onHeight,
+  marked,
 }: MeasuredRowProps<T>) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -252,7 +364,13 @@ function MeasuredRowInner<T>({
     return observeSize(el, read);
   }, [index, onHeight]);
   return (
-    <div ref={ref} data-testid="chat-transcript-row" data-chat-index={index}>
+    <div
+      ref={ref}
+      data-testid="chat-transcript-row"
+      data-chat-index={index}
+      data-chat-revealed={marked ? "" : undefined}
+      style={marked ? REVEALED_ROW_STYLE : undefined}
+    >
       {/* What the person opened in this row outlives its unmount */}
       <KeptOpenScope id={rowKey}>{renderItem(item, index)}</KeptOpenScope>
     </div>

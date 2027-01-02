@@ -332,7 +332,7 @@ describe("compactAtToolRound", () => {
     expect(toolRoundCompactionNeed(t.getState())).toBeUndefined();
   });
 
-  it("aborts a running prepare before making the force summary", async () => {
+  it("aborts a running prepare it cannot wait for before making the force summary", async () => {
     const state = loopState(21);
     const plan = currentCompactionPlan(state)!;
     const t = setup(state);
@@ -557,9 +557,9 @@ describe("the tool loop compacts instead of dropping (C117)", () => {
     const detail = typeof shown === "object" ? shown.detail : "";
     expect(detail).toContain("cloud model");
     expect(detail).toContain("no summary is prepared");
-    expect(detail).toContain("did not free enough room");
+    expect(detail).toContain("Compact and continue");
     expect(detail).toContain("100,000");
-    expect(detail).toContain("Context & cost");
+    expect(detail).not.toContain("did not free enough room");
     const last = t.getState().session.history.at(-1);
     expect(last?.message.role).not.toBe("assistant");
   });
@@ -573,11 +573,11 @@ describe("the tool loop compacts instead of dropping (C117)", () => {
     expect(shown).toMatchObject({ kind: "out-of-context" });
     const detail = typeof shown === "object" ? shown.detail : "";
     expect(detail).toContain("Compaction failed");
-    expect(detail).toContain("did not free enough room");
-    expect(detail).toContain("could not be built");
-    expect(detail).toContain("server gone");
+    expect(detail).toContain("could not be built after 2 tries");
+    expect(detail).toContain("server gone.");
     expect(detail).toContain("100,000");
-    expect(detail).toContain("Context & cost");
+    expect(detail).toContain("Compaction is due at 81%");
+    expect(detail).not.toContain("Context & cost");
   });
 
   it("does not send the next request after Stop during the summary", async () => {

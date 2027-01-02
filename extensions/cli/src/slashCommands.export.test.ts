@@ -33,3 +33,10 @@ describe("/export --json [--raw]", () => {
     expect(opened(result)).toHaveBeenCalledWith({ raw: true });
   });
 });
+
+describe("/copy", () => {
+  it("reaches the copy command", async () => {
+    const result = await handleSlashCommands("/copy nope", {} as any);
+    expect(result?.output).toContain("Usage: /copy");
+  });
+});

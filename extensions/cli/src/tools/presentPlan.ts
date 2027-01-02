@@ -2,6 +2,8 @@ import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
 
+import type { AutoAnsweredDecision } from "core/util/autoAnswerPlan.js";
+import { typeField } from "core/util/autoAnswerReview.js";
 import {
   answeredDecisions,
   choosePlanFileName,
@@ -24,6 +26,7 @@ import {
 import { TASK_PLAN_LIMITS, taskPlanToMarkdown } from "core/util/taskPlan.js";
 
 import { safeStderr } from "../init.js";
+import { keepEarlyAutoAnswers } from "../loop/loopAutoAnswer.js";
 import {
   getSessionLoop,
   isLoopEntry,
@@ -145,12 +148,16 @@ async function askDecisions(
  * Questions is Delegate: every open decision answered from what the plan offered
  * (the labelled option, the model's pick, the first option), one line each.
  */
-function autoAnswerAll(decisions: PlanDecision[]): {
+function autoAnswerAll(
+  decisions: PlanDecision[],
+  file: string,
+): {
   decisions: PlanDecision[];
   lines: string[];
 } {
-  const answers: { question: string; answer: string }[] = [];
+  const answers: AutoAnsweredDecision[] = [];
   const lines: string[] = [];
+  let source = "";
   for (const decision of decisions) {
     if (decision.answer?.trim()) continue;
     const auto = answerIfIdgaf({
@@ -160,9 +167,16 @@ function autoAnswerAll(decisions: PlanDecision[]): {
       type: decision.type,
     });
     if (!auto) continue;
-    answers.push({ question: decision.question, answer: auto.text });
+    answers.push({
+      question: decision.question,
+      answer: auto.text,
+      basis: auto.basis,
+      ...typeField(decision.type),
+    });
+    source = auto.source;
     lines.push(auto.line);
   }
+  keepEarlyAutoAnswers(file, source, answers);
   return { decisions: answeredDecisions(decisions, answers), lines };
 }
 
@@ -277,7 +291,7 @@ export const presentPlanTool: Tool = {
     let autoLines = "";
     let answeredDecisionsList = decisions;
     if (decisions.length > 0 && questionsNeverAskHere()) {
-      const answered = autoAnswerAll(decisions);
+      const answered = autoAnswerAll(decisions, file);
       answeredDecisionsList = answered.decisions;
       writeAnswers(answeredDecisionsList);
       reloadPlanFile(file);

@@ -16,6 +16,8 @@ import {
   SDK_NO_TIMEOUT,
   withPausableDeadline,
 } from "../context/mcp/mcpTimeouts";
+import { checkedMcpResult } from "../context/mcp/mcpOutputCheck";
+import { toolListAgeOf } from "../context/mcp/mcpToolListAge";
 import { ContinueError, ContinueErrorReason } from "../util/errors";
 import { canParseUrl } from "../util/url";
 import { BuiltInToolNames } from "./builtIn";
@@ -137,6 +139,8 @@ async function callToolFromUri(
         ? holdToolMarks(client, toolName, extras.tool)
         : undefined;
       await mcpCallReady(client, toolName, undefined, extras.abortSignal);
+      // A stale list of a stateless server is read again, within a bound
+      await toolListAgeOf(client.client)?.beforeCall(extras.abortSignal);
       // A list the server announced is read before the call is compared
       if ((await client.toolListSettled?.(extras.abortSignal)) === false) {
         client.health?.callNotSent();
@@ -158,6 +162,7 @@ async function callToolFromUri(
       }
       const changedWhileRunning = watchRunningTool(client, toolName);
       const unchanged = toolDefinitionNow(client, toolName);
+      const definition = client.tools?.find((t) => t.name === toolName);
       const coercedArgs = coerceArgsToSchema(
         args,
         extras.tool?.function?.parameters,
@@ -249,7 +254,11 @@ async function callToolFromUri(
           icon: extras.tool.faviconUrl,
         });
       }
-      for (const item of mcpToolResultItems(response)) {
+      // A notice goes with structured content that breaks the output schema
+      const checked = checkedMcpResult(response, definition, (line) =>
+        client.logEvent?.(line),
+      );
+      for (const item of mcpToolResultItems(checked)) {
         contextItems.push({
           name: extras.tool.displayTitle,
           description: item.description,

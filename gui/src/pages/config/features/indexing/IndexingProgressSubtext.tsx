@@ -24,24 +24,33 @@ function IndexingProgressSubtext({
   onClick,
 }: IndexingProgressSubtextProps) {
   const showIndexingDesc = update.status === "indexing";
+  const skipped =
+    update.status === "done" ? (update.skippedLargeFiles ?? 0) : 0;
 
   return (
-    <div className="flex justify-between">
-      <span
-        className={`inline-block cursor-pointer text-xs text-lightgray underline`}
-        onClick={onClick}
-      >
-        {STATUS_TO_SUBTITLE_TEXT[update.status]}
-      </span>
+    <>
+      <div className="flex justify-between">
+        <span
+          className={`inline-block cursor-pointer text-xs text-lightgray underline`}
+          onClick={onClick}
+        >
+          {STATUS_TO_SUBTITLE_TEXT[update.status]}
+        </span>
 
-      <div className={`${showIndexingDesc ? "w-2/3" : "flex-1"}`}>
-        {showIndexingDesc && (
-          <span className="block truncate text-right text-xs text-lightgray">
-            {update.desc}
-          </span>
-        )}
+        <div className={`${showIndexingDesc ? "w-2/3" : "flex-1"}`}>
+          {showIndexingDesc && (
+            <span className="block truncate text-right text-xs text-lightgray">
+              {update.desc}
+            </span>
+          )}
+        </div>
       </div>
-    </div>
+      {skipped > 0 && (
+        <span className="mt-1 text-xs text-lightgray">
+          Skipped {skipped} {skipped === 1 ? "file" : "files"} over 5 MB
+        </span>
+      )}
+    </>
   );
 }
 

@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { DEFAULT_CONTEXT_LENGTH } from "core/llm/constants";
 import { countModelTokens } from "core/llm/contextBreakdown";
 import type { CompactionPlan } from "core/util/compactionPlan";
+import { continuedPast } from "core/util/compactionSpan";
 import { selectSelectedChatModel } from "../redux/slices/configSlice";
 import type { RootState } from "../redux/store";
 import { coreWouldPrune } from "../redux/thunks/compactAtToolRound";
@@ -92,7 +93,9 @@ export function compactionHoldFor(
     currentCompactionPlan(state) ??
     (prune ? unscaledCompactionPlan(state) : undefined);
   if (!plan) return undefined;
-  if (state.session.compactionHoldContinued === plan.id) return undefined;
+  if (continuedPast(state.session.compactionHoldContinued, plan)) {
+    return undefined;
+  }
   // A ready summary is applied at this turn instead (applyPreparedCompactionForTurn)
   if (preparedAppliesAtTurn(state)) return undefined;
   const forceAt = forceAtTokens(plan, model);

@@ -1,9 +1,10 @@
 import { createAsyncThunk, unwrapResult } from "@reduxjs/toolkit";
-import { BaseSessionMetadata, ChatMessage, Session, ToolCallState } from "core";
+import { BaseSessionMetadata, ChatMessage, Session } from "core";
 import { NEW_SESSION_TITLE } from "core/util/constants";
 import type { TrashSessionResult } from "core/util/history";
 import { renderChatMessage } from "core/util/messageContent";
 import { normalizeSessionTitle } from "core/util/sessionTitle";
+import { hasUnloaded } from "core/util/unloadedHistory";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 import { clearSessionDrafts, pruneDrafts } from "../../util/drafts";
 import {
@@ -16,7 +17,6 @@ import { selectSelectedChatModel } from "../slices/configSlice";
 import { selectSelectedProfile } from "../slices/profilesSlice";
 import {
   deleteSessionMetadata,
-  fillHistoryRange,
   newSession,
   setAllSessionMetadata,
   setIsSessionMetadataLoading,
@@ -34,6 +34,8 @@ import {
 import { archiveSessions, restoreSessions } from "../slices/uiSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { chooseChatModel } from "../thunks/chooseChatModel";
+import { chatRequestNeedsHistory } from "../util/buildChatRequest";
+import { historyWithoutCountdowns } from "../util/loadedHistory";
 import { trackPendingSave } from "../util/pendingSaves";
 import { saveSessionToCore, seedSessionDelta } from "../util/sessionDelta";
 
@@ -44,20 +46,11 @@ const HISTORY_LIST_DEFAULT_LIMIT = 100;
 // Async session functions live in thunks (because of IDE messaging mostly)
 // see sessionSlice for sync redux session functions
 
+/** The whole saved session. Only opening a chat for display reads less. */
 export async function getSession(
   ideMessenger: IIdeMessenger,
   id: string,
 ): Promise<Session> {
-  try {
-    const opened = await ideMessenger.request("history/loadOpen", { id });
-    if (opened.status === "success" && opened.content?.session) {
-      const session = withoutCountdowns(opened.content.session);
-      seedSessionDelta(session, opened.content.rev);
-      return session;
-    }
-  } catch {
-    // A messenger that only knows history/load still opens the session
-  }
   const result = await ideMessenger.request("history/load", { id });
   if (result.status === "error") {
     throw new Error(result.error);
@@ -65,27 +58,64 @@ export async function getSession(
   return withoutCountdowns(result.content);
 }
 
-/** Loads one stretch of a session that was opened from a checkpoint. */
-export const loadHistoryRange = createAsyncThunk<
-  void,
-  { from: number; to: number },
-  ThunkApiType
->("session/loadRange", async ({ from, to }, { extra, dispatch, getState }) => {
-  const sessionId = getState().session.id;
-  const result = await extra.ideMessenger.request("history/loadRange", {
-    id: sessionId,
-    from,
-    to,
-  });
-  if (result.status !== "success") return;
-  if (getState().session.id !== sessionId) return;
-  dispatch(
-    fillHistoryRange({
-      from: result.content.from,
-      items: result.content.items,
-    }),
-  );
-});
+/** The revision each session opened in part was read at. */
+const openedAt = new WeakMap<Session, string>();
+
+/**
+ * A saved session to show in the chat. A large compacted one may come with
+ * its earlier items left on disk (thunks/unloadedHistory.ts). Whenever that
+ * fails, or a request could not be built from what came, the whole session
+ * is read.
+ */
+async function getSessionToShow(
+  ideMessenger: IIdeMessenger,
+  id: string,
+  getState: () => RootState,
+): Promise<Session> {
+  let opened: { session: Session; rev: string | null } | undefined;
+  try {
+    const reply = await ideMessenger.request("history/loadOpen", { id });
+    if (reply.status === "success" && reply.content?.session) {
+      opened = reply.content;
+    }
+  } catch {
+    // A messenger that only knows history/load still opens the session
+  }
+  if (!opened) return getSession(ideMessenger, id);
+  const session = withoutCountdowns(opened.session);
+  if (!hasUnloaded(session.history)) return session;
+  if (!canShowInPart(getState(), session)) {
+    return getSession(ideMessenger, id);
+  }
+  if (opened.rev) openedAt.set(session, opened.rev);
+  return session;
+}
+
+function canShowInPart(state: RootState, session: Session): boolean {
+  try {
+    return !chatRequestNeedsHistory({
+      ...state,
+      session: {
+        ...state.session,
+        id: session.sessionId,
+        history: session.history as RootState["session"]["history"],
+        mode: session.mode ?? state.session.mode,
+        loop: undefined,
+        modelTitle: session.chatModelTitle ?? undefined,
+      },
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** `session` was just put in the store: its next save may be a delta. */
+function shown(session: Session, getState: () => RootState): void {
+  const rev = openedAt.get(session);
+  if (rev && getState().session.id === session.sessionId) {
+    seedSessionDelta(session, rev);
+  }
+}
 
 /**
  * A tool call that waited when the session was saved waits still, but its
@@ -94,24 +124,8 @@ export const loadHistoryRange = createAsyncThunk<
  * the person stopped stays stopped.
  */
 function withoutCountdowns(session: Session): Session {
-  const counts = (call: ToolCallState) =>
-    call.status === "generated" && !!call.askTimer && !call.askTimer.kept;
-  if (!session.history.some((item) => item.toolCallStates?.some(counts))) {
-    return session;
-  }
-  return {
-    ...session,
-    history: session.history.map((item) =>
-      item.toolCallStates?.some(counts)
-        ? {
-            ...item,
-            toolCallStates: item.toolCallStates.map((call) =>
-              counts(call) ? { ...call, askTimer: undefined } : call,
-            ),
-          }
-        : item,
-    ),
-  };
+  const history = historyWithoutCountdowns(session.history);
+  return history === session.history ? session : { ...session, history };
 }
 
 export const refreshSessionMetadata = createAsyncThunk<
@@ -502,7 +516,7 @@ export const loadSession = createAsyncThunk<
     if (dispatch(showParked(sessionId, { park }))) return;
     const fetched = await fetchSessionToLoad(
       sessionId,
-      () => getSession(extra.ideMessenger, sessionId),
+      () => getSessionToShow(extra.ideMessenger, sessionId, getState),
       dispatch,
       getState,
     );
@@ -530,6 +544,7 @@ export const loadSession = createAsyncThunk<
         ? switchSession({ load: session })
         : newSession(session),
     );
+    shown(session, getState);
 
     // Restore selected chat model from session, if present
     if (session.chatModelTitle) {
@@ -622,7 +637,7 @@ async function loadFirstSession(
     if (dispatch(showParked(id, { park: false }))) return "loaded";
     const fetched = await fetchSessionToLoad(
       id,
-      () => getSession(ideMessenger, id),
+      () => getSessionToShow(ideMessenger, id, getState),
       dispatch,
       getState,
     );
@@ -632,6 +647,7 @@ async function loadFirstSession(
     }
     const session = fetched.session;
     dispatch(newSession(session));
+    shown(session, getState);
     if (session.chatModelTitle) {
       void dispatch(selectChatModelForProfile(session.chatModelTitle));
     }
@@ -732,7 +748,11 @@ export const restoreWorkspaceSession = createAsyncThunk<
     const resuming = getState().session.loadingSessionId === preferredId;
     let session: Session;
     try {
-      session = await getSession(extra.ideMessenger, preferredId);
+      session = await getSessionToShow(
+        extra.ideMessenger,
+        preferredId,
+        getState,
+      );
     } catch {
       if (resuming && !movedOnFrom(getState().session, preferredId)) {
         showMissingSession(
@@ -758,6 +778,7 @@ export const restoreWorkspaceSession = createAsyncThunk<
     }
     if (sessionBelongsToWorkspace(session.workspaceDirectory, workspaceDirs)) {
       dispatch(newSession(session));
+      shown(session, getState);
       if (session.chatModelTitle) {
         void dispatch(selectChatModelForProfile(session.chatModelTitle));
       }
@@ -1006,7 +1027,9 @@ export const saveCurrentSession = createAsyncThunk<
           selectedChatModel
         ) {
           let assistantResponse = session.history
-            ?.filter((h) => h.message.role === "assistant")[0]
+            ?.filter(
+              (h) => h.message.role === "assistant" && !h.historyUnloaded,
+            )[0]
             ?.message?.content?.toString();
 
           if (assistantResponse && generateTitle) {

@@ -64,7 +64,9 @@ export const resumeTurn = createAsyncThunk<void, undefined, ThunkApiType>(
       // "none" is a cloud model with no prepared summary: sending would
       // prune in silence, as the tool-round path already refuses to do
       if (compacted === "failed" || compacted === "none") {
-        explainCompactionBlocked(dispatch, compacted, need, getState);
+        explainCompactionBlocked(dispatch, compacted, need, getState, {
+          resume: true,
+        });
         return;
       }
     }

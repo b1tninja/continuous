@@ -1,7 +1,7 @@
 import { fork } from "child_process";
 import path from "node:path";
 
-import type { LoopReminder, LoopState, TaskItem, Usage } from "core/index.js";
+import type { LoopReminder, LoopState, TaskItem } from "core/index.js";
 import type { AuditAgent } from "core/tools/permissions/audit/record.js";
 import {
   finishParallelRun,
@@ -34,13 +34,13 @@ import {
   getSessionLoop,
   getSessionTaskPlan,
   getSessionUsage,
-  trackSessionUsage,
 } from "../session.js";
+import type { CarriedUsage } from "../usageLedger.js";
 import { logger } from "../util/logger.js";
 
-import { usageSince } from "./loopBudget.js";
 import { withoutGrants } from "./loopGrants.js";
 import { prepareItemRun } from "./loopItemRun.js";
+import { stopWaveAtRunLimit } from "./loopRunLimit.js";
 import {
   commitLoop,
   planFileDisplayPath,
@@ -60,6 +60,12 @@ import {
   type LoopWorktreeOps,
 } from "./loopWorktrees.js";
 import { nextWorkerAgent } from "./workerIdentity.js";
+import {
+  countWorkerUsage,
+  forgetWorkerUsage,
+  workerCost,
+  workerMayReport,
+} from "./workerUsage.js";
 
 /**
  * A parallel wave in the CLI (L4): core's `run_parallel` action names items
@@ -168,7 +174,7 @@ const defaultRunWorker: LoopWorkerRunner = (input, signal) =>
         child.send({ type: "run-item", input } satisfies LoopWorkerMessage);
       } else if (msg.type === "usage") {
         const itemId = input.loop.current?.itemId;
-        if (itemId) recordWorkerUsage(itemId, msg.usage);
+        if (itemId) recordWorkerUsage(itemId, msg.usage, msg.reporting);
       } else if (msg.type === "result") {
         settle(msg.result);
       }
@@ -389,27 +395,16 @@ export async function startWave(
   }
 }
 
-const reportedUsage = new Map<string, Usage>();
-
-function usageToCount(usage: Usage): boolean {
-  return (
-    usage.promptTokens > 0 ||
-    usage.completionTokens > 0 ||
-    (usage.promptTokensDetails?.cachedTokens ?? 0) > 0 ||
-    (usage.promptTokensDetails?.cacheWriteTokens ?? 0) > 0
-  );
-}
-
-/** Stop the loop when worker usage has spent the token or time budget. */
-function stopWaveIfOverBudget(): void {
+/** Stop the loop when worker usage has spent a budget of the run or the loop. */
+function stopWaveIfOverBudget(reporting?: boolean): void {
   const loop = getSessionLoop();
-  if (!loop || loop.status === "stopped") return;
+  if (!loop || loop.status === "stopped" || stopWaveAtRunLimit()) return;
   const stop = loopBudgetStop(loop, {
     now: new Date(),
     sessionTokens: sessionTokens(),
     costMark: sessionCostMark(),
   });
-  if (!stop) return;
+  if (!stop || workerMayReport(stop.reason, reporting)) return;
   commitLoop(stopLoop(loop, stop.reason, stop.detail, stop.budget));
   for (const id of workerAgents.values()) {
     emitAgent({ type: "ended", id, state: "over-budget", at: Date.now() });
@@ -421,20 +416,21 @@ function stopWaveIfOverBudget(): void {
 /**
  * Add a worker's cumulative usage to the session, counting only what was not
  * reported yet. `reported` is the worker's own usage since it started, cache
- * included, so the budget uses the same loopTokensFromUsage as an inline run.
+ * included, so the budget uses the same loopTokensFromUsage as an inline run,
+ * and per model, so the cost and request limits count it. `reporting`: the
+ * worker is handing in its report (workerMayReport).
  * Returns whether the loop is still running that item.
  */
-export function recordWorkerUsage(itemId: string, reported: Usage): boolean {
-  const delta = usageSince(
-    reportedUsage.get(itemId) ?? { promptTokens: 0, completionTokens: 0 },
-    reported,
-  );
-  reportedUsage.set(itemId, reported);
+export function recordWorkerUsage(
+  itemId: string,
+  reported: CarriedUsage,
+  reporting?: boolean,
+): boolean {
+  const counted = countWorkerUsage(itemId, reported);
   const agentId = workerAgents.get(itemId);
   if (agentId)
-    emitAgent({ type: "usage", id: agentId, tokens: tokensOf(reported) });
-  if (usageToCount(delta)) trackSessionUsage(0, delta);
-  stopWaveIfOverBudget();
+    emitAgent({ type: "usage", id: agentId, tokens: tokensOf(counted) });
+  stopWaveIfOverBudget(reporting);
   return !!getSessionLoop()?.parallel?.some((run) => run.itemId === itemId);
 }
 
@@ -481,11 +477,10 @@ async function settleRun(
 ): Promise<void> {
   // Usage first, including a worker that already reported some of it: the
   // budget can stop the wave here, before the patch is applied.
-  if (!recordWorkerUsage(entry.item.id, output.usage)) {
-    reportedUsage.delete(entry.item.id);
-    return;
-  }
-  reportedUsage.delete(entry.item.id);
+  const usage = countWorkerUsage(entry.item.id, output.usage);
+  const running = recordWorkerUsage(entry.item.id, usage, !!output.report);
+  forgetWorkerUsage(entry.item.id);
+  if (!running) return;
   const loop = getSessionLoop();
   if (!loop) return;
   let mergeFailed: string | undefined;
@@ -501,7 +496,8 @@ async function settleRun(
       questions: output.questions,
       mergeFailed,
       error: output.error,
-      tokens: loopTokensFromUsage(output.usage),
+      tokens: loopTokensFromUsage(usage),
+      cost: workerCost(usage),
     },
     new Date(),
     { check: itemCheck(loop, entry.item) },
@@ -512,6 +508,8 @@ async function settleRun(
       output.consumedGrants,
     ),
   );
+  // The report was kept at a limit: the rest of the wave stops now
+  if (output.report && finished.parallel?.length) stopWaveIfOverBudget();
 }
 
 /** The reminders a worker saved, numbered after the loop's own. */

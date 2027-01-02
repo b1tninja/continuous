@@ -577,7 +577,7 @@ describe("CodebaseIndexer", () => {
         expect(mockGetWorkspaceDirs).toHaveBeenCalledTimes(0);
       });
 
-      test("should return early when no embed model is configured", async () => {
+      test("should call refreshCodebaseIndex when no embed model is configured", async () => {
         const configResult: ConfigResult<ContinueConfig> = {
           config: {
             contextProviders: [new CodebaseContextProvider({})],
@@ -591,8 +591,9 @@ describe("CodebaseIndexer", () => {
 
         await testIndexer.testHandleConfigUpdate(configResult);
 
-        expect(mockRefreshCodebaseIndex).toHaveBeenCalledTimes(0);
-        expect(mockGetWorkspaceDirs).toHaveBeenCalledTimes(0);
+        // Chunks and full text search need no embed model
+        expect(mockRefreshCodebaseIndex).toHaveBeenCalledTimes(1);
+        expect(mockGetWorkspaceDirs).toHaveBeenCalledTimes(1);
       });
 
       test("should call refreshCodebaseIndex when all conditions are met", async () => {

@@ -159,6 +159,16 @@ export function History() {
       ),
     [messageSearch],
   );
+  const matchIndexes = useMemo(
+    () =>
+      new Map(
+        (messageSearch?.result?.hits ?? []).map((hit) => [
+          hit.sessionId,
+          hit.index,
+        ]),
+      ),
+    [messageSearch],
+  );
 
   const filteredAndSortedSessions: BaseSessionMetadata[] = useMemo(() => {
     // 1. Exact phrase matching
@@ -613,6 +623,7 @@ export function History() {
                   onDelete={deleteToTrash}
                   onArchive={archiveOrRestore}
                   match={messageMatches.get(session.sessionId)}
+                  matchIndex={matchIndexes.get(session.sessionId)}
                 />
               ))}
             </tbody>
@@ -639,6 +650,7 @@ export function History() {
                       onDelete={deleteToTrash}
                       onArchive={archiveOrRestore}
                       match={messageMatches.get(session.sessionId)}
+                      matchIndex={matchIndexes.get(session.sessionId)}
                     />
                   ))}
                 </Fragment>
@@ -704,6 +716,7 @@ export function History() {
                             onDelete={deleteToTrash}
                             onArchive={archiveOrRestore}
                             match={messageMatches.get(session.sessionId)}
+                            matchIndex={matchIndexes.get(session.sessionId)}
                           />
                         ))}
                     </Fragment>
@@ -735,6 +748,7 @@ export function History() {
                       onDelete={deleteToTrash}
                       onArchive={archiveOrRestore}
                       match={messageMatches.get(session.sessionId)}
+                      matchIndex={matchIndexes.get(session.sessionId)}
                     />
                   ))}
                 </tbody>

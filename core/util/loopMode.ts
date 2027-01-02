@@ -52,7 +52,8 @@ import { TASK_LIST_BLOCK_CLOSE, TASK_LIST_BLOCK_OPEN } from "./taskPlan.js";
 import { dirtyLine } from "./loopCleanState";
 import { describeBreach } from "./itemBudget";
 import { addCost } from "./costOf";
-import { loopCapStop } from "./loopCap";
+import { keepAutoDecisions, typeField } from "./autoAnswerReview";
+import { finishedAtCap, loopCapStop } from "./loopCap";
 import { costSince } from "./loopCost";
 import {
   autoAnswerFor,
@@ -411,6 +412,7 @@ export function answerHeldWithoutAsking(loop: LoopState, now: Date): LoopState {
         source,
         text: autoAnsweredLine(q.question, text),
         ...(refuse || keeps ? {} : { basis: picked.basis }),
+        ...typeField(q.type),
       },
       now,
     );
@@ -1276,7 +1278,20 @@ export function decideNext(
       : { kind: "stop", reason: "stopped", detail: "You stopped the loop." };
   }
   const overBudget = loopBudgetStop(loop, ctx);
-  if (overBudget) {
+  // Finished on the request that reached a cost or request limit: done
+  if (
+    overBudget &&
+    !finishedAtCap(overBudget.reason, loop, plan, {
+      owesReplan:
+        !!loop.replanRequested ||
+        hasUndeliveredPlanAnswers(loop) ||
+        hasReplanReminder(loop),
+      canCheck: (id) => {
+        const task = plan.items.find((t) => t.id === id);
+        return !!task && !!itemCheck(loop, task) && !hasOpenBlocking(loop, id);
+      },
+    })
+  ) {
     return { kind: "stop", ...overBudget };
   }
   const maxFailures =
@@ -1837,14 +1852,16 @@ export function addAutoDecision(
   loop: LoopState,
   decision: Pick<LoopAutoDecision, "kind" | "source" | "text"> & {
     basis?: LoopAutoDecision["basis"];
+    type?: LoopAutoDecision["type"];
   },
   now: Date = new Date(),
 ): LoopState {
   const next: LoopAutoDecision = { ...decision, by: "system", at: iso(now) };
   return {
     ...loop,
-    autoDecisions: [...(loop.autoDecisions ?? []), next].slice(
-      -MAX_AUTO_DECISIONS,
+    autoDecisions: keepAutoDecisions(
+      [...(loop.autoDecisions ?? []), next],
+      MAX_AUTO_DECISIONS,
     ),
   };
 }
@@ -2261,6 +2278,8 @@ export interface ParallelRunResult {
     kind: unknown;
     assumption?: unknown;
     type?: unknown;
+    /** The choices offered, so the parent answers as the worker did */
+    options?: unknown;
   }[];
   /**
    * The harness could not merge the run's changes (a refused patch): the
@@ -2275,6 +2294,8 @@ export interface ParallelRunResult {
   error?: string;
   /** Tokens the worker used (output and uncached input), for the item's usage */
   tokens?: number;
+  /** What the run cost in USD, when the host measured it */
+  cost?: number | "unknown";
 }
 
 /**
@@ -2302,6 +2323,7 @@ export function finishParallelRun(
   next = addItemUsage(next, itemId, {
     tokens: result.tokens,
     ms: now.getTime() - new Date(run.startedAt).getTime(),
+    cost: result.cost,
   });
   const rest = (loop.parallel ?? []).filter((r) => r.itemId !== itemId);
   const parallel = rest.length ? rest : undefined;
@@ -2823,6 +2845,7 @@ function decideAlone(
         source,
         text: autoAnsweredLine(question, answer.text),
         basis: answer.basis,
+        ...typeField(type),
       },
       now,
     ),

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { lock, unlock } = vi.hoisted(() => ({
   lock: vi.fn(async () => {}),
@@ -50,6 +50,7 @@ vi.mock("./refreshIndex.js", () => ({
 }));
 
 import { CodebaseIndexer } from "./CodebaseIndexer.js";
+import { IndexLock } from "./refreshIndex.js";
 
 class FlakyIndexer extends CodebaseIndexer {
   async *refreshDirs(): AsyncGenerator<never> {
@@ -81,5 +82,78 @@ describe("refreshCodebaseIndex lock", () => {
 
     expect(lock).toHaveBeenCalledTimes(1);
     expect(unlock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("refreshCodebaseIndex without a usable index database", () => {
+  const folderProvider = {
+    description: { title: "folder", dependsOnIndexing: ["chunk"] },
+  };
+  const configWith = (contextProviders: unknown[]) => ({
+    contextProviders,
+    tools: [],
+    selectedModelByRole: { embed: null },
+  });
+
+  async function indexerFor(config: unknown) {
+    const indexer = new CodebaseIndexer(
+      {
+        loadConfig: async () => ({ config }),
+        onConfigUpdate: () => {},
+      } as any,
+      {
+        getIdeSettings: async () => ({ pauseCodebaseIndexOnStart: false }),
+        getWorkspaceDirs: async () => ["/tmp/workspace"],
+      } as any,
+    );
+    await indexer.initPromise;
+    return indexer;
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "debug").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reports the failure from the refresh started at startup", async () => {
+    vi.mocked(IndexLock.isLocked).mockRejectedValueOnce(
+      new Error("no such table: indexing_lock"),
+    );
+    const indexer = await indexerFor(configWith([folderProvider]));
+
+    await expect(indexer.refreshPromise).resolves.toBeUndefined();
+    expect(indexer.currentIndexingState).toMatchObject({
+      status: "failed",
+      desc: "no such table: indexing_lock",
+    });
+
+    // The failed refresh does not leave the indexer marked busy
+    await indexer.refreshCodebaseIndexFiles([]);
+    expect(indexer.currentIndexingState.status).toBe("done");
+  });
+
+  it("reports a lock that cannot be taken", async () => {
+    const indexer = await indexerFor(configWith([folderProvider]));
+    await indexer.refreshPromise;
+    lock.mockRejectedValueOnce(new Error("database is locked"));
+
+    await indexer.refreshCodebaseIndex(["/tmp/workspace"]);
+    expect(indexer.currentIndexingState).toMatchObject({
+      status: "failed",
+      desc: "database is locked",
+    });
+  });
+
+  it("stays quiet when nothing is configured to be indexed", async () => {
+    const indexer = await indexerFor(configWith([]));
+    vi.mocked(IndexLock.isLocked).mockRejectedValueOnce(
+      new Error("SQLite unavailable"),
+    );
+
+    await indexer.refreshCodebaseIndex(["/tmp/workspace"]);
+    expect(indexer.currentIndexingState.status).toBe("loading");
   });
 });

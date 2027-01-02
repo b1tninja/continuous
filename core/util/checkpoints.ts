@@ -1,5 +1,6 @@
 import type { FileCheckpoint, IDE, TurnCheckpoint } from "..";
 import { BuiltInToolNames } from "../tools/builtIn";
+import { maskCommandForDisplay } from "../tools/permissions/displayMask";
 import {
   protectedPathHit,
   type ProtectedHit,
@@ -153,19 +154,52 @@ export type CheckpointJudge = (
   uri: string,
 ) => CheckpointJudgement | Promise<CheckpointJudgement>;
 
+/** Longest error text a skipped snapshot keeps. */
+export const MAX_SKIP_REASON_CHARS = 300;
+
+const CHECK_STEP = "checking whether ";
+const checkFailed = (reason: string) => reason.startsWith(CHECK_STEP);
+
+/**
+ * The error that stopped a snapshot, as the session file keeps it: one line,
+ * masked, bounded. Never throws and is never empty, so a snapshot without
+ * one is known to be older than this field.
+ */
+function skipReasonOf(error: unknown, step: string): string {
+  let text = "";
+  try {
+    const message = (error as { message?: unknown } | undefined)?.message;
+    text = typeof message === "string" ? message : String(error ?? "");
+    text = maskCommandForDisplay(text.slice(0, 4000), {
+      open: text.length > 4000,
+    });
+    text = text.replace(/\s+/g, " ").trim();
+  } catch {
+    text = "";
+  }
+  const reason = `${step}${text || "an error with no message"}`;
+  return reason.length > MAX_SKIP_REASON_CHARS
+    ? `${reason.slice(0, MAX_SKIP_REASON_CHARS - 1)}…`
+    : reason;
+}
+
 /** Capture the current state of one file. Never throws. */
 export async function snapshotFile(
   ide: IDE,
   uri: string,
   judge: CheckpointJudge = judgeCheckpointFile,
 ): Promise<FileCheckpoint> {
+  // A step other than the read is named: the file itself may be readable
+  let step = `${CHECK_STEP}the file exists failed: `;
   try {
     if (!(await ide.fileExists(uri))) {
       return { uri, existed: false };
     }
+    step = `${CHECK_STEP}the file can hold credentials failed: `;
     if ((await judge(uri)).secret) {
       return { uri, existed: true, skipped: "secret" };
     }
+    step = "";
     let size: number | undefined;
     try {
       size = (await ide.getFileStats([uri]))?.[uri]?.size;
@@ -176,19 +210,63 @@ export async function snapshotFile(
       return { uri, existed: true, skipped: "too_large" };
     }
     const content = await ide.readFile(uri);
+    // VS Code answers a read that failed with no text. Kept as the copy, that
+    // would empty the file on restore. Up to 3 bytes can be a byte order mark.
+    if (content === "" && size !== undefined && size > 3) {
+      throw new Error(
+        `the editor returned no text for a file of ${size} bytes`,
+      );
+    }
     // Character length under-counts UTF-8. A file of multi-byte text can be
     // past the byte cap the IDE truncates at while still looking small here.
     if (utf8ByteLength(content) >= MAX_CHECKPOINT_FILE_BYTES) {
       return { uri, existed: true, skipped: "too_large" };
     }
     return { uri, existed: true, content };
-  } catch {
-    return { uri, existed: true, skipped: "unreadable" };
+  } catch (e) {
+    return {
+      uri,
+      existed: true,
+      skipped: "unreadable",
+      skipReason: skipReasonOf(e, step),
+    };
   }
 }
 
 const NO_UNDO =
   "Restoring to an earlier message will leave this file as it is now.";
+
+/** The error kept with an unreadable snapshot; undefined for an older one. */
+function keptReason(file: FileCheckpoint): string | undefined {
+  const reason: unknown = file.skipReason;
+  return typeof reason === "string" && reason.trim()
+    ? reason.trim().replace(/\.+$/, "")
+    : undefined;
+}
+
+const UNREADABLE_GUESS =
+  "it could not be read (another program may hold it open, or your account may not be allowed to read it)";
+
+/** Why a file has no copy, in the words both the notice and the preview use. */
+function skipCause(file: FileCheckpoint, shortName = false): string {
+  switch (file.skipped) {
+    case "secret":
+      return shortName
+        ? "its path holds an 8.3 short name (like PROGRA~1) that was not matched to a full name, so it could be another spelling of a credential file, and a checkpoint never copies those"
+        : "its name or folder marks it as a file that can hold credentials (.env, keys, a credentials folder), and a checkpoint never copies those";
+    case "too_large":
+      return `a checkpoint copies only files under ${MAX_CHECKPOINT_FILE_BYTES} bytes, and this one is larger`;
+    case "evicted":
+      return `this session's checkpoints are over their limit of ${MAX_CHECKPOINT_SESSION_CHARS} characters, so its earlier copy was dropped to make room`;
+    default: {
+      const reason = keptReason(file);
+      if (!reason) return UNREADABLE_GUESS;
+      return checkFailed(reason)
+        ? `its copy could not be taken (${reason})`
+        : `it could not be read (${reason})`;
+    }
+  }
+}
 
 /**
  * The line a person gets when a file the agent is about to change is not
@@ -200,24 +278,49 @@ export function checkpointSkipNotice(
   options: { shortName?: boolean } = {},
 ): string | undefined {
   if (!file.skipped) return undefined;
-  let why: string;
+  let next: string;
   switch (file.skipped) {
     case "secret":
-      why = options.shortName
-        ? "its path holds an 8.3 short name (like PROGRA~1) that was not matched to a full name, so it could be another spelling of a credential file, and a checkpoint never copies those. If a folder or file in it has a longer name, open the project using that name. Either way, you can copy the file aside yourself before the agent edits it again."
-        : "its name or folder marks it as a file that can hold credentials (.env, keys, a credentials folder), and a checkpoint never copies those. To be able to undo the agent's changes to it, copy it aside yourself before the agent edits it again.";
+      next = options.shortName
+        ? "If a folder or file in it has a longer name, open the project using that name. Either way, you can copy the file aside yourself before the agent edits it again."
+        : "To be able to undo the agent's changes to it, copy it aside yourself before the agent edits it again.";
       break;
     case "too_large":
-      why = `a checkpoint copies only files under ${MAX_CHECKPOINT_FILE_BYTES} bytes, and this one is larger. To be able to undo the agent's changes to it, commit it or copy it aside before the agent edits it again.`;
+      next =
+        "To be able to undo the agent's changes to it, commit it or copy it aside before the agent edits it again.";
       break;
     case "evicted":
-      why = `this session's checkpoints are over their limit of ${MAX_CHECKPOINT_SESSION_CHARS} characters, so its earlier copy was dropped to make room. Commit it or copy it aside before the agent edits it again.`;
+      next = "Commit it or copy it aside before the agent edits it again.";
       break;
-    default:
-      why =
-        "it could not be read (another program may hold it open, or your account may not be allowed to read it). Close that program or fix the permission, or copy the file aside yourself.";
+    default: {
+      const reason = keptReason(file);
+      next = reason
+        ? checkFailed(reason)
+          ? "To be able to undo the agent's changes to it, copy it aside yourself before the agent edits it again."
+          : "If another program holds it open, close that program; otherwise fix the permission, or copy the file aside yourself."
+        : "Close that program or fix the permission, or copy the file aside yourself.";
+    }
   }
-  return `No checkpoint was kept for ${file.uri}: ${why} ${NO_UNDO}`;
+  return `No checkpoint was kept for ${file.uri}: ${skipCause(file, options.shortName)}. ${next} ${NO_UNDO}`;
+}
+
+/**
+ * Why the restore preview cannot put a file back: the cause
+ * `checkpointSkipNotice` gave when the file was skipped.
+ */
+export function checkpointUnrestorableReason(file: FileCheckpoint): string {
+  if (!file.skipped) return "no copy of it was kept";
+  if (file.skipped === "unreadable" && !keptReason(file)) {
+    return "it could not be read when the checkpoint was taken. This checkpoint was saved before the reason was recorded, and its contents cannot be recovered";
+  }
+  return skipCause(file);
+}
+
+/** An error met while restoring, as one masked, bounded line. Never throws. */
+export function restoreErrorText(error: unknown): string {
+  return (
+    skipReasonOf(error, "").replace(/\.+$/, "") || "an error with no message"
+  );
 }
 
 function storedChars(checkpoints: TurnCheckpoint[]): number {
@@ -373,9 +476,32 @@ export interface RestoreItem {
   uri: string;
   action: RestoreAction;
   snapshot: FileCheckpoint;
+  /**
+   * The error that kept the file from being read for this preview. Its copy
+   * is good, so it is kept for another try.
+   */
+  readError?: string;
 }
 
-/** Compare the plan with the files as they are now; only changes are returned. */
+async function actionFor(
+  ide: IDE,
+  snapshot: FileCheckpoint,
+): Promise<RestoreAction | undefined> {
+  const { uri } = snapshot;
+  if (snapshot.existed && snapshot.content === undefined) {
+    return "unrestorable";
+  }
+  const existsNow = await ide.fileExists(uri);
+  if (!snapshot.existed) return existsNow ? "delete" : undefined;
+  if (!existsNow) return "recreate";
+  return (await ide.readFile(uri)) === snapshot.content ? undefined : "restore";
+}
+
+/**
+ * Compare the plan with the files as they are now; only changes are returned.
+ * A file that cannot be read now is unrestorable this time, with the error,
+ * and the others are still compared.
+ */
 export async function previewRestore(
   ide: IDE,
   plan: FileCheckpoint[],
@@ -383,22 +509,75 @@ export async function previewRestore(
   const items: RestoreItem[] = [];
   for (const snapshot of plan) {
     const { uri } = snapshot;
-    if (snapshot.existed && snapshot.content === undefined) {
-      items.push({ uri, action: "unrestorable", snapshot });
-      continue;
-    }
-    const existsNow = await ide.fileExists(uri);
-    if (!snapshot.existed) {
-      if (existsNow) {
-        items.push({ uri, action: "delete", snapshot });
-      }
-    } else if (!existsNow) {
-      items.push({ uri, action: "recreate", snapshot });
-    } else if ((await ide.readFile(uri)) !== snapshot.content) {
-      items.push({ uri, action: "restore", snapshot });
+    try {
+      const action = await actionFor(ide, snapshot);
+      if (action) items.push({ uri, action, snapshot });
+    } catch (e) {
+      items.push({
+        uri,
+        action: "unrestorable",
+        snapshot,
+        readError: restoreErrorText(e),
+      });
     }
   }
   return items;
+}
+
+/** Why an unrestorable item of the preview is left as it is. */
+export function restoreItemReason(item: RestoreItem): string {
+  return item.readError === undefined
+    ? checkpointUnrestorableReason(item.snapshot)
+    : `it cannot be read now (${item.readError}). Its copy is kept, so you can try again`;
+}
+
+/**
+ * What to apply when the person confirms. `shown` is the list they read and
+ * `fresh` the same plan compared again. A file they were told would be left
+ * alone stays alone, and a file that needs a change they were not shown is
+ * held back. `keep` are the files whose copies stay for another try.
+ */
+export function confirmedRestore(
+  shown: RestoreItem[],
+  fresh: RestoreItem[],
+): {
+  apply: RestoreItem[];
+  heldBack: { uri: string; error: string }[];
+  keep: Set<string>;
+} {
+  const seen = new Map(shown.map((item) => [item.uri, item]));
+  const apply: RestoreItem[] = [];
+  const heldBack: { uri: string; error: string }[] = [];
+  const keep = new Set<string>();
+  for (const item of shown) {
+    if (item.readError !== undefined) keep.add(item.uri);
+  }
+  for (const item of fresh) {
+    if (keep.has(item.uri)) continue;
+    const before = seen.get(item.uri);
+    if (item.readError !== undefined) {
+      heldBack.push({
+        uri: item.uri,
+        error: `it cannot be read now (${item.readError})`,
+      });
+      keep.add(item.uri);
+    } else if (item.action === "unrestorable") {
+      continue;
+    } else if (
+      !before ||
+      before.action === "unrestorable" ||
+      (item.action === "delete") !== (before.action === "delete")
+    ) {
+      heldBack.push({
+        uri: item.uri,
+        error: "it changed while this list was open",
+      });
+      keep.add(item.uri);
+    } else {
+      apply.push(item);
+    }
+  }
+  return { apply, heldBack, keep };
 }
 
 export interface RestoreResult {

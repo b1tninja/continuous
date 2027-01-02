@@ -171,13 +171,36 @@ The size shows on the context meter, where **Apply** saves the configured window
 
 ### Planned compaction and the pre-warm
 
-Past 70% of the window, the summary of the older turns is made in the background (`contextManagement.plannedCompaction`, on by default for local servers). In chat it waits until you have been idle for 10 seconds. An agent loop starts that summary as soon as the conversation passes 70%, without the idle wait. A line above the input says when it is ready. On a local server it waits for you: **Compact now** applies it, keeping the newest turns word for word, and the next message reads the summary and those turns once (about 12 s for 58k tokens on Strata). If the conversation reaches the same line core prunes at (85% of the window, less the 5% the token calibration keeps in hand), or the last request already dropped the oldest messages to fit, your message waits and **Compact now (summary ready), then send** applies it at once; **Continue anyway** drops the oldest block instead. Nothing is re-read without you choosing it.
+Past 70% of the window, the summary of the older turns is made in the background (`contextManagement.plannedCompaction`, on by default for local servers). In chat it waits until you have been idle for 10 seconds. An agent loop starts that summary as soon as the conversation passes 70%, without the idle wait. A line above the input says when it is ready. On a local server it waits for you: **Compact now** applies it, keeping the newest turns word for word, and the next message reads the summary and those turns once (about 12 s for 58k tokens on Strata). If the conversation reaches the same line core prunes at (85% of the window, less the 5% the token calibration keeps in hand), or the last request already dropped the oldest messages to fit, your message waits and **Compact now (summary ready), then send** applies it at once; **Continue anyway** drops the oldest block instead, and holds until the conversation is next compacted. Nothing is re-read without you choosing it.
+
+A prepared summary stays usable while the messages it summarises are unchanged. New messages after them, a different token count or a changed context length do not discard it. It is discarded when one of those messages is edited or removed, or when the turns after it have grown past 40% of the limit, because applying it then would free too little. **Compact now** pressed while that summary is still being made waits for it.
 
 **Compact now** on a local server sends the conversation's own request as the start of the summary, so the server can reuse the prefix it already holds. The in-progress summary row has **Stop**. Reloading the panel stops every request still running in core, including a stream or a summary the previous page started.
 
 On a local server, one chat-sized request runs at a time for that address: the chat, a compaction summary, a pre-warm, a title, and a subagent share that turn. The server's reported slot count is not used as the limit, because those slots share the same GPU memory.
 
-An agent working through tool calls, a Loop item and a resumed turn do not wait for you. When one of their requests would reach the limit (85% of the window, less the 5% the token calibration keeps in hand), the conversation is compacted first: with the summary ready it is applied at once; otherwise it is made then (shown as "Generating conversation summary"; Stop stops it). The summary request starts with the system message and tools the server already holds, so only the older turns are read, once, after deduplication: on Strata at about 4,900 tokens/s that is about 2 minutes for 600k tokens, plus the time to write the summary. The agent then carries on from the summary and the newest tool rounds. A long run that started from one message is cut at a tool round. After **Continue anyway**, or with `contextManagement.plannedCompaction: false`, the oldest block is dropped as before.
+An agent working through tool calls, a Loop item and a resumed turn do not wait for you. When one of their requests would reach the limit (85% of the window, less the 5% the token calibration keeps in hand), the conversation is compacted first: with the summary ready it is applied at once; one still being made in the background is waited for; otherwise it is made then (shown as "Compacting the conversation" above the input; Stop stops it). The summary request starts with the system message and tools the server already holds, so only the older turns are read, once, after deduplication: on Strata at about 4,900 tokens/s that is about 2 minutes for 600k tokens, plus the time to write the summary. The agent then carries on from the summary and the newest tool rounds. A long run that started from one message is cut at a tool round. After **Continue anyway** the oldest block is dropped as before.
+
+The size compared with the limit is the server's count of the last request plus an estimate of the tool results and messages added since. Compaction also starts when the uncorrected estimate alone is past the limit. A subagent's requests count toward the session's usage but not toward this size.
+
+### When compaction cannot make room
+
+A failed summary request is tried once more, shown as "Trying again to compact the conversation":
+
+- After an overload, a rate limit or a dropped connection, the same request is sent again after 2 seconds.
+- After an empty summary, a request that was too long, or an unrecognised error, a smaller request is sent: without the system message and tools, with tool results and tool arguments over 4,000 characters cut to their start and end, in parts half the usual size. Your messages and the model's replies stay whole. The **Compaction record** says the summary was made this way.
+- Refused credentials, a missing model, an exhausted quota or a server that refuses connections are not retried.
+
+If the messages being summarised change while the summary is made, it is made once more. If the conversation is still over the limit after compacting, one more compaction covers what was left. A summary no shorter than what it replaces is not saved.
+
+When none of that works, the agent pauses before the next request. It also pauses when compaction is needed a third time in a row within three steps of the one before, with `contextManagement.plannedCompaction: false`, and on a cloud provider with no summary ready. Nothing is dropped without your choice. The notice says what happened, how full the window is and at what share compaction is due, and offers:
+
+- **Retry compaction**, or **Compact and continue** when no summary was tried. This makes the summary now, on any model, and then sends the request that was held back.
+- **Clear N old tool results**. The oldest tool results are sent as one-line notes until the conversation is back near 60% of the window (65% on a cloud provider). The newest three tool rounds are kept. The results stay in the session, and **Choose what to keep** in the context meter puts them back. Offered only when clearing frees enough room.
+- **Continue without compacting**. Sends the request and lets the oldest block be dropped until the conversation is next compacted.
+- **Model settings**, when the context length is a guess, the window is too small for the work, or automatic compaction is off.
+
+No background summary is started after such a failure, or after two failed background summaries in an agent loop, until the conversation has been compacted.
 
 ### What a compaction summary contains
 

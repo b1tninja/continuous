@@ -27,6 +27,8 @@ describe("Slash Commands Integration", () => {
       expect(commandNames).toContain("exit");
       expect(commandNames).toContain("model");
       expect(commandNames).toContain("config");
+      expect(commandNames).toContain("context");
+      expect(commandNames).toContain("copy");
     });
 
     it("should include assistant prompt commands", async () => {

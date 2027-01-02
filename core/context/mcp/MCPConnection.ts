@@ -62,7 +62,13 @@ import {
   listToolsPaged,
 } from "./mcpClientLists";
 import { enableElicitation } from "./mcpElicitationClient";
-import { listChangeNotice, suspiciousPromptNotice } from "./mcpListNotices";
+import {
+  listChangeNotice,
+  sameToolDefinitions,
+  suspiciousPromptNotice,
+} from "./mcpListNotices";
+import { withoutSdkOutputCheck } from "./mcpOutputCheck";
+import { MCP_RELIST_TIMEOUT_MS, toolListAgeOf } from "./mcpToolListAge";
 import { McpHealthRecorder } from "./mcpHealth";
 import { connectModernIfSupported } from "./mcpModernConnect";
 import {
@@ -90,6 +96,8 @@ import {
   recordApproval,
   type ApprovalEvents,
 } from "./mcpToolPins";
+import { getEnvVar, setEnvVar, withSdkEnvNames } from "./envNames";
+import { settleStdioClose } from "./stdioClose";
 import { envFilePath, envFileStamp, stdioServerEnv } from "./stdioEnv";
 import {
   eventDuration,
@@ -576,7 +584,8 @@ class MCPConnection {
         capabilities: {},
       },
     );
-    this.legacyClient = this.client;
+    // Results are checked in mcpOutputCheck.ts
+    this.legacyClient = withoutSdkOutputCheck(this.client);
 
     this.abortController = new AbortController();
 
@@ -808,8 +817,13 @@ class MCPConnection {
     await this.closeTransport(transport);
   }
 
-  /** `tools/list_changed`: fetch the list again and compare it with the pins. */
-  private async reloadTools(): Promise<void> {
+  /**
+   * `tools/list_changed`: fetch the list again and compare it with the pins.
+   * `expired`: nobody announced a change, the list's `ttlMs` has passed
+   * (mcpToolListAge.ts). The same list then changes nothing, and a failure
+   * goes to the server's log only, or it would pile up on the card.
+   */
+  private async reloadTools(expired = false): Promise<void> {
     if (this.status !== "connected") return;
     // A reconnect, a disconnect or a server that stopped while the list
     // loaded owns the state now
@@ -819,16 +833,26 @@ class MCPConnection {
     try {
       const { items, warning } = await listToolsPaged(this.client, {
         signal: this.abortController.signal,
+        ...(expired ? { timeout: MCP_RELIST_TIMEOUT_MS } : {}),
       });
       // A later notification owns the list, in whatever order they answer
       if (over() || fetch !== this.toolsFetches) return;
+      if (expired && sameToolDefinitions(this.tools, items)) return;
       this.tools = items;
-      if (warning) this.infos.push(warning);
+      if (warning && !(expired && this.infos.includes(warning))) {
+        this.infos.push(warning);
+      }
       await this.refreshPins();
       if (over()) return;
       this.health.toolListChanged(this.onToolsChanged?.() === true);
     } catch (e) {
       if (over()) return;
+      if (expired) {
+        this.logEvent(
+          `The tool list could not be read again, so the one read before is kept: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        return;
+      }
       this.errors.push(
         `Error reloading tools for MCP Server ${this.options.name}: ${e instanceof Error ? e.message : String(e)}`,
       );
@@ -1573,6 +1597,8 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       throw new Error(SERVER_STOPPED);
     }
     this.status = "connected";
+    // A stateless server announces no change: its list is read again when stale
+    toolListAgeOf(this.client)?.watch(() => this.reloadTools(true));
   }
 
   /**
@@ -1905,9 +1931,11 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
       ? { path: envFile, stamp: envFileStamp(envFile) }
       : undefined;
 
-    if (process.env.PATH !== undefined) {
-      // Set the initial PATH from process.env
-      env.PATH = process.env.PATH;
+    const hostPath = getEnvVar(process.env, "PATH");
+    if (hostPath !== undefined) {
+      // Set the initial PATH from process.env. On Windows it replaces a
+      // `Path` of the server's own as it replaces a `PATH`.
+      setEnvVar(env, "PATH", hostPath);
 
       // For non-Windows platforms or WSL remotes, try to get the PATH from user shell
       const ideInfo = await this.at(
@@ -1924,8 +1952,8 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
             "your login shell to give its PATH",
             getEnvPathFromUserShell(ideInfo?.remoteName),
           );
-          if (shellEnvPath && shellEnvPath !== process.env.PATH) {
-            env.PATH = shellEnvPath;
+          if (shellEnvPath && shellEnvPath !== hostPath) {
+            setEnvVar(env, "PATH", shellEnvPath);
           }
         } catch (err) {
           console.error("Error getting PATH:", err);
@@ -1950,6 +1978,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
           )
         : false,
     );
+    env = withSdkEnvNames(env);
 
     // The command and its arguments go to the transport untouched. On Windows
     // the transport spawns through cross-spawn, which finds `.cmd` shims
@@ -1965,13 +1994,16 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
     // stderr buffer, nor start a process.
     if (attempt) this.assertLive(attempt);
 
-    const transport = new StdioClientTransport({
-      command,
-      args,
-      env,
-      cwd,
-      stderr: "pipe",
-    });
+    // Its close ends when the client has let go of it (stdioClose.ts)
+    const transport = settleStdioClose(
+      new StdioClientTransport({
+        command,
+        args,
+        env,
+        cwd,
+        stderr: "pipe",
+      }),
+    );
 
     // Capture stdio output for better error reporting
     this.stdioEnv = env;
@@ -2001,7 +2033,7 @@ Set each one in ~/.continuous/.env, <workspace>/.continuous/.env or <workspace>/
 
   /** The PATH a local server was started with; undefined before a start. */
   getStdioPath(): string | undefined {
-    return this.stdioEnv.PATH;
+    return getEnvVar(this.stdioEnv, "PATH");
   }
 
   async getResource(uri: string) {

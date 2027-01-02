@@ -14,7 +14,7 @@ import type {
 } from "core/index.js";
 import { totalInputTokens } from "core/llm/utils/cacheStats.js";
 import type { CostBreakdown } from "core/llm/utils/calculateRequestCost.js";
-import { addRequestUsage } from "core/llm/utils/sessionUsage.js";
+import { addRequestUsage, modelUsageKey } from "core/llm/utils/sessionUsage.js";
 import { forkSession } from "core/util/forkSession.js";
 import historyManager, {
   damagedSessionNotice,
@@ -40,6 +40,12 @@ import { env } from "./env.js";
 import { noteResumedSession } from "./permissions/idgafNotices.js";
 import { resetCliToolListHold } from "./tools/toolListHold.js";
 import { forgetWrittenFiles } from "./tools/writtenFiles.js";
+import {
+  addCarriedUsage,
+  modelTotalsSince,
+  noteProcessUsage,
+  type CarriedUsage,
+} from "./usageLedger.js";
 import { logger } from "./util/logger.js";
 import { userNotice } from "./util/userNotice.js";
 
@@ -277,8 +283,9 @@ class SessionManager {
     }
 
     // Per-model totals by kind, for the loop's cost counter. Usage that
-    // names no model (a worker's or a wave's) is kept under "unattributed",
-    // which has no price, so the counter says unknown instead of undercounting
+    // names no model is kept under "unattributed", which has no price, so
+    // the counter says unknown instead of undercounting
+    const before = this.sessionUsage.byModel;
     this.sessionUsage.byModel = addRequestUsage(
       { ...this.sessionUsage, totalCost: 0 },
       provider ?? "unattributed",
@@ -286,6 +293,12 @@ class SessionManager {
       usage,
       pricedAs,
     ).byModel;
+    const key = modelUsageKey(
+      provider ?? "unattributed",
+      model ?? "unattributed",
+    );
+    const after = this.sessionUsage.byModel?.[key];
+    if (after) noteProcessUsage(modelTotalsSince(before, { [key]: after }));
 
     // Accumulate token counts
     const processedInput =
@@ -316,6 +329,14 @@ class SessionManager {
     const session = this.getCurrentSession();
     session.usage = { ...this.sessionUsage };
     saveSession(); // Persist immediately
+  }
+
+  /** Adds usage another process made, with its per-model totals. */
+  addUsage(add: CarriedUsage, counts: boolean): void {
+    this.sessionUsage = addCarriedUsage(this.sessionUsage, add);
+    if (counts && add.byModel) noteProcessUsage(add.byModel);
+    this.getCurrentSession().usage = { ...this.sessionUsage };
+    if (counts) saveSession();
   }
 
   getTotalCost(): number {
@@ -1273,6 +1294,19 @@ export function trackSessionUsage(
   how: boolean | TrackHow = false,
 ): void {
   SessionManager.getInstance().trackUsage(cost, usage, provider, model, how);
+}
+
+/** Adds the usage a Loop worker made to the session, per model. */
+export function addSessionUsage(add: CarriedUsage): void {
+  SessionManager.getInstance().addUsage(add, true);
+}
+
+/**
+ * Starts a worker's session from its parent's totals, so the loop's budgets
+ * read there as they do in the parent. It is not this process's own usage.
+ */
+export function seedSessionUsage(baseline: CarriedUsage): void {
+  SessionManager.getInstance().addUsage(baseline, false);
 }
 
 /**

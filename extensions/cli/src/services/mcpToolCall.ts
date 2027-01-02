@@ -5,6 +5,7 @@ import {
   countMcpCall,
   type McpHealthRecorder,
 } from "core/context/mcp/mcpHealth.js";
+import { checkedMcpResult } from "core/context/mcp/mcpOutputCheck.js";
 import {
   SDK_NO_TIMEOUT,
   withPausableDeadline,
@@ -17,6 +18,7 @@ import {
   toolCallOptions,
   toolCallTimeoutError,
 } from "./mcpDeadlines.js";
+import { listedTool } from "./mcpListRefresh.js";
 
 /** Call a tool. The limit does not run while a form of this server waits for the person. */
 export function callToolPausingForForms(
@@ -27,6 +29,8 @@ export function callToolPausingForForms(
   /** The server's config, and the turn's stop: the request is cancelled */
   config: Parameters<typeof toolCallOptions>[0] & { stop?: AbortSignal },
 ) {
+  // A notice goes with structured content that breaks the output schema
+  const definition = listedTool(client, name);
   return withPausableDeadline(
     toolCallOptions(config).timeout,
     () => elicitationPending(server) > 0,
@@ -36,6 +40,10 @@ export function callToolPausingForForms(
         signal,
       }),
     config.stop,
+  ).then((result) =>
+    checkedMcpResult(result, definition, (line) =>
+      logger.warn(`${server}: ${line}`),
+    ),
   );
 }
 

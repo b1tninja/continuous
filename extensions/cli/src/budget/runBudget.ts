@@ -201,6 +201,11 @@ export class RunBudget {
     return positive(this.limits.maxBudgetUsd) && this.priced;
   }
 
+  /** USD this run has spent so far, as the cap counts it. */
+  get spentUsd(): number | "unknown" {
+    return this.opts.spentUsd();
+  }
+
   /** The estimate for a request of `inputTokens`, in USD, or undefined when unpriced. */
   estimateUsd(inputTokens: number): number | undefined {
     const output =

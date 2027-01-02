@@ -83,14 +83,19 @@ export class StdioLogBuffer {
    * The retained lines with secrets masked. `env` is the environment the
    * server was started with: a server that echoes its own `API_KEY` is masked
    * even when the value has no recognisable shape. A line is the unit
-   * dropped, so no line is cut in half by the cap.
+   * dropped, so no line is cut in half by the cap. `clean` runs on the text
+   * before it is masked, so that what it takes out cannot hide a secret.
    */
-  view(env: Readonly<Record<string, string | undefined>> = {}): StdioLogView {
+  view(
+    env: Readonly<Record<string, string | undefined>> = {},
+    clean?: (text: string) => string,
+  ): StdioLogView {
     const held = this.lines.slice(this.first);
     if (this.partial !== "") held.push(this.partial);
     if (held.length === 0) return { text: "", truncated: false, lines: 0 };
     const known = knownValueMatcher(secretValuesFromEnv(env));
-    const text = scrubForDisk(held.join("\n"), "at-rest", { known });
+    const raw = held.join("\n");
+    const text = scrubForDisk(clean ? clean(raw) : raw, "at-rest", { known });
     return { text, truncated: this.dropped, lines: held.length };
   }
 }

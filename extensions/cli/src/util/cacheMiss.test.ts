@@ -6,6 +6,7 @@ import {
   formatCacheMiss,
   noteRequestSegments,
   recordCacheOutcome,
+  type RequestCacheFacts,
   resetCacheMiss,
   segmentChangeCause,
 } from "./cacheMiss.js";
@@ -80,6 +81,77 @@ describe("cacheMiss", () => {
       now: 10_000,
     });
     expect(cacheMissSnapshot(130_000).lastMiss?.secondsAgo).toBe(120);
+  });
+
+  const missAfter = (
+    before: RequestCacheFacts,
+    after: RequestCacheFacts,
+    hash = "m1",
+  ) => {
+    noteRequestSegments(base("m1"), before);
+    recordCacheOutcome({ inputTokens: 1000, readTokens: 0, writeTokens: 900 });
+    noteRequestSegments(base(hash), after);
+    recordCacheOutcome({ inputTokens: 1000, readTokens: 0, writeTokens: 900 });
+    const s = cacheMissSnapshot();
+    return s.lastRebuild?.cause ?? s.lastMiss?.cause;
+  };
+
+  it("counts a deliberate rebuild apart from misses", () => {
+    expect(cacheMissSnapshot()).not.toHaveProperty("expectedRebuilds");
+    missAfter({ model: "a" }, { model: "b" });
+    expect(cacheMissSnapshot()).toMatchObject({
+      misses: 0,
+      expectedRebuilds: 1,
+      lastRebuild: { rewrittenTokens: 1000, cause: "the model changed" },
+    });
+    expect(cacheMissSnapshot()).not.toHaveProperty("lastMiss");
+    expect(formatCacheMiss()).toBe(
+      "Prompt cache rebuilt once as expected (last: the model changed)",
+    );
+    noteRequestSegments(base("m9"), { model: "b" });
+    recordCacheOutcome({ inputTokens: 1000, readTokens: 0, writeTokens: 900 });
+    expect(formatCacheMiss()).toBe(
+      "Prompt cache missed once; the last rewrote 1,000 tokens: an MCP server's tools changed; also rebuilt once as expected (last: the model changed)",
+    );
+  });
+
+  it("counts more tool results left out to fit as a rebuild", () => {
+    expect(missAfter({ leftOut: 0 }, { leftOut: 3 })).toContain("left out");
+    resetCacheMiss();
+    expect(missAfter({ leftOut: 3 }, { leftOut: 3 })).toBeUndefined();
+  });
+
+  it("names a model switch ahead of the segments it changed", () => {
+    expect(missAfter({ model: "a" }, { model: "b" }, "m2")).toBe(
+      "the model changed",
+    );
+  });
+
+  it("names a compaction, and not the summary a resumed session starts with", () => {
+    expect(missAfter({ checkpoint: "" }, { checkpoint: "c1" }, "m2")).toBe(
+      "the conversation was compacted",
+    );
+    resetCacheMiss();
+    expect(
+      missAfter({ checkpoint: "c1" }, { checkpoint: "c1" }),
+    ).toBeUndefined();
+  });
+
+  it("compares across a side request without counting it as a miss", () => {
+    noteRequestSegments(base("m1"), { model: "a" });
+    recordCacheOutcome({ inputTokens: 1000, readTokens: 0, writeTokens: 900 });
+    noteRequestSegments(base("other"), { side: true });
+    recordCacheOutcome({ inputTokens: 1000, readTokens: 0, writeTokens: 900 });
+    noteRequestSegments(base("m1"), { model: "a" });
+    recordCacheOutcome({ inputTokens: 1000, readTokens: 900, writeTokens: 0 });
+    expect(cacheMissSnapshot().misses).toBe(0);
+  });
+
+  it("reports the share of input read from the cache", () => {
+    expect(cacheMissSnapshot()).not.toHaveProperty("readShare");
+    recordCacheOutcome({ inputTokens: 1000, readTokens: 0, writeTokens: 900 });
+    recordCacheOutcome({ inputTokens: 2000, readTokens: 1000, writeTokens: 0 });
+    expect(cacheMissSnapshot().readShare).toBe(0.333);
   });
 
   it("maps segment ids to causes and never guesses for first or none", () => {

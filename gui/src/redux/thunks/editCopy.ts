@@ -13,6 +13,8 @@ import {
 import type { RootState, ThunkApiType } from "../store";
 import { cancelStream } from "./cancelStream";
 import { refreshSessionMetadata, saveCurrentSession } from "./session";
+import { filledHistory } from "./unloadedHistory";
+import { hasUnloaded } from "core/util/unloadedHistory";
 
 /*
  * Editing an earlier message keeps what it replaces (NI7). Before the edit
@@ -109,10 +111,19 @@ export const keepReplacedTurns = createAsyncThunk<
       }),
     );
     let saved: "saved" | "failed" = "failed";
+    let kept = before;
     try {
+      // Asked for before the edit's own save cuts the file
+      if (hasUnloaded(before)) {
+        kept = await filledHistory(
+          extra.ideMessenger,
+          state.session.id,
+          before,
+        );
+      }
       const result = await extra.ideMessenger.request(
         "history/save",
-        copyOfSession(state, before, copyTitle, copySessionId),
+        copyOfSession(state, kept, copyTitle, copySessionId),
       );
       if (result.status === "success") saved = "saved";
     } catch (e) {
@@ -120,7 +131,7 @@ export const keepReplacedTurns = createAsyncThunk<
     }
     const now = getState().session.editUndo;
     if (now?.copySessionId === copySessionId) {
-      dispatch(setEditUndo({ ...now, saved }));
+      dispatch(setEditUndo({ ...now, before: kept, saved }));
     }
     void dispatch(refreshSessionMetadata({}));
   },
@@ -140,6 +151,11 @@ export const undoEdit = createAsyncThunk<void, undefined, ThunkApiType>(
     if (getState().session.isStreaming) await dispatch(cancelStream());
     const state = getState();
     const edited = state.session.history;
+    // Read before the restored conversation is saved over the edited one
+    const editedWhole = hasUnloaded(edited)
+      ? filledHistory(extra.ideMessenger, state.session.id, edited)
+      : undefined;
+    editedWhole?.catch(() => undefined);
     dispatch(restoreHistoryBeforeEdit(undo.before));
 
     const base = undo.copyTitle.endsWith(BEFORE_EDIT_SUFFIX)
@@ -150,7 +166,7 @@ export const undoEdit = createAsyncThunk<void, undefined, ThunkApiType>(
         "history/save",
         copyOfSession(
           state,
-          edited,
+          editedWhole ? await editedWhole : edited,
           `${base}${UNDONE_EDIT_SUFFIX}`,
           undo.copySessionId,
         ),

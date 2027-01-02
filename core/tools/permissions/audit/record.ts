@@ -1,4 +1,6 @@
 import { isRecoveredCallId } from "@continuedev/openai-adapters";
+import type { AuditSubagentEnd } from "./clientOutcomeReport";
+import type { AuditErrorType } from "./errorType";
 import { clipMasked, hashMasked, maskForAudit, maskText } from "./mask";
 
 /**
@@ -184,6 +186,15 @@ export interface OutcomeEvent extends AuditEnvelope {
   signal?: string;
   /** A terminal command ended by the foreground time limit */
   timedOut?: true;
+  /** The call was cancelled or its diff rejected (clientOutcome.ts) */
+  cancelled?: true;
+  /** How the run of a `subagent` call ended, and how many tool calls it made */
+  subagent?: AuditSubagentEnd;
+  /**
+   * A call the chat page runs that failed while its arguments were checked,
+   * before it was decided: there is no decision for this call id.
+   */
+  undecided?: true;
   durMs?: number;
   outBytes?: number;
   /**
@@ -194,6 +205,8 @@ export interface OutcomeEvent extends AuditEnvelope {
   outHash?: string;
   /** Normalised first error line, masked; what the stuck signals compare */
   errSig?: string;
+  /** The kind of failure, from a fixed list (clientOutcome.ts) */
+  errType?: AuditErrorType;
   /** Files the call changed, with a hash of the content after (for edit-revert) */
   changed?: { path: string; hash: string }[];
   read?: string[];
@@ -486,22 +499,43 @@ export interface OutcomeInput {
   exit?: number;
   signal?: string;
   timedOut?: true;
+  cancelled?: true;
+  subagent?: AuditSubagentEnd;
+  undecided?: true;
   durMs?: number;
   outBytes?: number;
   /** The call's output. It is hashed after masking and never stored. */
   output?: string;
   /** The first error line of the output. It is normalised and masked here. */
   error?: string;
+  errType?: AuditErrorType;
   changed?: { path: string; hash: string }[];
   read?: string[];
   agent?: AuditAgent;
 }
 
-/** Digits, hex runs and paths-with-ids vary run to run; the signature should not. */
+/** Most error text read for a signature, which keeps 200 characters of it */
+const MAX_ERROR_READ_CHARS = 16_000;
+const TERMINAL_COLOR = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+/** Control and direction-changing characters: a terminal would act on them */
+const CONTROL_CHARS =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+/**
+ * Digits, hex runs and paths-with-ids vary run to run; the signature should
+ * not. The text is masked first, over several lines: a key whose digits were
+ * replaced no longer looks like a key, and a private key spans lines.
+ */
 export function errorSignature(error: string): string {
+  const text = error.trimStart();
+  const cut = text.length > MAX_ERROR_READ_CHARS;
+  const plain = text
+    .slice(0, MAX_ERROR_READ_CHARS)
+    .replace(TERMINAL_COLOR, "")
+    .replace(CONTROL_CHARS, " ")
+    .replace(/\r(?!\n)/g, " ");
   const first =
-    error
-      .split(/\r?\n/)
+    maskText(plain, { open: cut })
+      .text.split(/\r?\n/)
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";
   const normal = first

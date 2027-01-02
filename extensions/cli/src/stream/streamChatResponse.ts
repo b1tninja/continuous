@@ -23,9 +23,15 @@ import type { ChatCompletionFunctionTool } from "openai/resources.mjs";
 import { runStoppedAfter, runStoppedBefore } from "../budget/runLimits.js";
 import { requestInputTokens } from "../compaction.js";
 import { noteLastRequestPrefix } from "../compactionCliPlan.js";
+import {
+  noteContextUsage,
+  type RequestOrigin,
+  sentRequestOf,
+} from "../contextView/lastRequest.js";
 import { prepareRequestEnvironment } from "../environmentContext.js";
 import {
   endItemRunOverBudget,
+  stopLoopItemAfterReply,
   stopLoopItemOverBudget,
 } from "../loop/loopBudget.js";
 import {
@@ -283,6 +289,8 @@ interface ProcessStreamingResponseOptions {
    * newest summary, so counting rN on that slice would name the wrong result.
    */
   idHistory?: ChatHistoryItem[];
+  /** Set by runTurn for the context view (contextView/lastRequest.ts). */
+  origin?: RequestOrigin;
 }
 
 /** Bedrock's request ID or the provider's response ID, from the first chunk that has one. */
@@ -610,6 +618,7 @@ export async function processStreamingResponse(
     taskListBlock,
     turnTail,
     isCompacting,
+    request: sentRequestOf(options, chatHistory, fit.removed),
   });
   // A new request to the model starts a new turn for the decision timer's budget
   resetTurnBudget();
@@ -873,7 +882,7 @@ export interface StreamChatResponseOptions {
    * session. A loop worker uses it to report usage to the parent before the
    * next request, so the budget can stop the wave during the item.
    */
-  onRequest?: () => void;
+  onRequest?: (toolCalls: readonly { name: string }[]) => void;
   /**
    * The web content store's session for this run's tool calls: a subagent's
    * run passes its own (`subagentStoreId`). Default: the current session's.
@@ -1093,6 +1102,7 @@ async function runTurn(
       // text (core/tools/readDedupWindow.ts)
       chatHistory: expandOrphanedReadNotes(sent.history),
       idHistory: chatHistory,
+      origin: { main: mainRequest, sessionId: webSessionId },
       userTurnBase: sent.userTurnBase,
       model,
       llmApi,
@@ -1141,8 +1151,11 @@ async function runTurn(
       stopDetail,
     } = response;
 
-    options.onRequest?.();
-    if (mainRequest && !isCompacting) noteHeldToolsUsage(model, usage);
+    options.onRequest?.(toolCalls);
+    if (mainRequest && !isCompacting) {
+      noteHeldToolsUsage(model, usage);
+      noteContextUsage(usage);
+    }
 
     // The reply's whole reasoning, once: after the request's usage and
     // before the reply's message is reported
@@ -1153,8 +1166,8 @@ async function runTurn(
     }
 
     // The request that crossed the budget is counted above. Stop before its
-    // tools, and before another request.
-    if (stopLoopItemOverBudget()) {
+    // tools, and before another request. Only a lone FinishItem still runs.
+    if (stopLoopItemAfterReply(toolCalls)) {
       break;
     }
 

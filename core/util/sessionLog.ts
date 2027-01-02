@@ -64,6 +64,7 @@ import {
   type ItemSummary,
 } from "./sessionRange.js";
 import { slimItem } from "./slimHistory.js";
+import { withoutSavedStubMark } from "./unloadedHistory.js";
 
 /** True when a save asked for the whole session instead of applying a delta. */
 export function saveNeedsFull(result: SessionSaveResult): boolean {
@@ -393,8 +394,41 @@ function headerLine(sessionId: string): string {
  */
 function itemHash(item: unknown): string {
   return createHash("sha1")
-    .update(JSON.stringify(slimItem(item as ChatHistoryItem)))
+    .update(
+      JSON.stringify(slimItem(withoutSavedStubMark(item as ChatHistoryItem))),
+    )
     .digest("hex");
+}
+
+/** The hash the writer compares items by. */
+export const sessionItemHash = itemHash;
+
+/**
+ * Items of a whole save that the client left on disk (unloadedHistory.ts):
+ * compared by hash, and read only when one has to be written.
+ */
+export interface KeptItems {
+  /** The hash of the item kept at `index`; undefined for an ordinary item. */
+  hashAt(index: number): string | undefined;
+  /** The kept item itself. Throws when it cannot be read. */
+  itemAt(index: number): ChatHistoryItem;
+}
+
+function withKeptItems(session: Session, kept: KeptItems | undefined) {
+  if (!kept) return session;
+  return {
+    ...session,
+    history: session.history.map((item, i) =>
+      kept.hashAt(i) === undefined ? item : kept.itemAt(i),
+    ),
+  };
+}
+
+/** The last guard: a stub for an item left on disk is never written. */
+function refuseStub(item: unknown): void {
+  if ((item as ChatHistoryItem | undefined)?.historyUnloaded) {
+    throw new Error("An item that was not loaded cannot be saved.");
+  }
 }
 
 function roleOf(item: unknown): string {
@@ -560,6 +594,7 @@ interface Theirs {
   hashes: (string | undefined)[];
   roles: string[];
   itemBytes: number[];
+  summaries: (ItemSummary | undefined)[];
   /** Decoded field values as JSON. */
   meta: Map<string, string>;
   metaBytes: Map<string, number>;
@@ -687,11 +722,30 @@ export class SessionLogWriter {
     return !!s && !s.dropped && !s.jsonFallback;
   }
 
-  /** The revision a later `saveDelta` can continue from, if this process holds the log. */
-  currentRev(sessionId: string): string | undefined {
-    const s = this.states.get(this.resolve(sessionId));
-    if (!s || s.dropped || s.jsonFallback) return undefined;
+  /**
+   * The revision a delta built on `history`, just read from `sessionId`'s
+   * file, can continue from. Undefined unless this process's state for that
+   * same file holds exactly those items and expects the client to have them.
+   */
+  revOfRead(
+    sessionId: string,
+    history: readonly unknown[],
+  ): string | undefined {
+    if (this.redirects.has(sessionId)) return undefined;
+    const s = this.states.get(sessionId);
+    if (!s || s.dropped || s.jsonFallback || s.verify) return undefined;
+    if (s.itemHashes.length !== history.length) return undefined;
+    for (let i = 0; i < history.length; i++) {
+      if (s.itemHashes[i] !== itemHash(history[i])) return undefined;
+    }
     return s.rev;
+  }
+
+  /** Hashes of the items this process holds for `sessionId` itself. */
+  heldHashes(sessionId: string): readonly (string | undefined)[] | undefined {
+    const s = this.states.get(sessionId);
+    if (!s || s.dropped || s.jsonFallback) return undefined;
+    return s.itemHashes;
   }
 
   /** True when a delta can be applied to `sessionId` at `rev`. */
@@ -792,8 +846,19 @@ export class SessionLogWriter {
    * replaced. When the file has turns the client does not have, the client's
    * version is saved as a copy (see the class comment).
    */
-  saveFull(session: Session): SessionSaveResult {
-    const hashes = session.history.map(itemHash);
+  saveFull(session: Session, kept?: KeptItems): SessionSaveResult {
+    const hashes = session.history.map((item, i) => {
+      const hash = kept?.hashAt(i);
+      if (hash !== undefined) return hash;
+      refuseStub(item);
+      return itemHash(item);
+    });
+    if (kept && !this.holdsKept(session, hashes, kept)) {
+      // Read before anything changes: a kept item that cannot be read
+      // refuses the whole save
+      session = withKeptItems(session, kept);
+      kept = undefined;
+    }
     const to = this.redirects.get(session.sessionId);
     if (to) {
       const copy = this.states.get(to);
@@ -811,7 +876,7 @@ export class SessionLogWriter {
       return { rev: null };
     }
     if (!s) {
-      s = this.snapshotFromSession(session, hashes);
+      s = this.snapshotFromSession(withKeptItems(session, kept), hashes);
       return { rev: s.rev };
     }
     const ctx = this.encodeContext(s);
@@ -825,7 +890,9 @@ export class SessionLogWriter {
         this.afterQueue(s);
         return { rev: null };
       }
-      return { rev: this.forkFromClient(s, session, hashes).rev };
+      return {
+        rev: this.forkFromClient(s, withKeptItems(session, kept), hashes).rev,
+      };
     }
     s.verify = false;
     const oldLen = s.itemHashes.length;
@@ -833,12 +900,44 @@ export class SessionLogWriter {
     if (newLen < oldLen) this.queueTrunc(s, newLen);
     for (let i = 0; i < newLen; i++) {
       if (i < oldLen && hashes[i] === s.itemHashes[i]) continue;
-      this.queueItem(s, i, session.history[i], hashes[i], ctx);
+      const item =
+        kept?.hashAt(i) === undefined ? session.history[i] : kept.itemAt(i);
+      this.queueItem(s, i, item, hashes[i], ctx);
     }
     this.queueMeta(s, metaOf(session), true, ctx, true);
     s.rev = nextRev();
     this.afterQueue(s);
     return { rev: s.rev };
+  }
+
+  /**
+   * True when a whole save with kept items writes none of them: the state
+   * it goes to holds each at its index, and no copy of the session is made.
+   */
+  private holdsKept(
+    session: Session,
+    hashes: (string | undefined)[],
+    kept: KeptItems,
+  ): boolean {
+    const to = this.redirects.get(session.sessionId);
+    const copy = to ? this.states.get(to) : undefined;
+    const s =
+      copy && !copy.dropped && isPrefix(copy.itemHashes, hashes)
+        ? copy
+        : this.states.get(session.sessionId);
+    if (!s || s.dropped || s.jsonFallback) return false;
+    if (
+      s.verify &&
+      !isPrefix(s.itemHashes, hashes) &&
+      !isPrefix(hashes, s.itemHashes)
+    ) {
+      return false;
+    }
+    for (let i = 0; i < hashes.length; i++) {
+      const hash = kept.hashAt(i);
+      if (hash !== undefined && s.itemHashes[i] !== hash) return false;
+    }
+    return true;
   }
 
   /** Applies a delta; answers needFull when it cannot be applied here. */
@@ -853,21 +952,17 @@ export class SessionLogWriter {
     for (let i = oldLen; i < delta.length; i++) {
       if (!given.has(i)) return { rev: null, needFull: true };
     }
-    for (const index of given.keys()) {
+    for (const [index, item] of given) {
       if (!Number.isInteger(index) || index < 0 || index >= delta.length) {
         return { rev: null, needFull: true };
       }
+      // A stub for an item left on disk: only a whole save can place it
+      if (item?.historyUnloaded) return { rev: null, needFull: true };
     }
     const ctx = this.encodeContext(s);
     if (delta.length < oldLen) this.queueTrunc(s, delta.length);
     for (const index of [...given.keys()].sort((a, b) => a - b)) {
       const item = given.get(index);
-      // A stub is a turn the chat has not loaded: leave the disk item alone
-      if (
-        (item as { historyUnloaded?: boolean } | undefined)?.historyUnloaded
-      ) {
-        continue;
-      }
       this.queueItem(s, index, item, itemHash(item), ctx);
     }
     const meta = new Map<string, unknown>();
@@ -1085,20 +1180,6 @@ export class SessionLogWriter {
     };
   }
 
-  /** Summaries of the file as it is now, without decoding every item. */
-  private refreshSummariesFromDisk(s: LogState): void {
-    try {
-      const replay = replaySessionLog(fs.readFileSync(s.file, "utf8"));
-      if ("reason" in replay) return;
-      const read = blobReader(s.blobDir);
-      s.itemSummaries = replay.items.map((item) =>
-        summaryOfEncodedItem(item, read),
-      );
-    } catch {
-      // the next save cheap-scans if these are stale
-    }
-  }
-
   private hasPending(s: LogState): boolean {
     return (
       s.pendingOps.size > 0 ||
@@ -1135,6 +1216,7 @@ export class SessionLogWriter {
     clientMeta?: Map<string, string>,
   ): LogState {
     const id = session.sessionId;
+    session.history.forEach(refuseStub);
     if (this.states.has(id)) this.drop(id);
     const s = this.newState(id);
     if (session.forkedFrom?.sessionId) {
@@ -1242,6 +1324,7 @@ export class SessionLogWriter {
     hash: string,
     ctx: EncodeContext,
   ): void {
+    refuseStub(item);
     const l = line({ t: "item", i, v: encodeItem(item, ctx) });
     const bytes = Buffer.byteLength(l, "utf8");
     s.pendingOps.delete(`i:${i}`);
@@ -1536,7 +1619,8 @@ export class SessionLogWriter {
       const hashes = [...s.baseHashes];
       const roles = [...s.roles];
       const itemBytes = [...s.itemBytes];
-      roles.length = itemBytes.length = hashes.length;
+      const summaries = [...s.itemSummaries];
+      roles.length = itemBytes.length = summaries.length = hashes.length;
       const meta = new Map(s.baseMeta);
       const metaBytes = new Map(s.metaBytes);
       const tail = readRangeSync(file, disk.size, st.size).toString("utf8");
@@ -1562,9 +1646,14 @@ export class SessionLogWriter {
           hashes[rec.i] = itemHash(decoded);
           roles[rec.i] = roleOf(decoded);
           itemBytes[rec.i] = bytes;
+          summaries[rec.i] = summaryOfDecodedItem(decoded);
         } else if (rec?.t === "trunc") {
           if (Number.isInteger(rec.n) && rec.n >= 0 && rec.n < hashes.length) {
-            hashes.length = roles.length = itemBytes.length = rec.n;
+            hashes.length =
+              roles.length =
+              itemBytes.length =
+              summaries.length =
+                rec.n;
           }
         } else if (rec?.t === "meta" && typeof rec.k === "string") {
           if (rec.d) {
@@ -1580,6 +1669,7 @@ export class SessionLogWriter {
         hashes,
         roles,
         itemBytes,
+        summaries,
         meta,
         metaBytes,
         baseItems: () => {
@@ -1602,6 +1692,7 @@ export class SessionLogWriter {
       hashes,
       roles: decoded.map(roleOf),
       itemBytes: [...r.itemBytes],
+      summaries: summariesOfDecodedItems(decoded),
       meta,
       metaBytes: new Map(r.metaBytes),
       baseItems: () => {
@@ -1651,7 +1742,7 @@ export class SessionLogWriter {
     s.itemHashes = [...theirs.hashes];
     s.roles = [...theirs.roles];
     s.itemBytes = [...theirs.itemBytes];
-    this.refreshSummariesFromDisk(s);
+    s.itemSummaries = [...theirs.summaries];
     s.disk = markOf(st);
     s.baseHashes = theirs.hashes;
     s.baseMeta = theirs.meta;

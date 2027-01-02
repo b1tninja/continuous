@@ -87,6 +87,13 @@ const REASONING_REPLAY: Record<string, "details" | "content"> = {
   deepseek: "content",
 };
 
+/** How a provider's requests carry earlier reasoning, if at all. */
+export function reasoningReplayOf(
+  provider: string,
+): "details" | "content" | undefined {
+  return REASONING_REPLAY[provider];
+}
+
 /**
  * Providers whose adapter turns `reasoning_effort` into the provider's own
  * reasoning switch (packages/openai-adapters/src/apis/reasoningSwitch.ts).

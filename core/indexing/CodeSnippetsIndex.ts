@@ -16,6 +16,7 @@ import {
 } from "./types";
 
 import type {
+  BranchAndDir,
   ChunkWithoutID,
   ContextItem,
   ContextSubmenuItem,
@@ -29,6 +30,9 @@ import {
   getLastNUriRelativePathParts,
   getUriPathBasename,
 } from "../util/uri";
+import { ensureSecondaryIndex } from "./secondaryIndexes";
+import { storeSnippet, untagSnippets } from "./snippetStore";
+import { snippetTagFilter } from "./snippetTagFilter";
 import { sqliteLikeClauses, sqliteLikePrefixPattern } from "./sqliteLike";
 import { tagToString } from "./utils";
 
@@ -217,6 +221,8 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
   ): AsyncGenerator<IndexingProgressUpdate, any, unknown> {
     const db = await SqliteDb.get();
     await CodeSnippetsCodebaseIndex._createTables(db);
+    await ensureSecondaryIndex(db, "code_snippets");
+    await ensureSecondaryIndex(db, "code_snippets_tags");
     const tagString = tagToString(tag);
 
     // Compute
@@ -234,23 +240,7 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
 
       // Add snippets to sqlite
       for (const snippet of snippets) {
-        const { lastID } = await db.run(
-          "REPLACE INTO code_snippets (path, cacheKey, content, title, signature, startLine, endLine) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          [
-            compute.path,
-            compute.cacheKey,
-            snippet.content,
-            snippet.title,
-            snippet.signature,
-            snippet.startLine,
-            snippet.endLine,
-          ],
-        );
-
-        await db.run(
-          "REPLACE INTO code_snippets_tags (snippetId, tag) VALUES (?, ?)",
-          [lastID, tagString],
-        );
+        await storeSnippet(db, compute, snippet, tagString);
       }
 
       yield {
@@ -297,22 +287,7 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
       }
 
       for (const snippet of snippets) {
-        const { lastID } = await db.run(
-          "REPLACE INTO code_snippets (path, cacheKey, content, title, signature, startLine, endLine) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          [
-            addTag.path,
-            addTag.cacheKey,
-            snippet.content,
-            snippet.title,
-            snippet.signature,
-            snippet.startLine,
-            snippet.endLine,
-          ],
-        );
-        await db.run(
-          "REPLACE INTO code_snippets_tags (snippetId, tag) VALUES (?, ?)",
-          [lastID, tagString],
-        );
+        await storeSnippet(db, addTag, snippet, tagString);
       }
 
       await markComplete([results.addTag[i]], IndexResultType.AddTag);
@@ -321,29 +296,7 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
     // Remove tag
     for (let i = 0; i < results.removeTag.length; i++) {
       const removeTag = results.removeTag[i];
-
-      let snippets = await db.get(
-        `SELECT id FROM code_snippets
-            WHERE cacheKey = ? AND path = ?`,
-        [removeTag.cacheKey, removeTag.path],
-      );
-
-      if (snippets) {
-        if (!Array.isArray(snippets)) {
-          snippets = [snippets];
-        }
-
-        const snippetIds = snippets.map((row: any) => row.id).join(",");
-
-        await db.run(
-          `
-          DELETE FROM code_snippets_tags
-          WHERE tag = ?
-            AND snippetId IN (${snippetIds})
-        `,
-          [tagString],
-        );
-      }
+      await untagSnippets(db, removeTag, tagString);
 
       await markComplete([results.removeTag[i]], IndexResultType.RemoveTag);
     }
@@ -373,13 +326,15 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
     const db = await SqliteDb.get();
     await CodeSnippetsCodebaseIndex._createTables(db);
     try {
+      // Grouped: older databases can hold the same snippet more than once
+      const filter = snippetTagFilter([tag], tag.artifactId);
       const rows = await db.all(
-        `SELECT cs.id, cs.path, cs.title
-        FROM code_snippets cs
-        JOIN code_snippets_tags cst ON cs.id = cst.snippetId
-        WHERE cst.tag = ?;
-        `,
-        [tagToString(tag)],
+        `SELECT MIN(id) AS id, path, title
+        FROM code_snippets
+        WHERE ${filter.sql}
+        GROUP BY path, cacheKey, content, title, startLine, endLine
+        ORDER BY 1`,
+        filter.params,
       );
 
       return rows.map((row) => ({
@@ -399,6 +354,7 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
     uriBatchSize: number = 100,
     snippetOffset: number = 0,
     snippetBatchSize: number = 100,
+    tags?: BranchAndDir[],
   ): Promise<{
     groupedByUri: { [path: string]: string[] };
     hasMoreSnippets: boolean;
@@ -412,16 +368,26 @@ export class CodeSnippetsCodebaseIndex implements CodebaseIndex {
 
     const likePatterns = uriBatch.map(sqliteLikePrefixPattern);
 
+    if (likePatterns.length === 0) {
+      return { groupedByUri: {}, hasMoreUris: false, hasMoreSnippets: false };
+    }
+
+    const tagFilter = tags
+      ? snippetTagFilter(tags, CodeSnippetsCodebaseIndex.artifactId)
+      : { sql: "1", params: [] };
+
     const query = `
     SELECT DISTINCT path, signature
     FROM code_snippets
-    WHERE ${sqliteLikeClauses("path", likePatterns.length)}
+    WHERE (${sqliteLikeClauses("path", likePatterns.length)})
+      AND ${tagFilter.sql}
     ORDER BY path, signature
     LIMIT ? OFFSET ?
   `;
 
     const rows = await db.all(query, [
       ...likePatterns,
+      ...tagFilter.params,
       snippetBatchSize,
       snippetOffset,
     ]);

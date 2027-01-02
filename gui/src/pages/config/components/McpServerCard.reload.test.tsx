@@ -54,13 +54,13 @@ describe("McpServerCard: Reload while reconnecting", () => {
   it("is offered while the next try waits, and starts it", async () => {
     const request = await openMenu(reconnecting(Date.now() + 20_000));
     await act(async () => {
-      fireEvent.click(screen.getByRole("option", { name: "Reload" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reload" }));
     });
     expect(request).toHaveBeenCalledWith("mcp/reloadServer", { id: "docs" });
   });
 
   it("is not offered while a try is running", async () => {
     await openMenu(reconnecting(undefined));
-    expect(screen.queryByRole("option", { name: "Reload" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Reload" })).toBeNull();
   });
 });

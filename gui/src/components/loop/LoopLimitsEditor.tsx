@@ -15,24 +15,26 @@ import { useEffect, useState } from "react";
 import { useAppDispatch } from "../../redux/hooks";
 import { setLoopBudgetThunk } from "../../redux/thunks/loop";
 import { setLimitPolicyThunk } from "../../redux/thunks/loopBudget";
+import { capChangeOf, capDraftOf, LoopCapFields } from "./LoopCapFields";
 
 const BUTTON =
   "shrink-0 cursor-pointer rounded border border-solid border-border bg-transparent px-2 py-1 text-xs text-foreground hover:bg-input";
 const FIELD =
   "w-20 rounded border border-solid border-border bg-input px-1 py-1 text-xs text-foreground";
 
-/** The limits as the editor's fields: rounds, tokens, minutes (0: no limit). */
+/** The limits as the editor's fields (0: no limit). */
 function draftOf(loop: LoopState) {
   return {
     rounds: String(loop.budget.maxRounds),
     tokens: String(loop.budget.maxTokens),
     minutes: String(Math.round(loop.budget.maxWallMs / 60000)),
+    ...capDraftOf(loop.budget),
   };
 }
 
 /**
- * How often to re-plan and the loop's limits: rounds, tokens, minutes, and
- * what happens when a to-do uses up its own budget. Every bound is core's
+ * How often to re-plan and the loop's limits: rounds, tokens, minutes, cost,
+ * requests, and what happens when a to-do uses up its own budget. Every bound is core's
  * (setLoopBudget); a refusal shows under the fields.
  */
 export function LoopLimitsEditor({
@@ -48,8 +50,11 @@ export function LoopLimitsEditor({
   const [draft, setDraft] = useState(() => draftOf(loop));
   // The limits are out of sight until asked for
   const [budgetOpen, setBudgetOpen] = useState(false);
-  const { maxRounds, maxTokens, maxWallMs } = loop.budget;
-  useEffect(() => setDraft(draftOf(loop)), [maxRounds, maxTokens, maxWallMs]);
+  const { maxRounds, maxTokens, maxWallMs, maxCostUsd, maxTurns } = loop.budget;
+  useEffect(
+    () => setDraft(draftOf(loop)),
+    [maxRounds, maxTokens, maxWallMs, maxCostUsd, maxTurns],
+  );
 
   const report = (result: { ok: boolean; error?: string }) =>
     setError(result.ok ? undefined : result.error);
@@ -140,6 +145,12 @@ export function LoopLimitsEditor({
               />
             </label>
           ))}
+          <LoopCapFields
+            loop={loop}
+            draft={draft}
+            onChange={(change) => setDraft({ ...draft, ...change })}
+            fieldClass={FIELD}
+          />
           <label
             className="flex shrink-0 items-center gap-0.5 py-1"
             title="When a to-do uses up its own budget: Suggest asks you, Force stops it, Review has its work reviewed and extends it once if it is progressing"
@@ -173,6 +184,7 @@ export function LoopLimitsEditor({
                   maxRounds: Number(draft.rounds),
                   maxTokens: Number(draft.tokens),
                   maxWallMs: Math.round(Number(draft.minutes) * 60000),
+                  ...capChangeOf(loop.budget, draft),
                 }),
               ).unwrap();
               report(result);

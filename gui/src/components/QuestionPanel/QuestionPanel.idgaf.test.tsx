@@ -7,6 +7,7 @@ import { MockIdeMessenger } from "../../context/MockIdeMessenger";
 import { newSession } from "../../redux/slices/sessionSlice";
 import { setPolicyLevel } from "../../redux/slices/uiSlice";
 import { setupStore } from "../../redux/store";
+import { takeEarlyAutoAnswers } from "../../util/planDecisions";
 import { renderWithProviders } from "../../util/test/render";
 import { QuestionPanel } from "./QuestionPanel";
 
@@ -130,7 +131,14 @@ describe("plan decisions in the Questions panel", () => {
       expect.objectContaining({
         answer: "exponential",
         source: "Questions: Delegate",
+        basis: "recommended",
       }),
     ]);
+    // Kept for the record of a loop that starts on this plan
+    const kept = await takeEarlyAutoAnswers(
+      { readFile: async (uri: string) => files[uri] },
+      PLAN_URI,
+    );
+    expect(kept?.answers[0].basis).toBe("recommended");
   });
 });

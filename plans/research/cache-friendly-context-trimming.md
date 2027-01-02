@@ -428,6 +428,16 @@ C101 and C102 alone remove the drip and give back about 97k tokens of window. Th
 
 Section 6.2 sent the summary request as the live prompt plus one user turn, so it read nothing again. The owner's saved sessions showed what that cost in quality: `chat()` joined the model's reasoning into the summary, most summaries in the older sessions began with thousands of characters of planning and many ended mid-sentence at the chat's reply limit, and the prompt told each later summary to remove "outdated details", so identifiers from a first summary were gone a few summaries later. The summary request is now the chat's system message and tools (still read from the cache), then the span since the newest summary, deduplicated (`core/util/compactionDedup.ts`), as a transcript with a prompt that asks for every topic in fixed sections and carries the previous summary forward (`core/util/compactionSummarizer.ts`). A span too large for one request is summarised in parts and merged; the request is sized under the force threshold, so the block drop never cuts it. The price is one read of the deduplicated span, about 2 minutes for 600k tokens at Strata's 4,900 tokens/s, where 6.2's request read about nothing; and on a single-slot server the side request can displace the live conversation's cache, so if the prepared summary is not applied the next turn may re-read the conversation (not measured).
 
+### 10.4 Change, 2027-01-02: a summary holds while its span holds
+
+Since 2.86 a tool round could plan from the unscaled estimate and then check the finished summary against the scaled plan, so every summary on that path was discarded as "the conversation changed while the summary was made". 2.94.0 changes the rows below. Research: [`compaction-sota-2027-01-01.md`](./compaction-sota-2027-01-01.md).
+
+- **C117**, built: staleness is decided by the summarised span, a summary in flight is reused, a failure is retried once, the room freed is checked and repeated refills pause the loop (`gui/src/redux/thunks/compactionRun.ts`, `compactionFlights.ts`, `compactionRecovery.ts`, `core/util/compactionSpan.ts`, `core/util/compactionFallback.ts`).
+- **C105**, built: a prepared summary survives while its span is unchanged, is awaited when compaction is due, and background attempts stop after two failures (`gui/src/redux/thunks/prepareCompaction.ts`, `gui/src/util/manualCompactionSpan.ts`, `core/util/sharedSummaries.ts`). A changed window or model no longer discards it, unlike C103's plan.
+- **C108**, built: the notice after a blocked compaction names the cause and offers recovery, and Continue anyway holds until the next compaction (`gui/src/util/compactionBlocked.ts`, `CompactionRecoveryActions.tsx`, `compactionHold.ts`).
+- **C112**, built in part: the person can clear old tool results in one batch (`gui/src/util/clearOldToolResults.ts`). Not built: automatic batched ageing and Anthropic `clear_tool_uses`.
+- **C114**, not built. Cloud models still use only a ready summary in a loop, which since 2.90 stops the loop at the force line. Recommended: build C114, then compact automatically there too.
+
 ## 11. Sources
 
 - **Live server:** Strata 0.1.54 at `http://127.0.0.1:8086`: `/v1/models`, `/props`, `/metrics`, `/slots`, `/status` (GET, 2026-11-15).

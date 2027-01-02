@@ -114,5 +114,8 @@ export const useAutoScroll = (
     };
   }, [ref, history.length, userHasScrolled]);
 
-  return { paused: userHasScrolled, scrollToLatest };
+  // The view is about to be moved to an earlier message
+  const pauseAutoScroll = useCallback(() => setUserHasScrolled(true), []);
+
+  return { paused: userHasScrolled, scrollToLatest, pauseAutoScroll };
 };

@@ -326,6 +326,7 @@ describe("Loop mode's driver in the CLI", () => {
       kind: "question",
       by: "system",
       text: "Auto-answered: Which store? -> postgres",
+      basis: "recommended",
     });
     const file = fs.readdirSync(path.join(cwd, ".continuous", "plans"))[0];
     expect(
