@@ -39,12 +39,12 @@
         }
       },
       "agent": {
-        "tokens": 3097,
+        "tokens": 3142,
         "ceiling": 3250,
         "tools": {
           "read_file": 86,
           "create_new_file": 284,
-          "run_terminal_command": 505,
+          "run_terminal_command": 550,
           "read_command_output": 280,
           "stop_command": 97,
           "file_glob_search": 92,
@@ -60,12 +60,12 @@
         }
       },
       "agent + task list": {
-        "tokens": 3552,
+        "tokens": 3597,
         "ceiling": 3750,
         "tools": {
           "read_file": 86,
           "create_new_file": 284,
-          "run_terminal_command": 505,
+          "run_terminal_command": 550,
           "read_command_output": 280,
           "stop_command": 97,
           "file_glob_search": 92,
@@ -82,12 +82,12 @@
         }
       },
       "loop item": {
-        "tokens": 4424,
+        "tokens": 4469,
         "ceiling": 4500,
         "tools": {
           "read_file": 86,
           "create_new_file": 284,
-          "run_terminal_command": 505,
+          "run_terminal_command": 550,
           "read_command_output": 280,
           "stop_command": 97,
           "file_glob_search": 92,
