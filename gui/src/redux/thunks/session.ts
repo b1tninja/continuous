@@ -48,11 +48,15 @@ export async function getSession(
   ideMessenger: IIdeMessenger,
   id: string,
 ): Promise<Session> {
-  const opened = await ideMessenger.request("history/loadOpen", { id });
-  if (opened.status === "success" && opened.content?.session) {
-    const session = withoutCountdowns(opened.content.session);
-    seedSessionDelta(session, opened.content.rev);
-    return session;
+  try {
+    const opened = await ideMessenger.request("history/loadOpen", { id });
+    if (opened.status === "success" && opened.content?.session) {
+      const session = withoutCountdowns(opened.content.session);
+      seedSessionDelta(session, opened.content.rev);
+      return session;
+    }
+  } catch {
+    // A messenger that only knows history/load still opens the session
   }
   const result = await ideMessenger.request("history/load", { id });
   if (result.status === "error") {
