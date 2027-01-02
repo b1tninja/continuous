@@ -23,6 +23,7 @@ import {
   renameSession,
   trashSession,
 } from "../../redux/thunks/session";
+import { revealSearchHit } from "../../redux/thunks/revealHistory";
 import { isShareSessionSupported } from "../../util";
 import HeaderButtonWithToolTip from "../gui/HeaderButtonWithToolTip";
 import { ToolTip } from "../gui/Tooltip";
@@ -41,6 +42,7 @@ export function HistoryTableRow({
   onDelete,
   onArchive,
   match,
+  matchIndex,
 }: {
   sessionMetadata: BaseSessionMetadata;
   index: number;
@@ -52,6 +54,8 @@ export function HistoryTableRow({
   onArchive?: (session: BaseSessionMetadata, archive: boolean) => void;
   /** Text around a message that matched the search */
   match?: string;
+  /** Where that message is in the session's history */
+  matchIndex?: number;
 }) {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
@@ -134,6 +138,10 @@ export function HistoryTableRow({
         }),
       );
       if (outcome === "stayed") return;
+    }
+    if (matchIndex !== undefined) {
+      // A hit among messages left on disk: they load and the chat goes there
+      void dispatch(revealSearchHit(sessionMetadata.sessionId, matchIndex));
     }
     void navigate("/");
   };

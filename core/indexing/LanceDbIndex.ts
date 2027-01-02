@@ -15,6 +15,7 @@ import { getUriPathBasename } from "../util/uri";
 import { basicChunker } from "./chunk/basic.js";
 import { chunkDocument, shouldChunk } from "./chunk/chunk.js";
 import { DatabaseConnection, SqliteDb } from "./refreshIndex.js";
+import { ensureSecondaryIndex } from "./secondaryIndexes.js";
 import {
   CodebaseIndex,
   IndexResultType,
@@ -121,6 +122,8 @@ export class LanceDbIndex implements CodebaseIndex {
         () => resolve(undefined),
       );
     });
+
+    await ensureSecondaryIndex(db, "lance_db_cache");
   }
 
   private async computeRows(items: PathAndCacheKey[]): Promise<LanceDbRow[]> {

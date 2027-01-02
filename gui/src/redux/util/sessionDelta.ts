@@ -6,6 +6,7 @@ import type {
   TurnInterruption,
 } from "core";
 import { withoutPrompts } from "core/util/promptLogs";
+import { sameHandle } from "core/util/unloadedHistory";
 import type { IIdeMessenger } from "../../context/IdeMessenger";
 
 /**
@@ -59,14 +60,32 @@ export async function savesSettled(): Promise<void> {
   } while (seen !== queue);
 }
 
-/** After a partial open, the next save can be a delta against this revision. */
+/** Saves asked for and not settled. */
+let unsettled = 0;
+
+/** Core's fields: a whole save that leaves them out keeps them. */
+const CORE_FIELDS = ["status", "statusAt", "parent", "agent", "workspace"];
+
+/**
+ * A session opened in part is now the one in the store. Call it only once
+ * the load was applied. The next save can be a delta against `rev`; while
+ * another save is under way, the next save is whole.
+ */
 export function seedSessionDelta(session: Session, rev: string | null): void {
-  remember(session, rev, {});
+  if (!rev) return;
+  lastSaved.delete(session.sessionId);
+  if (unsettled > 0) return;
+  const base: Record<string, unknown> = { ...session };
+  // Left out, so the first delta does not remove them
+  for (const k of CORE_FIELDS) delete base[k];
+  remember(base as unknown as Session, rev, {});
+  coreHasLog = true;
 }
 
 /** For tests: forget what was saved. */
 export function resetSessionDeltaState(): void {
   lastSaved.clear();
+  unsettled = 0;
   coreHasLog = undefined;
   queue = Promise.resolve();
 }
@@ -118,7 +137,7 @@ function marked(
   item: ChatHistoryItem,
   checkpoint: TurnInterruption | undefined,
 ): ChatHistoryItem {
-  if (!checkpoint || item.interrupted) return item;
+  if (!checkpoint || item.interrupted || item.historyUnloaded) return item;
   return { ...item, interrupted: checkpoint };
 }
 
@@ -132,6 +151,16 @@ export function buildSessionDelta(
   const history = session.history;
   const lastIndex = history.length - 1;
   const items: SessionDelta["items"] = [];
+  // A delta leaves out what did not change. A stub that is not where the
+  // base had it would keep another item there: send the whole session
+  for (let index = 0; index < history.length; index++) {
+    const item = history[index];
+    if (!item.historyUnloaded) continue;
+    const was = last.items[index];
+    if (was !== item && !(was?.historyUnloaded && sameHandle(was, item))) {
+      return undefined;
+    }
+  }
   history.forEach((item, index) => {
     if (item.historyUnloaded) return;
     const isMarked = !!options.checkpoint && index === lastIndex;
@@ -278,6 +307,11 @@ export function saveSessionToCore(
     () => save(messenger, session, options),
     () => save(messenger, session, options),
   );
-  queue = run.catch(() => undefined);
+  unsettled++;
+  queue = run
+    .catch(() => undefined)
+    .then(() => {
+      unsettled = Math.max(0, unsettled - 1);
+    });
   return run;
 }

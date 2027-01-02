@@ -4,8 +4,12 @@ import type {
   MCPServerStatus,
 } from "../..";
 import {
-  HIDDEN_VALUE,
-  maskUrlForDisplay,
+  credentialsIn,
+  hiddenArgs,
+  shownArg,
+  shownUrl,
+} from "../../config/mcpWizard/credentialMask";
+import {
   QUERY_CREDENTIAL,
   secretLookingArgs,
 } from "../../config/mcpWizard/valueHints";
@@ -64,20 +68,17 @@ export function mcpStatusForWebview(status: MCPServerStatus): MCPServerStatus {
     if (out.cwd) out.cwd = maskCommandForDisplay(out.cwd);
     if (out.envFile) out.envFile = maskCommandForDisplay(out.envFile);
     if (out.args) {
-      const hidden = secretLookingArgs(out.args);
+      const args = out.args;
+      const hidden = hiddenArgs(args);
       if (hidden.length) {
         const at = new Set(hidden);
         out.maskedArgs = hidden;
-        out.args = out.args.map((a, i) => {
-          if (!at.has(i)) return a;
-          const shown = maskCommandForDisplay(a);
-          return shown === a ? HIDDEN_VALUE : shown;
-        });
+        out.args = args.map((a, i) => (at.has(i) ? shownArg(args, i) : a));
       }
     }
   }
   if ("url" in out && typeof out.url === "string") {
-    out.url = maskUrlForDisplay(out.url);
+    out.url = shownUrl(out.url);
   }
   const scrub = textScrubber(known);
   out.errors = (status.errors ?? []).map(scrub);
@@ -166,5 +167,11 @@ function knownValuesOf(status: MCPServerStatus) {
       }
     }
   }
+  values.push(
+    ...credentialsIn(
+      "args" in s && Array.isArray(s.args) ? s.args : [],
+      "url" in s && typeof s.url === "string" ? s.url : "",
+    ),
+  );
   return knownValueMatcher(values.filter((v) => typeof v === "string"));
 }

@@ -12,6 +12,8 @@ A line is read as a command only when `/` is its first character. If the word af
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
 | `/help`          | Show the keyboard shortcuts                                                                                     |
 | `/info`          | Show the version, the config file and model in use, the session's title and id, and its token usage and cost    |
+| `/context`       | Show what fills the context window, and the memory this session holds ([more](#context-window))                |
+| `/copy`          | Copy the last reply as Markdown, or one of its code blocks, with secrets masked ([more](#copy-a-reply))         |
 | `/btw <question>` | Ask a side question about this conversation ([more](#side-question))                                          |
 | `/clear`         | Clear the chat history                                                                                          |
 | `/compact`       | Summarise the older turns to free context; the recent turns are kept word for word ([more](#compaction))       |
@@ -29,6 +31,80 @@ The status line shows the model the next request goes to and its reasoning effor
 ## Side question
 
 Type `/btw` and the question, then Enter. The answer appears above the input; Esc dismisses it. It is not added to the history, and the next turn does not see it. The command works while the chat is idle and while the agent is working. A message typed while the agent works is queued; `/btw` is not. The running turn is left alone. The side request does not offer tools. Empty `/btw` says to type a question.
+
+## Context window
+
+```text
+/context          # the breakdown, then the memory section
+/context all      # every part of every category, and every tool
+/context memory   # the memory section only
+```
+
+```text
+Context: 48,210 of 200,000 tokens (24%) on claude-sonnet-5-5
+[#######.......................]
+Estimated split: the provider's count for the last request, shared out by size.
+
+  System prompt             1,420   <1%
+    Base prompt               610
+    Act mode instructions     520
+    Environment               290
+  Tool definitions         11,300    6%
+    MCP server github       8,900  42 tools, not called
+    File tools              1,500  5 tools, 14 calls
+    Terminal tools            900  2 tools, 3 calls
+  Tool results             35,490   18%
+    Read                   30,100
+    Search                  5,390
+  Free space              142,598   71%
+  Reserved for the reply    9,192    5%
+Automatic compaction starts at about 180,000 tokens; /compact runs it now.
+/context all lists every tool.
+
+Largest items:
+  Read result (turn 4)                  12,400
+  Tool definitions: MCP server github    8,900
+
+Same as the request before: 45,100 tokens. Changed: 2,300.
+  The provider read 45,000 tokens from its cache (95%) and wrote 2,400.
+Prompt cache: 12 requests, 88% of input read from the cache (352,000 of 400,000 tokens), 46,000 tokens written
+Prompt cache rebuilt once as expected (last: the conversation was compacted)
+```
+
+The categories are the ones the IDE's context meter shows. The breakdown describes the last request and the reply it got. Its total is the provider's count; how that total divides between categories is an estimate. Before the first request, and after a compaction, a rewind or a model switch, the whole breakdown is an estimate for the next request, and the line under the bar says so.
+
+- When the context is larger than the window, a line under the bar says by how much and names `/compact` and `/clear`.
+- Tool definitions are grouped: built-in tools by kind and MCP tools by server, each with how often its tools were called in this session. Tool calls and results are listed by tool. `/context detail` does the same as `/context all`.
+- **Largest items** lists up to five single messages, tool results, attachments or MCP servers' tool definitions.
+- **Same as the request before** is how much of the last request's beginning matched the one before it, which is the most a prompt cache can reuse. When something changed the beginning, the cause follows in brackets. The `Prompt cache` lines after it are the summary `/info` shows for this run: the share read from the cache, misses and expected rebuilds ([prompt caching](/customize/deep-dives/prompt-caching#session-summary)).
+- **Session usage** gives the session's input and output tokens and its cost, marked `estimate` when a downloaded price list was used and `not priced` when no price is known. When the session's loop has a [cost limit](/ide-extensions/agent/loop-mode#cost-and-request-limits), a line shows what is spent and what is left.
+
+The output holds names and counts only: no message text, tool arguments or file names. `continuous serve` returns the same figures in the `context` field of `GET /state`, and the cache summary in `promptCache` ([cn serve](/guides/cn-serve#what-fills-the-context-window)).
+
+The memory section counts the text of the whole session, including turns a compaction summarised, by kind, and names the largest item. Below it are this process's memory and the system's free memory. Past 50 MB it suggests starting a new session. These figures stay in the terminal.
+
+## Copy a reply
+
+```text
+/copy            # the last reply
+/copy 2          # the reply before it
+/copy code       # the last code block of the last reply
+/copy 2 code 1   # the first code block of the reply before it
+/copy --raw      # without masking, with a warning
+/copy --file     # save to a temporary file and skip the clipboard
+```
+
+`/copy` copies the Markdown source of a reply, so code fences, tables and links survive. Reasoning and tool calls are left out, and replies with no text are skipped. Secrets are masked as in [`/export`](/cli/export), and hidden characters such as zero-width spaces and text-direction controls are removed. The confirmation says how many of each. `code` copies the contents of one fenced code block without its fences; blocks are numbered from the top of the reply.
+
+The text goes to the first of these that works, and the confirmation names it:
+
+1. The system's clipboard tool: `pbcopy` on macOS, PowerShell on Windows and WSL, `wl-copy`, `xclip` or `xsel` on Linux. Over SSH only a forwarded X display is used.
+2. The terminal's clipboard sequence (OSC 52), for up to about 75 KB. Terminals do not confirm it and some ignore it; iTerm2 needs **Applications in terminal may access clipboard** turned on. Inside GNU screen the sequence is wrapped so that screen passes it on.
+3. A new file in the system's temporary folder, readable only by you on macOS and Linux.
+
+In tmux 3.2 or later, `tmux load-buffer -w` sends the text to the terminal attached to the session. This works with tmux's default `set-clipboard external` and needs the `Ms` capability (`tmux info | grep Ms:`). It also runs after a clipboard tool worked, because a tmux session can be attached from another machine. `set -s set-clipboard off` turns it off.
+
+What you copy can stay in your system's clipboard history and in tmux's paste buffers. It is not cleared automatically.
 
 ## Compaction
 
@@ -55,6 +131,7 @@ A session compacted by an earlier version, where the history was replaced by its
 | `/model`  | Switch between the chat models of the current config                            |
 | `/config` | Switch to another configuration                                                 |
 | `/mcp`    | List the MCP servers of the config; restart or stop one, or all of them         |
+| `/mcp log <server> [lines]` | Print the end of what a local MCP server wrote to its error output since it started: 40 lines, or up to 200 when you give a number, with secrets masked. With one local server the name can be left out. **Show log** on the server's page in `/mcp` shows the last 20. A restart clears the log; servers reached over the network have none |
 | `/mcp pending` | List the MCP tools that wait for your approval, with the description the model would read |
 | `/mcp approve <server> [tool...]` | Approve those tools (all of the server's when you name none). They are offered once the prompt cache goes cold, or at once after `/tools apply` |
 | `/init`   | Ask the agent to write an `AGENTS.md` file that describes this codebase         |

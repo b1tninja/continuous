@@ -12,6 +12,7 @@ import {
 import { logger } from "../util/logger.js";
 
 import { mcpDetailLines, mcpStateLine } from "./mcpDetailsText.js";
+import { mcpServerLogText } from "./mcpSlashCommand.js";
 import { defaultBoxStyles } from "./styles.js";
 
 // Utility function to get status icon and color based on server connection
@@ -63,6 +64,7 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [log, setLog] = useState<string | null>(null);
 
   const { services } = useServices<{ mcp: MCPServiceState }>([
     SERVICE_NAMES.MCP,
@@ -90,6 +92,7 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
       onCancel();
     }
     setMessage(null);
+    setLog(null);
   };
 
   // Main menu items (includes servers)
@@ -159,6 +162,12 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
     if (serverInfo.status === "connected") {
       items.push({ label: "⏹️  Stop server", value: "stop" });
     }
+    if ("command" in serverInfo.config) {
+      items.push({
+        label: log === null ? "📄 Show log" : "📄 Hide log",
+        value: "log",
+      });
+    }
 
     return items;
   };
@@ -171,6 +180,16 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
     if (!serverInfo) return null;
 
     const stateLine = mcpStateLine(serverInfo);
+    if (log !== null) {
+      return (
+        <Box flexDirection="column" marginBottom={1}>
+          <Text>{log}</Text>
+          <Text color="dim">
+            /mcp log {selectedServer} prints it in the chat
+          </Text>
+        </Box>
+      );
+    }
 
     return (
       <Box flexDirection="column">
@@ -321,6 +340,13 @@ export const MCPSelector: React.FC<MCPSelectorProps> = ({ onCancel }) => {
   };
 
   const handleServerAction = async (action: string) => {
+    if (action === "log" && selectedServer) {
+      setLog(
+        log === null ? mcpServerLogText(mcpService, selectedServer, 20) : null,
+      );
+      return;
+    }
+    setLog(null);
     try {
       switch (action) {
         case "restart":

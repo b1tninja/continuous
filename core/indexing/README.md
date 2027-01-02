@@ -18,7 +18,11 @@ The indexing process does the following:
 
 ## Existing `CodebaseIndex`es
 
-All indexes must be returned by `getIndexesToBuild` in [`CodebaseIndexer.ts`](./CodebaseIndexer.ts) if they are to be used.
+All indexes must be returned by `getIndexesToBuild` in [`CodebaseIndexer.ts`](./CodebaseIndexer.ts) if they are to be used. [`indexPlan.ts`](./indexPlan.ts) decides which ones and in what order:
+
+- An index is built only for a configured consumer: a context provider that declares `dependsOnIndexing` (`@codebase`, `@folder`, `@code`), `@repo-map` with signatures on, and the experimental `codebase` and `view_repo_map` tools. With none of these, or with `disableIndexing`, nothing is built.
+- Chunks, full text search and code snippets need no embed model. Embeddings are built only when an embed model is selected and a context provider declares them.
+- Indexes are built in dependency order, chunks before the full text search that reads them, and embeddings last.
 
 `CodeSnippetsCodebaseIndex`: uses tree-sitter queries to get a list of functions, classes, and other top-level code objects in each file
 `FullTextSearchCodebaseIndex`: creates a full-text search index using SQLite FTS5
@@ -27,4 +31,11 @@ All indexes must be returned by `getIndexesToBuild` in [`CodebaseIndexer.ts`](./
 
 ## Known problems
 
-- `FullTextSearchCodebaseIndex` doesn't differentiate between tags (branch, repo), so results may come from any branch/repo. LanceDB does this by creating separate tables for each tag (see `tableNameForTag`). The chunk index does this with a second table
+- Content is stored once per hash. When a file with identical content was already indexed at another path (a second worktree, or a copy in the same repository), `ChunkCodebaseIndex` tags the existing chunks, so results carry the first path and a `directory` filter does not find the copy.
+- `ChunkCodebaseIndex` deletes only the first chunk of a deleted file. The rest stay in `chunks` and `chunk_tags`.
+- `code_snippets_tags` is written but no longer read. Older versions left it wrong after branch switches, so `@code` and repo map signatures both read branch membership from `tag_catalog` (`snippetTagFilter.ts`). Snippets written without going through `getComputeDeleteAddRemove` are therefore not found.
+- Full text search used to run before chunking when `@codebase` or `@folder` came first. Files recorded as indexed that way have no full text rows until they change or the index is rebuilt.
+- Each vector is stored twice, as JSON in `lance_db_cache` and in LanceDB.
+- In VS Code, only saves, creations and deletions made through the editor reach the index between full refreshes. Changes made by other programs, such as `git pull`, wait for the next full refresh. Edits that arrive while indexing is paused or busy are queued in memory (`pausedEdits.ts`) and are lost if the window closes first; the refresh at the next start picks them up.
+- Full text search ORs every trigram of the query and keeps matches whose unweighted `bm25` is at most -2.5. On a repository of a few thousand files that can admit more than half of all chunks for an ordinary question, and with a single indexed file it admits none.
+- `wasAnyOneIndexAdded` compares against the list it has just replaced, so it reports nothing. `handleConfigUpdate` starts indexing when the planned indexes change.

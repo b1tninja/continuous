@@ -9,6 +9,7 @@ import {
 } from "core/util/environmentTurn";
 import { renderChatMessage } from "core/util/messageContent";
 import { LEAKED_CALL_NUDGE } from "core/util/turnEnd";
+import { unloadedCalls } from "core/util/unloadedHistory";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 import { setSessionEnvironment } from "../slices/sessionSlice";
 import type { AppDispatch, RootState } from "../store";
@@ -104,6 +105,7 @@ export function sessionToolCallIds(
       if (call.id) ids.add(call.id);
     }
     for (const state of item.toolCallStates ?? []) ids.add(state.toolCallId);
+    for (const call of unloadedCalls(item)) ids.add(call.id);
   }
   return ids;
 }

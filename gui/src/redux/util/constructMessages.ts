@@ -45,7 +45,9 @@ import {
   renderContextItems,
   renderContextItemsWithStatus,
 } from "core/util/messageContent";
+import { unloadedCalls, unloadedInContext } from "core/util/unloadedHistory";
 import { toolCallStateToContextItems } from "../../pages/gui/ToolCallDiv/utils";
+import { HistoryNotLoadedError, unloadedRuleFiles } from "./unloadedContext";
 
 /** `{ metadata }` for a tool message built from a read note, else nothing. */
 function withReadNoteMetadata(output: ContextItem[] | undefined): {
@@ -288,6 +290,20 @@ function historyToMessages(
     msgs.push({ ...m, at: index + offset });
   for (const original of historyCopy) {
     index++;
+    if (original.historyUnloaded) {
+      // Left on disk before the summary: only the files its results named
+      // matter, for the rules they matched
+      if (!useSystemToolsFramework) {
+        for (const call of unloadedCalls(original)) {
+          if (!call.files?.length) continue;
+          push({
+            ctxItems: unloadedRuleFiles(call.files),
+            message: { role: "tool", content: "", toolCallId: call.id },
+          });
+        }
+      }
+      continue;
+    }
     const item = withoutIncompleteToolCalls(original);
     if (
       item.removedByUser?.turn ||
@@ -442,6 +458,8 @@ export function constructMessages(
   appliedRules: RuleMetadata[];
   appliedRuleIndex: number;
 } {
+  // Never a request with holes: the caller loads these items first
+  if (unloadedInContext(history)) throw new HistoryNotLoadedError();
   // The newest conversation summary: only the items after it are sent
   const summaryAt = summaryIndexOf(history);
   const summaryContent =

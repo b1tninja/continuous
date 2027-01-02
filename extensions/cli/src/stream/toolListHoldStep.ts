@@ -1,4 +1,5 @@
 import type { ModelConfig } from "@continuedev/config-yaml";
+import { relistStaleTools } from "core/context/mcp/mcpToolListAge.js";
 import type { ChatHistoryItem } from "core/index.js";
 import type { ChatCompletionFunctionTool } from "openai/resources.mjs";
 
@@ -37,6 +38,9 @@ export function holdRequestTools(args: {
   main: boolean;
   callbacks?: StreamCallbacks;
 }): { tools: ChatCompletionFunctionTool[]; thinkingCut?: number } {
+  // Stale MCP tool lists are read again beside the request; what changed is
+  // offered from a later one
+  void relistStaleTools();
   if (!args.main) return { tools: args.rawTools };
   const key = JSON.stringify([
     keyPart(() => services.toolPermissions?.getCurrentMode?.(), undefined),

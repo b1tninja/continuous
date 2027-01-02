@@ -45,12 +45,19 @@ function Outcome({ outcome }: { outcome: CallDetail["outcome"] }) {
       {outcome.timedOut && (
         <Field label="Time limit">The command hit its time limit</Field>
       )}
+      {outcome.cancelled && <Field label="Ended">Cancelled</Field>}
+      {outcome.subagent && (
+        <Field label="Subagent">
+          {`${outcome.subagent.status}, ${outcome.subagent.calls} tool ${outcome.subagent.calls === 1 ? "call" : "calls"}`}
+        </Field>
+      )}
       {outcome.durMs !== undefined && (
         <Field label="Took">{`${outcome.durMs} ms`}</Field>
       )}
       {outcome.outBytes !== undefined && (
         <Field label="Output">{`${outcome.outBytes} bytes (not stored)`}</Field>
       )}
+      {outcome.errType && <Field label="Error type">{outcome.errType}</Field>}
       {outcome.errSig && <Field label="First error">{outcome.errSig}</Field>}
       {outcome.changed?.length ? (
         <Field label="Changed">{outcome.changed.join(", ")}</Field>

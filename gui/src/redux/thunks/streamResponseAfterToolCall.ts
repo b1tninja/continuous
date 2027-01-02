@@ -25,9 +25,11 @@ import { findAllCurToolCalls, findToolCallById } from "../util";
 import { addUserInputToHistory } from "./addUserInputToHistory";
 import {
   compactAtToolRound,
+  compactionStoppedNotice,
   explainCompactionBlocked,
   toolRoundCompactionNeed,
 } from "./compactAtToolRound";
+import { addLoopCapNote, stopLoopBeforeRequest } from "./loopCaps";
 import { addItemBudgetNote } from "./loopHolds";
 import { checkpointSession } from "./session";
 import { streamNormalInput } from "./streamNormalInput";
@@ -127,6 +129,8 @@ export async function continueAfterTools({
       return;
     }
     if (turnSignal.aborted) return;
+    // Loop mode: a cost or request limit reached while the tools ran
+    if (stopLoopBeforeRequest(dispatch, getState)) return;
 
     // Steering: messages sent with "Send now" while the tools ran go in
     // here, after the tool results and before the next request, so the
@@ -153,6 +157,7 @@ export async function continueAfterTools({
     // last tool result, so it can wrap up
     if (lastCallId) {
       addItemBudgetNote(dispatch, getState, lastCallId);
+      addLoopCapNote(dispatch, getState, lastCallId);
     }
     // Past the force threshold the next request would drop the oldest
     // block: a summary is saved instead, with nobody asked (C117)
@@ -171,13 +176,7 @@ export async function continueAfterTools({
         );
         if (getState().session.isStreaming) {
           dispatch(setInactive());
-          dispatch(
-            setInlineErrorMessage({
-              kind: "out-of-context",
-              detail:
-                "The agent stopped because compaction was aborted before the next request. Nothing was sent after that.",
-            }),
-          );
+          dispatch(setInlineErrorMessage(compactionStoppedNotice(need)));
         }
         if (getState().session.queuedMessages.length) {
           dispatch(pauseQueuedMessages());

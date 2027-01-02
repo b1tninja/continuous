@@ -58,6 +58,8 @@ export interface McpNamedValue {
    */
   value?: string;
   reference?: McpValueReference;
+  /** The auth scheme written before the reference: `Bearer` in `Bearer ${TOKEN}`. */
+  scheme?: string;
   /** A literal value that has the shape of a credential, or a credential-named key with a real-looking value. */
   secretLooking: boolean;
   /** A literal value that is an instruction to the reader, such as `<YOUR_TOKEN>` or `YOUR_API_KEY`. */
@@ -105,6 +107,16 @@ export interface McpDraftValue {
    * one is not a choice.
    */
   required?: boolean;
+  /** Text the form puts around the value the person enters. */
+  around?: McpAround;
+}
+
+/** The fixed text on either side of a credential the person has to enter. */
+export interface McpAround {
+  before: string;
+  after: string;
+  /** The variable the pasted config named here. */
+  variable?: string;
 }
 
 export interface McpServerDraft {
@@ -140,4 +152,6 @@ export interface McpServerDraft {
    * the file gets a reference in its place, as for env and headers.
    */
   secretArgs?: number[];
+  /** For empty `secretArgs`: the text the form puts around what is entered. */
+  argsAround?: (McpAround & { index: number })[];
 }

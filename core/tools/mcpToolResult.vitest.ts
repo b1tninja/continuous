@@ -104,6 +104,27 @@ describe("mcpToolResultItems", () => {
     ).toContain('"ok": true');
   });
 
+  it("cleans the text of an error result and leaves other text as it is", () => {
+    const text =
+      "\u001b[31mfailed\u001b[0m:\u200b no\u202e such\u0007 file\r\n\tat <!-- x";
+    const content = [{ type: "text", text }];
+    expect(mcpToolResultText({ isError: true, content })).toBe(
+      "failed: no such file\r\n\tat <!-- x",
+    );
+    expect(mcpToolResultText({ content })).toBe(text);
+  });
+
+  it("keeps the start and the end of a long error", () => {
+    const text = `START${"m".repeat(MCP_TOOL_RESULT_CHAR_CAP)}END`;
+    const out = mcpToolResultText({
+      isError: true,
+      content: [{ type: "text", text }],
+    });
+    expect(out.startsWith("START")).toBe(true);
+    expect(out.endsWith("END")).toBe(true);
+    expect(out).toContain("(8 characters of MCP tool result truncated)");
+  });
+
   it("treats missing content as empty", () => {
     expect(mcpToolResultItems({})).toEqual([]);
   });

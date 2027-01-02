@@ -303,12 +303,14 @@ export async function recoverFromCapacityOverflow(args: {
     getState,
     extra,
     signal: getState().session.streamAborter.signal,
+    // The room left is checked below
+    single: true,
   });
   if (result === "aborted") {
     return { kind: "stopped", failure: { ...failure, recovery: "stopped" } };
   }
   if (result !== "summarized" && result !== "applied-prepared") {
-    const why = compactionFailureReason()?.trim();
+    const why = compactionFailureReason(state.session.id)?.trim();
     return show(
       "compaction-failed",
       `The server had no room for the conversation${size}. Compacting it failed: the summary could not be built${why ? ` (${why})` : ""}, so it was not sent again.${limit}`,

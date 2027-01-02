@@ -96,8 +96,16 @@ export interface CacheTallySnapshot extends CacheTally {
   summary?: string;
   /** Requests that read under half of the previous prompt from a cache that was in use. */
   misses: number;
+  /** Share of all input read from the cache, 0 to 1; absent before any request. */
+  readShare?: number;
   /** The latest miss, with the cause when the request's segments name one. */
   lastMiss?: { secondsAgo: number; rewrittenTokens: number; cause?: string };
+  /**
+   * Requests that could not read the cache after a model switch, a
+   * compaction or tool results left out to fit; absent until the first.
+   */
+  expectedRebuilds?: number;
+  lastRebuild?: { secondsAgo: number; rewrittenTokens: number; cause?: string };
 }
 
 export function cacheTallySnapshot(): CacheTallySnapshot {

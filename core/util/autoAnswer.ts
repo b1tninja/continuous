@@ -20,13 +20,16 @@ const RECOMMENDED = /\s*\(\s*recommended\s*\)\s*/i;
 
 export interface AutoAnswer {
   text: string;
-  /** Which rule chose it: the labelled option, the first, or neither */
-  basis: "recommended" | "first" | "none";
+  /**
+   * Which rule chose it: the labelled option, the model's own pick, the
+   * first option, or none of them
+   */
+  basis: "recommended" | "pick" | "first" | "none";
 }
 
 /**
- * The option labelled "(recommended)" when one is, otherwise the first, and
- * otherwise the best-judgment line. The label itself is not part of the
+ * The option labelled "(recommended)" when one is, otherwise the model's
+ * pick, otherwise the first, and otherwise the best-judgment line. The label itself is not part of the
  * answer. An `access` question gets none of them (NOBODY_CAN_SUPPLY).
  */
 export function autoAnswerFor(
@@ -43,7 +46,7 @@ export function autoAnswerFor(
   const text = chosen.replace(RECOMMENDED, " ").trim() || chosen;
   return {
     text,
-    basis: labelled || picked ? "recommended" : "first",
+    basis: labelled ? "recommended" : picked ? "pick" : "first",
   };
 }
 
@@ -64,7 +67,9 @@ export function autoAnsweredLine(question: string, answer: string): string {
 export function basisLabel(basis: AutoAnswer["basis"]): string {
   switch (basis) {
     case "recommended":
-      return "the recommended option or the model's pick";
+      return "the recommended option";
+    case "pick":
+      return "the model's pick";
     case "first":
       return "the first option";
     case "none":

@@ -28,8 +28,14 @@ import {
 } from "../../session.js";
 import { defaultBoxStyles } from "../styles.js";
 
-import { AutoAnswerTally } from "./AutoAnswerTally.js";
+import {
+  AUTO_ANSWERS_KEY,
+  AutoAnswerStrip,
+  AutoAnswerTally,
+  hasAutoAnswers,
+} from "./AutoAnswerTally.js";
 import { ChecklistDisplay } from "./ChecklistDisplay.js";
+import { LoopBudgetNote } from "./LoopBudgetNote.js";
 import { loopChecklist } from "./loopChecklist.js";
 import {
   applyLimitsText,
@@ -98,6 +104,8 @@ export const LoopStrip: React.FC = () => {
           </Text>
         </Text>
       </Box>
+      <LoopBudgetNote loop={loop} indent />
+      <AutoAnswerStrip loop={loop} />
       {plan && (
         <ChecklistDisplay
           content={loopChecklist(loop, plan, { compact: true })}
@@ -153,6 +161,7 @@ export const LoopInbox: React.FC<{
   const [selected, setSelected] = useState(0);
   const [text, setText] = useState("");
   const [feedback, setFeedback] = useState<string | undefined>();
+  const [allAnswers, setAllAnswers] = useState(false);
 
   const actions = loop ? inboxActions(loop) : [];
   const index = Math.min(selected, Math.max(0, actions.length - 1));
@@ -309,6 +318,10 @@ export const LoopInbox: React.FC<{
       else onClose();
       return;
     }
+    if (input === AUTO_ANSWERS_KEY && mode.kind === "menu") {
+      if (hasAutoAnswers(loop)) setAllAnswers((v) => !v);
+      return;
+    }
     if (key.upArrow) {
       setSelected((i) => (i <= 0 ? count - 1 : i - 1));
       return;
@@ -348,17 +361,13 @@ export const LoopInbox: React.FC<{
     <Box {...defaultBoxStyles("cyan")} flexDirection="column" marginBottom={1}>
       <Text bold>Loop · {formatLoopStatus(loop)}</Text>
       <LoopWaitingLine loop={loop} />
+      <LoopBudgetNote loop={loop} />
       {loop.status === "awaiting_plan" && loop.replanReason && (
         <Text color="yellow">
           A new plan waits for you: {loop.replanReason}
         </Text>
       )}
-      {(loop.autoDecisions ?? []).slice(-3).map((d, i) => (
-        <Text key={`${d.at}-${i}`} color="dim">
-          {d.text} ({d.source})
-        </Text>
-      ))}
-      <AutoAnswerTally decisions={loop.autoDecisions} />
+      <AutoAnswerTally loop={loop} all={allAnswers} />
 
       {plan && (
         <Box flexDirection="column" marginTop={1}>

@@ -14,7 +14,7 @@ import {
 import { autoAnsweredLine } from "core/util/autoAnswer";
 import { joinPathsToUri } from "core/util/uri";
 import { selectPolicySettings } from "../../redux/selectors/selectAutoApproval";
-import { autoAnswerPlanFile } from "../planDecisions";
+import { autoAnswerPlanFile, keepEarlyAutoAnswers } from "../planDecisions";
 import { setPlanFile, setTaskPlan } from "../../redux/slices/sessionSlice";
 import { startLoopIfRequested } from "../../redux/thunks/loop";
 import { ClientToolImpl } from "./callClientTool";
@@ -72,6 +72,7 @@ export const presentPlanImpl: ClientToolImpl = async (
 
   // Questions is Delegate: the plan's open decisions are answered from what it
   // offered, in the file, before the plan card or the loop sees them
+  keepEarlyAutoAnswers(fileUri, "", [], true);
   const autoLines = parsed.decisions.length
     ? await autoAnswerOpenDecisions(extras, fileUri)
     : [];
@@ -128,8 +129,10 @@ export async function autoAnswerOpenDecisions(
           question: a.question,
           answer: a.answer,
           source,
+          basis: a.basis,
         }),
     );
+    keepEarlyAutoAnswers(fileUri, source, answers, true);
     return answers.map((a) => autoAnsweredLine(a.question, a.answer));
   } catch (e) {
     console.warn("Could not answer the plan's decisions", e);

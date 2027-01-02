@@ -53,6 +53,7 @@ import {
   checkName,
   draftFromForm,
   emptyForm,
+  aroundHint,
   formFromDraft,
   formProblems,
   launchSignature,
@@ -259,9 +260,14 @@ function ValueRows({
                   autoComplete="off"
                   spellCheck={false}
                   value={r.value}
-                  placeholder="Value"
+                  placeholder={r.around ? aroundHint(r.around) : "Value"}
                   onChange={(e) => set(r.id, { value: e.target.value })}
                 />
+                {r.around && (
+                  <p className={helpClass}>
+                    Sent as {r.around.before.trim()} followed by this value.
+                  </p>
+                )}
                 <label className="flex min-h-6 items-center gap-1.5 text-2xs">
                   <input
                     type="checkbox"
@@ -836,7 +842,8 @@ export function McpServerDialog({
   const setArg = (id: number, value: string) =>
     update({
       args: form.args.map((a) =>
-        a.id === id ? { id: a.id, value } : a,
+        // A hidden credential stays one while it is typed
+        a.id === id ? { ...a, value } : a,
       ) as ArgRow[],
     });
   const err = (text?: string) => (showErrors ? text : undefined);
@@ -1042,6 +1049,7 @@ export function McpServerDialog({
                       aria-label={`Argument ${i + 1}`}
                       className={`${inputClass} font-mono`}
                       value={a.value}
+                      placeholder={a.around ? aroundHint(a.around) : undefined}
                       spellCheck={false}
                       onChange={(e) => setArg(a.id, e.target.value)}
                     />

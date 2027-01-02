@@ -345,6 +345,8 @@ export interface LoopWaitingFor {
 const STOP_WORDS: Partial<Record<LoopStopReason, string>> = {
   tokens: "token budget used up",
   time: "time budget used up",
+  cost: "cost limit reached",
+  turns: "request limit reached",
   failures: "too many items failed in a row",
   no_progress: "no progress",
 };

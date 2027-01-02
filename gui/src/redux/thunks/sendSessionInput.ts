@@ -34,6 +34,14 @@ import { keepReplacedTurns } from "./editCopy";
 import { streamEditThunk } from "./edit";
 import { streamResponseThunk } from "./streamResponse";
 import { selectTurnBusy } from "./turnWaits";
+import {
+  cutNeedsHistory,
+  loadWholeHistory,
+  tellNotLoaded,
+} from "./unloadedHistory";
+
+/** Sessions whose edit waits for earlier messages to load. */
+const editsWaiting = new Set<string>();
 
 /**
  * What a send did, so the caller can do what only a screen can: clear the
@@ -184,6 +192,36 @@ export function sendSessionInput(
     // An earlier message edited: what it replaces is kept (NI7). Any
     // other message ends the last edit's undo line.
     const before = stateSnapshot.session.history;
+    if (index !== undefined && cutNeedsHistory(stateSnapshot, index)) {
+      // The edit brings back messages left on disk: they are read first
+      if (editsWaiting.has(sessionId)) return "ignored";
+      editsWaiting.add(sessionId);
+      const waiting = scope;
+      void loadWholeHistory(
+        waiting.dispatch,
+        waiting.getState,
+        extra.ideMessenger,
+      ).then(
+        () => {
+          editsWaiting.delete(sessionId);
+          if (!waiting.isLive()) return;
+          if (waiting.getState().session.history.length !== before.length) {
+            tellNotLoaded(extra.ideMessenger, undefined);
+            return;
+          }
+          sendSessionInput(sessionId, { editorState, modifiers, index })(
+            rootDispatch,
+            rootGetState,
+            extra,
+          );
+        },
+        (error) => {
+          editsWaiting.delete(sessionId);
+          tellNotLoaded(extra.ideMessenger, error);
+        },
+      );
+      return "sent";
+    }
     if (index !== undefined && index < before.length) {
       void scope.dispatch(keepReplacedTurns({ index, before }));
     } else if (stateSnapshot.session.editUndo) {

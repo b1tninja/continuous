@@ -11,6 +11,11 @@ import {
   listChangeNotice,
   suspiciousPromptNotice,
 } from "core/context/mcp/mcpListNotices.js";
+import { withoutSdkOutputCheck } from "core/context/mcp/mcpOutputCheck.js";
+import {
+  MCP_RELIST_TIMEOUT_MS,
+  toolListAgeOf,
+} from "core/context/mcp/mcpToolListAge.js";
 
 import { getErrorString } from "../util/error.js";
 import { logger } from "../util/logger.js";
@@ -87,9 +92,14 @@ export async function loadList(
 ): Promise<boolean> {
   const server = target.config?.name ?? "";
   try {
-    const read = kind === "tools" ? listToolsPaged : listPromptsPaged;
     const { items, warning } = await run<{ items: any[]; warning?: string }>(
-      (client) => read(client, signal && { signal }),
+      async (client) => {
+        const opts = signal && { signal };
+        if (kind === "prompts") return listPromptsPaged(client, opts);
+        const listed = await listToolsPaged(client, opts);
+        listedTools.set(client, listed.items);
+        return listed;
+      },
     );
     // Given up on: the attempt that asked has ended
     if (signal?.aborted) return false;
@@ -129,6 +139,27 @@ export async function loadList(
   }
 }
 
+/** The tools each client listed last, for their output schemas. */
+const listedTools = new WeakMap<object, any[]>();
+
+/** The definition of a tool as this client listed it last. */
+export function listedTool(client: object, name: string): unknown {
+  return listedTools.get(client)?.find((t) => t?.name === name);
+}
+
+/** What reads a connection's tool list again, from `watchListChanges`. */
+const toolReloads = new WeakMap<object, () => Promise<void>>();
+
+/**
+ * A stateless server announces no change. Its tool list is read again when
+ * its `ttlMs` has passed (core/context/mcp/mcpToolListAge.ts).
+ */
+function watchToolListAge(target: ListTarget): void {
+  const reload = toolReloads.get(target);
+  const { client } = target as { client?: unknown };
+  if (reload) toolListAgeOf(client)?.watch(reload);
+}
+
 /**
  * The first read of a server's lists, inside what is left of its
  * `connectionTimeout`: in the editor that limit covers the connection and
@@ -149,6 +180,7 @@ export async function loadListsBy(
     step = "listing its tools";
     if (capabilities?.tools && !abort.signal.aborted) {
       await loadList("tools", target, run, "load", abort.signal);
+      watchToolListAge(target);
     }
   };
   await withTimeout(read(), Math.max(1, limit.deadline - Date.now()), () => {
@@ -178,9 +210,10 @@ export async function reloadGatedTools<T extends GatedTools>(
   run: ListRunner,
   checkPins: (draft: T) => Promise<void>,
   current: () => boolean,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const draft = { ...connection };
-  if (!(await loadList("tools", draft, run, "reload"))) return false;
+  if (!(await loadList("tools", draft, run, "reload", signal))) return false;
   await checkPins(draft);
   if (!current()) return false;
   connection.tools = draft.tools;
@@ -315,5 +348,29 @@ export function watchListChanges<C extends GatedTools & HoldableConnection>(
   attachListChangeHandlers(client, {
     onTools: reload("tools"),
     onPrompts: reload("prompts"),
+  });
+  // Results are checked against output schemas in mcpToolCall.ts
+  withoutSdkOutputCheck(client);
+  // For a list that expired with nothing announced: only a change counts, and
+  // a failure is logged and leaves the list as it was
+  toolReloads.set(connection, async () => {
+    const live = () => connection.status === "connected" && owner.current();
+    if (!live()) return;
+    const counted = countToolListChange(connection);
+    const draft = { ...connection, warnings: [] as string[] };
+    const changed = await reloadGatedTools(
+      draft,
+      owner.run,
+      owner.checkPins,
+      live,
+      AbortSignal.timeout(MCP_RELIST_TIMEOUT_MS),
+    );
+    if (!changed) return;
+    connection.tools = draft.tools;
+    connection.pendingTools = draft.pendingTools;
+    connection.pinChanges = draft.pinChanges;
+    for (const warning of draft.warnings) warnOnce(connection, warning);
+    counted();
+    owner.publish();
   });
 }

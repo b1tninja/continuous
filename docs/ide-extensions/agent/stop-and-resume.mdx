@@ -135,6 +135,25 @@ Editing an earlier message and sending it replaces that message and everything a
 
 The line goes away when you send the next message, dismiss it or open another chat. The copy stays in History.
 
+## Restore files to before a turn
+
+Before an edit tool changes a file, the chat keeps a copy of it in the session. **Restore files to before this turn**, in the actions under a response, lists the files that will change and puts them back when you confirm. Changes made by terminal commands are not tracked.
+
+A file that gets no copy is named in a warning when the agent is about to edit it. The restore list marks each such file **Cannot restore, left as is** and gives the reason under it:
+
+| Reason                                   | Cause                                                                                   |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| The file can hold credentials            | Its name or folder marks it as a credential file, such as `.env`                        |
+| The file is too large                    | Only files under 90,000 bytes are copied                                                |
+| Its earlier copy was dropped             | The session's copies went over 4,000,000 characters                                     |
+| It could not be read, with the error     | Reading the file, or checking whether it can hold credentials, failed. An empty read of a file that has content on disk counts as a failure. |
+| Saved before the reason was recorded     | An older version took the checkpoint. Its contents cannot be recovered.                 |
+| It cannot be read now, with the error    | The copy is good, but the file could not be read when you asked to restore. The copy is kept. |
+
+To undo changes to a file that has no copy, use version control or edit the file yourself. When none of the files can be restored, the dialog says so and changes nothing. The first failed copy in each chat is also written to the chat's **Diagnostic log**.
+
+If a file cannot be written, or changed in a way the list did not show, the other files are restored and a dialog names each file left behind. Its copy is kept, so fix the problem and restore again. A restore applies only to the chat it was opened in.
+
 ## Terminal agent
 
 In `continuous` (the terminal UI) the same rules apply:
@@ -161,6 +180,7 @@ Editing an earlier message (`Esc` twice, then pick the message) saves the conver
 
 - **The connection drops in a reply that was calling tools.** `cn` shows a notice and tells the model the calls were cut off and were not run (nothing was written, even for a call that had arrived whole), and the model sends them again. This happens once per turn; a second drop in the same turn is shown as an error. A drop with no tool call in the reply is an error. In a headless run and in `cn serve` the notice goes to the log or to the error output.
 - **The model stops sending.** When the reply is silent for 2 minutes (10 minutes before it starts; 5 and 30 minutes for a server on your machine or local network), `cn` ends the request and fails it with a message that says how long the model was silent. Headless runs, `cn serve` and Loop workers see a failure, not a finished answer. The text that arrived stays on screen but is not added to the conversation, and a stall during auto-compaction leaves the conversation as it was. Send "continue" to ask again. `CONTINUE_STREAM_STALL_SECONDS=0` turns the limit off and a number sets it in seconds.
+- **A stall is not retried.** `cn serve` adds a line that begins `Error: The model's stream stalled` to the conversation. A running loop, there or in the terminal, stops with the same reason. A parallel [Loop](/ide-extensions/agent/loop-mode) item reports the stall and uses up one attempt.
 - **A model server on your machine or local network cannot be reached.** The error says which one, for example "Could not reach Ollama at localhost:11434. The connection was refused.", with what to check. A model on a remote host keeps its usual error.
 - **The conversation is too long for the context window.** `cn` first tries to compact. If that cannot free enough room, it leaves older tool results out of the request and names `Recall` so the model can read them again by id. Your latest message is never dropped. When even that does not fit, the request fails and says to run `/compact` or lower `maxTokens`.
 - **The model answers a tool result with nothing.** `cn` asks the model once more. It does not ask again after an output limit or a content filter, and never twice in a row; Loop runs keep their own nudge. A turn that ended on an empty reply is reported with its stop reason.

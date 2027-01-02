@@ -13,10 +13,13 @@ export default class NoRerankerRetrievalPipeline extends BaseRetrievalPipeline {
     const { input, nFinal, filterDirectory, config } = this.options;
 
     // We give 1/4 weight to recently edited files, 1/4 to full text search,
-    // and the remaining 1/2 to embeddings
+    // and the remaining 1/2 to embeddings. Without an embed model, full text
+    // search gets the embeddings' share.
     const recentlyEditedNFinal = nFinal * 0.25;
-    const ftsNFinal = nFinal * 0.25;
-    const embeddingsNFinal = nFinal - recentlyEditedNFinal - ftsNFinal;
+    const embeddingsNFinal = config.selectedModelByRole.embed
+      ? nFinal * 0.5
+      : 0;
+    const ftsNFinal = nFinal - recentlyEditedNFinal - embeddingsNFinal;
 
     let retrievalResults: Chunk[] = [];
 

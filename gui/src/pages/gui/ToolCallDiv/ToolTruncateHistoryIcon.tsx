@@ -6,6 +6,11 @@ import { useMainEditor } from "../../../components/mainInput/TipTapEditor";
 import { ToolbarButtonWithTooltip } from "../../../components/StyledMarkdownPreview/StepContainerPreToolbar/ToolbarButtonWithTooltip";
 import { useAppDispatch, useAppSelector } from "../../../redux/hooks";
 import { truncateHistoryToMessage } from "../../../redux/slices/sessionSlice";
+import {
+  afterLoadingHistory,
+  cutNeedsHistory,
+} from "../../../redux/thunks/unloadedHistory";
+import { hasUnloaded } from "core/util/unloadedHistory";
 
 export function ToolTruncateHistoryIcon({
   historyIndex,
@@ -32,11 +37,24 @@ export function ToolTruncateHistoryIcon({
         if (isStreaming) {
           return;
         }
-        dispatch(
-          truncateHistoryToMessage({
-            index: historyIndex,
-          }),
-        );
+        const trim = truncateHistoryToMessage({
+          index: historyIndex,
+        });
+        if (hasUnloaded(history)) {
+          // Messages left on disk that the cut brings back are read first
+          void Promise.resolve(
+            dispatch(
+              afterLoadingHistory(
+                (state) => cutNeedsHistory(state, historyIndex),
+                (d) => d(trim),
+              ),
+            ),
+          ).then((done) => {
+            if (done) mainEditor?.commands.focus();
+          });
+          return;
+        }
+        dispatch(trim);
         mainEditor?.commands.focus();
       }}
     >

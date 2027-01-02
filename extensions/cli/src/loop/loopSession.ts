@@ -12,7 +12,7 @@ import type {
   ModelUse,
   TaskPlan,
 } from "core/index.js";
-import { costMarkOf } from "core/util/loopCost.js";
+import { loopCostMarkOf } from "core/util/loopCap.js";
 import {
   acceptReplan,
   answerLoop,
@@ -210,10 +210,10 @@ export function sessionTokens(): number {
 
 /**
  * The session's per-model totals now, for the loop's cost counter
- * (core/util/loopCost.ts).
+ * (core/util/loopCost.ts). A new session has none yet (loopCostMarkOf).
  */
 export function sessionCostMark(): LoopCostMark | undefined {
-  return costMarkOf(getSessionUsage());
+  return loopCostMarkOf(getSessionUsage());
 }
 
 /**

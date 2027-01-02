@@ -1,6 +1,7 @@
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { settleStdioClose } from "core/context/mcp/stdioClose.js";
 import { StdioOutputBuffer } from "core/context/mcp/stdioOutput.js";
 import {
   HttpMcpServer,
@@ -11,6 +12,7 @@ import {
 import { networkFetch } from "../util/networkFetch.js";
 
 import { mcpServerEnvironment } from "./mcpServerEnv.js";
+import { startServerLog } from "./mcpServerLog.js";
 import { MCPConnectionInfo } from "./types.js";
 
 export function constructSseTransport(
@@ -73,13 +75,17 @@ export function constructStdioTransport(
 ): StdioClientTransport {
   const env = mcpServerEnvironment(serverConfig);
 
-  const transport = new StdioClientTransport({
-    command: serverConfig.command,
-    args: serverConfig.args || [],
-    env,
-    cwd: serverConfig.cwd,
-    stderr: "pipe",
-  });
+  // On Windows a close also ends the server behind an npx.cmd shim
+  const transport = settleStdioClose(
+    new StdioClientTransport({
+      command: serverConfig.command,
+      args: serverConfig.args || [],
+      env,
+      cwd: serverConfig.cwd,
+      stderr: "pipe",
+    }),
+    { trackForExit: true },
+  );
 
   // What the server writes to stderr is one warning, kept to its first and
   // last few thousand characters and masked with the environment the server
@@ -88,8 +94,11 @@ export function constructStdioTransport(
   const stderrStream = transport.stderr;
   if (stderrStream) {
     const output = new StdioOutputBuffer();
+    // The same text line by line, for `/mcp log`
+    const log = startServerLog(connection, env);
     let shown: string | undefined;
     stderrStream.on("data", (data: Buffer) => {
+      log(data);
       output.append(data.toString());
       const text = output.render(env).trim();
       if (!text) return;

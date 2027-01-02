@@ -72,6 +72,8 @@ export interface IndexingProgressUpdate {
     | "cancelled";
   debugInfo?: string;
   warnings?: string[];
+  /** Files left out of the index because they are over 5 MB. */
+  skippedLargeFiles?: number;
 }
 
 // This is more or less a V2 of IndexingProgressUpdate for docs etc.
@@ -804,7 +806,9 @@ export interface LoopAutoDecision {
   source: string;
   text: string;
   /** For a question: which rule chose the answer */
-  basis?: "recommended" | "first" | "none";
+  basis?: "recommended" | "pick" | "first" | "none";
+  /** For a question: the type the agent gave it */
+  type?: QuestionType;
   at: string;
 }
 
@@ -816,7 +820,7 @@ export interface LoopQuestion {
     text: string;
     by: "system";
     source: string;
-    basis?: "recommended" | "first" | "none";
+    basis?: "recommended" | "pick" | "first" | "none";
   };
   id: string;
   /** The item it is about; none for a question about the whole plan */
@@ -1272,6 +1276,12 @@ export interface LoopState {
   stopDetail?: string;
   /** Set beside stopDetail when a budget stopped the loop: which, and how much */
   stopBudget?: LoopStopBudget;
+  /**
+   * The loop-wide caps the model was told are 80% used, each with the limit
+   * it was told of (core/util/loopBudgetWarning.ts). `since` names the
+   * context it holds for, so a resume or a fresh context warns again.
+   */
+  capWarned?: { since: string; cost?: number; turns?: number };
 }
 
 /**
@@ -1360,6 +1370,11 @@ export interface FileCheckpoint {
   content?: string;
   /** Why the contents were not stored, so this file cannot be restored */
   skipped?: "too_large" | "unreadable" | "evicted" | "secret";
+  /**
+   * With `skipped: "unreadable"`: the error that stopped the snapshot, masked
+   * and on one line. Absent in checkpoints saved before it was kept.
+   */
+  skipReason?: string;
 }
 
 /** All files first touched during one turn (one user message and its replies). */
@@ -2127,6 +2142,11 @@ export interface ChatHistoryItem {
    * checkpoint and has not loaded this turn yet. Never saved.
    */
   historyUnloaded?: boolean;
+  /**
+   * With `historyUnloaded`: which saved item this stub stands for, and what
+   * later requests still read of it (util/unloadedHistory.ts). Never saved.
+   */
+  unloadedHistory?: import("./util/unloadedHistory").UnloadedHistory;
   /**
    * The session's history length when `conversationSummary` was made. Items
    * from this index on were added after the compaction. On a model with

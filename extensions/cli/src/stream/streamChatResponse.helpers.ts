@@ -64,7 +64,7 @@ import {
 import { startShadowReview } from "../audit/shadowHook.js";
 import { firePermissionRequest } from "../hooks/fireHook.js";
 import { notifyAttention } from "../hooks/lifecycleHooks.js";
-import { itemBudgetNoteNow } from "../loop/loopBudget.js";
+import { budgetNotesNow } from "../loop/loopBudget.js";
 import {
   holdLoopCall,
   loopRepeatGuard,
@@ -1668,14 +1668,15 @@ export async function preprocessStreamedToolCalls(
 }
 
 /**
- * Loop mode: an item at 80% of a limit of its own is told so at the end of the
+ * Loop mode: an item at 80% of a limit of its own, or of the loop's cost or
+ * request limit, is told so at the end of the
  * last tool result of the batch, which leaves the system prompt and the cached
  * prefix as they were (plans/loop-budgets.md).
  */
 export function appendItemBudgetNote(entries: ToolResultWithStatus[]): void {
   const last = entries.at(-1);
   if (!last || typeof last.content !== "string") return;
-  const note = itemBudgetNoteNow();
+  const note = budgetNotesNow();
   if (!note) return;
   last.content = `${last.content}\n\n${note}`;
   try {

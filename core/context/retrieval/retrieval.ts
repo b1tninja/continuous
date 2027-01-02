@@ -1,4 +1,5 @@
 import { BranchAndDir, ContextItem, ContextProviderExtras } from "../../";
+import { resolveBranchTags } from "../../indexing/branchLookup";
 import { getUriDescription } from "../../util/uri";
 import { INSTRUCTIONS_BASE_ITEM } from "../providers/utils";
 
@@ -40,19 +41,10 @@ export async function retrieveContextItemsFromEmbeddings(
   const useReranking = options?.useReranking ?? !!extras.reranker;
   const nRetrieve = useReranking ? options?.nRetrieve || 2 * nFinal : nFinal;
 
-  const branches = (await Promise.race([
-    Promise.all(workspaceDirs.map((dir) => extras.ide.getBranch(dir))),
-    new Promise((resolve) => {
-      setTimeout(() => {
-        resolve(["NONE"]);
-      }, 500);
-    }),
-  ])) as string[];
-
-  const tags: BranchAndDir[] = workspaceDirs.map((directory, i) => ({
-    directory,
-    branch: branches[i],
-  }));
+  const tags: BranchAndDir[] = await resolveBranchTags(
+    extras.ide,
+    workspaceDirs,
+  );
 
   const pipelineType = useReranking
     ? RerankerRetrievalPipeline

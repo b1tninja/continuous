@@ -9,6 +9,7 @@ import { FileStatsMap, IndexTag, IndexingProgressUpdate } from "../index.js";
 import { getIndexSqlitePath } from "../util/paths.js";
 import { openSqliteDatabase } from "../util/sqlite.js";
 
+import { isTooLargeToIndex } from "./largeFiles.js";
 import {
   CodebaseIndex,
   IndexResultType,
@@ -130,9 +131,6 @@ enum AddRemoveResultType {
   Compute = "compute",
 }
 
-// Don't attempt to index anything over 5MB
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
-
 async function getAddRemoveForTag(
   tag: IndexTag,
   currentFiles: FileStatsMap,
@@ -149,7 +147,8 @@ async function getAddRemoveForTag(
   const files = { ...currentFiles };
 
   for (const path in files) {
-    if (files[path].size > MAX_FILE_SIZE_BYTES) {
+    // Don't attempt to index anything over 5MB
+    if (isTooLargeToIndex(files[path].size)) {
       delete files[path];
     }
   }

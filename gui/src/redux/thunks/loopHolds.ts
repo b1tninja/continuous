@@ -34,10 +34,12 @@ import {
   repeatedCallResult,
   stopLoop,
 } from "core/util/loopMode";
+import { reportPassesCap } from "core/util/loopCap";
 import { costMarkOf } from "core/util/loopCost";
 import { grantKey } from "../slices/blockedCallsSlice";
 import { errorToolCall, updateToolCallOutput } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState } from "../store";
+import { findAllCurToolCalls } from "../util";
 import { commitLoop } from "../util/loopCommit";
 import { EvaluatedPolicy } from "./evaluateToolPolicies";
 
@@ -121,6 +123,20 @@ export function endRunAtTurnLimit(
       : 0,
     costMark: costMarkOf(state.session.usage),
   });
+  // A reply that only reports still hands in its report at a cost or request
+  // limit; the limit stops the loop at its next step
+  if (
+    loopStop &&
+    reportPassesCap(
+      loopStop.reason,
+      findAllCurToolCalls(state.session.history).map(
+        (c) => c.toolCall.function.name,
+      ),
+      BuiltInToolNames.FinishItem,
+    )
+  ) {
+    return false;
+  }
   if (loopStop) {
     commitLoop(
       dispatch,

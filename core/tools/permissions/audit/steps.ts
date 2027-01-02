@@ -35,6 +35,7 @@ import type {
  *    record with no `agent` is too); `auditToAgentSteps` gives every agent's.
  *  - A call that did not run (denied, or never started) is a failed call whose
  *    result is the error line if there is one, else "not run".
+ *  - A cancelled call is left out, as the history adapter leaves it out.
  */
 export function auditToSteps(
   records: readonly AuditRecord[],
@@ -126,6 +127,8 @@ function stepsOf(
 
   const entries: { seq: number; key: string; call?: StuckCall }[] = [];
   for (const o of outcomes) {
+    // Left out, as the history adapter leaves out a cancelled call
+    if (o.cancelled) continue;
     const key = o.turn === undefined ? `seq:${o.seq}` : `turn:${o.turn}`;
     entries.push({ seq: o.seq, key, call: callOf(o, decisions.get(o.callId)) });
   }

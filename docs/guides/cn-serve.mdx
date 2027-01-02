@@ -64,6 +64,36 @@ A request body over 1 MB gets `413`. Each address is limited to 1200 requests a 
 
 The field holds no more than the model is told. The home folder is written as `~`, and the account name, the host name and the git identity are withheld where they appear; a name shorter than four characters is not matched, so it can still show in a folder or branch name. Answering the request never runs git or waits for it. The server checks `config.yaml` for `environment.detail`, and until the first request it reads the platform and shell facts once and keeps them. `gathered` is `false` until the first request of the session has read the git facts, and `firstMessageBlock` has no git lines until then. With the disclosure off (`CONTINUOUS_ENV_DISCLOSURE=legacy` or `--env-detail off`) the field holds `disclosure` only. Like the rest of `GET /state`, it passes through the display masker and the secret scanner.
 
+## What fills the context window
+
+`GET /state` has a `context` field with the figures [`/context`](/cli/slash-commands#context-window) prints in the interactive chat. It is `null` until the session has sent its first model request.
+
+```bash
+curl -s http://127.0.0.1:8000/state | jq '.context | {usedTokens, fraction, sections: [.sections[] | {id, tokens}]}'
+```
+
+The field holds names and counts only: category names, tool and MCP server names, token counts and costs. It has no message text, tool arguments or file names. A tool name in the history that no available tool has is reported as `unknown tool`.
+
+| Field | Meaning |
+| ----- | ------- |
+| `version` | `1` |
+| `basis` | `last-request`: the last request and what was added after it. `next-request`: the conversation was compacted since, so this estimates the next request |
+| `model` | `provider`, `model`, `windowTokens`, and `windowAssumed: true` when no window is configured |
+| `usedTokens`, `fraction` | Tokens in the context and their share of the window |
+| `estimatedTokens`, `scaled`, `estimated` | The local count, whether the total is the provider's count, and `true` because the split is always an estimate |
+| `freeTokens`, `reservedTokens`, `compactAtTokens` | Room left, room kept for the reply, and where automatic compaction starts |
+| `leftOutResults` | Old tool results the last request left out to fit, when there were any |
+| `sections` | One entry per category with `id`, `label`, `tokens`, `share` and `parts` |
+| `largest` | Up to five items with `section`, `label`, `tokens` and, for part of the conversation, `turn` |
+| `cache` | From the second request on: `prefixTokens` shared with the request before, `changedTokens`, and when known `firstChanged`, `cause`, `readTokens` and `writeTokens` |
+| `totals` | The session's `input` (uncached), `output`, `cacheRead`, `cacheWrite` and `processedInput` tokens |
+| `cost` | `usd` (or `"unknown"`), `estimated`, `partial` when some requests had no price, and `sources` with `kind`, `label` and `asOf` |
+| `budgets` | Present with a dollar limit: `scope` (`run` or `loop`), `capUsd`, `spentUsd`, `remainingUsd`, `fraction`, `enforced` and `estimated` |
+
+Each entry of `parts` has `id`, `label` and `tokens`, and the parts add up to their section. In the `tools` section a part is a group of built-in tools (`builtin.files`) or an MCP server (`mcp:github`), with `callsThisSession` and a `tools` list of `name`, `tokens` and `callsThisSession`. In `toolCalls`, `toolResults` and `terminal` a part is one tool.
+
+A budget whose spend is not known has `spentUsd: "unknown"`. `enforced` is `false` when the cap is not held, as for a run limit on a model without a price. The `promptCache` field beside `context` has `readShare`, the share of this process's input read from the cache, and, after a model switch or a compaction rebuilt the cache, `expectedRebuilds` and `lastRebuild` ([prompt caching](/customize/deep-dives/prompt-caching#session-summary)).
+
 ## Agents
 
 `GET /agents` lists the agents of the session: the session itself, the subagents it started and the workers of a Loop wave. It answers the same Host, Origin and token checks as the other routes.

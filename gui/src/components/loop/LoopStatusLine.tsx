@@ -33,6 +33,7 @@ import {
 import { LoopPhaseMark } from "../LoopPhaseMark";
 import { LoopStateIcon } from "./LoopStateIcon";
 import { loopStripModel } from "./loopStrip";
+import { LoopStripBudget } from "./LoopStripBudget";
 import { LOOP_VISUAL } from "./loopVisualState";
 
 const TEXT_BUTTON =
@@ -459,6 +460,7 @@ export function LoopStatusLine({
           )
         )}
       </div>
+      <LoopStripBudget loop={loop} usage={usage} />
       {raise && <RoundsRaiseForm raise={raise} />}
     </section>
   );

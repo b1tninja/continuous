@@ -32,9 +32,36 @@ Open **Settings > MCP servers** and press **+**. The dialog asks for a name, a c
 - **For all my projects** saves the server in your own `config.yaml`. It starts whatever folder is open.
 - **For this workspace only** saves it as `.continuous/mcpServers/<name>.yaml` in the open folder, so it can be committed. It starts only after you trust the folder, and its tools always ask first.
 
-A value you mark **Store as a secret** goes to your secret store, and the file gets `${{ secrets.NAME }}`. Each server's menu has **Edit…**, **Move to all my projects** or **Move to this workspace**, **Duplicate to…** and **Remove**. Moving a server out of a workspace loosens it (it then starts without the folder being trusted), so the editor asks first and its tools wait for your approval again.
+A value you mark **Store as a secret** goes to your secret store, and the file gets `${{ secrets.NAME }}`. Each server's menu has **Edit…**, **Move to all my projects** or **Move to this workspace**, **Duplicate to…**, **Copy as JSON** and **Remove**. Moving a server out of a workspace loosens it (it then starts without the folder being trusted), so the editor asks first and its tools wait for your approval again.
 
 The rest of this page describes the files the dialog writes, for when you prefer to edit them yourself.
+
+### Copy a server as JSON
+
+**Copy as JSON** in a server's menu puts its definition on the clipboard in the `mcpServers` format that other MCP clients read. Paste it into the **Add MCP server** dialog to add it elsewhere.
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github@2025.4.8"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+The copy holds the transport (`stdio`, `http` or `sse`) and the command, arguments, working folder and environment variables, or the URL and headers. `apiKey` becomes an `Authorization` header. Spaces and other characters in the server name become hyphens. Other settings, such as `oauth`, timeouts and `envFile`, are left out, and the card names them after copying.
+
+Secret values are not copied. Each `${{ secrets.NAME }}` reference becomes a `${NAME}` variable, and a credential written in the file is replaced by a new variable. The card lists the variables the receiver has to supply. Claude Code and GitHub Copilot read `${NAME}` from the environment. Clients with another syntax, such as `${env:NAME}`, need the variables edited.
+
+When you paste the copy into the **Add MCP server** dialog, it asks for each credential and stores what you enter as a secret. The text around the variable, such as `Bearer ` or `--api-key=`, is kept.
+
+Replacement covers environment variables, headers, arguments such as `--token`, passwords in connection strings, credentials inside JSON values, and passwords and keys in a URL. Credentials are recognised by their name or format, so read the copy before you share it. Servers marked **Read-only** have no **Copy as JSON**.
 
 ## Quick Start: How to Set Up Your First MCP Server
 
@@ -143,6 +170,7 @@ In the editor's **Add MCP server** dialog, **Find a server in a project folder**
 On a server's card in **Settings > MCP servers**:
 
 - The dot beside a server's name is green when it is connected and every tool it has is approved, yellow while it connects or signs in, grey when it is off, and red on an error. A server that is connected but has tools waiting for your approval shows a yellow dot and the words "Connected: 3 tools waiting for your approval" (the real count), because the model is offered none of those tools yet. **Approve all** sits beside that text, and each tool can be approved in the list below. In `cn`, `/mcp` marks such a server yellow with the same count, and `/mcp approve <server>` approves them.
+- Under **Tools**, a connected server shows how many of its tools are on and about how many tokens their definitions add to every request, for example "12 tools, about 1,480 tokens per request." The estimate comes from the size of each tool's name, description and parameters. Turning a tool off lowers it. Tools waiting for approval are counted. When the selected model's context window is known, the share of that window is shown too. Above 2,000 tokens a note suggests turning off the tools you do not need and names the heaviest ones. With `experimental.toolSearch` set to `auto`, tools held back until the model asks for them are reported separately.
 - A server that did not start says why in a plain sentence (a program not found, nothing answered in time, a secret with no value). Click the message for the full text. A failure the list does not know is shown in full.
 - A server that stops after it connected is shown as failed with "The server stopped." and the last lines it wrote. It is not restarted on its own; use Refresh. A local server that does not answer within `connectionTimeout` is stopped.
 - **Show log** appears on servers that run on your computer. It shows what the server wrote to its error output during the current run, with Refresh and Copy buttons. The log keeps the most recent 1 MiB (whole lines; a single line is cut at 16 KiB), starts empty again when the server restarts, and is masked before it reaches the page: values from the server's own environment, passwords in URLs and keys in known formats. Servers reached over the network have no log.
@@ -403,6 +431,16 @@ A server's page in `/mcp`, and `/mcp status`, show the two time limits in effect
 - When a server announces that its tools or prompts changed, they are listed again, at most once in two seconds. A list with the same definitions in another order changes nothing that is sent to the model. Changed prompts are named under Warnings on the server's page, with a warning for any that read like instructions to the model. A changed or added tool follows [tool approval](/ide-extensions/agent/mcp-tool-changes).
 - The terminal agent does not list MCP resources, so it does nothing when they change.
 
+`/mcp log <server> [lines]` prints the end of what a local server wrote to its error output, masked as **Show log** masks it in the editor. It prints up to 40 lines, or as many as you ask for up to 200. **Show log** on the server's page in `/mcp` shows up to 20. The log is still there after the server stopped or failed to start, and starts empty when the server restarts.
+
+### What the model reads of a tool result
+
+- Text and text resources are passed on. Images, audio and binary resources become one line with their type and size. Content a server marks for the user only (`annotations.audience: ["user"]`) is left out.
+- `structuredContent` is added as JSON when no text item already holds it. When the tool declares an `outputSchema` and the content does not match it, the result is still passed on, with a notice in front that says what does not match. The call does not fail, because the tool has already run.
+- Output schemas are read as JSON Schema 2020-12, or as 2019-09, draft-07 or draft-06 when `$schema` says so. `format`, `uniqueItems`, `minContains`, `maxContains`, the `unevaluated` keywords and dynamic references are not enforced. A schema in another dialect, one with a `$ref` that is not a path inside itself, or one too costly to check is not checked. The reason is written once to the server's log in the editor, or to the terminal agent's log.
+- A result is cut after 30,000 characters. In the terminal agent the full result (up to 5 million characters, with secrets masked) is saved under `~/.continuous/command-output`, and the model reads on with the `Recall` tool. Only the conversation that made the call can read it. Old files are deleted the next time a result is saved: those older than 7 days, and the oldest beyond 100.
+- The text of an error result has hidden characters, control characters and terminal escape codes removed. An error longer than 30,000 characters keeps its first and last 15,000 and is not saved.
+
 ### How to Work with Secrets in MCP Servers
 
 With some MCP servers you will need to use API keys or other secrets. You can leverage locally stored environment secrets.
@@ -428,3 +466,16 @@ mcpServers:
       GITHUB_PERSONAL_ACCESS_TOKEN: ${{ secrets.GITHUB_PERSONAL_ACCESS_TOKEN }}
 # ...
 ```
+
+### Move plain-text credentials to secrets
+
+When a saved server has a credential written in its file, its card in **Settings > MCP servers** says so. Choose **Move to secrets…** in the server's menu. The confirmation lists the names of the keys it found, without their values. After you confirm, each value is stored in the editor's secure storage, or in `~/.continuous/.env` when secure storage is unavailable, and replaced in the file by a `${{ secrets.<SERVER>_<KEY> }}` reference. The message above the list names the new secrets.
+
+- It looks in `env`, `args`, `url`, `requestOptions.headers`, `apiKey` and `oauth.clientSecret`. Credentials are recognised by their name, the flag before them or a known key format.
+- In a connection string, a JSON value or a URL, only the credential is replaced. `postgres://me:pw@db/app` becomes `postgres://me:${{ secrets.<SERVER>_<KEY> }}@db/app`.
+- A key moved out of `url` is still sent in the URL, where proxies and server logs can record it. Use a header or OAuth sign-in when the server supports one.
+- Comments and other servers in the file are kept, and `Bearer` or `Basic` stays in front of the reference. An existing secret is never overwritten.
+- Each value is read back from storage before the file is written. If a step fails, or a value contains characters that would change when the reference is filled in, the file is left unchanged and the values stored by that attempt are removed. The error names any that could not be removed.
+- No backup holding the credentials is made. The result warns when the file still holds a moved value elsewhere, such as in a comment, or when an older `config.yaml.bak` holds one.
+- For a workspace server the action appears only while the folder is trusted. The file changes, so you are asked to [trust the folder](/customize/workspace-trust) again, and others who use the file set the secret on their own computer. A value that was already committed remains in the repository's history, so rotate it with its provider.
+- Servers marked **Read-only** and files that are read-only on disk do not offer it.

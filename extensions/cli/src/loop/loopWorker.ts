@@ -1,4 +1,4 @@
-import type { LoopReminder, LoopState, TaskPlan, Usage } from "core/index.js";
+import type { LoopReminder, LoopState, TaskPlan } from "core/index.js";
 import type { AuditAgent } from "core/tools/permissions/audit/record.js";
 import type {
   BuiltinRuleId,
@@ -26,15 +26,16 @@ import {
   clearSession,
   createSession,
   getSessionLoop,
-  getSessionUsage,
-  trackSessionUsage,
   updateSessionLoop,
   updateSessionTaskPlan,
 } from "../session.js";
+import { workerStallError } from "../stream/stallReport.js";
 import { streamChatResponse } from "../stream/streamChatResponse.js";
+import type { CarriedUsage } from "../usageLedger.js";
 
-import { usageSince } from "./loopBudget.js";
+import { onlyReports } from "./loopBudget.js";
 import { consumedGrants } from "./loopGrants.js";
+import { NO_USAGE, startWorkerUsage } from "./workerUsage.js";
 
 /**
  * A worker of a parallel wave (L4): one item of the loop run in a forked
@@ -130,9 +131,9 @@ export interface LoopWorkerInput {
   prompt: string;
   /**
    * The parent's session usage when the worker started. The worker's own
-   * session begins there, so the budget includes tokens already spent.
+   * session begins there, so the budget includes what was already spent.
    */
-  baselineUsage?: Usage;
+  baselineUsage?: CarriedUsage;
   /**
    * Who the worker is in the agent map and the audit record: the parent
    * names it, so both use one id and one mode (workerIdentity.ts).
@@ -151,7 +152,8 @@ export interface LoopWorkerOutput {
   consumedGrants?: string[];
   /** The run's changes, as a unified diff from the worktree's baseline */
   patch: string;
-  usage: Usage;
+  /** What the run used, per model */
+  usage: CarriedUsage;
   /** Seconds the run took */
   duration: number;
   /** The run did not end on its own: what went wrong */
@@ -163,10 +165,9 @@ export type LoopWorkerMessage =
   | { type: "ready" }
   | { type: "run-item"; input: LoopWorkerInput }
   /** Cumulative usage of this worker so far, so the parent can stop mid-item */
-  | { type: "usage"; usage: Usage }
+  /** `reporting`: the reply only reports, so its result follows at once */
+  | { type: "usage"; usage: CarriedUsage; reporting?: boolean }
   | { type: "result"; result: LoopWorkerOutput };
-
-const EMPTY_USAGE = { promptTokens: 0, completionTokens: 0 };
 
 /**
  * Runs the item in this process, which is the worker: services start in
@@ -217,15 +218,13 @@ export async function runLoopItemHere(
       current: { ...input.loop.current, historyIndex },
     });
     services.chatHistory.addUserMessage(input.prompt);
-    if (input.baselineUsage) {
-      trackSessionUsage(0, input.baselineUsage);
-    }
-    const usageAtStart = getSessionUsage();
-    const reportUsage = () => {
+    const used = startWorkerUsage(input.baselineUsage);
+    const reportUsage = (calls: readonly { name: string }[] = []) => {
       if (typeof process.send !== "function") return;
       process.send({
         type: "usage",
-        usage: usageSince(usageAtStart, getSessionUsage()),
+        usage: used(),
+        ...(onlyReports(calls) && { reporting: true }),
       } satisfies LoopWorkerMessage);
     };
 
@@ -238,14 +237,12 @@ export async function runLoopItemHere(
       false,
       { persistSession: false, onRequest: reportUsage },
     );
-    reportUsage();
-
     const after = getSessionLoop();
+    if (!after?.current?.report) reportUsage();
     const knownQuestions = new Set(input.loop.questions.map((q) => q.id));
     const knownReminders = new Set(
       (input.loop.reminders ?? []).map((r) => r.id),
     );
-    const usage = getSessionUsage();
     return {
       report: after?.current?.report,
       questions: (after?.questions ?? [])
@@ -255,13 +252,14 @@ export async function runLoopItemHere(
           kind: q.kind,
           assumption: q.assumption,
           type: q.type,
+          ...(q.options && { options: q.options }),
         })),
       reminders: (after?.reminders ?? []).filter(
         (r) => !knownReminders.has(r.id),
       ),
       consumedGrants: consumedGrants(input.loop.grants, after?.grants),
       patch: captureWorktreeDiff(input.worktree),
-      usage: usageSince(usageAtStart, usage),
+      usage: used(),
       duration: (Date.now() - startTime) / 1000,
     };
   } finally {
@@ -271,6 +269,27 @@ export async function runLoopItemHere(
       // best effort: the worker's session file is not the person's
     }
   }
+}
+
+/**
+ * What a worker answers when its run failed. A stalled stream is named as
+ * one (stream/stallReport.ts); the run is not tried again here.
+ */
+export function failedWorkerOutput(
+  error: unknown,
+  duration: number,
+): LoopWorkerOutput {
+  return {
+    questions: [],
+    reminders: [],
+    patch: "",
+    usage: NO_USAGE,
+    duration,
+    error:
+      workerStallError(error) ||
+      (error as { message?: string } | undefined)?.message ||
+      String(error),
+  };
 }
 
 /**
@@ -294,14 +313,7 @@ export async function runLoopWorker(): Promise<void> {
     } catch (e: any) {
       send({
         type: "result",
-        result: {
-          questions: [],
-          reminders: [],
-          patch: "",
-          usage: EMPTY_USAGE,
-          duration: (Date.now() - startTime) / 1000,
-          error: e?.message || String(e),
-        },
+        result: failedWorkerOutput(e, (Date.now() - startTime) / 1000),
       });
     }
   });

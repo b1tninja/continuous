@@ -6,6 +6,7 @@ import {
   type CallContext,
 } from "core/tools/permissions/approval";
 import { resolveShell } from "core/util/shell";
+import { unloadedCalls } from "core/util/unloadedHistory";
 import type { AuditAgent } from "core/tools/permissions/audit/record";
 import type { AutoReviewReply } from "core/tools/permissions/auto/handler";
 import { userTextForReview } from "core/tools/permissions/auto/history";
@@ -316,6 +317,15 @@ export function buildReviewHistory(history: ChatHistoryItem[]): ReviewHistory {
     if (message.role === "user") {
       const text = userTextForReview(item);
       if (text.trim()) userMessages.push(text);
+    }
+    // Calls left on disk: the newest ones carry what the reviewer reads
+    for (const call of unloadedCalls(item)) {
+      if (!call.review) continue;
+      toolCalls.push({
+        name: call.tool,
+        args: call.review.args,
+        ...(call.review.flagged ? { outputFlagged: true } : {}),
+      });
     }
     for (const call of item.toolCallStates ?? []) {
       toolCalls.push({

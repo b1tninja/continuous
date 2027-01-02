@@ -7,7 +7,6 @@ import {
   CommandLineIcon,
   DocumentDuplicateIcon,
   DocumentTextIcon,
-  EllipsisVerticalIcon,
   GlobeAltIcon,
   PencilIcon,
   PlayCircleIcon,
@@ -28,13 +27,7 @@ import Alert from "../../../components/gui/Alert";
 import { ToolTip } from "../../../components/gui/Tooltip";
 import { looksLikeCredentialName } from "../../../components/McpServerDialog/mcpDialogForm";
 import { useMcpServerDialog } from "../../../components/McpServerDialog/useMcpServerDialog";
-import {
-  Button,
-  Listbox,
-  ListboxButton,
-  ListboxOption,
-  ListboxOptions,
-} from "../../../components/ui";
+import { Button } from "../../../components/ui";
 import { useAuth } from "../../../context/Auth";
 import { IdeMessengerContext } from "../../../context/IdeMessenger";
 import { useToolChangeNote } from "../../../hooks/useToolChangeNote";
@@ -48,6 +41,13 @@ import { ToolPoliciesGroup } from "./ToolPoliciesGroup";
 import { McpServerDetails } from "./McpServerDetails";
 import { McpServerInfo } from "./McpServerInfo";
 import { McpPanelKind, McpServerLog } from "./McpServerLog";
+import {
+  McpSavedActionItems,
+  McpSavedActionNotes,
+  useMcpSavedActions,
+} from "./McpSavedActions";
+import { McpCardMenu, McpCardMenuItem, McpConfirmFocus } from "./McpCardMenu";
+import { McpToolCost } from "./McpToolCost";
 
 /*
   One MCP server in the MCP servers tab: where it is saved, its state, its
@@ -191,16 +191,18 @@ export function McpServerCard({
     dispatch(setShowDialog(true));
     dispatch(
       setDialogMessage(
-        <ConfirmationDialog
-          title={title}
-          text={text}
-          confirmText={confirmText}
-          onConfirm={() => {
-            onConfirm();
-            refocus();
-          }}
-          onCancel={refocus}
-        />,
+        <McpConfirmFocus onEscape={refocus}>
+          <ConfirmationDialog
+            title={title}
+            text={text}
+            confirmText={confirmText}
+            onConfirm={() => {
+              onConfirm();
+              refocus();
+            }}
+            onCancel={refocus}
+          />
+        </McpConfirmFocus>,
       ),
     );
   };
@@ -310,6 +312,14 @@ export function McpServerCard({
       },
     );
   };
+
+  const savedActions = useMcpSavedActions({
+    server,
+    saved,
+    scopes,
+    confirm,
+    onChanged,
+  });
 
   const warmCacheNote = useToolChangeNote();
   const updateMCPServerStatus = (status: MCPServerStatus["status"]) => {
@@ -621,142 +631,100 @@ export function McpServerCard({
               </Button>
             </ToolTip>
           )}
-          <Listbox>
-            <ListboxButton
-              ref={menuButton}
-              aria-label={`Actions for ${server.name}`}
-            >
-              <EllipsisVerticalIcon className="h-4 w-4 shrink-0" />
-            </ListboxButton>
-            <ListboxOptions className="min-w-fit" anchor="bottom end">
-              {isRemote && server.status !== "authenticating" && (
-                <ListboxOption
-                  value="sign in"
-                  onClick={onAuthenticate}
-                  className="justify-start gap-x-1.5"
-                >
-                  <UserCircleIcon className="h-4 w-4 shrink-0" /> Sign in
-                </ListboxOption>
-              )}
-              {isRemote && server.isProtectedResource && (
-                <ListboxOption
-                  value="remove auth"
-                  onClick={onRemoveAuth}
-                  className="justify-start gap-x-1.5"
-                >
-                  <UserCircleIcon className="h-4 w-4 shrink-0" /> Sign out
-                </ListboxOption>
-              )}
+          <McpCardMenu
+            label={`Actions for ${server.name}`}
+            buttonRef={menuButton}
+          >
+            {isRemote && server.status !== "authenticating" && (
+              <McpCardMenuItem onSelect={onAuthenticate}>
+                <UserCircleIcon className="h-4 w-4 shrink-0" /> Sign in
+              </McpCardMenuItem>
+            )}
+            {isRemote && server.isProtectedResource && (
+              <McpCardMenuItem onSelect={onRemoveAuth}>
+                <UserCircleIcon className="h-4 w-4 shrink-0" /> Sign out
+              </McpCardMenuItem>
+            )}
 
-              {saved && (
-                <ListboxOption
-                  value="edit"
-                  onClick={onEdit}
-                  className="justify-start gap-x-1.5"
+            {saved && (
+              <McpCardMenuItem onSelect={onEdit}>
+                <PencilIcon className="h-3.5 w-3.5 shrink-0" /> Edit…
+              </McpCardMenuItem>
+            )}
+            <McpCardMenuItem onSelect={() => void onEditFile()}>
+              <DocumentTextIcon className="h-3.5 w-3.5 shrink-0" /> Edit the
+              file
+            </McpCardMenuItem>
+            {saved && scope === "project" && (
+              <McpCardMenuItem onSelect={() => onMove("user")}>
+                <ArrowsRightLeftIcon className="h-3.5 w-3.5 shrink-0" /> Move to
+                all my projects
+              </McpCardMenuItem>
+            )}
+            {saved &&
+              scope === "user" &&
+              folders.map((f) => (
+                <McpCardMenuItem
+                  key={f.dir}
+                  onSelect={() => onMove("project", f.dir)}
                 >
-                  <PencilIcon className="h-3.5 w-3.5 shrink-0" /> Edit…
-                </ListboxOption>
-              )}
-              <ListboxOption
-                value="edit file"
-                className="justify-start gap-x-1.5"
-                onClick={() => void onEditFile()}
-              >
-                <DocumentTextIcon className="h-3.5 w-3.5 shrink-0" /> Edit the
-                file
-              </ListboxOption>
-              {saved && scope === "project" && (
-                <ListboxOption
-                  value="move user"
-                  onClick={() => onMove("user")}
-                  className="justify-start gap-x-1.5"
-                >
-                  <ArrowsRightLeftIcon className="h-3.5 w-3.5 shrink-0" /> Move
-                  to all my projects
-                </ListboxOption>
-              )}
-              {saved &&
-                scope === "user" &&
-                folders.map((f) => (
-                  <ListboxOption
-                    key={f.dir}
-                    value={`move ${f.dir}`}
-                    onClick={() => onMove("project", f.dir)}
-                    className="justify-start gap-x-1.5"
-                  >
-                    <ArrowsRightLeftIcon className="h-3.5 w-3.5 shrink-0" />
-                    {folders.length > 1
-                      ? `Move to workspace folder ${f.name}`
-                      : "Move to this workspace"}
-                  </ListboxOption>
-                ))}
-              <ListboxOption
-                value="duplicate"
-                onClick={onDuplicate}
-                className="justify-start gap-x-1.5"
-              >
-                <DocumentDuplicateIcon className="h-3.5 w-3.5 shrink-0" />
-                {saved ? "Duplicate to…" : "Copy to…"}
-              </ListboxOption>
-              {saved && (
-                <ListboxOption
-                  value="remove"
-                  onClick={onRemove}
-                  className="justify-start gap-x-1.5"
-                >
-                  <TrashIcon className="h-3.5 w-3.5 shrink-0" /> Remove
-                </ListboxOption>
-              )}
+                  <ArrowsRightLeftIcon className="h-3.5 w-3.5 shrink-0" />
+                  {folders.length > 1
+                    ? `Move to workspace folder ${f.name}`
+                    : "Move to this workspace"}
+                </McpCardMenuItem>
+              ))}
+            <McpCardMenuItem onSelect={onDuplicate}>
+              <DocumentDuplicateIcon className="h-3.5 w-3.5 shrink-0" />
+              {saved ? "Duplicate to…" : "Copy to…"}
+            </McpCardMenuItem>
+            <McpSavedActionItems actions={savedActions} />
+            {saved && (
+              <McpCardMenuItem onSelect={onRemove}>
+                <TrashIcon className="h-3.5 w-3.5 shrink-0" /> Remove
+              </McpCardMenuItem>
+            )}
 
-              {server.status === "connected" && (
-                <ListboxOption
-                  value="disconnect"
-                  onClick={onDisconnect}
-                  className="justify-start gap-x-1.5"
+            {server.status === "connected" && (
+              <McpCardMenuItem onSelect={onDisconnect}>
+                <span
+                  className="flex items-center gap-x-1.5"
+                  title={
+                    warmCacheNote
+                      ? `Removes this server's tools from the prompt. ${warmCacheNote}`
+                      : undefined
+                  }
                 >
+                  <StopCircleIcon className="h-4 w-4 shrink-0" />
+                  Disconnect
+                </span>
+              </McpCardMenuItem>
+            )}
+
+            {/* While an automatic restart only waits for its time, the
+                  person can start it now */}
+            {server.status !== "connecting" &&
+              (server.status !== "reconnecting" ||
+                server.health?.reconnect?.at !== undefined) && (
+                <McpCardMenuItem onSelect={onRefresh}>
                   <span
                     className="flex items-center gap-x-1.5"
                     title={
                       warmCacheNote
-                        ? `Removes this server's tools from the prompt. ${warmCacheNote}`
+                        ? `A server that comes back with different tools changes the prompt. ${warmCacheNote}`
                         : undefined
                     }
                   >
-                    <StopCircleIcon className="h-4 w-4 shrink-0" />
-                    Disconnect
+                    {server.status === "disabled" ? (
+                      <PlayCircleIcon className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <ArrowPathIcon className="h-4 w-4 shrink-0" />
+                    )}
+                    Reload
                   </span>
-                </ListboxOption>
+                </McpCardMenuItem>
               )}
-
-              {/* While an automatic restart only waits for its time, the
-                  person can start it now */}
-              {server.status !== "connecting" &&
-                (server.status !== "reconnecting" ||
-                  server.health?.reconnect?.at !== undefined) && (
-                  <ListboxOption
-                    value="reconnect"
-                    onClick={onRefresh}
-                    className="justify-start gap-x-1.5"
-                  >
-                    <span
-                      className="flex items-center gap-x-1.5"
-                      title={
-                        warmCacheNote
-                          ? `A server that comes back with different tools changes the prompt. ${warmCacheNote}`
-                          : undefined
-                      }
-                    >
-                      {server.status === "disabled" ? (
-                        <PlayCircleIcon className="h-4 w-4 shrink-0" />
-                      ) : (
-                        <ArrowPathIcon className="h-4 w-4 shrink-0" />
-                      )}
-                      Reload
-                    </span>
-                  </ListboxOption>
-                )}
-            </ListboxOptions>
-          </Listbox>
+          </McpCardMenu>
         </div>
       </div>
 
@@ -779,6 +747,7 @@ export function McpServerCard({
           {fileNote.text}
         </div>
       )}
+      <McpSavedActionNotes actions={savedActions} />
 
       {/* Individual resource rows */}
       <div className="mt-1">
@@ -790,6 +759,7 @@ export function McpServerCard({
           duplicateDetection={duplicateDetection}
           setAllPolicy
         />
+        <McpToolCost server={server} />
         {pendingTools.length > 0 && (
           <div
             className="mx-2 my-2 space-y-1 rounded-sm bg-gray-50/5 px-2 py-1.5 text-xs"

@@ -46,6 +46,7 @@ import {
   createOutputReadingStore,
   type OutputReadingStore,
 } from "../../stream/outputMeter.js";
+import { loopFailureStop } from "../../stream/stallReport.js";
 import { telemetryService } from "../../telemetry/telemetryService.js";
 import { formatError } from "../../util/formatError.js";
 import { logger } from "../../util/logger.js";
@@ -442,6 +443,7 @@ export function useChat({
     activity.begin(Date.now(), toolCallsArriveWhole(turnModel));
 
     let failed = false;
+    let failure: unknown;
     try {
       const streamCallbacks = createStreamCallbacks({
         setChatHistory: setChatHistory,
@@ -517,6 +519,7 @@ export function useChat({
       });
     } catch (error: any) {
       failed = true;
+      failure = error;
       if (!isCurrentTurn()) return;
       const errorMessage = `Error: ${formatError(error)}`;
       setChatHistory((prev) => [
@@ -532,7 +535,7 @@ export function useChat({
     } finally {
       // A turn another one replaced leaves the screen and the queue to it
       try {
-        if (isCurrentTurn()) await endTurn(controller, failed);
+        if (isCurrentTurn()) await endTurn(controller, failed, failure);
       } finally {
         busyRef.current--;
       }
@@ -542,7 +545,11 @@ export function useChat({
   };
 
   /** Put the screen back after a turn, then send what is queued. */
-  const endTurn = async (controller: AbortController, failed: boolean) => {
+  const endTurn = async (
+    controller: AbortController,
+    failed: boolean,
+    failure?: unknown,
+  ) => {
     // Stop active time tracking
     telemetryService.stopActiveTime();
 
@@ -566,9 +573,7 @@ export function useChat({
     }
     // A turn that failed during a loop step stops the loop, as Stop does
     if (failed && getSessionLoop()?.current) {
-      interruptRunningLoop(
-        "A turn failed while the loop was running. Resume to go on.",
-      );
+      interruptRunningLoop(loopFailureStop(failure));
     }
 
     await drainQueue();

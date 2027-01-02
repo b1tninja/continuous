@@ -9,6 +9,8 @@ An "embeddings model" is trained to convert a piece of text into a vector, which
 
 In Continuous, embeddings are generated during indexing and then used by [codebase awareness](../../guides/codebase-documentation-awareness.mdx) to perform similarity search over your codebase.
 
+An embed model is optional for the codebase index. Without one, the index still covers keyword search and code snippets.
+
 You can add `embed` to a model's `roles` to specify that it can be used to embed.
 
 <Info>

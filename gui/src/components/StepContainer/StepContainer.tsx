@@ -5,6 +5,9 @@ import { useDispatch } from "react-redux";
 import { useAppSelector } from "../../redux/hooks";
 import { selectUIConfig } from "../../redux/slices/configSlice";
 import { deleteMessage } from "../../redux/slices/sessionSlice";
+import type { AppThunkDispatch } from "../../redux/store";
+import { deleteMessageSafely } from "../../redux/thunks/unloadedHistory";
+import { isPartlyLoaded } from "../../redux/util/unloadedContext";
 import { isLatestThought } from "../../util/latestThought";
 import ThinkingBlockPeek from "../mainInput/belowMainInput/ThinkingBlockPeek";
 import StyledMarkdownPreview from "../StyledMarkdownPreview";
@@ -26,6 +29,9 @@ export default function StepContainer(props: StepContainerProps) {
   const [isTruncated, setIsTruncated] = useState(false);
   const isStreaming = useAppSelector((state) => state.session.isStreaming);
   const uiConfig = useAppSelector(selectUIConfig);
+  const partlyLoaded = useAppSelector((state) =>
+    isPartlyLoaded(state.session.history),
+  );
 
   // Calculate dimming and indicator state based on latest summary index
   const latestSummaryIndex = props.latestSummaryIndex ?? -1;
@@ -66,7 +72,11 @@ export default function StepContainer(props: StepContainerProps) {
   }, [props.item.message.content, isStreaming]);
 
   function onDelete() {
-    dispatch(deleteMessage(props.index));
+    if (!partlyLoaded) {
+      dispatch(deleteMessage(props.index));
+      return;
+    }
+    void (dispatch as AppThunkDispatch)(deleteMessageSafely(props.index));
   }
 
   function onContinueGeneration() {

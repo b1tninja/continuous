@@ -3,6 +3,11 @@ import path from "node:path";
 
 import { readOwnEnvNames } from "core/config/mcpWizard/envPassthrough.js";
 import { DEFAULT_ENV_PASSTHROUGH } from "core/context/mcp/envDefaults.js";
+import {
+  envNameKey,
+  mergeEnv,
+  withSdkEnvNames,
+} from "core/context/mcp/envNames.js";
 import { stdioServerEnv } from "core/context/mcp/stdioEnv.js";
 import { StdioMcpServer } from "node_modules/@continuedev/config-yaml/dist/schemas/mcp/index.js";
 import * as YAML from "yaml";
@@ -75,8 +80,7 @@ export function mcpServerEnvironment(
 ): Record<string, string> {
   const own = ownStandardNames();
   // On Windows names ignore case
-  const key = (name: string) =>
-    platform === "win32" ? name.toLowerCase() : name;
+  const key = (name: string) => envNameKey(name, platform);
   const keptBack = new Set(namesKeptBack(server, own, key).map(key));
   const inherited = Object.fromEntries(
     Object.entries(mcpStdioEnv(undefined)).filter(
@@ -85,16 +89,21 @@ export function mcpServerEnvironment(
   );
   // For a server of the person's own, a name they listed is copied even where
   // `cn` withholds it from a command (a proxy address with a password)
-  return {
-    ...inherited,
-    ...stdioServerEnv(
-      {
-        ...server,
-        ...(own && isOwnServer(server)
-          ? { configSource: "user" as const, envDefaultNames: own }
-          : {}),
-      },
-      { cwd: server.cwd, commonNames: [], platform },
+  // and on Windows replaces the inherited variable however either is spelled
+  return mergeEnv(
+    inherited,
+    withSdkEnvNames(
+      stdioServerEnv(
+        {
+          ...server,
+          ...(own && isOwnServer(server)
+            ? { configSource: "user" as const, envDefaultNames: own }
+            : {}),
+        },
+        { cwd: server.cwd, commonNames: [], platform },
+      ),
+      platform,
     ),
-  };
+    platform,
+  );
 }

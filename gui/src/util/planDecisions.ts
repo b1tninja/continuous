@@ -5,7 +5,11 @@ import {
   serializePlanFile,
   type PlanDecision,
 } from "core/util/planFile";
-import { autoAnswerPlanText } from "core/util/autoAnswerPlan";
+import {
+  autoAnswerPlanText,
+  stillAnswered,
+  type AutoAnsweredDecision,
+} from "core/util/autoAnswerPlan";
 import { buildTaskPlan } from "core/util/taskPlan";
 
 /**
@@ -57,9 +61,50 @@ export async function autoAnswerPlanFile(
   fileUri: string,
   /** Questions is Delegate: see autoAnswerDecisions on `access` */
   nobodyIsAsked = false,
-): Promise<{ question: string; answer: string }[]> {
+): Promise<AutoAnsweredDecision[]> {
   const result = autoAnswerPlanText(await ide.readFile(fileUri), nobodyIsAsked);
   if (!result.ok) throw new Error(result.error);
   if (result.answers.length > 0) await ide.writeFile(fileUri, result.text);
   return result.answers;
+}
+
+/** Answers given to a plan before a loop read it, and the setting behind them. */
+export interface EarlyAutoAnswers {
+  source: string;
+  answers: AutoAnsweredDecision[];
+}
+
+const MAX_EARLY_PLANS = 20;
+const early = new Map<string, EarlyAutoAnswers>();
+
+/**
+ * At Delegate a plan's decisions are answered as soon as it is presented,
+ * before a loop starts on it or accepts it. They are kept here, in memory,
+ * for that loop's record. `fresh`: the file was just written anew.
+ */
+export function keepEarlyAutoAnswers(
+  fileUri: string,
+  source: string,
+  answers: AutoAnsweredDecision[],
+  fresh = false,
+): void {
+  const before = fresh ? [] : (early.get(fileUri)?.answers ?? []);
+  early.delete(fileUri);
+  if (before.length + answers.length === 0) return;
+  early.set(fileUri, { source, answers: [...before, ...answers] });
+  if (early.size > MAX_EARLY_PLANS) {
+    early.delete(early.keys().next().value!);
+  }
+}
+
+/** Hands over, once, the early answers the plan file still holds. */
+export async function takeEarlyAutoAnswers(
+  ide: Pick<IDE, "readFile">,
+  fileUri: string,
+): Promise<EarlyAutoAnswers | undefined> {
+  const kept = early.get(fileUri);
+  if (!kept) return undefined;
+  early.delete(fileUri);
+  const answers = stillAnswered(kept.answers, await ide.readFile(fileUri));
+  return answers.length ? { source: kept.source, answers } : undefined;
 }

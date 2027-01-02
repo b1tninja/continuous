@@ -1,6 +1,7 @@
 import fs from "node:fs";
 
 import { IDE, ILLM } from "..";
+import { resolveBranchTags } from "../indexing/branchLookup";
 import { CodeSnippetsCodebaseIndex } from "../indexing/CodeSnippetsIndex";
 import { walkDirs } from "../indexing/walkDir";
 import { pruneLinesFromTop } from "../llm/countTokens";
@@ -64,6 +65,11 @@ class RepoMapGenerator {
 
     if (this.options.includeSignatures) {
       // Process uris and signatures
+      // The index is tagged by workspace folder, also for a subfolder's map
+      const tags = await resolveBranchTags(
+        this.ide,
+        this.options.dirUris ? await this.ide.getWorkspaceDirs() : this.dirs,
+      );
       let snippetOffset = 0;
       let uriOffset = 0;
       while (true) {
@@ -74,6 +80,7 @@ class RepoMapGenerator {
             this.URI_BATCH_SIZE,
             snippetOffset,
             this.SNIPPETS_BATCH_SIZE,
+            tags,
           );
         // process batch
         for (const [uri, signatures] of Object.entries(groupedByUri)) {

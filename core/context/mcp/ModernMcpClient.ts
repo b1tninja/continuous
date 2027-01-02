@@ -11,6 +11,7 @@ import {
   UNSUPPORTED_PROTOCOL_VERSION_CODE,
   buildRequestMeta,
 } from "./mcpRevision";
+import { ToolListAge } from "./mcpToolListAge";
 
 export interface ModernClientOptions {
   url: string;
@@ -93,6 +94,8 @@ export class McpRpcError extends Error {
 export class ModernMcpClient {
   private nextId = 1;
   private closed = false;
+  /** How fresh the tool list last read is (mcpToolListAge.ts). */
+  readonly toolListAge = new ToolListAge();
 
   constructor(private readonly opts: ModernClientOptions) {}
 
@@ -110,6 +113,7 @@ export class ModernMcpClient {
 
   async close() {
     this.closed = true;
+    this.toolListAge.end();
   }
 
   private label(): string {
@@ -196,8 +200,10 @@ export class ModernMcpClient {
     );
   }
 
-  listTools(params: any = {}, o?: CallOpts): Promise<any> {
-    return this.send("tools/list", params, o);
+  async listTools(params: any = {}, o?: CallOpts): Promise<any> {
+    const result = await this.send("tools/list", params, o);
+    this.toolListAge.notePage(result, !params?.cursor);
+    return result;
   }
   listResources(params: any = {}, o?: CallOpts): Promise<any> {
     return this.send("resources/list", params, o);
@@ -210,7 +216,10 @@ export class ModernMcpClient {
   }
   /** Same shape as the SDK: the second argument is a result schema, unused here. */
   callTool(params: any, _schema?: unknown, o?: CallOpts): Promise<any> {
-    return this.call("tools/call", params, o);
+    return this.call("tools/call", params, o).catch((error) => {
+      this.toolListAge.noteCallError(error);
+      throw error;
+    });
   }
   getPrompt(params: any, o?: CallOpts): Promise<any> {
     return this.call("prompts/get", params, o);

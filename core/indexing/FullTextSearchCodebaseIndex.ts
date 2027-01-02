@@ -3,6 +3,11 @@ import { RETRIEVAL_PARAMS } from "../util/parameters";
 import { getUriPathBasename } from "../util/uri";
 
 import { ChunkCodebaseIndex } from "./chunk/ChunkCodebaseIndex";
+import {
+  belowAnyCondition,
+  storedSpellings,
+  type SqlCondition,
+} from "./directoryScope";
 import { DatabaseConnection, SqliteDb } from "./refreshIndex";
 import {
   IndexResultType,
@@ -116,8 +121,17 @@ export class FullTextSearchCodebaseIndex implements CodebaseIndex {
   async retrieve(config: RetrieveConfig): Promise<Chunk[]> {
     const db = await SqliteDb.get();
 
-    const query = this.buildRetrieveQuery(config);
-    const parameters = this.getRetrieveQueryParameters(config);
+    // The directory is applied in the query, before the limit, or stronger
+    // matches elsewhere would use up every place
+    const scope = config.directory
+      ? await this.directoryScope(db, config.directory)
+      : undefined;
+    if (scope && scope.params.length === 0) {
+      return [];
+    }
+
+    const query = this.buildRetrieveQuery(config, scope);
+    const parameters = this.getRetrieveQueryParameters(config, scope);
 
     let results = await db.all(query, parameters);
 
@@ -141,6 +155,22 @@ export class FullTextSearchCodebaseIndex implements CodebaseIndex {
     }));
   }
 
+  private async directoryScope(
+    db: DatabaseConnection,
+    directory: string,
+  ): Promise<SqlCondition> {
+    const rows: { path: string }[] = await db.all(
+      "SELECT DISTINCT path FROM fts_metadata",
+    );
+    return belowAnyCondition(
+      "fts_metadata.path",
+      storedSpellings(
+        directory,
+        rows.map((row) => row.path),
+      ),
+    );
+  }
+
   private buildTagFilter(tags: BranchAndDir[]): string {
     const tagStrings = this.convertTags(tags);
 
@@ -154,7 +184,10 @@ export class FullTextSearchCodebaseIndex implements CodebaseIndex {
     return `AND fts_metadata.path IN (${filterPaths.map(() => "?").join(",")})`;
   }
 
-  private buildRetrieveQuery(config: RetrieveConfig): string {
+  private buildRetrieveQuery(
+    config: RetrieveConfig,
+    scope?: SqlCondition,
+  ): string {
     return `
       SELECT fts_metadata.chunkId, fts_metadata.path, fts.content, rank
       FROM fts
@@ -163,12 +196,16 @@ export class FullTextSearchCodebaseIndex implements CodebaseIndex {
       WHERE fts MATCH ?
       ${this.buildTagFilter(config.tags)}
       ${this.buildPathFilter(config.filterPaths)}
+      ${scope ? `AND ${scope.sql}` : ""}
       ORDER BY bm25(fts, ${this.pathWeightMultiplier})
       LIMIT ?
     `;
   }
 
-  private getRetrieveQueryParameters(config: RetrieveConfig) {
+  private getRetrieveQueryParameters(
+    config: RetrieveConfig,
+    scope?: SqlCondition,
+  ) {
     const { text, tags, filterPaths, n } = config;
     const tagStrings = this.convertTags(tags);
 
@@ -176,6 +213,7 @@ export class FullTextSearchCodebaseIndex implements CodebaseIndex {
       text.replace(/\?/g, ""),
       ...tagStrings,
       ...(filterPaths || []),
+      ...(scope?.params ?? []),
       Math.ceil(n),
     ];
   }

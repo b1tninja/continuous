@@ -141,7 +141,7 @@ async function open(servers: MCPServerStatus[] = SERVERS) {
 const card = (name: string) => within(screen.getByTestId(`mcp-server-${name}`));
 const menu = async (user: any, name: string) => {
   await user.click(screen.getByRole("button", { name: `Actions for ${name}` }));
-  return (await screen.findAllByRole("option")).map((o) =>
+  return (await screen.findAllByRole("menuitem")).map((o) =>
     o.textContent?.trim(),
   );
 };
@@ -187,6 +187,7 @@ describe("the MCP servers tab", () => {
       "Edit the file",
       "Move to this workspace",
       "Duplicate to…",
+      "Copy as JSON",
       "Remove",
       "Disconnect",
       "Reload",
@@ -237,7 +238,7 @@ describe("the MCP servers tab", () => {
     }));
     const { user } = await open();
     await menu(user, "github");
-    await user.click(screen.getByRole("option", { name: "Edit…" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit…" }));
     const dialog = within(await screen.findByTestId("app-dialog"));
     expect(
       await dialog.findByRole("dialog", { name: "Edit MCP server" }),
@@ -282,7 +283,7 @@ describe("the MCP servers tab", () => {
     }));
     const { user } = await open();
     await menu(user, "github");
-    await user.click(screen.getByRole("option", { name: "Duplicate to…" }));
+    await user.click(screen.getByRole("menuitem", { name: "Duplicate to…" }));
     const dialog = within(await screen.findByTestId("app-dialog"));
     await dialog.findByRole("dialog", { name: "Add MCP server" });
     await waitFor(() =>
@@ -313,7 +314,7 @@ describe("the MCP servers tab", () => {
     } as Partial<MCPServerStatus> & { name: string });
     const { user } = await open([withNames]);
     await menu(user, "sentry");
-    await user.click(screen.getByRole("option", { name: "Copy to…" }));
+    await user.click(screen.getByRole("menuitem", { name: "Copy to…" }));
     const dialog = within(await screen.findByTestId("app-dialog"));
     await dialog.findByRole("dialog", { name: "Add MCP server" });
     await waitFor(() =>
@@ -348,7 +349,7 @@ describe("the MCP servers tab", () => {
     } as Partial<MCPServerStatus> & { name: string });
     const { user } = await open([hidden]);
     await menu(user, "sentry");
-    await user.click(screen.getByRole("option", { name: "Copy to…" }));
+    await user.click(screen.getByRole("menuitem", { name: "Copy to…" }));
     const dialog = within(await screen.findByTestId("app-dialog"));
     await dialog.findByRole("dialog", { name: "Add MCP server" });
     expect(
@@ -420,7 +421,7 @@ describe("moving a server", () => {
     const { user } = await open();
     await menu(user, "github");
     await user.click(
-      screen.getByRole("option", { name: "Move to this workspace" }),
+      screen.getByRole("menuitem", { name: "Move to this workspace" }),
     );
     const dialog = within(await screen.findByTestId("app-dialog"));
     const text = screen.getByTestId("app-dialog").textContent ?? "";
@@ -457,7 +458,7 @@ describe("moving a server", () => {
     const { user } = await open();
     await menu(user, "shop-db");
     await user.click(
-      screen.getByRole("option", { name: "Move to all my projects" }),
+      screen.getByRole("menuitem", { name: "Move to all my projects" }),
     );
     const dialog = within(await screen.findByTestId("app-dialog"));
     const text = screen.getByTestId("app-dialog").textContent ?? "";
@@ -471,7 +472,7 @@ describe("moving a server", () => {
 
     await menu(user, "shop-db");
     await user.click(
-      screen.getByRole("option", { name: "Move to all my projects" }),
+      screen.getByRole("menuitem", { name: "Move to all my projects" }),
     );
     await user.click(
       within(await screen.findByTestId("app-dialog")).getByRole("button", {
@@ -499,7 +500,7 @@ describe("moving a server", () => {
     );
     await menu(user, "github");
     await user.click(
-      screen.getByRole("option", { name: "Move to this workspace" }),
+      screen.getByRole("menuitem", { name: "Move to this workspace" }),
     );
     const note = await screen.findByTestId("mcp-status");
     expect(note.getAttribute("role")).toBe("alert");
@@ -520,7 +521,7 @@ describe("moving a server", () => {
     }));
     const { user } = await open();
     await menu(user, "github");
-    await user.click(screen.getByRole("option", { name: "Remove" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
     const dialog = within(await screen.findByTestId("app-dialog"));
     expect(screen.getByTestId("app-dialog").textContent).toContain(
       `github will be removed from ${USER_FILE}. Secrets it used are kept.`,

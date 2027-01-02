@@ -19,6 +19,7 @@ import { ThunkApiType } from "../store";
 import { addUserInputToHistory } from "./addUserInputToHistory";
 import {
   compactAtToolRound,
+  compactionStoppedNotice,
   explainCompactionBlocked,
   toolRoundCompactionNeed,
 } from "./compactAtToolRound";
@@ -31,6 +32,12 @@ import {
 import { streamNormalInput } from "./streamNormalInput";
 import { streamThunkWrapper } from "./streamThunkWrapper";
 import { STOPPED, untilStopped } from "./turnWaits";
+import { chatRequestNeedsHistory } from "../util/buildChatRequest";
+import {
+  cutNeedsHistory,
+  loadWholeHistory,
+  tellNotLoaded,
+} from "./unloadedHistory";
 
 export const streamResponseThunk = createAsyncThunk<
   void,
@@ -73,6 +80,26 @@ export const streamResponseThunk = createAsyncThunk<
       }
     } catch {
       // Core did not answer: the send still goes ahead
+    }
+    // Messages left on disk that this turn needs are read before anything
+    // in the history changes
+    if (
+      index !== undefined && !atEnd
+        ? cutNeedsHistory(getState(), index)
+        : chatRequestNeedsHistory(getState())
+    ) {
+      const sessionId = getState().session.id;
+      try {
+        await loadWholeHistory(dispatch, getState, extra.ideMessenger);
+      } catch (error) {
+        tellNotLoaded(extra.ideMessenger, error);
+        if (index === undefined) {
+          dispatch(enqueueMessage({ editorState, modifiers }));
+          dispatch(pauseQueuedMessages());
+        }
+        return;
+      }
+      if (getState().session.id !== sessionId) return;
     }
     if (holdBeforeForcedReread && atEnd) {
       const hold = compactionHoldFor(
@@ -167,13 +194,7 @@ export const streamResponseThunk = createAsyncThunk<
             );
             if (getState().session.isStreaming) {
               dispatch(setInactive());
-              dispatch(
-                setInlineErrorMessage({
-                  kind: "out-of-context",
-                  detail:
-                    "The agent stopped because compaction was aborted before the next request. Nothing was sent after that.",
-                }),
-              );
+              dispatch(setInlineErrorMessage(compactionStoppedNotice(need)));
             }
             if (getState().session.queuedMessages.length) {
               dispatch(pauseQueuedMessages());

@@ -74,6 +74,8 @@ export interface ActivityInput {
   /** Core waits before trying the request again (core/llm/retryNotice.ts) */
   retryNotice?: RetryNoticeState;
   compacting?: boolean;
+  /** The compaction is on its second try. */
+  compactingAgain?: boolean;
   /** The request is not sent yet (SessionState.preparing) */
   preparing?: boolean;
   /** The item the stream is writing into (the last one) */
@@ -417,8 +419,10 @@ export function describeActivity(
 
   switch (phase) {
     case "compacting":
-      text = `Compacting the conversation${seconds(inPhase)}`;
-      announcement = "Compacting the conversation";
+      announcement = input.compactingAgain
+        ? "Trying again to compact the conversation"
+        : "Compacting the conversation";
+      text = `${announcement}${seconds(inPhase)}`;
       break;
     case "running": {
       text = runningText(input.running, now, phaseSince);
@@ -547,6 +551,9 @@ export function selectActivityInput(state: RootState): ActivityInput {
     recoveryHold: session.recoveryHold,
     retryNotice: session.retryNotice,
     compacting: Object.keys(session.compactionLoading).length > 0,
+    ...(Object.values(session.compactionLoading).some((c) => c.note) && {
+      compactingAgain: true,
+    }),
     preparing: !!session.preparing,
     last: turn.at(-1),
     running,

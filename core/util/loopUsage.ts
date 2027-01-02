@@ -148,3 +148,35 @@ export function describeRoundUsage(u: LoopLimitUsage): string {
 export function describeCostUsage(cost: number | "unknown"): string {
   return formatCostAmount(cost);
 }
+
+/**
+ * The cost against its limit, for a meter. Undefined without a limit or
+ * while the cost is unknown, which is never counted as zero.
+ */
+export function costLimitUsage(
+  u: Pick<LoopUsage, "cost" | "costMax">,
+): LoopLimitUsage | undefined {
+  return u.costMax > 0 && typeof u.cost === "number"
+    ? limit(u.cost, u.costMax)
+    : undefined;
+}
+
+/** "$1.84 of $5.00", "cost unknown, limit $5.00", or "$1.84" without a limit. */
+export function describeCostLimitUsage(
+  u: Pick<LoopUsage, "cost" | "costMax">,
+): string {
+  if (u.costMax <= 0) return formatCostAmount(u.cost);
+  const max = formatCostAmount(u.costMax);
+  return u.cost === "unknown"
+    ? `cost unknown, limit ${max}`
+    : `${formatCostAmount(u.cost)} of ${max}`;
+}
+
+/** "212 of 600 requests", or "212 requests" when there is no limit. */
+export function describeRequestUsage(u: LoopLimitUsage): string {
+  const used = u.used.toLocaleString("en-US");
+  if (u.max > 0) {
+    return `${used} of ${u.max.toLocaleString("en-US")} requests`;
+  }
+  return `${used} request${u.used === 1 ? "" : "s"}`;
+}

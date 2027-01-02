@@ -18,6 +18,9 @@ import { selectCacheSetting } from "../selectors/selectCacheSetting";
 import { selectSelectedChatModel } from "../slices/configSlice";
 import { pinChatModel } from "../sessions/modelPin";
 import { switchSession } from "../sessions/runtimesSlice";
+import { withSession } from "../sessions/scope";
+import { hasUnloaded } from "core/util/unloadedHistory";
+import { loadWholeHistory, tellNotLoaded } from "./unloadedHistory";
 import { afterParking, decideLeave } from "../sessions/switch";
 import { newSession, setPromptCacheState } from "../slices/sessionSlice";
 import type { RootState, ThunkApiType } from "../store";
@@ -112,6 +115,23 @@ export const forkSessionThunk = createAsyncThunk<
       decideLeave("openSession", { stopsUnasked: true }),
     );
     if (leave === "stay") return undefined;
+    const open = getState().session;
+    if ((!sessionId || sessionId === open.id) && hasUnloaded(open.history)) {
+      // The fork is a session of its own: it takes the whole history
+      try {
+        await dispatch(
+          withSession(open.id, (d, now) =>
+            loadWholeHistory(d, now, extra.ideMessenger),
+          ),
+        );
+      } catch (error) {
+        tellNotLoaded(extra.ideMessenger, error);
+        return undefined;
+      }
+      if (getState().session.id !== open.id || getState().session.isStreaming) {
+        return undefined;
+      }
+    }
     const before = getState();
     const show = (fork: Session) => {
       const left = getState().session.id;

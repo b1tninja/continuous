@@ -5,6 +5,7 @@ import type { RunResult } from "sqlite3";
 import { IContinueServerClient } from "../../continueServer/interface.js";
 import { Chunk, IndexTag, IndexingProgressUpdate } from "../../index.js";
 import { DatabaseConnection, SqliteDb } from "../refreshIndex.js";
+import { ensureSecondaryIndex } from "../secondaryIndexes.js";
 import {
   IndexResultType,
   MarkCompleteCallback,
@@ -171,6 +172,8 @@ export class ChunkCodebaseIndex implements CodebaseIndex {
         FOREIGN KEY (chunkId) REFERENCES chunks (id),
         UNIQUE (tag, chunkId)
     )`);
+
+    await ensureSecondaryIndex(db, "chunks");
   }
 
   private async packToChunks(pack: PathAndCacheKey): Promise<Chunk[]> {

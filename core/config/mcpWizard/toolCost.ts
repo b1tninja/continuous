@@ -38,7 +38,68 @@ export function describeToolCost(toolCount: number): string {
 
 /** The note shown above the threshold, or "". */
 export function toolCostNote(toolCount: number): string {
-  const c = estimateToolCost(toolCount);
+  return noteForToolCost(estimateToolCost(toolCount));
+}
+
+/** The same note for a cost already worked out. */
+export function noteForToolCost(c: ToolCost): string {
   if (!c.heavy) return "";
   return `That is a lot (more than ${grouped(TOOL_COST_NOTE_THRESHOLD)} tokens). Turn off the tools you do not need, or add this server only to the projects that use it.`;
+}
+
+/**
+ * The cost of tools whose definitions were measured (`measuredTokens`), or
+ * the per-tool range when no measurement is at hand.
+ */
+export function toolCostOf(
+  toolCount: number,
+  measuredTokens?: number,
+): ToolCost {
+  if (toolCount <= 0) return estimateToolCost(0);
+  if (
+    measuredTokens === undefined ||
+    !Number.isFinite(measuredTokens) ||
+    measuredTokens <= 0
+  ) {
+    return estimateToolCost(toolCount);
+  }
+  const tokens = Math.round(measuredTokens);
+  return {
+    low: tokens,
+    high: tokens,
+    heavy: tokens > TOOL_COST_NOTE_THRESHOLD,
+  };
+}
+
+/** "about 1,240 tokens" or "about 300 to 375 tokens". */
+export function aboutTokens(c: ToolCost): string {
+  return c.low === c.high
+    ? `about ${grouped(c.high)} tokens`
+    : `about ${grouped(c.low)} to ${grouped(c.high)} tokens`;
+}
+
+/** "2.5% of a 200,000-token context window", or "" when the window is not known. */
+export function shareOfWindow(c: ToolCost, window?: number): string {
+  if (!window || !Number.isFinite(window) || window <= 0 || c.high <= 0) {
+    return "";
+  }
+  const pct = (c.high / window) * 100;
+  const share =
+    pct < 0.1
+      ? "under 0.1%"
+      : `${pct < 10 ? Number(pct.toFixed(1)) : Math.round(pct)}%`;
+  return `${share} of a ${grouped(window)}-token context window`;
+}
+
+/** "Heaviest: search (900), update (700)." for a heavy server with several tools. */
+export function heaviestTools(
+  tools: readonly { name: string; tokens: number }[],
+  max = 3,
+): string {
+  if (tools.length < 2) return "";
+  const top = [...tools]
+    .sort((a, b) => b.tokens - a.tokens)
+    .slice(0, Math.min(max, tools.length - 1))
+    .map((t) => `${t.name} (${grouped(t.tokens)})`);
+  return `Heaviest: ${top.join(", ")}.`;
 }

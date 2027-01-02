@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { env } from "../env.js";
 
+import { mcpServerEnvironment } from "./mcpServerEnv.js";
 import { constructStdioTransport } from "./mcpTransports.js";
 import type { MCPConnectionInfo } from "./types.js";
 
@@ -138,6 +139,22 @@ describe("the standard variables of a local server in cn", () => {
     ]);
     expect(started().HTTPS_PROXY).toBe(HOST.HTTPS_PROXY);
     expect(started({ name: "from-elsewhere" }).HTTPS_PROXY).toBeUndefined();
+  });
+
+  it("give way to the server's own variable of another case on Windows only", () => {
+    const server = {
+      name: "server",
+      command: "node",
+      env: { my_plain_var: "mine", temp: "C:\\scratch" },
+    };
+    const windows = mcpServerEnvironment(server, "win32");
+    expect(windows.my_plain_var).toBe("mine");
+    expect(windows.MY_PLAIN_VAR).toBeUndefined();
+    expect(windows.TEMP).toBe("C:\\scratch");
+    expect(windows.temp).toBeUndefined();
+    const linux = mcpServerEnvironment(server, "linux");
+    expect(linux.my_plain_var).toBe("mine");
+    expect(linux.MY_PLAIN_VAR).toBe("plain");
   });
 
   it.runIf(process.platform === "win32")(

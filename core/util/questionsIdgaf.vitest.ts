@@ -98,8 +98,8 @@ describe("Questions Delegate: a question is answered, never held", () => {
         { question: "r", options: ["x (recommended)", "y"], pick: "y" },
       ]),
     ).toEqual([
-      { question: "q", answer: "b" },
-      { question: "r", answer: "x" },
+      { question: "q", answer: "b", basis: "pick" },
+      { question: "r", answer: "x", basis: "recommended" },
     ]);
     expect(
       answerWithoutAsking({

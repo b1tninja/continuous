@@ -320,6 +320,16 @@ export class AuditTrail {
     return this.pending.get(callId)?.input.session;
   }
 
+  /** The tool and the latest decision of a call still waiting for its outcome. */
+  pendingCall(
+    callId: string,
+  ): { tool: string; session: string; policy: AuditPolicy } | undefined {
+    const p = this.pending.get(callId);
+    return p
+      ? { tool: p.input.tool, session: p.input.session, policy: p.policy }
+      : undefined;
+  }
+
   /** B92: a secret was read in a session (what read it, never the content). */
   secretRead(input: SecretReadInput): void {
     this.guard(() => {

@@ -28,7 +28,9 @@ export function defaultRequestDeadlineMs(
   if (
     messageType === "history/save" ||
     messageType === "history/saveDelta" ||
-    messageType === "history/load"
+    messageType === "history/load" ||
+    messageType === "history/loadOpen" ||
+    messageType === "history/loadRange"
   ) {
     return undefined;
   }

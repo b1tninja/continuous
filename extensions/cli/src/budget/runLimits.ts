@@ -12,7 +12,7 @@ import { cliAuditSession, cliAuditTrail } from "../audit/cliAudit.js";
 import { configError } from "../headless/exitCodes.js";
 import { getGlobalDir } from "../hooks/hookTrust.js";
 import { safeStderr } from "../init.js";
-import { getSessionUsage } from "../session.js";
+import { processUsage } from "../usageLedger.js";
 import { logger } from "../util/logger.js";
 
 import { loadPricesForRun, stalePriceWarning } from "./openRouterPrices.js";
@@ -187,7 +187,9 @@ export function startRunLimits(
     userPrice,
   );
   if (problem) throw configError(problem);
-  const start = costMarkOf(getSessionUsage());
+  // The process's own usage: the session is created, resumed or forked after
+  // this, and what a resumed session spent before is not this run's
+  const start = costMarkOf(processUsage());
   const userPrices = userPrice
     ? { [`${model.provider}/${model.model}`]: userPrice }
     : undefined;
@@ -200,7 +202,7 @@ export function startRunLimits(
     allowCommunityPrice: options.budgetAllowUnpriced === true,
     now: opts.now,
     spentUsd: () =>
-      costSince(start, costMarkOf(getSessionUsage()), { userPrices }).amount,
+      costSince(start, costMarkOf(processUsage()), { userPrices }).amount,
   });
   setActiveRunBudget(budget);
   if (limits.maxBudgetUsd !== undefined && !budget.dollarCapActive) {

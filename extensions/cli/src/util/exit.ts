@@ -1,3 +1,5 @@
+import { closeShimServers } from "core/context/mcp/stdioClose.js";
+
 import { backgroundJobService } from "../services/BackgroundJobService.js";
 import { getSessionUsage } from "../session.js";
 import { telemetryService } from "../telemetry/telemetryService.js";
@@ -97,6 +99,16 @@ export async function gracefulExit(code: number = 0): Promise<void> {
     await runSessionEndHooks(code === 0 ? "prompt_input_exit" : "other");
   } catch (err) {
     logger.debug("SessionEnd hooks error (ignored)", err as any);
+  }
+
+  try {
+    // On Windows, MCP servers behind npx and other shims are stopped here
+    await closeShimServers(async () => {
+      const { services } = await import("../services/index.js");
+      await services.mcp.cleanup();
+    });
+  } catch (err) {
+    logger.debug("MCP shutdown error (ignored)", err as any);
   }
 
   try {

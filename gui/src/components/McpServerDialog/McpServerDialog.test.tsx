@@ -448,6 +448,73 @@ describe("Add MCP server: Advanced", () => {
 });
 
 describe("Add MCP server: Save", () => {
+  it.each([
+    [
+      {
+        name: "docs",
+        transport: "stdio",
+        command: "node",
+        args: ["s.js", ""],
+        secretArgs: [1],
+        argsAround: [
+          { index: 1, before: "--api-key=", after: "", variable: "DOCS_KEY" },
+        ],
+      },
+      "Argument 2",
+      { args: ["s.js", "--api-key=abc123"], secretArgs: [1] },
+    ],
+    [
+      {
+        name: "docs",
+        transport: "http",
+        url: "https://docs.example.com/mcp",
+        headers: [
+          {
+            name: "Authorization",
+            value: "",
+            secret: true,
+            around: { before: "Bearer ", after: "", variable: "DOCS_KEY" },
+          },
+        ],
+      },
+      "Value of Authorization",
+      {
+        headers: [
+          { name: "Authorization", value: "Bearer abc123", secret: true },
+        ],
+      },
+    ],
+  ])(
+    "keeps the text around a pasted credential variable (%#)",
+    async (draft, label, expected) => {
+      handle("mcp/parsePaste", () => ({
+        candidates: [
+          {
+            draft,
+            nameGuessed: false,
+            transportGuessed: false,
+            source: "mcpServers-json",
+            fields: [],
+            warnings: [],
+          },
+        ],
+        warnings: [],
+      }));
+      const { user } = await open();
+      type(field("Paste a command, a URL, or a JSON snippet"), "{...}");
+      await user.click(
+        screen.getByRole("button", { name: "Fill in the form" }),
+      );
+      const input = (await screen.findByLabelText(label)) as HTMLInputElement;
+      expect(input.placeholder).toContain("DOCS_KEY");
+      await user.type(input, "abc123");
+      await user.click(await screen.findByLabelText(/For this workspace only/));
+      await user.click(screen.getByTestId("mcp-save"));
+      await waitFor(() => expect(of("mcp/save")).toHaveLength(1));
+      expect(of("mcp/save")[0].data.draft).toMatchObject(expected);
+    },
+  );
+
   it("sends the definition and the place, and leaves unset settings out", async () => {
     const { user } = await open();
     type(field("Name"), " docs ");

@@ -18,6 +18,8 @@ continuous -p --max-budget-usd 2 --max-turns 40 --max-duration 15 "fix the faili
 
 The flags apply to `-p` runs and to `serve`. In `serve` they cover the whole server process: when a limit is reached the server stops with the limit's exit code. The interactive chat refuses them rather than pretend to enforce them.
 
+In `serve`, `GET /state` reports progress against the dollar limit in `context.budgets` once the first model request is sent: the cap, what is spent, what is left and whether the cap is enforced ([fields](/guides/cn-serve#what-fills-the-context-window)).
+
 When a limit is reached while `serve` holds a loop, the loop is marked stopped before the process exits, with the reason "A run limit was reached: ..." followed by the limit's message, so a later resume says why it ended. A running item or wave of workers is stopped first and its items go back to pending.
 
 ## Semantics
@@ -26,7 +28,7 @@ These are this project's own definitions. `--max-turns` and `--max-budget-usd` a
 
 - **Before the call.** Before each request the run estimates its cost: the counted input tokens, priced as plain input for the first request and after a compaction, and afterwards with the share the previous request read from the cache priced at the model's cache read rate, plus an output of the largest reply seen so far in the run, or 1024 tokens before the first reply. If spend so far plus the estimate would pass the cap, the request is **not sent**. The run can therefore stop below the cap. It can pass the cap only by the error of one request's estimate: a reply longer than assumed or a prompt the tokenizer undercounted.
 - **After the call.** The provider's real usage is counted. If spend has reached the cap, the run stops before that reply's tool calls run.
-- **What is counted.** USD at list price from the table the chat's cost display uses, for this run only. Spend restored by `--resume` or `--fork` does not count. Compaction requests are counted in the spend but are never refused.
+- **What is counted.** USD at list price from the table the chat's cost display uses, for this run only. Spend restored by `--resume` or `--fork` does not count. Compaction requests are counted in the spend but are never refused. In `serve`, the spend of a loop's parallel items counts too, and reaching the cap stops them. Their requests do not count toward `--max-turns`.
 - **Turns.** A request is refused when `n` have already been sent. A run that finishes on its last allowed request is not stopped.
 - **Duration.** Checked before and after each request. A request already in flight is allowed to finish, and a long tool call is not interrupted, so a run can pass the limit by one request or one tool call.
 

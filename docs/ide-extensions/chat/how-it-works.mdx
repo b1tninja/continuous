@@ -138,6 +138,18 @@ If the chat panel stops with an error, it offers **Reload this panel**, which ke
 - Clears all previous context for a fresh start
 - Helpful for switching between different tasks
 
+### Open a long compacted session
+
+A long session that was compacted opens at its newest summary. When 80 or more items come before that summary, the earlier replies and tool results stay on disk, and one line at the top of the chat says how many earlier messages are hidden.
+
+- **Load earlier messages** brings back the messages since the previous summary, or up to 200 items. **Load all** brings back the rest. The chat stays where you were reading.
+- Find also searches the text of the hidden messages, without loading them, and shows how many match under the find bar, such as **3 earlier matches**. Select it, or press Enter when the loaded messages have no match, to load the chat back to the newest of those matches. Select it again to go further back. This search leaves out tool output. To include it, select **Search earlier messages** before you type, which loads every hidden message.
+- Opening a search result in History that lies among the hidden messages loads the chat back to that match, scrolls to it and highlights it for a moment.
+
+The model is sent the same conversation as if the whole session were loaded, and saving keeps the hidden messages. Forking the session, deleting its summary, and editing, trimming or deleting a message in a way that brings hidden messages back into the conversation load them first. If they cannot be loaded, the chat says so and nothing is changed.
+
+A session opens whole when it is saved as a single JSON file, has a Loop, or has a rule whose `regex` needs the content of an earlier tool result.
+
 ## What Advanced Features Are Available
 
 ### How to Use Prompt Inspection

@@ -6,6 +6,7 @@ import {
   type CheckpointJudgement,
 } from "core/util/checkpoints";
 import type { IIdeMessenger } from "../context/IdeMessenger";
+import { noteChatDebug } from "./chatDebugLog";
 
 /**
  * The editor's side of checkpoints for the files an agent edit tool changes.
@@ -50,6 +51,23 @@ function announce(
   ideMessenger.post("showToast", ["warning", text]);
 }
 
+/**
+ * A snapshot that failed, unlike one skipped on purpose, is logged with its
+ * error once in each chat. Later failures of that chat keep their reason on
+ * the snapshot.
+ */
+function logFailure(file: FileCheckpoint, sessionId: string): void {
+  if (file.skipped !== "unreadable") return;
+  if (!firstTime(sessionId, "failure-log")) return;
+  const line = `No checkpoint was kept for ${file.uri}: ${file.skipReason ?? "unknown error"}`;
+  console.warn(line);
+  try {
+    noteChatDebug("tool-error", line);
+  } catch {
+    // the console line is enough
+  }
+}
+
 /** Capture one file before an edit, and say so when no copy was kept. */
 export async function snapshotForEditor(
   ideMessenger: Pick<IIdeMessenger, "ide" | "request" | "post">,
@@ -69,6 +87,7 @@ export async function snapshotForEditor(
     return judged;
   };
   const file = await snapshotFile(ideMessenger.ide, uri, judge);
+  logFailure(file, sessionId);
   announce(
     ideMessenger,
     sessionId,

@@ -32,10 +32,12 @@ import {
   TestedDefinitions,
 } from "./pinAtAdd";
 import { analyzeLaunch, type LaunchAnalysis } from "./analyzeLaunch";
+import { shownTarget } from "./credentialMask";
 import {
   entryToEditDraft,
   moveMcpServer,
   type MoveMcpServerResult,
+  type PlaintextSecretSite,
   updateMcpServer,
 } from "./editMcpServers";
 import {
@@ -52,6 +54,7 @@ import {
   removeListedMcpServer,
 } from "./manageMcpServers";
 import { parseMcpPaste } from "./parseMcpPaste";
+import { withVariablesToFill } from "./pastedVariables";
 import {
   DEFAULT_PROBE_TIMEOUT_MS,
   type McpProbeResult,
@@ -59,6 +62,12 @@ import {
   type ProbeOptions,
 } from "./probeMcpServer";
 import { checkRuntime, type McpRuntimeCheck } from "./runtimeCheck";
+import {
+  exportSavedServer,
+  movableSecrets,
+  type SavedServerContext,
+  secretsMover,
+} from "./savedServerActions";
 import {
   findTemplate,
   type McpTemplateSummary,
@@ -298,6 +307,12 @@ export interface McpWizardListing {
   secrets: string[];
   envNames: string[];
   headerNames: string[];
+  /**
+   * Credentials written in the file that "Move to secrets" can move: where
+   * and under which key, never a value. Absent when there are none or the
+   * file may not be changed (an untrusted folder, a read-only file).
+   */
+  plaintextSecrets?: PlaintextSecretSite[];
 }
 
 export interface McpWizardListResponse {
@@ -331,6 +346,8 @@ export type McpWizardRemoveResponse =
 export interface McpWizardHost {
   /** The person's own config.yaml. */
   configPath: () => string;
+  /** False when the selected config is not a local file and `configPath` is only a fallback. */
+  configEditable?: () => boolean;
   /** ~/.continuous */
   continueDir: () => string;
   /** The open folder, as a path; undefined when none is open. */
@@ -409,11 +426,20 @@ export class HeldValues {
 
 /** How a pasted value reaches the webview: never with a credential in it. */
 function webviewValue(v: McpNamedValue, held: HeldValues): McpDraftValue {
+  const scheme = v.scheme ? `${v.scheme} ` : "";
   if (v.reference?.kind === "secret") {
     return {
       name: v.name,
-      value: `\${{ secrets.${v.reference.name} }}`,
+      value: `${scheme}\${{ secrets.${v.reference.name} }}`,
       secret: true,
+    };
+  }
+  if (v.reference && scheme) {
+    return {
+      name: v.name,
+      value: "",
+      secret: true,
+      around: { before: scheme, after: "", variable: v.reference.name },
     };
   }
   if (v.reference || v.placeholder || v.value === undefined) {
@@ -465,18 +491,21 @@ export function candidateForWebview(
 ): McpWizardCandidate {
   const env = c.env.map((v) => webviewValue(v, held));
   const headers = c.headers.map((v) => webviewValue(v, held));
-  const draft: McpServerDraft = {
-    name: c.name,
-    transport: c.transport,
-    ...(c.command === undefined
-      ? {}
-      : { command: c.command, args: webviewArgs(c.args ?? [], held) }),
-    ...(c.cwd ? { cwd: c.cwd } : {}),
-    ...(c.envFile ? { envFile: c.envFile } : {}),
-    ...(c.url === undefined ? {} : { url: webviewUrl(c.url, held) }),
-    env,
-    headers,
-  };
+  const { draft, warnings } = withVariablesToFill(
+    {
+      name: c.name,
+      transport: c.transport,
+      ...(c.command === undefined
+        ? {}
+        : { command: c.command, args: webviewArgs(c.args ?? [], held) }),
+      ...(c.cwd ? { cwd: c.cwd } : {}),
+      ...(c.envFile ? { envFile: c.envFile } : {}),
+      ...(c.url === undefined ? {} : { url: webviewUrl(c.url, held) }),
+      env,
+      headers,
+    },
+    [...c.warnings],
+  );
   return {
     draft,
     nameGuessed: c.nameGuessed,
@@ -486,7 +515,7 @@ export function candidateForWebview(
       ...fieldsOfValues(env, "env"),
       ...fieldsOfValues(headers, "header"),
     ],
-    warnings: [...c.warnings],
+    warnings,
   };
 }
 
@@ -701,9 +730,16 @@ async function withStoredSecrets(
         }),
       )
     : undefined;
+  let url = draft.url;
+  if (url !== undefined) {
+    const value = await fillText(url);
+    if (value === undefined) missing.push("the key in the address");
+    else url = value;
+  }
   return {
     draft: {
       ...draft,
+      ...(url === undefined ? {} : { url }),
       ...(args ? { args } : {}),
       ...(env ? { env } : {}),
       ...(headers ? { headers } : {}),
@@ -837,7 +873,7 @@ function webviewListing(s: Listed): McpWizardListing {
     file: s.file,
     transport: s.transport,
     ...(s.folder ? { folder: s.folder } : {}),
-    target: maskCommandForDisplay(s.target),
+    target: maskCommandForDisplay(shownTarget(entry, s.target)),
     secrets: [...s.secrets],
     envNames: names(entry.env),
     headerNames: names(
@@ -1063,10 +1099,25 @@ export function registerMcpWizardHandlers(
 
   on("mcp/save", async ({ data }) => save(data, host, held, tested));
 
+  const saved: SavedServerContext = {
+    host,
+    findOne: (target) => findOne(host, target),
+    folderTrust: (dir) => folderTrust(host, dir),
+    openFolders: () => openFolders(host),
+    scrub: scrubSecrets,
+  };
+
   on("mcp/list", async (): Promise<McpWizardListResponse> => {
     const list = await listAll(host);
+    const movable = movableSecrets(saved, await openFolders(host));
     return {
-      servers: list.servers.map(webviewListing),
+      servers: list.servers.map((s) => {
+        const plaintextSecrets = movable(s);
+        return {
+          ...webviewListing(s),
+          ...(plaintextSecrets.length ? { plaintextSecrets } : {}),
+        };
+      }),
       problems: list.problems,
     };
   });
@@ -1173,6 +1224,11 @@ export function registerMcpWizardHandlers(
   on("mcp/update", async ({ data }) => update(data, host, held));
 
   on("mcp/move", async ({ data }) => move(data, host));
+
+  on("mcp/exportJson", async ({ data }) => exportSavedServer(saved, data));
+
+  const moveToSecrets = secretsMover(saved);
+  on("mcp/moveToSecrets", async ({ data }) => moveToSecrets(data));
 }
 
 function fileExists(file: string): boolean {

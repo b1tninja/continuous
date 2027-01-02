@@ -295,6 +295,11 @@ export function indexResults(
   const results: HistoryResult[] = [];
   let ordinal = 0;
   history.forEach((item, at) => {
+    // Calls of an item left on disk keep their numbers
+    if (item.historyUnloaded) {
+      ordinal += item.unloadedHistory?.calls?.length ?? 0;
+      return;
+    }
     for (const state of item.toolCallStates ?? []) {
       ordinal++;
       const toolMessage = toolMessages.get(state.toolCallId);
@@ -327,6 +332,13 @@ export function resultIdsByCallId(
   const ids = new Map<string, string>();
   let ordinal = 0;
   for (const item of history) {
+    if (item.historyUnloaded) {
+      for (const call of item.unloadedHistory?.calls ?? []) {
+        ordinal++;
+        if (call.id) ids.set(call.id, resultId(ordinal));
+      }
+      continue;
+    }
     for (const state of item.toolCallStates ?? []) {
       ordinal++;
       if (state.toolCallId) ids.set(state.toolCallId, resultId(ordinal));

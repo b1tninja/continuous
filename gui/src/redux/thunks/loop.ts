@@ -1,6 +1,5 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import {
-  IDE,
   LoopAutonomy,
   LoopBudget,
   LoopPlanFile,
@@ -13,13 +12,6 @@ import {
   TaskPlan,
 } from "core";
 import { BuiltInToolNames } from "core/tools/builtIn";
-import {
-  policyLevelLabel,
-  questionsAutoAnswer,
-  questionsNeverAsk,
-} from "core/tools/permissions/policy";
-import { autoAnsweredLine } from "core/util/autoAnswer";
-import { autoAnswerPlanFile } from "../../util/planDecisions";
 import { finishItemNudge, presentPlanNudge } from "core/util/turnEnd";
 import type { PlanBudgetSetup } from "core/util/planBudget";
 import { applyBudgetStep, applyLimitAfterRun } from "./loopBudget";
@@ -70,7 +62,6 @@ import {
   startReplan,
   stopLoop,
   withLoopPlanBlock,
-  addAutoDecision,
 } from "core/util/loopMode";
 import {
   goOnWithDefaults,
@@ -109,6 +100,7 @@ import {
 } from "../slices/sessionSlice";
 import { AppThunkDispatch, RootState, ThunkApiType } from "../store";
 import { getModeModelTitle } from "../../util/modeModels";
+import { autoAnswerPlanDecisions } from "../util/loopAutoAnswers";
 import { commitLoop } from "../util/loopCommit";
 import { stampLoopFiles } from "../util/loopReminderFiles";
 import { loopWorktreeOps } from "../../util/loopWorktrees";
@@ -119,6 +111,7 @@ import {
 } from "../../util/subagents/runLoopItemSubagent";
 import { IIdeMessenger } from "../../context/IdeMessenger";
 
+import { loopCapRefusal } from "./loopCaps";
 import { runLoopCheck, workspacePath } from "./loopChecks";
 import { streamResponseThunk } from "./streamResponse";
 
@@ -252,46 +245,6 @@ export const startLoopFromPlan = createAsyncThunk<
     commitLoop(dispatch, getState, loop);
   },
 );
-
-/**
- * Questions is Automatic, Permissive or Delegate: the plan's open
- * decisions are answered from its own options and recorded on the loop as
- * the system's, so nothing waits for the person.
- */
-async function autoAnswerPlanDecisions(
-  loop: LoopState,
-  planFile: string | undefined,
-  ide: Pick<IDE, "readFile" | "writeFile">,
-): Promise<LoopState> {
-  if (
-    !planFile ||
-    !loop.policy ||
-    !questionsAutoAnswer(loop.policy.questions)
-  ) {
-    return loop;
-  }
-  const source = `Questions: ${policyLevelLabel("questions", loop.policy.questions)}`;
-  try {
-    return (
-      await autoAnswerPlanFile(
-        ide,
-        planFile,
-        questionsNeverAsk(loop.policy.questions),
-      )
-    ).reduce(
-      (l, a) =>
-        addAutoDecision(l, {
-          kind: "question",
-          source,
-          text: autoAnsweredLine(a.question, a.answer),
-        }),
-      loop,
-    );
-  } catch (e) {
-    console.warn("Could not answer the plan's decisions", e);
-    return loop;
-  }
-}
 
 /** The loop's re-plan card: accept it and start the next round. */
 export const acceptLoopPlan = createAsyncThunk<void, undefined, ThunkApiType>(
@@ -607,7 +560,13 @@ export const setLoopBudgetThunk = createAsyncThunk<
   Partial<LoopBudget>,
   ThunkApiType
 >("loop/setBudget", async (budget, { dispatch, getState }) =>
-  control(dispatch, getState, (loop) => setLoopBudget(loop, budget)),
+  control(dispatch, getState, (loop) => {
+    const result = setLoopBudget(loop, budget);
+    const refusal = result.ok
+      ? loopCapRefusal(getState(), loop, budget)
+      : undefined;
+    return refusal ? { ok: false, error: refusal } : result;
+  }),
 );
 
 /** The inbox's strategy picker: how the running loop moves through the plan. */

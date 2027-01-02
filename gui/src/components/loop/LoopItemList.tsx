@@ -256,7 +256,9 @@ export function loopShowsUsage(loop: LoopState, applied: boolean): boolean {
     applied ||
     loop.budget.maxRounds !== preset.maxRounds ||
     loop.budget.maxTokens !== preset.maxTokens ||
-    loop.budget.maxWallMs !== preset.maxWallMs
+    loop.budget.maxWallMs !== preset.maxWallMs ||
+    !!loop.budget.maxCostUsd ||
+    !!loop.budget.maxTurns
   );
 }
 

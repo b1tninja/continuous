@@ -110,6 +110,7 @@ import {
   withAdditionalFolders,
 } from "./tools/permissions/additionalFolders";
 import { recordAutoAnswer } from "./tools/permissions/audit/autoAnswer";
+import { recordClientOutcome } from "./tools/permissions/audit/clientOutcome";
 import { getAuditTrail } from "./tools/permissions/audit/global";
 import {
   auditPolicyOf,
@@ -191,6 +192,7 @@ import {
   compactConversation,
   summarizeConversation,
 } from "./util/conversationCompaction";
+import { SharedSummaries } from "./util/sharedSummaries";
 import { editorDisclosure } from "./util/environmentDetail";
 import { editorFileFilter, turnContextOf } from "./util/environmentEditor";
 import {
@@ -204,6 +206,10 @@ import historyManager, {
   divergedSessionNotice,
   newerSessionNotice,
 } from "./util/history";
+import {
+  openSessionForChat,
+  readRangeForChat,
+} from "./util/openSessionHandler";
 import {
   describeListedLimits,
   limitsFromModelsBody,
@@ -455,10 +461,7 @@ export class Core {
   }
 
   /** In-flight summarize/compact per session, so a second request joins. */
-  private sessionCompaction = new Map<
-    string,
-    { index: number; work: Promise<string> }
-  >();
+  private sessionCompaction = new SharedSummaries();
 
   abortAllInFlight(): void {
     this.messageAbortControllers.abortAll();
@@ -476,32 +479,25 @@ export class Core {
       options: LLMFullCompletionOptions;
     };
     signal: AbortSignal;
+    lighter?: boolean;
   }): Promise<string> {
-    const existing = this.sessionCompaction.get(params.sessionId);
-    if (existing && existing.index === params.index) return existing.work;
-    const work = withLocalRequestGate(
-      params.currentModel.apiBase,
+    return this.sessionCompaction.run(
+      params.sessionId,
+      `${params.index}:${params.lighter ? "lighter" : "full"}`,
       params.signal,
-      () =>
-        summarizeConversation({
-          sessionId: params.sessionId,
-          index: params.index,
-          historyManager: params.historyManager,
-          currentModel: params.currentModel,
-          conversationPrefix: params.conversationPrefix,
-          signal: params.signal,
-        }),
-    ).finally(() => {
-      const current = this.sessionCompaction.get(params.sessionId);
-      if (current?.work === work) {
-        this.sessionCompaction.delete(params.sessionId);
-      }
-    });
-    this.sessionCompaction.set(params.sessionId, {
-      index: params.index,
-      work,
-    });
-    return work;
+      (signal) =>
+        withLocalRequestGate(params.currentModel.apiBase, signal, () =>
+          summarizeConversation({
+            sessionId: params.sessionId,
+            index: params.index,
+            historyManager: params.historyManager,
+            currentModel: params.currentModel,
+            conversationPrefix: params.conversationPrefix,
+            signal,
+            lighter: params.lighter,
+          }),
+        ),
+    );
   }
 
   sessionIsBusy(sessionId: string): boolean {
@@ -864,9 +860,13 @@ export class Core {
       return historyManager.trash(msg.data.id, { force: msg.data.force });
     });
     on("history/restore", (msg) => historyManager.restore(msg.data.id));
-    on("history/loadOpen", (msg) => historyManager.loadOpen(msg.data.id));
+    on("history/loadOpen", (msg) =>
+      openSessionForChat(historyManager, msg.data.id, (type, text) =>
+        this.ide.showToast(type, text),
+      ),
+    );
     on("history/loadRange", (msg) =>
-      historyManager.loadRange(msg.data.id, msg.data.from, msg.data.to),
+      readRangeForChat(historyManager, msg.data),
     );
     on("history/archive", (msg) =>
       historyManager.setArchived(
@@ -1545,6 +1545,7 @@ export class Core {
       // The MCP servers saved for "all my projects" go in the active config, so
       // each config keeps its own (not always the main config.yaml)
       configPath: () => getEditableConfigYamlPath() ?? getConfigYamlPath(),
+      configEditable: () => getEditableConfigYamlPath() !== undefined,
       continueDir: () => getContinueGlobalPath(),
       projectDir: async () => {
         const dirs = await this.ide.getWorkspaceDirs();
@@ -1627,6 +1628,7 @@ export class Core {
           currentModel,
           conversationPrefix: msg.data.prefix,
           summary,
+          quoteFirstRequest: msg.data.summary === undefined,
           signal: abortController.signal,
         });
         return undefined;
@@ -1662,6 +1664,7 @@ export class Core {
           currentModel,
           conversationPrefix: msg.data.prefix,
           signal: abortController.signal,
+          lighter: msg.data.lighter === true,
         });
         return { summary };
       } catch (error) {
@@ -1849,6 +1852,12 @@ export class Core {
 
     on("audit/autoAnswer", async ({ data }) => {
       recordAutoAnswer(getAuditTrail(), data);
+    });
+
+    on("audit/outcome", async ({ data }) => {
+      if (recordClientOutcome(getAuditTrail(), data)) {
+        void this.shadowIde.answered(data.callId, true);
+      }
     });
 
     on("audit/answer", async ({ data }) => {

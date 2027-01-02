@@ -2,6 +2,7 @@ import { abortableSleep, mcpCallReady } from "core/context/mcp/mcpCallReady.js";
 import { McpHealthRecorder } from "core/context/mcp/mcpHealth.js";
 import { MCP_RECONNECT_GRACE_MS } from "core/context/mcp/mcpReconnect.js";
 import { mcpShownStateForWebview } from "core/context/mcp/mcpStatusForWebview.js";
+import { toolListAgeOf } from "core/context/mcp/mcpToolListAge.js";
 
 import { logger } from "../util/logger.js";
 
@@ -154,19 +155,24 @@ export function offeredState(
   };
 }
 
-/** Before a call to a server's tool: wait for its reconnect, within a bound and until `signal` aborts. */
-export function waitForReconnect(
+/**
+ * Before a call to a server's tool: wait for its reconnect, within a bound and
+ * until `signal` aborts. Then for a stale tool list of a stateless server to
+ * be read again, briefly (core/context/mcp/mcpToolListAge.ts).
+ */
+export async function waitForReconnect(
   connections: { get(name: string): WatchedConnection | undefined },
   serverName: string,
   toolName: string,
   signal?: AbortSignal,
 ) {
-  return mcpCallReady(
+  await mcpCallReady(
     reconnectReadiness(serverName, () => connections.get(serverName)),
     toolName,
     undefined,
     signal,
   );
+  await toolListAgeOf(connections.get(serverName)?.client)?.beforeCall(signal);
 }
 
 /**

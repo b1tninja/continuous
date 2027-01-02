@@ -31,6 +31,10 @@ import {
   noteRequestSent,
   noteTurnEnded,
 } from "../../util/chatDebugLog";
+import {
+  followDecidedCalls,
+  reportUncheckedCalls,
+} from "../../util/clientTools/clientOutcomes";
 import { stopAllowsEmptyRetry, stopWasOutputLimit } from "core/util/turnEnd";
 import { emptyStopDetail, shouldRetryEmptyTurn } from "../../util/emptyStop";
 import { sentHistoryItems } from "../../util/forkCost";
@@ -127,6 +131,7 @@ import {
   evaluateToolPolicies,
 } from "./evaluateToolPolicies";
 import { holdForHeadsUp } from "./headsUp";
+import { stopLoopBeforeRequest } from "./loopCaps";
 import { applyLoopHolds, endRunAtTurnLimit } from "./loopHolds";
 import { checkToolDialectLeak } from "./noteToolDialectLeak";
 import {
@@ -157,6 +162,8 @@ import {
 import { streamResponseAfterToolCall } from "./streamResponseAfterToolCall";
 import { commandCallIds, deliverBackgroundReports } from "./backgroundReports";
 import { needsTurnContext, recordTurnContext } from "./turnContext";
+import { chatRequestNeedsHistory } from "../util/buildChatRequest";
+import { loadHistoryForRequest } from "./unloadedHistory";
 
 /** While an answer streams, it is saved this often (STOR6 checkpoints)... */
 export const CHECKPOINT_EVERY_MS = 3_000;
@@ -188,6 +195,16 @@ export const streamNormalInput = createAsyncThunk<
     // later read of streamAborter would miss a Stop that already fired.
     const turnSignal = getState().session.streamAborter.signal;
     if (turnSignal.aborted) return;
+    // Loop mode: no request once the cost or request limit is reached
+    if (stopLoopBeforeRequest(dispatch, getState)) return;
+    // Items left on disk that this request reads come back first
+    if (chatRequestNeedsHistory(getState())) {
+      await untilStopped(
+        turnSignal,
+        loadHistoryForRequest(dispatch, getState, extra.ideMessenger),
+      );
+      if (turnSignal.aborted) return;
+    }
     // The session's environment, gathered once by core and frozen with the
     // session (the system line, the shell sentence and the first-message block)
     if (needsSessionEnvironment(getState())) {
@@ -974,7 +991,8 @@ export const streamNormalInput = createAsyncThunk<
 
     // A call written in the text tool format that could not be read is
     // answered with what to write instead, and not run
-    refuseUnreadableTextToolCalls(dispatch, selectPendingToolCalls(getState()));
+    const arrivedCalls = selectPendingToolCalls(getState());
+    refuseUnreadableTextToolCalls(dispatch, arrivedCalls);
 
     // A call cut off at the output limit must not run with partial arguments;
     // the stop reason tells a real cut from arguments that arrived incomplete
@@ -989,6 +1007,10 @@ export const streamNormalInput = createAsyncThunk<
         getState().session.history,
         new Set(pendingCalls.map((tc) => tc.toolCallId)),
       ),
+    );
+    reportUncheckedCalls(
+      { getState, ideMessenger: extra.ideMessenger },
+      arrivedCalls,
     );
     // A local server stopped at a limit the person set: say so, once
     noteSymptom(
@@ -1067,6 +1089,8 @@ export const streamNormalInput = createAsyncThunk<
       originalToolCalls.map((tc) => tc.toolCall.function.name);
     const endCheck = (outcome: string) =>
       checkClock.finish(outcome, checkedTools());
+    // Allowed client calls this turn did not start get their audit outcome
+    let endUnstartedCalls: (() => void) | undefined;
     try {
       // A tool turned off while the cache was warm is still offered; a call to
       // it is refused, and says why (C88)
@@ -1105,6 +1129,8 @@ export const streamNormalInput = createAsyncThunk<
         ),
         (step) => checkClock.step(step),
       );
+      const outcomeOwner = { getState, ideMessenger: extra.ideMessenger };
+      reportUncheckedCalls(outcomeOwner, generatedCalls2);
 
       // 3. Security check: evaluate updated policies based on args
       const state3 = getState();
@@ -1138,6 +1164,7 @@ export const streamNormalInput = createAsyncThunk<
         buildReviewHistory(state3.session.history),
         (step) => checkClock.step(step),
       );
+      endUnstartedCalls = followDecidedCalls(outcomeOwner, evaluated);
       // Loop mode: a run past its turn limit that keeps calling tools ends here
       if (endRunAtTurnLimit(dispatch, getState)) {
         endCheck("the Loop run reached its turn limit");
@@ -1305,6 +1332,7 @@ export const streamNormalInput = createAsyncThunk<
     } finally {
       // An exception on the way: the check still ends (and clears its step)
       endCheck("ended by an error");
+      endUnstartedCalls?.();
     }
   },
 );

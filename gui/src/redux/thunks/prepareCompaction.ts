@@ -16,11 +16,23 @@ import {
   COMPACTION_THRESHOLDS,
   type CompactionPlan,
   firstAfterSummary,
+  firstRequestToQuote,
   isCompactionPlan,
   planCompaction,
   type PlanCompactionInput,
   withQuotedFirstRequest,
 } from "core/util/compactionPlan";
+import { captureSpan, freshPlan, spanChange } from "core/util/compactionSpan";
+import { isBoundaryReport } from "core/util/boundaryReports";
+import { heldPlan, laterPlan, tailTooLong } from "../util/compactionRoom";
+import { uncountedTokens, withoutPendingRemovals } from "../util/measuredFill";
+import {
+  adoptedIn,
+  BackgroundFailures,
+  gaveUpIn,
+  requestSummary,
+  startFlight,
+} from "./compactionFlights";
 import {
   type CompactionPlanSizes,
   planSizesFrom,
@@ -53,7 +65,11 @@ import type {
   ThunkApiType,
   ThunkExtrasType,
 } from "../store";
-import { buildChatRequest } from "../util/buildChatRequest";
+import {
+  buildChatRequest,
+  chatRequestNeedsHistory,
+} from "../util/buildChatRequest";
+import { loadHistoryForRequest } from "./unloadedHistory";
 import { describeChatRequest } from "../util/describeChatRequest";
 import { withSession } from "../sessions/scope";
 import { saveSessionNow } from "./session";
@@ -70,8 +86,9 @@ import { saveSessionNow } from "./session";
  * sending or a tool call aborts it, and it is tried again at the next idle.
  * An agent loop starts that summary at the prepare threshold without the
  * idle wait, and does not apply it until force, prune, or Compact now.
- * The result is kept on the session (`preparedCompaction`) for its plan id,
- * and "Compact now" saves it at once (util/compactConversation.ts).
+ * The result is kept on the session (`preparedCompaction`) for as long as
+ * its span is unchanged (core/util/compactionSpan.ts), and "Compact now"
+ * saves it at once (util/compactConversation.ts).
  *
  * The compacted turns stay in the saved session: a summary is stored on the
  * span's last item and only changes what is sent (constructMessages).
@@ -131,7 +148,7 @@ export function usableLastRequest(
   if (last.model !== model.model || last.provider !== model.provider) {
     return undefined;
   }
-  return last;
+  return withoutPendingRemovals(state, last);
 }
 
 /**
@@ -298,8 +315,12 @@ function measuredConversation(
   const last = usableLastRequest(state, model, scaleToProvider);
   const estimated = head + estimates.reduce((a, b) => a + b, 0);
   const reported = last ? last.inputTokens + last.outputTokens : 0;
-  const truncated = !!last && reported < estimated && reported >= window * 0.95;
-  const ratio = last && estimated > 0 ? reported / estimated : 1;
+  // Compared with the estimate of what that count covers
+  const counted = last
+    ? estimated - uncountedTokens(state, last, estimates, model.model, cheap)
+    : estimated;
+  const truncated = !!last && reported < counted && reported >= window * 0.95;
+  const ratio = last && counted > 0 ? reported / counted : 1;
   const factor =
     !truncated && ratio >= 1 / MAX_SCALE && ratio <= MAX_SCALE ? ratio : 1;
 
@@ -345,12 +366,104 @@ export function currentCompactionPlan(
 ): CompactionPlan | undefined {
   const input = compactionPlanInput(state);
   if (!input) return undefined;
-  const result = planCompaction({
+  return planKeepingHeld(state, {
     ...input,
     ...(window !== undefined && { window: Math.min(input.window, window) }),
+  });
+}
+
+/** The prepared or running summary of this session whose span still holds. */
+function heldSummary(state: RootState): PreparedCompaction | undefined {
+  const prepared = state.session.preparedCompaction;
+  if (!prepared?.span || prepared.sessionId !== state.session.id) {
+    return undefined;
+  }
+  return spanChange(state.session.history, prepared.span)
+    ? undefined
+    : prepared;
+}
+
+/** The plan at the held summary's boundary, when that is still worth using. */
+function planForHeld(
+  state: RootState,
+  input: Omit<PlanCompactionInput, "previous">,
+): CompactionPlan | undefined {
+  const held = heldSummary(state);
+  const model = selectSelectedChatModel(state);
+  if (!held || !model) return undefined;
+  return heldPlan(input, held.spanEnd, forceAtTokens(input, model));
+}
+
+function planKeepingHeld(
+  state: RootState,
+  input: Omit<PlanCompactionInput, "previous">,
+): CompactionPlan | undefined {
+  const result = planCompaction({
+    ...input,
     previous: state.session.compactionPlan,
   });
-  return isCompactionPlan(result) ? result : undefined;
+  if (!isCompactionPlan(result)) return undefined;
+  const held = heldSummary(state);
+  if (!held) return result;
+  const kept = planForHeld(state, input);
+  if (kept) return kept;
+  // The held summary fell behind: choose the boundary again
+  return result.spanEnd === held.spanEnd
+    ? (freshPlan(input) ?? result)
+    : result;
+}
+
+/** The sizes behind `plan`: scaled to the provider, or the plain estimate. */
+function inputFor(
+  state: RootState,
+  plan: CompactionPlan,
+): Omit<PlanCompactionInput, "previous"> | undefined {
+  const scaled = measuredConversation(state);
+  if (!scaled) return undefined;
+  const off = (input: Omit<PlanCompactionInput, "previous">) =>
+    Math.abs(
+      input.headTokens +
+        input.itemTokens.reduce((a, b) => a + b, 0) -
+        plan.tokens.total,
+    );
+  const plain =
+    off(scaled) > 1 ? measuredConversation(state, false) : undefined;
+  const input = plain && off(plain) < off(scaled) ? plain : scaled;
+  return { ...input, window: plan.window };
+}
+
+/**
+ * `plan`, or one that cuts later when the tail `plan` keeps has grown so
+ * long that compacting there would free too little.
+ */
+export function planWithRoom(
+  state: RootState,
+  plan: CompactionPlan,
+  model: ModelDescription,
+): CompactionPlan {
+  const forceAt = forceAtTokens(plan, model);
+  if (!tailTooLong(plan, forceAt)) return plan;
+  const input = inputFor(state, plan);
+  return (input && laterPlan(input, plan, forceAt)) || plan;
+}
+
+/** A new plan for the conversation as it stands, for one more compaction. */
+export function nextCompactionPlan(
+  state: RootState,
+  window: number,
+): CompactionPlan | undefined {
+  const input = measuredConversation(state);
+  return input ? freshPlan({ ...input, window }) : undefined;
+}
+
+/** Tokens the next request carries, by the plain estimate. */
+export function estimatedFill(
+  state: RootState,
+): { head: number; total: number } | undefined {
+  const input = measuredConversation(state, false);
+  if (!input) return undefined;
+  const total = input.headTokens + input.itemTokens.reduce((a, b) => a + b, 0);
+  return { head: input.headTokens, total };
 }
 
 /**
@@ -377,17 +490,32 @@ function unscaledPlan(state: RootState): CompactionPlan | undefined {
   if (!model) return undefined;
   const input = measuredConversation(state, false);
   if (!input) return undefined;
-  const result = planCompaction({
-    ...input,
-    previous: state.session.compactionPlan,
-  });
-  return isCompactionPlan(result) ? result : undefined;
+  return planKeepingHeld(state, input);
 }
 
 /**
- * The prepared summary "Compact now" can save at once: ready, made for the
- * current plan, and asked for either as the whole conversation (Compact now)
- * or at the plan's own boundary. Returns where to store it.
+ * Whether the prepared or running summary still describes this conversation:
+ * its span is unchanged and the tail after it has not grown too long.
+ * `plan` is the current plan, when the caller has it.
+ */
+export function preparedStillHolds(
+  state: RootState,
+  plan: CompactionPlan | undefined,
+): boolean {
+  const prepared = state.session.preparedCompaction;
+  if (!prepared) return false;
+  if (!prepared.span) return prepared.planId === plan?.id;
+  if (!heldSummary(state)) return false;
+  if (plan) return plan.spanEnd === prepared.spanEnd;
+  // Under the prepare threshold by today's count: the summary is kept
+  const input = compactionPlanInput(state);
+  return !!input && !!planForHeld(state, input);
+}
+
+/**
+ * The prepared summary "Compact now" can save at once: ready, made from a
+ * span that is unchanged, and asked for either as the whole conversation
+ * (Compact now) or at the summary's own boundary. Returns where to store it.
  */
 export function usablePreparedCompaction(
   state: RootState,
@@ -398,6 +526,15 @@ export function usablePreparedCompaction(
     return undefined;
   }
   if (prepared.sessionId !== state.session.id) return undefined;
+  if (prepared.span) {
+    const end = state.session.history.length - 1;
+    if (index !== end && index !== prepared.spanEnd - 1) return undefined;
+    if (!heldSummary(state)) return undefined;
+    const input = compactionPlanInput(state);
+    return input && planForHeld(state, input)
+      ? { index: prepared.spanEnd - 1, summary: prepared.summary }
+      : undefined;
+  }
   const plan = currentCompactionPlan(state);
   if (!plan || plan.id !== prepared.planId) return undefined;
   const last = state.session.history.length - 1;
@@ -441,7 +578,20 @@ export function withQuotedRequest(
   plan: CompactionPlan,
   summary: string,
 ): string {
-  if (plan.quoteFirstUser === undefined) return summary;
+  if (plan.quoteFirstUser === undefined) {
+    // The planner has no size for items before an earlier summary. The
+    // first request is quoted again all the same, as core and the CLI do.
+    const history = state.session.history;
+    const at = history.findIndex((item) => item.message.role === "user");
+    if (at < 0 || at >= plan.spanStart) return summary;
+    const modelName = selectSelectedChatModel(state)?.model;
+    return withQuotedFirstRequest(
+      summary,
+      firstRequestToQuote(history, at + 1, (text) =>
+        countModelTokens(text, modelName),
+      ),
+    );
+  }
   const first = state.session.history[plan.quoteFirstUser];
   const text = first ? renderChatMessage(first.message).trim() : "";
   // The same quote Compact and the CLI make (core/util/compactionPlan.ts)
@@ -625,6 +775,8 @@ export function preparedAppliesAtTurn(
   if (isLocalModel(model) && prepared.prewarm?.status !== "done") {
     return undefined;
   }
+  // Kept under the prepare threshold, but applied by itself only past it
+  if (prepared.span && !currentCompactionPlan(state)) return undefined;
   return usablePreparedCompaction(state, state.session.history.length - 1);
 }
 
@@ -665,11 +817,18 @@ export const prepareCompaction = createAsyncThunk<
 >("session/prepareCompaction", async (args, { dispatch, getState, extra }) => {
   const state = getState();
   if (state.session.isStreaming && !agentLoopRunning(state)) return "busy";
+  // A compaction the turn waits for is running: no second summary beside it
+  if (Object.keys(state.session.compactionLoading ?? {}).length) return "busy";
   const model = selectSelectedChatModel(state);
   const plan = currentCompactionPlan(state);
   if (!model || !plan) return "no-plan";
   const existing = state.session.preparedCompaction;
-  if (existing?.planId === plan.id && existing.sessionId === state.session.id) {
+  if (
+    existing?.sessionId === state.session.id &&
+    (existing.span
+      ? existing.spanEnd === plan.spanEnd && !!heldSummary(state)
+      : existing.planId === plan.id)
+  ) {
     if (existing.status !== "ready") return "busy";
     // A pre-warm stopped by activity is tried again at the next idle
     if (!existing.prewarm) {
@@ -684,22 +843,46 @@ export const prepareCompaction = createAsyncThunk<
     }
     return "already-prepared";
   }
+  // A compaction of this stretch just failed: the person decides what next
+  if (gaveUpIn(state.session.id, plan.spanStart)) return "busy";
+  // Due now in a running loop: the tool round makes this summary itself
+  if (
+    isLocalModel(model) &&
+    chatIsBusy(state) &&
+    agentLoopRunning(state) &&
+    plan.tokens.total >= forceAtTokens(plan, model)
+  ) {
+    return "busy";
+  }
 
   const requestId = uuidv4();
   const sessionId = state.session.id;
+  const span = captureSpan(state.session.history, plan.spanEnd);
   const running: PreparedCompaction = {
     sessionId,
     planId: plan.id,
+    span,
     spanStart: plan.spanStart,
     spanEnd: plan.spanEnd,
     status: "running",
     requestId,
   };
+  const flight = startFlight({
+    requestId,
+    sessionId,
+    plan,
+    span,
+    messenger: extra.ideMessenger,
+  });
   dispatch(setCompactionPlan(plan));
   dispatch(setPreparedCompaction(running));
 
   const signal = args?.signal;
-  const onAbort = () => extra.ideMessenger.post("abort", undefined, requestId);
+  // Once a compaction waits for this summary, only that compaction stops it
+  const cancelled = () => !!signal?.aborted && !flight.adopted;
+  const onAbort = () => {
+    if (!flight.adopted) flight.abort();
+  };
   signal?.addEventListener("abort", onAbort);
   const clearRunning = () => {
     const now = getState().session.preparedCompaction;
@@ -707,50 +890,64 @@ export const prepareCompaction = createAsyncThunk<
       dispatch(setPreparedCompaction(undefined));
     }
   };
+  const failed = (reason: string): PrepareCompactionResult => {
+    clearRunning();
+    flight.settle({ kind: "failed", reason });
+    return "failed";
+  };
+  const aborted = (): PrepareCompactionResult => {
+    clearRunning();
+    flight.settle({ kind: "aborted" });
+    return "aborted";
+  };
   try {
     // Core reads the span from the saved session
     try {
+      if (chatRequestNeedsHistory(getState())) {
+        await loadHistoryForRequest(dispatch, getState, extra.ideMessenger);
+        flight.span = captureSpan(getState().session.history, plan.spanEnd);
+        if (getState().session.preparedCompaction?.requestId === requestId) {
+          dispatch(setPreparedCompaction({ ...running, span: flight.span }));
+        }
+      }
       await saveSessionNow(getState, extra.ideMessenger);
-    } catch {
-      clearRunning();
-      return "failed";
+    } catch (error) {
+      return failed(error instanceof Error ? error.message : String(error));
     }
-    if (signal?.aborted) {
-      clearRunning();
-      return "aborted";
-    }
-    const response = await extra.ideMessenger.request(
-      "conversation/summarize",
-      {
-        sessionId,
-        index: plan.spanEnd - 1,
-        prefix: summaryPrefix(getState(), model),
-        requestId,
-      },
-    );
-    if (signal?.aborted) {
-      clearRunning();
-      return "aborted";
-    }
-    const content =
-      response.status === "success" ? response.content : undefined;
-    if (!content || !("summary" in content) || !content.summary.trim()) {
-      clearRunning();
-      return content && "aborted" in content && content.aborted
-        ? "aborted"
-        : "failed";
-    }
+    if (cancelled()) return aborted();
+    const outcome = await requestSummary(extra.ideMessenger, {
+      sessionId,
+      index: plan.spanEnd - 1,
+      prefix: summaryPrefix(getState(), model),
+      requestId,
+    });
+    if (cancelled() || outcome.kind === "aborted") return aborted();
+    if (outcome.kind === "failed") return failed(outcome.reason);
     // The span changed while the summary was made: it describes another one
     const after = getState();
-    const stillPlan = currentCompactionPlan(after);
-    if (after.session.id !== sessionId || stillPlan?.id !== plan.id) {
+    if (
+      after.session.id !== sessionId ||
+      spanChange(after.session.history, flight.span)
+    ) {
       clearRunning();
+      flight.settle({
+        kind: "failed",
+        reason: "the conversation changed while the summary was made",
+      });
       return "stale";
     }
+    const summary = withQuotedRequest(after, plan, outcome.summary);
+    if (flight.adopted) {
+      clearRunning();
+      flight.settle({ kind: "summary", summary });
+      return "ready";
+    }
+    flight.settle({ kind: "summary", summary });
     const prepared: PreparedCompaction = {
       ...running,
+      span: flight.span,
       status: "ready",
-      summary: withQuotedRequest(after, plan, content.summary),
+      summary,
       preparedAt: Date.now(),
     };
     dispatch(setPreparedCompaction(prepared));
@@ -765,6 +962,7 @@ export const prepareCompaction = createAsyncThunk<
     return "ready";
   } finally {
     signal?.removeEventListener("abort", onAbort);
+    flight.settle({ kind: "aborted" });
   }
 });
 
@@ -796,10 +994,14 @@ export function agentLoopRunning(state: RootState): boolean {
   if (state.session.loop?.current) return true;
   if (state.session.mode !== "agent") return false;
   const history = state.session.history;
-  const last = history[history.length - 1];
+  // A background command's report is added between rounds: the loop goes on
+  let end = history.length - 1;
+  while (end >= 0 && isBoundaryReport(history[end].message)) end--;
+  const last = history[end];
   if (last?.message.role === "tool") return true;
   if (!chatIsBusy(state)) return false;
   for (let i = history.length - 1; i >= 0; i--) {
+    if (isBoundaryReport(history[i].message)) continue;
     if (history[i].message.role === "user") return false;
     if (
       history[i].message.role === "tool" ||
@@ -826,6 +1028,7 @@ export function startCompactionPreparer(
   idleMs = PREPARE_IDLE_MS,
 ): CompactionPreparer {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const failures = new BackgroundFailures();
   let running: { sessionId: string; aborter: AbortController } | undefined;
   let seen: { history: unknown; busy: boolean; model: unknown; id: string } = {
     history: undefined,
@@ -846,6 +1049,8 @@ export function startCompactionPreparer(
   const cancel = () => {
     if (!running) return;
     const { sessionId, aborter } = running;
+    // A compaction waits for this summary and owns it now
+    if (adoptedIn(sessionId)) return;
     running = undefined;
     aborter.abort();
     // The chat may have left the screen since
@@ -862,16 +1067,23 @@ export function startCompactionPreparer(
     timer = undefined;
     const state = store.getState();
     if (running) return;
-    if (chatIsBusy(state) && !agentLoopRunning(state)) return;
+    const looping = agentLoopRunning(state);
+    if (chatIsBusy(state) && !looping) return;
     const sessionId = state.session.id;
+    const { history } = state.session;
+    const stretch = `${sessionId}:${firstAfterSummary(history)}`;
+    if (looping && failures.holdsBack(stretch, history.length)) return;
     const mine = { sessionId, aborter: new AbortController() };
     running = mine;
     try {
-      await store.dispatch(
+      const done = await store.dispatch(
         withSession(sessionId, (dispatch) =>
           dispatch(prepareCompaction({ signal: mine.aborter.signal })),
         ),
       );
+      if (done?.payload === "failed") {
+        failures.note(stretch, store.getState().session.history.length);
+      }
     } finally {
       if (running === mine) running = undefined;
     }
@@ -880,6 +1092,8 @@ export function startCompactionPreparer(
   /** Keeps the stored plan current and drops a summary made for another. */
   const refreshPlan = () => {
     const state = store.getState();
+    // The compaction in progress keeps the plan it started with
+    if (Object.keys(state.session.compactionLoading ?? {}).length) return;
     const plan = currentCompactionPlan(state);
     const stored = state.session.compactionPlan;
     if (
@@ -890,8 +1104,8 @@ export function startCompactionPreparer(
       store.dispatch(setCompactionPlan(plan));
     }
     const prepared = store.getState().session.preparedCompaction;
-    if (prepared && prepared.planId !== plan?.id) {
-      // The span was edited, or the plan applied or gone
+    if (prepared && !preparedStillHolds(store.getState(), plan)) {
+      // The span was edited, or the tail after it grew too long
       cancel();
       store.dispatch(setPreparedCompaction(undefined));
     }
@@ -935,10 +1149,17 @@ export function startCompactionPreparer(
 
   return {
     noteActivity() {
-      cancel();
       const state = store.getState();
-      if (agentLoopRunning(state)) void fire();
-      else if (!chatIsBusy(state)) schedule();
+      if (agentLoopRunning(state)) {
+        // The loop holds the server anyway: a key press does not throw
+        // away the summary it started
+        if (state.session.preparedCompaction?.status === "running") return;
+        cancel();
+        void fire();
+        return;
+      }
+      cancel();
+      if (!chatIsBusy(state)) schedule();
     },
     stop() {
       unsubscribe();

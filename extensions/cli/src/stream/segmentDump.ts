@@ -8,6 +8,11 @@ import type {
   ChatCompletionFunctionTool,
 } from "openai/resources.mjs";
 
+import {
+  cacheFactsOf,
+  captureRequest,
+  type SentRequest,
+} from "../contextView/lastRequest.js";
 import { environmentContextBlock } from "../environmentContext.js";
 import { describeCliRequest } from "../promptSegments.js";
 import { noteRequestSegments } from "../util/cacheMiss.js";
@@ -30,25 +35,42 @@ export function dumpPromptSegments(args: {
   taskListBlock?: string;
   turnTail?: string;
   isCompacting?: boolean;
+  /** Kept for `/context` and `GET /state` (contextView/lastRequest.ts). */
+  request?: SentRequest;
 }): void {
   const { body, taskListBlock } = args;
-  const describe = () =>
+  const messages = taskListBlock
+    ? body.messages.slice(1, -1)
+    : body.messages.slice(1);
+  const describe = (environmentBlock: string) =>
     describeCliRequest({
       systemMessage: args.systemMessage,
       tools: args.tools ?? [],
-      environmentBlock: environmentContextBlock(),
+      environmentBlock,
       taskListBlock,
       turnTail: args.turnTail,
       profile: promptProfile(body.model),
-      history: taskListBlock
-        ? body.messages.slice(1, -1)
-        : body.messages.slice(1),
+      history: messages,
     });
   // The cache miss cause (util/cacheMiss.ts) compares each request's manifest
   // with the previous one's, so it is built whether or not the dump is on.
   try {
-    const segments = describe();
-    noteRequestSegments(segments);
+    const environmentBlock = environmentContextBlock();
+    const segments = describe(environmentBlock);
+    const facts = cacheFactsOf(body.model, args.request, args.isCompacting);
+    noteRequestSegments(segments, facts);
+    if (args.request && !args.isCompacting) {
+      captureRequest(args.request, {
+        systemMessage: args.systemMessage,
+        tools: args.tools ?? [],
+        environmentBlock,
+        taskListBlock,
+        turnTail: args.turnTail,
+        segments,
+        messages,
+        facts,
+      });
+    }
     dump?.(
       `model=${body.model} compaction=${!!args.isCompacting}`,
       () => segments,

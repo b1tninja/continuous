@@ -1,6 +1,7 @@
 import { fetchwithRequestOptions } from "@continuedev/fetch";
 import { ChatMessage, IDE, PromptLog } from "..";
 import { ConfigHandler } from "../config/ConfigHandler";
+import { relistStaleToolsFor } from "../context/mcp/mcpToolListAge";
 import { FromCoreProtocol, ToCoreProtocol } from "../protocol";
 import { IMessenger, Message } from "../protocol/messenger";
 
@@ -14,6 +15,8 @@ export async function* llmStreamChat(
   ide: IDE,
   messenger: IMessenger<ToCoreProtocol, FromCoreProtocol>,
 ): AsyncGenerator<ChatMessage, PromptLog> {
+  // Stale MCP tool lists are read again beside the request, not before it
+  relistStaleToolsFor(msg.data?.messages);
   // Not held by a reload an MCP server's change started (loadConfigForRequest)
   const { config } = await configHandler.loadConfigForRequest();
   if (!config) {

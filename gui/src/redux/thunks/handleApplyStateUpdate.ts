@@ -12,6 +12,7 @@ import {
   type EditNotAppliedReason,
 } from "core/edit/editFailure";
 import { isOpenLevel } from "core/tools/permissions/policy";
+import { endClientEdit } from "../../util/clientTools/clientOutcomes";
 import { droppedLinesNote, newStringsOf } from "../../util/droppedLines";
 import { logAgentModeEditOutcome } from "../../util/editOutcomeLogger";
 import {
@@ -133,17 +134,20 @@ export const handleApplyStateUpdate = createAsyncThunk<
           toolCallState?.status === "calling" &&
           answeredApplies.has(applyState.toolCallId)
         ) {
+          const failure = applyErrorItem({
+            tool: toolCallState.toolCall.function.name,
+            file: editedPath(toolCallState, applyState.filepath),
+            detail: "The editor closed the diff with an error",
+          });
+          endClientEdit(getState, applyState.toolCallId, {
+            result: "errored",
+            error: failure.content,
+          });
           dispatch(errorToolCall({ toolCallId: applyState.toolCallId }));
           dispatch(
             updateToolCallOutput({
               toolCallId: applyState.toolCallId,
-              contextItems: [
-                applyErrorItem({
-                  tool: toolCallState.toolCall.function.name,
-                  file: editedPath(toolCallState, applyState.filepath),
-                  detail: "The editor closed the diff with an error",
-                }),
-              ],
+              contextItems: [failure],
             }),
           );
           void dispatch(
@@ -161,6 +165,12 @@ export const handleApplyStateUpdate = createAsyncThunk<
             }
             const accepted =
               toolCallState.status !== "canceled" && !applyState.rejected;
+            if (!accepted) {
+              endClientEdit(getState, applyState.toolCallId, {
+                result: "cancelled",
+                error: "The edit was rejected or cancelled",
+              });
+            }
 
             // `succeeded` is the tool's result: an edit that errored is a
             // failure in the usage log, whatever the person did with the diff
@@ -265,6 +275,11 @@ export const handleApplyStateUpdate = createAsyncThunk<
                     });
                   }
                 }
+
+                endClientEdit(getState, applyState.toolCallId, {
+                  result: "done",
+                  output: contextItems,
+                });
 
                 // Errors and warnings the edit introduced, once the
                 // language servers have caught up
@@ -411,6 +426,17 @@ export const applyForEditTool = createAsyncThunk<
           : applyState.fileContent === applyState.originalFileContent
             ? ("unchanged" as const)
             : ("partly-changed" as const);
+      const failure = applyErrorItem({
+        tool: toolCallState.toolCall.function.name,
+        file: editedPath(toolCallState, payload.filepath),
+        ...(notApplied ? { notApplied } : {}),
+        ...(reason ? { detail: reason } : {}),
+        ...(fileState ? { fileState } : {}),
+      });
+      endClientEdit(getState, toolCallId, {
+        result: "errored",
+        error: failure.content,
+      });
       dispatch(
         errorToolCall({
           toolCallId,
@@ -419,15 +445,7 @@ export const applyForEditTool = createAsyncThunk<
       dispatch(
         updateToolCallOutput({
           toolCallId,
-          contextItems: [
-            applyErrorItem({
-              tool: toolCallState.toolCall.function.name,
-              file: editedPath(toolCallState, payload.filepath),
-              ...(notApplied ? { notApplied } : {}),
-              ...(reason ? { detail: reason } : {}),
-              ...(fileState ? { fileState } : {}),
-            }),
-          ],
+          contextItems: [failure],
         }),
       );
       void dispatch(
