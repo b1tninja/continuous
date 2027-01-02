@@ -3,6 +3,7 @@ import path from "path";
 
 import chalk from "chalk";
 import { ensureGlobalSubdir } from "core/util/privateFiles.js";
+import "core/tools/permissions/secretSwitch.js";
 import { scrubForDisk } from "core/util/secretScan/scrubForDisk.js";
 import winston from "winston";
 

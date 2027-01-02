@@ -1,5 +1,6 @@
 import { getCoreLogsPath } from "core/util/paths";
 import { appendPrivate } from "core/util/privateFiles";
+import "core/tools/permissions/secretSwitch";
 import { scrubForDisk } from "core/util/secretScan/scrubForDisk";
 
 export function setupCoreLogging() {

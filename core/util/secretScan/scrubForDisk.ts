@@ -12,8 +12,6 @@
  * Do not use it on a file that must round-trip (a session needed for resume).
  */
 import { scrubsSecrets } from "../../tools/permissions/maskSecrets";
-// Node processes read the switch from permissions.yaml
-import "../../tools/permissions/secretSwitch";
 import { redact, scanText } from "./scan";
 import type { ScanOptions, SecretProfile } from "./types";
 
