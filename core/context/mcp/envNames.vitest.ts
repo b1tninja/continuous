@@ -135,8 +135,9 @@ describe("NODE_OPTIONS spelled in another case", () => {
   });
 
   it("is remembered per PATH however PATH is spelled on Windows", async () => {
-    const found = nodeSupportsSystemCa({ path: process.env.PATH }, "win32");
-    expect(nodeSupportsSystemCa({ PATH: process.env.PATH }, "win32")).toBe(
+    // Probed under PATH, the only spelling a Linux host finds `node` by
+    const found = nodeSupportsSystemCa({ PATH: process.env.PATH }, "win32");
+    expect(nodeSupportsSystemCa({ path: process.env.PATH }, "win32")).toBe(
       found,
     );
     expect(await found).toBe(true);
